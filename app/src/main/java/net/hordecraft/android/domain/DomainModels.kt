@@ -562,6 +562,8 @@ object HordeConstants {
 
     val OSS_CREDITS = listOf(
         OssCredit("Jetpack Compose & Material 3", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
+        OssCredit("AndroidX Core & Lifecycle", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/lifecycle"),
+        OssCredit("AndroidX Activity Compose", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/activity"),
         OssCredit("Kotlin Coroutines & Serialization", "Apache-2.0", "https://github.com/Kotlin/kotlinx.serialization"),
         OssCredit("OkHttp & Retrofit", "Apache-2.0", "https://square.github.io/okhttp/"),
         OssCredit("AndroidX Room & DataStore", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/room"),
