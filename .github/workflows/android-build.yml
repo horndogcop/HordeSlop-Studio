@@ -36,6 +36,23 @@ jobs:
         with:
           gradle-version: "9.9.2"
 
+      - name: Cache Robolectric jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
+      - name: Pre-fetch Robolectric Android-All
+        run: |
+          mkdir -p ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
+          JAR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar"
+          if [ ! -s "$JAR" ]; then
+            echo "Fetching Robolectric Android-All jar from Google Maven mirror..."
+            curl -sSL --retry 3 --user-agent "Mozilla/5.0" "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar" -o "$JAR"
+          fi
+
       - name: Run unit tests & build Debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
