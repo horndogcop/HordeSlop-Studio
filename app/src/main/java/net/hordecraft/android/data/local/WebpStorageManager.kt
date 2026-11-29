@@ -234,6 +234,7 @@ class WebpStorageManager(private val context: Context) {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun writeToMediaStoreDownloads(
         sourceFile: File,
         fileName: String,
