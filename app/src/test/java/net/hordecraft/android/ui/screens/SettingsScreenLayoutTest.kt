@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
 class SettingsScreenLayoutTest {
 
     @get:Rule
@@ -128,8 +128,13 @@ class SettingsScreenLayoutTest {
 
     private fun assertStrictVerticalSectionOrder(sectionTags: List<String>) {
         val bounds = sectionTags.map { tag ->
-            composeTestRule.onNodeWithTag(tag).performScrollTo()
             tag to nodeForTag(tag).boundsInRoot
+        }
+        bounds.forEach { (tag, rect) ->
+            assertTrue(
+                "Expected $tag to have non-empty unclipped bounds (was $rect)",
+                rect.width > 0f && rect.height > 0f,
+            )
         }
         for (i in 0 until bounds.lastIndex) {
             val (upperTag, upper) = bounds[i]
@@ -161,9 +166,9 @@ class SettingsScreenLayoutTest {
     )
 
     @Test
-    fun sectionOrderMatchesSpecificationOnCompactAndWideWidths() {
+    fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 4200.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -175,16 +180,14 @@ class SettingsScreenLayoutTest {
         )
 
         // Dismiss AI notice -> moves below Licenses & Privacy without changing section order
-        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_CARD).performScrollTo()
         composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_DISMISS_BUTTON).performClick()
         composeTestRule.waitForIdle()
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
-        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_CARD).performScrollTo()
         val bottomNoticeBounds = nodeForTag(SettingsTestTags.AI_NOTICE_CARD).boundsInRoot
         val legalBounds = nodeForTag(SettingsTestTags.SECTION_LEGAL).boundsInRoot
         assertTrue(
-            "Dismissed AI notice should move below Licenses & Privacy",
+            "Dismissed AI notice (top=${bottomNoticeBounds.top}) should move below Licenses & Privacy (bottom=${legalBounds.bottom})",
             legalBounds.bottom <= bottomNoticeBounds.top + 1f,
         )
     }
@@ -192,7 +195,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun wideWidthPreservesSectionOrderAndNotificationsSecondToLast() {
         val wideRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(wideRecorder, width = 840.dp)
+        setSettingsContent(wideRecorder, width = 840.dp, height = 4200.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -207,7 +210,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun allSectionsCollapseAndExpandIndependently() {
         val recorder = RecordingCallbacks()
-        setSettingsContent(recorder, width = 412.dp)
+        setSettingsContent(recorder, width = 412.dp, height = 900.dp)
 
         val sectionPairs = listOf(
             SettingsTestTags.HEADER_AI_HORDE to SettingsTestTags.BODY_AI_HORDE,
@@ -276,7 +279,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun compactLayoutUsesSingleColumnAndAlignedBoundsWithoutClipping() {
         val recorder = RecordingCallbacks()
-        setSettingsContent(recorder, width = 360.dp)
+        setSettingsContent(recorder, width = 360.dp, height = 4200.dp)
 
         val keyBounds = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
         val serverBounds = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
@@ -288,19 +291,20 @@ class SettingsScreenLayoutTest {
         assertTrue("Compact inner cards share aligned left edge", abs(keyBounds.left - serverBounds.left) <= 2f)
         assertTrue("Compact inner cards share aligned right edge", abs(keyBounds.right - serverBounds.right) <= 2f)
         assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
+        assertTrue("Compact links row shares right edge with key card", abs(keyBounds.right - linksBounds.right) <= 2f)
 
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_LEGAL).performScrollTo()
         val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
         val privacyBounds = nodeForTag(SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW).boundsInRoot
         assertTrue("Compact legal cards must stack vertically", ossBounds.bottom <= privacyBounds.top + 1f)
+        assertTrue("Compact legal cards share aligned bounds", abs(ossBounds.left - privacyBounds.left) <= 2f && abs(ossBounds.right - privacyBounds.right) <= 2f)
     }
 
     @Test
     fun wideLayoutUsesMultiColumnAndKeepsRelatedControlsTogether() {
         val recorder = RecordingCallbacks()
-        setSettingsContent(recorder, width = 840.dp)
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
 
         val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
         val serverCard = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
@@ -330,7 +334,6 @@ class SettingsScreenLayoutTest {
         )
 
         // Interface & Controls multi-column grids render in left-to-right reading order
-        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_INTERFACE).performScrollTo()
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_SELECTORS_GRID).assertIsDisplayed()
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertIsDisplayed()
 
@@ -340,7 +343,6 @@ class SettingsScreenLayoutTest {
         assertTrue("App Icon appears to the left of Navigation", appIconBounds.right < navCardBounds.left)
 
         // Civitai field + Save stay together and align with section insets
-        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_CIVITAI).performScrollTo()
         val civitaiCard = nodeForTag(SettingsTestTags.CIVITAI_KEY_CARD).boundsInRoot
         val civitaiInput = nodeForTag(SettingsTestTags.CIVITAI_KEY_INPUT).boundsInRoot
         val civitaiBtn = nodeForTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).boundsInRoot
@@ -348,10 +350,7 @@ class SettingsScreenLayoutTest {
         assertTrue("Civitai card left aligns with AI Horde card left", abs(civitaiCard.left - keyCard.left) <= 2f)
 
         // Notifications and Licenses & Privacy use multi-column layout on wide screens
-        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_NOTIFICATIONS).performScrollTo()
         composeTestRule.onNodeWithTag(SettingsTestTags.NOTIFICATIONS_GRID).assertIsDisplayed()
-
-        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_LEGAL).performScrollTo()
         composeTestRule.onNodeWithTag(SettingsTestTags.LEGAL_GRID).assertIsDisplayed()
         val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
         val privacyBounds = nodeForTag(SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW).boundsInRoot
