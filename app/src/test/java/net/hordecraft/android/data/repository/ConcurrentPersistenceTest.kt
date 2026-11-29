@@ -74,7 +74,39 @@ class ConcurrentPersistenceTest {
 
         // All duplicate files written during lost races were cleaned up
         assertEquals(fileCounter.get() - 1, deletedFiles.size)
-        assertFalse(activeFiles.contains(deletedFiles.firstOrNull()))
+        for (deleted in deletedFiles) {
+            assertFalse(activeFiles.contains(deleted))
+        }
+    }
+
+    @Test
+    fun lostRaceCleansUpWrittenFileWhenRoomInsertFails() = runTest {
+        val coordinator = GenerationPersistenceCoordinator()
+        val generationId = "gen_lost_race_789"
+        val activeFiles = ConcurrentHashMap.newKeySet<String>()
+        val deletedFiles = ConcurrentHashMap.newKeySet<String>()
+
+        val fileUri = "file:///storage/gen_${generationId}_duplicate.webp"
+
+        val outcome = coordinator.persistGenerationIdempotently(
+            generationId = generationId,
+            existsInDb = { false },
+            downloadBytes = { byteArrayOf(1, 2, 3) },
+            saveFile = {
+                activeFiles.add(fileUri)
+                StoredWebpResult(fileUri, "App Storage/images")
+            },
+            insertInDbTransaction = { false },
+            deleteFile = { uri ->
+                activeFiles.remove(uri)
+                deletedFiles.add(uri)
+                true
+            },
+        )
+
+        assertEquals(GenerationPersistOutcome.AlreadyPersisted, outcome)
+        assertEquals(0, activeFiles.size)
+        assertTrue(deletedFiles.contains(fileUri))
     }
 
     @Test
