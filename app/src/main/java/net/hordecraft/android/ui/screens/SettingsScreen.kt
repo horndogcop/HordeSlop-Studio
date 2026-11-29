@@ -220,7 +220,7 @@ fun SettingsScreen(
                         IconButton(
                             onClick = { callbacks.setAiNoticeDismissed(true) },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.AI_NOTICE_DISMISS_BUTTON),
                         ) {
                             Icon(
