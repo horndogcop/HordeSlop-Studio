@@ -47,7 +47,7 @@ class WebpStorageConsistencyTest {
     private enum class WriteBehavior {
         SUCCESS,
         NULL_STREAM,
-        BROKEN_PIPE,
+        READ_ONLY_FAIL_WRITE,
     }
 
     private class FakeExternalProvider(
@@ -106,10 +106,9 @@ class WebpStorageConsistencyTest {
             if (mode.contains("w")) {
                 return when (writeBehavior) {
                     WriteBehavior.NULL_STREAM -> null
-                    WriteBehavior.BROKEN_PIPE -> {
-                        val pipe = ParcelFileDescriptor.createPipe()
-                        pipe[0].close()
-                        pipe[1]
+                    WriteBehavior.READ_ONLY_FAIL_WRITE -> {
+                        val file = activeFiles[uri] ?: throw FileNotFoundException("Missing $uri")
+                        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                     }
                     WriteBehavior.SUCCESS -> {
                         val file = activeFiles[uri] ?: throw FileNotFoundException("Missing $uri")
@@ -278,7 +277,7 @@ class WebpStorageConsistencyTest {
     @Test
     fun mediaStoreCopyExceptionCleansUpPartialDestinationAndFallsBackToInternal() = runBlocking {
         val mediaProvider = registerProvider(MediaStore.AUTHORITY)
-        mediaProvider.writeBehavior = WriteBehavior.BROKEN_PIPE
+        mediaProvider.writeBehavior = WriteBehavior.READ_ONLY_FAIL_WRITE
 
         val stored = storageManager.saveGeneratedWebp(
             rawBytes = minimalWebpPayload(),
@@ -348,7 +347,7 @@ class WebpStorageConsistencyTest {
         assertTrue(storageManager.isInternalImageUri(afterNullStream.uriString))
 
         // 2) Exception during SAF copy
-        safProvider.writeBehavior = WriteBehavior.BROKEN_PIPE
+        safProvider.writeBehavior = WriteBehavior.READ_ONLY_FAIL_WRITE
         val afterCopyError = storageManager.saveGeneratedWebp(
             rawBytes = minimalWebpPayload(),
             generationId = "gen_saf_pipe",
