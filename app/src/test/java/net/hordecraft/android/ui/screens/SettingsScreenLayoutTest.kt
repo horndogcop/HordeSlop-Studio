@@ -379,6 +379,10 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithText("Model previews").performScrollTo().performClick()
         assertEquals(false, recorder.currentSettings.showModelPreviews)
 
+        // Select 1 gallery column
+        composeTestRule.onNodeWithText("1").performScrollTo().performClick()
+        assertEquals(1, recorder.currentSettings.galleryColumns)
+
         // Save Civitai API key
         composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT).performScrollTo().performTextReplacement("civ-123")
         composeTestRule.onNodeWithTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).performClick()

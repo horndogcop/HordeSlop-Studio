@@ -80,11 +80,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
 }
 
-tasks.withType<Test>().configureEach {
-    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
-    systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
-}
-
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
