@@ -1,0 +1,410 @@
+package net.hordeslop.studio.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SettingsScreenLayoutTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private class RecordingCallbacks(
+        initialSettings: AppSettings = AppSettings(),
+    ) {
+        var currentSettings by mutableStateOf(initialSettings)
+        var savedHordeKeys = mutableListOf<String>()
+        var savedApiUrls = mutableListOf<String>()
+        var savedCivitaiKeys = mutableListOf<String>()
+        var savedRateLimits = mutableListOf<Int>()
+        var resetStylesCalls = 0
+        var moveExternalCalls = 0
+        var exportCalls = 0
+        var importCalls = 0
+        var supportedLinksCalls = 0
+        var openedUrls = mutableListOf<String>()
+
+        val callbacks = SettingsCallbacks(
+            clearToast = {},
+            saveHordeApiKey = {
+                savedHordeKeys += it
+                currentSettings = currentSettings.copy(hordeApiKey = it)
+            },
+            saveApiBaseUrl = {
+                savedApiUrls += it
+                currentSettings = currentSettings.copy(apiBaseUrl = it)
+            },
+            setGlobalRateLimitSeconds = {
+                savedRateLimits += it
+                currentSettings = currentSettings.copy(globalRateLimitSeconds = it)
+            },
+            setNavLayout = { currentSettings = currentSettings.copy(navLayout = it) },
+            setGenerateButtonPlacement = { currentSettings = currentSettings.copy(generateButtonPlacement = it) },
+            setGalleryColumns = { currentSettings = currentSettings.copy(galleryColumns = it) },
+            setShowModelPreviews = { currentSettings = currentSettings.copy(showModelPreviews = it) },
+            setSkipGalleryModalToFullscreen = { currentSettings = currentSettings.copy(skipGalleryModalToFullscreen = it) },
+            setShowGalleryPromptOverlay = { currentSettings = currentSettings.copy(showGalleryPromptOverlay = it) },
+            setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
+            setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
+            setUseSeparateActivities = { currentSettings = currentSettings.copy(useSeparateActivities = it) },
+            setShowRawRequestReview = { currentSettings = currentSettings.copy(showRawRequestReview = it) },
+            setLauncherIcon = { currentSettings = currentSettings.copy(launcherIcon = it) },
+            saveCivitaiApiKey = {
+                savedCivitaiKeys += it
+                currentSettings = currentSettings.copy(civitaiApiKey = it)
+            },
+            saveStylesRepoUrls = { currentSettings = currentSettings.copy(stylesRepoUrls = it) },
+            resetStylesRepoUrls = { resetStylesCalls++ },
+            setStorageDownloads = { currentSettings = currentSettings.copy(keepImagesInInternalStorage = false) },
+            setStorageSafTree = { uri, label ->
+                currentSettings = currentSettings.copy(safTreeUri = uri, safFolderLabel = label)
+            },
+            setKeepImagesInInternalStorage = { currentSettings = currentSettings.copy(keepImagesInInternalStorage = it) },
+            setPreventMediaIndexing = { currentSettings = currentSettings.copy(preventMediaIndexing = it) },
+            moveAllInternalImagesToExternal = { moveExternalCalls++ },
+            exportDatabase = { _: Uri -> },
+            importDatabase = { _: Uri, _: Boolean -> },
+            setAiNoticeDismissed = { currentSettings = currentSettings.copy(aiNoticeDismissed = it) },
+        )
+    }
+
+    private fun setSettingsContent(
+        recorder: RecordingCallbacks,
+        width: Dp,
+        height: Dp = 900.dp,
+    ) {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(
+                    modifier = Modifier
+                        .width(width)
+                        .height(height),
+                ) {
+                    SettingsScreen(
+                        settings = recorder.currentSettings,
+                        callbacks = recorder.callbacks,
+                        onOpenSupportedLinks = { recorder.supportedLinksCalls++ },
+                        onExportDatabase = { recorder.exportCalls++ },
+                        onImportDatabase = { recorder.importCalls++ },
+                        onOpenExternalUrl = { recorder.openedUrls += it },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    private fun nodeForTag(tag: String): SemanticsNode =
+        composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+
+    private fun assertStrictVerticalSectionOrder(sectionTags: List<String>) {
+        val bounds = sectionTags.map { tag ->
+            composeTestRule.onNodeWithTag(tag).performScrollTo()
+            tag to nodeForTag(tag).boundsInRoot
+        }
+        for (i in 0 until bounds.lastIndex) {
+            val (upperTag, upper) = bounds[i]
+            val (lowerTag, lower) = bounds[i + 1]
+            assertTrue(
+                "Expected $upperTag (bottom=${upper.bottom}) to appear strictly above $lowerTag (top=${lower.top})",
+                upper.bottom <= lower.top + 1f,
+            )
+            assertTrue(
+                "Expected consistent left edge between $upperTag (${upper.left}) and $lowerTag (${lower.left})",
+                abs(upper.left - lower.left) <= 2f,
+            )
+            assertTrue(
+                "Expected consistent right edge between $upperTag (${upper.right}) and $lowerTag (${lower.right})",
+                abs(upper.right - lower.right) <= 2f,
+            )
+        }
+    }
+
+    private val expectedSectionOrder = listOf(
+        SettingsTestTags.SECTION_AI_HORDE,
+        SettingsTestTags.SECTION_INTERFACE,
+        SettingsTestTags.SECTION_CIVITAI,
+        SettingsTestTags.SECTION_STYLES_REPOS,
+        SettingsTestTags.SECTION_STORAGE,
+        SettingsTestTags.SECTION_DATABASE,
+        SettingsTestTags.SECTION_NOTIFICATIONS,
+        SettingsTestTags.SECTION_LEGAL,
+    )
+
+    @Test
+    fun sectionOrderMatchesSpecificationOnCompactAndWideWidths() {
+        val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
+        setSettingsContent(compactRecorder, width = 360.dp)
+
+        assertStrictVerticalSectionOrder(expectedSectionOrder)
+
+        val noticeBounds = nodeForTag(SettingsTestTags.AI_NOTICE_CARD).boundsInRoot
+        val aiHordeBounds = nodeForTag(SettingsTestTags.SECTION_AI_HORDE).boundsInRoot
+        assertTrue(
+            "Undismissed AI notice should appear above AI Horde section",
+            noticeBounds.bottom <= aiHordeBounds.top + 1f,
+        )
+
+        // Dismiss AI notice -> moves below Licenses & Privacy without changing section order
+        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_CARD).performScrollTo()
+        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_DISMISS_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+
+        assertStrictVerticalSectionOrder(expectedSectionOrder)
+        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_CARD).performScrollTo()
+        val bottomNoticeBounds = nodeForTag(SettingsTestTags.AI_NOTICE_CARD).boundsInRoot
+        val legalBounds = nodeForTag(SettingsTestTags.SECTION_LEGAL).boundsInRoot
+        assertTrue(
+            "Dismissed AI notice should move below Licenses & Privacy",
+            legalBounds.bottom <= bottomNoticeBounds.top + 1f,
+        )
+    }
+
+    @Test
+    fun wideWidthPreservesSectionOrderAndNotificationsSecondToLast() {
+        val wideRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
+        setSettingsContent(wideRecorder, width = 840.dp)
+
+        assertStrictVerticalSectionOrder(expectedSectionOrder)
+
+        val notificationsBounds = nodeForTag(SettingsTestTags.SECTION_NOTIFICATIONS).boundsInRoot
+        val legalBounds = nodeForTag(SettingsTestTags.SECTION_LEGAL).boundsInRoot
+        assertTrue(
+            "Notifications must remain second-to-last above Licenses & Privacy",
+            notificationsBounds.bottom <= legalBounds.top + 1f,
+        )
+    }
+
+    @Test
+    fun allSectionsCollapseAndExpandIndependently() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp)
+
+        val sectionPairs = listOf(
+            SettingsTestTags.HEADER_AI_HORDE to SettingsTestTags.BODY_AI_HORDE,
+            SettingsTestTags.HEADER_INTERFACE to SettingsTestTags.BODY_INTERFACE,
+            SettingsTestTags.HEADER_CIVITAI to SettingsTestTags.BODY_CIVITAI,
+            SettingsTestTags.HEADER_STYLES_REPOS to SettingsTestTags.BODY_STYLES_REPOS,
+            SettingsTestTags.HEADER_STORAGE to SettingsTestTags.BODY_STORAGE,
+            SettingsTestTags.HEADER_DATABASE to SettingsTestTags.BODY_DATABASE,
+            SettingsTestTags.HEADER_NOTIFICATIONS to SettingsTestTags.BODY_NOTIFICATIONS,
+            SettingsTestTags.HEADER_LEGAL to SettingsTestTags.BODY_LEGAL,
+        )
+
+        sectionPairs.forEach { (_, bodyTag) ->
+            composeTestRule.onNodeWithTag(bodyTag).performScrollTo().assertIsDisplayed()
+        }
+
+        sectionPairs.forEach { (headerTag, bodyTag) ->
+            composeTestRule.onNodeWithTag(headerTag).performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag(bodyTag).assertDoesNotExist()
+            sectionPairs.filter { it.second != bodyTag }.forEach { (_, otherBodyTag) ->
+                composeTestRule.onNodeWithTag(otherBodyTag).performScrollTo()
+                assertTrue(
+                    "Collapsing $headerTag must not collapse $otherBodyTag",
+                    composeTestRule.onAllNodes(hasTestTag(otherBodyTag)).fetchSemanticsNodes().isNotEmpty(),
+                )
+            }
+
+            composeTestRule.onNodeWithTag(headerTag).performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(bodyTag).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun collapsedStatePersistsAcrossStateRestoration() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        val recorder = RecordingCallbacks()
+        restorationTester.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(412.dp).height(900.dp)) {
+                    SettingsScreen(
+                        settings = recorder.currentSettings,
+                        callbacks = recorder.callbacks,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_AI_HORDE).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_NOTIFICATIONS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_LEGAL).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_INTERFACE).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun compactLayoutUsesSingleColumnAndAlignedBoundsWithoutClipping() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 360.dp)
+
+        val keyBounds = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
+        val serverBounds = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
+        val rateBounds = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
+        val linksBounds = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
+
+        assertTrue("Compact API Key card must stack above Server card", keyBounds.bottom <= serverBounds.top + 1f)
+        assertTrue("Compact Rate Limit card must stack above Supported Links", rateBounds.bottom <= linksBounds.top + 1f)
+        assertTrue("Compact inner cards share aligned left edge", abs(keyBounds.left - serverBounds.left) <= 2f)
+        assertTrue("Compact inner cards share aligned right edge", abs(keyBounds.right - serverBounds.right) <= 2f)
+        assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_LEGAL).performScrollTo()
+        val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
+        val privacyBounds = nodeForTag(SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW).boundsInRoot
+        assertTrue("Compact legal cards must stack vertically", ossBounds.bottom <= privacyBounds.top + 1f)
+    }
+
+    @Test
+    fun wideLayoutUsesMultiColumnAndKeepsRelatedControlsTogether() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 840.dp)
+
+        val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
+        val serverCard = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
+        assertTrue("Wide layout places API Key and Server side-by-side", abs(keyCard.top - serverCard.top) <= 2f)
+        assertTrue("API Key column ends before Server column", keyCard.right < serverCard.left)
+
+        // Text field + Save button remain paired in the same row inside API Key card
+        val keyInput = nodeForTag("horde_api_key_input").boundsInRoot
+        val saveKeyBtn = nodeForTag("save_horde_api_key_button").boundsInRoot
+        assertTrue("Save button stays beside API Key field", saveKeyBtn.left >= keyInput.right)
+        assertTrue("API Key field + Save button stay inside card", keyInput.left >= keyCard.left && saveKeyBtn.right <= keyCard.right)
+
+        // Rate Limit label, readout, and slider stay together in the same card
+        val rateCard = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
+        val rateLabel = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_LABEL).boundsInRoot
+        val rateValue = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_VALUE).boundsInRoot
+        val rateSlider = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_SLIDER).boundsInRoot
+        val linksCard = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
+        assertTrue("Wide layout places Rate Limit beside Supported Links", abs(rateCard.top - linksCard.top) <= 2f)
+        assertTrue("Rate Limit slider stays below its label", rateSlider.top >= rateLabel.bottom - 2f)
+        assertTrue(
+            "Rate Limit label, value, and slider remain grouped within the same column",
+            rateLabel.left >= rateCard.left &&
+                rateValue.right <= rateCard.right &&
+                rateSlider.left >= rateCard.left &&
+                rateSlider.right <= rateCard.right,
+        )
+
+        // Interface & Controls multi-column grids render in left-to-right reading order
+        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_INTERFACE).performScrollTo()
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_SELECTORS_GRID).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertIsDisplayed()
+
+        val appIconBounds = nodeForTag(SettingsTestTags.APP_ICON_ROW).boundsInRoot
+        val navCardBounds = nodeForTag(SettingsTestTags.INTERFACE_NAV_CARD).boundsInRoot
+        assertTrue("App Icon and Navigation align in first row", abs(appIconBounds.top - navCardBounds.top) <= 2f)
+        assertTrue("App Icon appears to the left of Navigation", appIconBounds.right < navCardBounds.left)
+
+        // Civitai field + Save stay together and align with section insets
+        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_CIVITAI).performScrollTo()
+        val civitaiCard = nodeForTag(SettingsTestTags.CIVITAI_KEY_CARD).boundsInRoot
+        val civitaiInput = nodeForTag(SettingsTestTags.CIVITAI_KEY_INPUT).boundsInRoot
+        val civitaiBtn = nodeForTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).boundsInRoot
+        assertTrue("Civitai Save button stays beside Civitai input", civitaiBtn.left >= civitaiInput.right)
+        assertTrue("Civitai card left aligns with AI Horde card left", abs(civitaiCard.left - keyCard.left) <= 2f)
+
+        // Notifications and Licenses & Privacy use multi-column layout on wide screens
+        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_NOTIFICATIONS).performScrollTo()
+        composeTestRule.onNodeWithTag(SettingsTestTags.NOTIFICATIONS_GRID).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.SECTION_LEGAL).performScrollTo()
+        composeTestRule.onNodeWithTag(SettingsTestTags.LEGAL_GRID).assertIsDisplayed()
+        val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
+        val privacyBounds = nodeForTag(SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW).boundsInRoot
+        assertTrue("Legal action cards sit side-by-side on wide width", abs(ossBounds.top - privacyBounds.top) <= 2f)
+        assertTrue("Open Source Licenses appears left of Privacy & Legal", ossBounds.right < privacyBounds.left)
+    }
+
+    @Test
+    fun existingSettingsControlsRemainFunctional() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp)
+
+        // Save Horde API key
+        composeTestRule.onNodeWithTag("horde_api_key_input").performTextReplacement("my-secret-horde-key")
+        composeTestRule.onNodeWithTag("save_horde_api_key_button").performClick()
+        assertEquals(listOf("my-secret-horde-key"), recorder.savedHordeKeys)
+
+        // Switch server to Other and apply URL
+        composeTestRule.onNodeWithText("Other").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("server_url_input").performTextReplacement("https://custom.horde.test/api/v2/")
+        composeTestRule.onNodeWithTag("apply_server_url_button").performClick()
+        assertEquals(listOf("https://custom.horde.test/api/v2/"), recorder.savedApiUrls)
+
+        // Toggle Model previews preference
+        composeTestRule.onNodeWithText("Model previews").performScrollTo().performClick()
+        assertEquals(false, recorder.currentSettings.showModelPreviews)
+
+        // Save Civitai API key
+        composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT).performScrollTo().performTextReplacement("civ-123")
+        composeTestRule.onNodeWithTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).performClick()
+        assertEquals(listOf("civ-123"), recorder.savedCivitaiKeys)
+
+        // Reset Styles Repos
+        composeTestRule.onNodeWithTag(SettingsTestTags.STYLES_RESET_BUTTON).performScrollTo().performClick()
+        assertEquals(1, recorder.resetStylesCalls)
+
+        // Storage actions
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_HIDE_MEDIA_TOGGLE).performScrollTo().performClick()
+        assertEquals(true, recorder.currentSettings.preventMediaIndexing)
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_MOVE_EXTERNAL_BUTTON).performScrollTo().performClick()
+        assertEquals(1, recorder.moveExternalCalls)
+
+        // Database actions
+        composeTestRule.onNodeWithTag(SettingsTestTags.DB_EXPORT_BUTTON).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.DB_IMPORT_BUTTON).performScrollTo().performClick()
+        assertEquals(1, recorder.exportCalls)
+        assertEquals(1, recorder.importCalls)
+
+        // Legal modal opens cleanly
+        composeTestRule.onNodeWithTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Jetpack Compose & Material 3").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Close").performClick()
+    }
+}
