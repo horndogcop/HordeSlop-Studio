@@ -1750,6 +1750,16 @@ private fun GalleryJobDetailDialog(
             appendLine(if (lifecycle.isError) "Error:" else "Notice:")
             appendLine(job.errorMessage)
         }
+        val extraWarnings = job.warnings.filter { w ->
+            w.message.isNotBlank() && w.message != job.errorMessage
+        }
+        if (extraWarnings.isNotEmpty()) {
+            appendLine()
+            appendLine("Warnings:")
+            extraWarnings.forEach { w ->
+                appendLine("- [${w.code.ifBlank { "Warning" }}] ${w.message}")
+            }
+        }
         appendLine()
         appendLine("Prompt:")
         appendLine(job.prompt)

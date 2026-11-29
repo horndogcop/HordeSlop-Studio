@@ -34,7 +34,11 @@ data class JobProgressState(
     val queuePosition: Int,
     val hasRequestId: Boolean,
     val errorMessage: String? = null,
-)
+    val warnings: List<RequestWarning> = emptyList(),
+) {
+    val hasNoAvailableWorkerWarning: Boolean
+        get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }
+}
 
 data class ClassifiedJobTransition(
     val nextStatus: JobStatus,
@@ -165,16 +169,22 @@ object GenerationLifecycleClassifier {
                 isTerminal = false,
             )
 
-            !snapshot.isPossible -> ClassifiedJobTransition(
-                nextStatus = JobStatus.WAITING_IMPOSSIBLE,
-                finished = safeFinished,
-                processing = 0,
-                waitTimeSeconds = safeWait,
-                queuePosition = safeQueuePos,
-                errorMessage = "No eligible worker currently available (still checking)",
-                shouldFetchFullStatus = false,
-                isTerminal = false,
-            )
+            !snapshot.isPossible -> {
+                val noWorkerWarningMsg = current.warnings
+                    .firstOrNull { it.code.equals("NoAvailableWorker", ignoreCase = true) }
+                    ?.message
+                    ?.takeIf { it.isNotBlank() }
+                ClassifiedJobTransition(
+                    nextStatus = JobStatus.WAITING_IMPOSSIBLE,
+                    finished = safeFinished,
+                    processing = 0,
+                    waitTimeSeconds = safeWait,
+                    queuePosition = safeQueuePos,
+                    errorMessage = noWorkerWarningMsg ?: "No eligible worker currently available (still checking)",
+                    shouldFetchFullStatus = false,
+                    isTerminal = false,
+                )
+            }
 
             else -> ClassifiedJobTransition(
                 nextStatus = JobStatus.QUEUED,

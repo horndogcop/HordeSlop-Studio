@@ -105,6 +105,62 @@ class GenerationLifecycleClassifierTest {
     }
 
     @Test
+    fun noAvailableWorkerWarningPreservesMessageAcrossImpossiblePollsUntilRecoveryOrExpiry() {
+        val warningMsg = "Warning: No available workers can fulfill this request. It will expire in 20 minutes unless a worker appears."
+        val initial = progress(
+            status = JobStatus.WAITING_IMPOSSIBLE,
+            finished = 0,
+            processing = 0,
+            errorMessage = warningMsg,
+        ).copy(
+            warnings = listOf(RequestWarning(code = "NoAvailableWorker", message = warningMsg)),
+        )
+
+        val stillWaiting = GenerationLifecycleClassifier.classify(
+            current = initial,
+            outcome = PollApiOutcome.Success(
+                GenerationStatusSnapshot(
+                    finished = 0,
+                    processing = 0,
+                    waiting = 1,
+                    done = false,
+                    faulted = false,
+                    isPossible = false,
+                    waitTimeSeconds = 746,
+                    queuePosition = 394,
+                    eligibleWorkers = 0,
+                    eligibleWorkerThreads = 0,
+                    mightStall = false,
+                ),
+            ),
+        )
+        assertEquals(JobStatus.WAITING_IMPOSSIBLE, stillWaiting.nextStatus)
+        assertFalse(stillWaiting.isTerminal)
+        assertTrue(stillWaiting.nextStatus.isRunnable)
+        assertEquals(warningMsg, stillWaiting.errorMessage)
+        assertEquals(746, stillWaiting.waitTimeSeconds)
+        assertEquals(394, stillWaiting.queuePosition)
+
+        val workerAppeared = GenerationLifecycleClassifier.classify(
+            current = initial.copy(errorMessage = stillWaiting.errorMessage),
+            outcome = PollApiOutcome.Success(
+                GenerationStatusSnapshot(
+                    finished = 0,
+                    processing = 1,
+                    waiting = 0,
+                    done = false,
+                    faulted = false,
+                    isPossible = true,
+                    eligibleWorkers = 1,
+                    eligibleWorkerThreads = 1,
+                ),
+            ),
+        )
+        assertEquals(JobStatus.PROCESSING, workerAppeared.nextStatus)
+        assertNull(workerAppeared.errorMessage)
+    }
+
+    @Test
     fun activeProcessingTakesPrecedenceOverContradictoryIsPossibleFalse() {
         val transition = GenerationLifecycleClassifier.classify(
             current = progress(status = JobStatus.WAITING_IMPOSSIBLE, finished = 1, processing = 0),

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -66,6 +67,7 @@ import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.PollApiOutcome
 import net.hordeslop.studio.domain.PromptRecord
+import net.hordeslop.studio.domain.RequestWarning
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
@@ -164,6 +166,7 @@ class HordecraftRepository(
                 submittedPayloadJson = e.submittedPayloadJson,
                 errorMessage = e.errorMessage,
                 createdAtMillis = e.createdAtMillis,
+                warnings = decodeWarnings(e.warningsJson),
             )
         }
     }
@@ -745,20 +748,33 @@ class HordecraftRepository(
         val submitResult = runCatching { hordeApi.submitAsync(payload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
+            val warnings = resp.warnings.map { w ->
+                RequestWarning(code = w.code, message = w.message)
+            }
+            val warningsJson = json.encodeToString(ListSerializer(RequestWarning.serializer()), warnings)
+            val noWorkerWarning = warnings.firstOrNull { it.code.equals("NoAvailableWorker", ignoreCase = true) }
+            val warningNotice = noWorkerWarning?.message?.takeIf { it.isNotBlank() }
+                ?: warnings.firstOrNull()?.message?.takeIf { it.isNotBlank() }
             database.withTransaction {
                 val latest = activeJobDao.findById(job.id) ?: return@withTransaction
                 if (latest.status == JobStatus.FAILED.name || latest.dismissed) {
                     return@withTransaction
+                }
+                val nextStatus = when {
+                    latest.status == JobStatus.PAUSED.name -> JobStatus.PAUSED.name
+                    noWorkerWarning != null -> JobStatus.WAITING_IMPOSSIBLE.name
+                    else -> JobStatus.QUEUED.name
                 }
                 activeJobDao.deleteById(job.id)
                 activeJobDao.upsert(
                     latest.copy(
                         id = resp.id,
                         requestId = resp.id,
-                        status = if (latest.status == JobStatus.PAUSED.name) JobStatus.PAUSED.name else JobStatus.QUEUED.name,
+                        status = nextStatus,
                         waitTimeSeconds = 15,
                         queuePosition = 0,
-                        errorMessage = null,
+                        errorMessage = warningNotice,
+                        warningsJson = warningsJson,
                     ),
                 )
             }
@@ -1609,6 +1625,15 @@ class HordecraftRepository(
             }
         }
 
+    private fun decodeWarnings(warningsJson: String): List<RequestWarning> =
+        if (warningsJson.isBlank() || warningsJson == "[]") {
+            emptyList()
+        } else {
+            runCatching {
+                json.decodeFromString(ListSerializer(RequestWarning.serializer()), warningsJson)
+            }.getOrDefault(emptyList())
+        }
+
     private fun ActiveJobEntity.toProgressState(): JobProgressState = JobProgressState(
         status = JobStatus.fromStorage(status),
         total = total,
@@ -1618,6 +1643,7 @@ class HordecraftRepository(
         queuePosition = queuePosition,
         hasRequestId = requestId.isNotBlank(),
         errorMessage = errorMessage,
+        warnings = decodeWarnings(warningsJson),
     )
 
     private fun ActiveJobEntity.applying(
