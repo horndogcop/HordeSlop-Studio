@@ -92,6 +92,7 @@ class HordecraftRepository(
     private val json: Json,
 ) {
     private val prettyJson = Json { prettyPrint = true }
+    val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settings
 
@@ -782,197 +783,212 @@ class HordecraftRepository(
     suspend fun checkJobProgress(jobId: String): GenerationCheckDto = hordeApi.checkGeneration(jobId)
 
     suspend fun fetchFullStatusAndSave(job: ActiveJobEntity, partialFromCancel: Boolean = false): Int {
-        val statusDto: GenerationStatusDto = hordeApi.getGenerationStatus(job.id)
-        return persistGenerationsFromStatus(job, statusDto, partialFromCancel).savedCount
+        val lockKey = job.requestId.ifBlank { job.id }
+        return persistenceCoordinator.withRequestLock(lockKey) {
+            val statusDto: GenerationStatusDto = hordeApi.getGenerationStatus(job.id)
+            persistGenerationsFromStatus(job, statusDto, partialFromCancel).savedCount
+        }
     }
 
     suspend fun cancelJobWithPartialRecovery(jobId: String): Int {
-        val job = activeJobDao.findById(jobId) ?: return 0
-        if (job.status == JobStatus.LOCAL_QUEUED.name || job.requestId.isBlank()) {
+        val initialJob = activeJobDao.findById(jobId) ?: return 0
+        val lockKey = initialJob.requestId.ifBlank { initialJob.id }
+        return persistenceCoordinator.withRequestLock(lockKey) {
+            val job = activeJobDao.findById(jobId) ?: return@withRequestLock 0
+            if (job.status == JobStatus.LOCAL_QUEUED.name || job.requestId.isBlank()) {
+                activeJobDao.upsert(
+                    job.copy(
+                        status = JobStatus.FAILED.name,
+                        processing = 0,
+                        waitTimeSeconds = 0,
+                        errorMessage = "Cancelled",
+                    ),
+                )
+                return@withRequestLock 0
+            }
+            val statusDto = try {
+                hordeApi.cancelGeneration(jobId)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (isHttp404(t)) {
+                    val expiredTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
+                    activeJobDao.upsert(job.applying(expiredTransition, dismissed = false))
+                    return@withRequestLock 0
+                }
+                val transient = GenerationLifecycleClassifier.classify(
+                    job.toProgressState(),
+                    PollApiOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t)),
+                )
+                activeJobDao.upsert(job.applying(transient))
+                return@withRequestLock 0
+            }
+            val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = true)
+            val savedCount = persistResult.savedCount
+            val finalFinished = maxOf(job.finished, savedCount)
+            val errorMessage = when {
+                persistResult.hasBlocks -> persistResult.errorMessage()
+                finalFinished > 0 -> null
+                else -> "Cancelled"
+            }
             activeJobDao.upsert(
                 job.copy(
-                    status = JobStatus.FAILED.name,
+                    status = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL.name else JobStatus.FAILED.name,
+                    finished = finalFinished,
                     processing = 0,
                     waitTimeSeconds = 0,
-                    errorMessage = "Cancelled",
+                    errorMessage = errorMessage,
                 ),
             )
-            return 0
+            savedCount
         }
-        val statusDto = try {
-            hordeApi.cancelGeneration(jobId)
-        } catch (t: Throwable) {
-            if (t is CancellationException) throw t
-            if (isHttp404(t)) {
-                val expiredTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
-                activeJobDao.upsert(job.applying(expiredTransition, dismissed = false))
-                return 0
-            }
-            val transient = GenerationLifecycleClassifier.classify(
-                job.toProgressState(),
-                PollApiOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t)),
-            )
-            activeJobDao.upsert(job.applying(transient))
-            return 0
-        }
-        val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = true)
-        val savedCount = persistResult.savedCount
-        val finalFinished = maxOf(job.finished, savedCount)
-        val errorMessage = when {
-            persistResult.hasBlocks -> persistResult.errorMessage()
-            finalFinished > 0 -> null
-            else -> "Cancelled"
-        }
-        activeJobDao.upsert(
-            job.copy(
-                status = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL.name else JobStatus.FAILED.name,
-                finished = finalFinished,
-                processing = 0,
-                waitTimeSeconds = 0,
-                errorMessage = errorMessage,
-            ),
-        )
-        return savedCount
     }
 
     suspend fun pollVisibleRunnableJob(job: ActiveJobEntity): JobPollNotification? {
-        val currentStatus = JobStatus.fromStorage(job.status)
-        if (!currentStatus.isRunnable) return null
+        val lockKey = job.requestId.ifBlank { job.id }
+        return persistenceCoordinator.withRequestLock(lockKey) {
+            val currentJob = activeJobDao.findById(job.id) ?: job
+            val currentStatus = JobStatus.fromStorage(currentJob.status)
+            if (!currentStatus.isRunnable) return@withRequestLock null
 
-        val checkOutcome = fetchCheckOutcome(job.id)
-        val checkTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), checkOutcome)
+            val checkOutcome = fetchCheckOutcome(currentJob.id)
+            val checkTransition = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), checkOutcome)
 
-        if (!checkTransition.shouldFetchFullStatus) {
-            val updated = job.applying(
-                transition = checkTransition,
-                dismissed = if (checkTransition.nextStatus == JobStatus.EXPIRED) false else job.dismissed,
-            )
-            activeJobDao.upsert(updated)
-            return if (checkTransition.nextStatus == JobStatus.EXPIRED) {
-                JobPollNotification(
-                    title = "Generation expired",
-                    body = checkTransition.errorMessage ?: "Request expired from API",
+            if (!checkTransition.shouldFetchFullStatus) {
+                val updated = currentJob.applying(
+                    transition = checkTransition,
+                    dismissed = if (checkTransition.nextStatus == JobStatus.EXPIRED) false else currentJob.dismissed,
                 )
-            } else {
-                null
-            }
-        }
-
-        // Persist non-terminal progress guard? Do not overwrite with terminal before status endpoint confirms.
-        val statusResult = fetchStatusOutcome(job.id)
-        return when (statusResult) {
-            is StatusFetchOutcome.NotFound -> {
-                val expired = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
-                activeJobDao.upsert(job.applying(expired, dismissed = false))
-                JobPollNotification(
-                    title = "Generation expired",
-                    body = expired.errorMessage ?: "Request expired from API",
-                )
-            }
-
-            is StatusFetchOutcome.TransientFailure -> {
-                val unobservable = GenerationLifecycleClassifier.classify(
-                    job.toProgressState(),
-                    PollApiOutcome.TransientFailure(statusResult.message, statusResult.httpCode),
-                )
-                activeJobDao.upsert(job.applying(unobservable))
-                null
-            }
-
-            is StatusFetchOutcome.Success -> {
-                val statusDto = statusResult.dto
-                val statusTransition = GenerationLifecycleClassifier.classify(
-                    job.toProgressState(),
-                    PollApiOutcome.Success(statusDto.toSnapshot()),
-                )
-                val persistResult = persistGenerationsFromStatus(
-                    job = job,
-                    statusDto = statusDto,
-                    partialFromCancel = statusTransition.nextStatus == JobStatus.FAILED ||
-                        statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL,
-                )
-                val saved = persistResult.savedCount
-                // Censored/CSAM placeholders must not count as successfully completed generations.
-                val finalFinished = if (persistResult.hasBlocks) {
-                    maxOf(job.finished, saved)
+                activeJobDao.upsert(updated)
+                return@withRequestLock if (checkTransition.nextStatus == JobStatus.EXPIRED) {
+                    JobPollNotification(
+                        title = "Generation expired",
+                        body = checkTransition.errorMessage ?: "Request expired from API",
+                    )
                 } else {
-                    maxOf(job.finished, checkTransition.finished, statusTransition.finished, saved)
+                    null
                 }
+            }
 
-                if (!statusTransition.isTerminal) {
-                    // Contradictory check vs status: keep non-terminal classified state and preserve progress.
-                    activeJobDao.upsert(
-                        job.applying(statusTransition.copy(finished = finalFinished)),
-                    )
-                    return null
-                }
-
-                if (persistResult.allBlocked) {
-                    activeJobDao.upsert(
-                        job.applying(
-                            transition = statusTransition.copy(
-                                nextStatus = JobStatus.FAILED,
-                                finished = finalFinished,
-                                errorMessage = persistResult.errorMessage()
-                                    ?: "Censored NSFW",
-                            ),
-                            dismissed = false,
-                        ),
-                    )
-                    return JobPollNotification(
-                        title = "Generation blocked",
-                        body = persistResult.errorMessage() ?: "Censored NSFW",
+            // Persist non-terminal progress guard? Do not overwrite with terminal before status endpoint confirms.
+            val statusResult = fetchStatusOutcome(currentJob.id)
+            return@withRequestLock when (statusResult) {
+                is StatusFetchOutcome.NotFound -> {
+                    val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
+                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false))
+                    JobPollNotification(
+                        title = "Generation expired",
+                        body = expired.errorMessage ?: "Request expired from API",
                     )
                 }
 
-                if (statusTransition.nextStatus == JobStatus.FAILED ||
-                    statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
-                ) {
-                    val terminalStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED
-                    val failBody = when {
-                        finalFinished > 0 && persistResult.hasBlocks ->
-                            "Saved $finalFinished image(s); ${persistResult.blockedCount} blocked"
-                        finalFinished > 0 -> "Saved $finalFinished image(s) before stop."
-                        persistResult.errorMessage() != null -> persistResult.errorMessage()!!
-                        else -> statusTransition.errorMessage ?: "Workers could not process this request."
+                is StatusFetchOutcome.TransientFailure -> {
+                    val unobservable = GenerationLifecycleClassifier.classify(
+                        currentJob.toProgressState(),
+                        PollApiOutcome.TransientFailure(statusResult.message, statusResult.httpCode),
+                    )
+                    activeJobDao.upsert(currentJob.applying(unobservable))
+                    null
+                }
+
+                is StatusFetchOutcome.Success -> {
+                    val statusDto = statusResult.dto
+                    val statusTransition = GenerationLifecycleClassifier.classify(
+                        currentJob.toProgressState(),
+                        PollApiOutcome.Success(statusDto.toSnapshot()),
+                    )
+                    val persistResult = persistGenerationsFromStatus(
+                        job = currentJob,
+                        statusDto = statusDto,
+                        partialFromCancel = statusTransition.nextStatus == JobStatus.FAILED ||
+                            statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL,
+                    )
+                    val saved = persistResult.savedCount
+                    // Censored/CSAM placeholders must not count as successfully completed generations.
+                    val finalFinished = if (persistResult.hasBlocks) {
+                        maxOf(currentJob.finished, saved)
+                    } else {
+                        maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
                     }
+
+                    if (!statusTransition.isTerminal) {
+                        // Contradictory check vs status: keep non-terminal classified state and preserve progress.
+                        activeJobDao.upsert(
+                            currentJob.applying(statusTransition.copy(finished = finalFinished)),
+                        )
+                        return@withRequestLock null
+                    }
+
+                    if (persistResult.allBlocked) {
+                        activeJobDao.upsert(
+                            currentJob.applying(
+                                transition = statusTransition.copy(
+                                    nextStatus = JobStatus.FAILED,
+                                    finished = finalFinished,
+                                    errorMessage = persistResult.errorMessage()
+                                        ?: "Censored NSFW",
+                                ),
+                                dismissed = false,
+                            ),
+                        )
+                        return@withRequestLock JobPollNotification(
+                            title = "Generation blocked",
+                            body = persistResult.errorMessage() ?: "Censored NSFW",
+                        )
+                    }
+
+                    if (statusTransition.nextStatus == JobStatus.FAILED ||
+                        statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
+                    ) {
+                        val terminalStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED
+                        val failBody = when {
+                            finalFinished > 0 && persistResult.hasBlocks ->
+                                "Saved $finalFinished image(s); ${persistResult.blockedCount} blocked"
+                            finalFinished > 0 -> "Saved $finalFinished image(s) before stop."
+                            persistResult.errorMessage() != null -> persistResult.errorMessage()!!
+                            else -> statusTransition.errorMessage ?: "Workers could not process this request."
+                        }
+                        activeJobDao.upsert(
+                            currentJob.applying(
+                                transition = statusTransition.copy(
+                                    nextStatus = terminalStatus,
+                                    finished = finalFinished,
+                                    errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
+                                ),
+                                dismissed = false,
+                            ),
+                        )
+                        return@withRequestLock JobPollNotification(
+                            title = if (finalFinished > 0) "Partial images saved" else "Generation failed",
+                            body = failBody,
+                        )
+                    }
+
+                    val autoClear = settingsStore.settings.first().autoClearCompletedQueue
                     activeJobDao.upsert(
-                        job.applying(
+                        currentJob.applying(
                             transition = statusTransition.copy(
-                                nextStatus = terminalStatus,
                                 finished = finalFinished,
                                 errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
                             ),
-                            dismissed = false,
+                            dismissed = autoClear,
+                            dismissedAtFinishedCount = if (autoClear) finalFinished else 0,
                         ),
                     )
-                    return JobPollNotification(
-                        title = if (finalFinished > 0) "Partial images saved" else "Generation failed",
-                        body = failBody,
-                    )
+                    val blockNotice = persistResult.errorMessage()
+                    if (saved == 0 && blockNotice == null) {
+                        null
+                    } else {
+                        JobPollNotification(
+                            title = when {
+                                saved > 0 && blockNotice != null ->
+                                    "Saved $saved image(s); ${persistResult.blockedCount} blocked"
+                                saved > 0 -> "Saved $saved WebP image(s)"
+                                else -> "Generation blocked"
+                            },
+                            body = blockNotice ?: currentJob.modelsJoined.replace("||", ", "),
+                        )
+                    }
                 }
-
-                val autoClear = settingsStore.settings.first().autoClearCompletedQueue
-                activeJobDao.upsert(
-                    job.applying(
-                        transition = statusTransition.copy(
-                            finished = finalFinished,
-                            errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                        ),
-                        dismissed = autoClear,
-                        dismissedAtFinishedCount = if (autoClear) finalFinished else 0,
-                    ),
-                )
-                val blockNotice = persistResult.errorMessage()
-                JobPollNotification(
-                    title = when {
-                        saved > 0 && blockNotice != null ->
-                            "Saved $saved image(s); ${persistResult.blockedCount} blocked"
-                        saved > 0 -> "Saved $saved WebP image(s)"
-                        else -> "Generation blocked"
-                    },
-                    body = blockNotice ?: job.modelsJoined.replace("||", ", "),
-                )
             }
         }
     }
@@ -981,101 +997,110 @@ class HordecraftRepository(
         val dismissedJobs = activeJobDao.getDismissed()
         val notifications = mutableListOf<JobPollNotification>()
         for (job in dismissedJobs) {
-            val currentStatus = JobStatus.fromStorage(job.status)
-            if (job.requestId.isBlank() || currentStatus == JobStatus.LOCAL_QUEUED) {
-                if (currentStatus.isTerminal) {
-                    activeJobDao.deleteById(job.id)
+            val lockKey = job.requestId.ifBlank { job.id }
+            val notif = persistenceCoordinator.withRequestLock(lockKey) {
+                val currentJob = activeJobDao.findById(job.id) ?: job
+                val currentStatus = JobStatus.fromStorage(currentJob.status)
+                if (currentJob.requestId.isBlank() || currentStatus == JobStatus.LOCAL_QUEUED) {
+                    if (currentStatus.isTerminal) {
+                        activeJobDao.deleteById(currentJob.id)
+                    }
+                    return@withRequestLock null
                 }
-                continue
-            }
 
-            val checkOutcome = fetchCheckOutcome(job.id)
-            if (checkOutcome is PollApiOutcome.NotFound) {
-                if (currentStatus.isTerminal) {
-                    activeJobDao.deleteById(job.id)
+                val checkOutcome = fetchCheckOutcome(currentJob.id)
+                if (checkOutcome is PollApiOutcome.NotFound) {
+                    if (currentStatus.isTerminal) {
+                        activeJobDao.deleteById(currentJob.id)
+                        return@withRequestLock null
+                    } else {
+                        val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
+                        activeJobDao.upsert(currentJob.applying(expired, dismissed = false, dismissedAtFinishedCount = 0))
+                        return@withRequestLock JobPollNotification(
+                            title = "Generation expired",
+                            body = expired.errorMessage ?: "Request expired from API",
+                        )
+                    }
+                }
+                if (checkOutcome !is PollApiOutcome.Success) {
+                    return@withRequestLock null
+                }
+
+                val checkTransition = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), checkOutcome)
+                val newFinishedArrived = shouldResurfaceDismissedJob(currentJob.dismissedAtFinishedCount, checkOutcome.snapshot.finished)
+                val becameTerminal = !currentStatus.isTerminal && checkTransition.isTerminal
+                if (!newFinishedArrived && !becameTerminal) {
+                    return@withRequestLock null
+                }
+
+                val statusResult = fetchStatusOutcome(currentJob.id)
+                if (statusResult !is StatusFetchOutcome.Success) {
+                    return@withRequestLock null
+                }
+                val statusDto = statusResult.dto
+                val statusTransition = GenerationLifecycleClassifier.classify(
+                    currentJob.toProgressState(),
+                    PollApiOutcome.Success(statusDto.toSnapshot()),
+                )
+                val partial = currentStatus == JobStatus.CANCELLED_PARTIAL ||
+                    currentStatus == JobStatus.FAILED ||
+                    statusTransition.nextStatus == JobStatus.FAILED ||
+                    statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
+                val persistResult = persistGenerationsFromStatus(currentJob, statusDto, partialFromCancel = partial)
+                val saved = persistResult.savedCount
+                val finalFinished = if (persistResult.hasBlocks) {
+                    maxOf(currentJob.finished, saved)
                 } else {
-                    val expired = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
-                    activeJobDao.upsert(job.applying(expired, dismissed = false, dismissedAtFinishedCount = 0))
-                    notifications += JobPollNotification(
-                        title = "Generation expired",
-                        body = expired.errorMessage ?: "Request expired from API",
+                    maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
+                }
+                val resolvedTransition = when {
+                    persistResult.allBlocked -> statusTransition.copy(
+                        nextStatus = JobStatus.FAILED,
+                        finished = finalFinished,
+                        errorMessage = persistResult.errorMessage() ?: "Censored NSFW",
+                    )
+                    statusTransition.nextStatus == JobStatus.FAILED ||
+                        statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL -> statusTransition.copy(
+                        nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED,
+                        finished = finalFinished,
+                        errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
+                    )
+                    else -> statusTransition.copy(
+                        finished = finalFinished,
+                        errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
                     )
                 }
-                continue
-            }
-            if (checkOutcome !is PollApiOutcome.Success) {
-                continue
-            }
 
-            val checkTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), checkOutcome)
-            val newFinishedArrived = shouldResurfaceDismissedJob(job.dismissedAtFinishedCount, checkOutcome.snapshot.finished)
-            val becameTerminal = !currentStatus.isTerminal && checkTransition.isTerminal
-            if (!newFinishedArrived && !becameTerminal) {
-                continue
+                activeJobDao.upsert(
+                    currentJob.applying(
+                        transition = resolvedTransition,
+                        dismissed = false,
+                        dismissedAtFinishedCount = 0,
+                    ),
+                )
+                if (resolvedTransition.nextStatus == JobStatus.FAILED) {
+                    JobPollNotification(
+                        title = if (persistResult.allBlocked) "Generation blocked" else "Generation failed",
+                        body = resolvedTransition.errorMessage ?: "Workers could not process this request.",
+                    )
+                } else if (saved > 0 || persistResult.hasBlocks) {
+                    val blockNotice = persistResult.errorMessage()
+                    JobPollNotification(
+                        title = when {
+                            blockNotice != null && saved > 0 ->
+                                "Saved $saved image(s); ${persistResult.blockedCount} blocked"
+                            blockNotice != null -> "Generation blocked"
+                            else -> "New result for request"
+                        },
+                        body = blockNotice
+                            ?: "${currentJob.modelsJoined.replace("||", ", ")} · $finalFinished/${currentJob.total}",
+                    )
+                } else {
+                    null
+                }
             }
-
-            val statusResult = fetchStatusOutcome(job.id)
-            if (statusResult !is StatusFetchOutcome.Success) {
-                continue
-            }
-            val statusDto = statusResult.dto
-            val statusTransition = GenerationLifecycleClassifier.classify(
-                job.toProgressState(),
-                PollApiOutcome.Success(statusDto.toSnapshot()),
-            )
-            val partial = currentStatus == JobStatus.CANCELLED_PARTIAL ||
-                currentStatus == JobStatus.FAILED ||
-                statusTransition.nextStatus == JobStatus.FAILED ||
-                statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
-            val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = partial)
-            val saved = persistResult.savedCount
-            val finalFinished = if (persistResult.hasBlocks) {
-                maxOf(job.finished, saved)
-            } else {
-                maxOf(job.finished, checkTransition.finished, statusTransition.finished, saved)
-            }
-            val resolvedTransition = when {
-                persistResult.allBlocked -> statusTransition.copy(
-                    nextStatus = JobStatus.FAILED,
-                    finished = finalFinished,
-                    errorMessage = persistResult.errorMessage() ?: "Censored NSFW",
-                )
-                statusTransition.nextStatus == JobStatus.FAILED ||
-                    statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL -> statusTransition.copy(
-                    nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED,
-                    finished = finalFinished,
-                    errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                )
-                else -> statusTransition.copy(
-                    finished = finalFinished,
-                    errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                )
-            }
-
-            activeJobDao.upsert(
-                job.applying(
-                    transition = resolvedTransition,
-                    dismissed = false,
-                    dismissedAtFinishedCount = 0,
-                ),
-            )
-            notifications += if (resolvedTransition.nextStatus == JobStatus.FAILED) {
-                JobPollNotification(
-                    title = if (persistResult.allBlocked) "Generation blocked" else "Generation failed",
-                    body = resolvedTransition.errorMessage ?: "Workers could not process this request.",
-                )
-            } else {
-                val blockNotice = persistResult.errorMessage()
-                JobPollNotification(
-                    title = when {
-                        blockNotice != null && saved > 0 ->
-                            "Saved $saved image(s); ${persistResult.blockedCount} blocked"
-                        blockNotice != null -> "Generation blocked"
-                        else -> "New result for request"
-                    },
-                    body = blockNotice
-                        ?: "${job.modelsJoined.replace("||", ", ")} · $finalFinished/${job.total}",
-                )
+            if (notif != null) {
+                notifications += notif
             }
         }
         return notifications
@@ -1142,55 +1167,70 @@ class HordecraftRepository(
                 continue
             }
             if (gen.img.isBlank()) continue
-            val existing = savedImageDao.findByGenerationId(gen.id)
-            if (existing != null) continue
-
-            val rawBytes = downloadGenerationBytes(gen.img) ?: continue
-            val stored = storageManager.saveGeneratedWebp(
-                rawBytes = rawBytes,
+            val outcome = persistenceCoordinator.persistGenerationIdempotently(
                 generationId = gen.id,
-                requestId = job.requestId,
-                prompt = job.prompt,
-                negativePrompt = job.negativePrompt,
-                model = gen.model.ifBlank { job.modelsJoined.split("||").firstOrNull().orEmpty() },
-                seed = gen.seed,
-                steps = job.steps,
-                cfg = job.cfg,
-                clipSkip = job.clipSkip,
-                sampler = job.sampler,
-                scheduler = job.scheduler,
-                width = job.width,
-                height = job.height,
-                settings = settings,
+                existsInDb = { id -> savedImageDao.findByGenerationId(id) != null },
+                downloadBytes = { downloadGenerationBytes(gen.img) },
+                saveFile = { rawBytes ->
+                    storageManager.saveGeneratedWebp(
+                        rawBytes = rawBytes,
+                        generationId = gen.id,
+                        requestId = job.requestId,
+                        prompt = job.prompt,
+                        negativePrompt = job.negativePrompt,
+                        model = gen.model.ifBlank { job.modelsJoined.split("||").firstOrNull().orEmpty() },
+                        seed = gen.seed,
+                        steps = job.steps,
+                        cfg = job.cfg,
+                        clipSkip = job.clipSkip,
+                        sampler = job.sampler,
+                        scheduler = job.scheduler,
+                        width = job.width,
+                        height = job.height,
+                        settings = settings,
+                    )
+                },
+                insertInDbTransaction = { stored ->
+                    val statusMeta = json.encodeToString(GeneratedImageDto.serializer(), gen)
+                    database.withTransaction {
+                        val existing = savedImageDao.findByGenerationId(gen.id)
+                        if (existing != null) return@withTransaction false
+                        val rowId = savedImageDao.insertIgnore(
+                            SavedImageEntity(
+                                id = "img_${gen.id}",
+                                requestId = job.requestId,
+                                generationId = gen.id,
+                                fileUri = stored.uriString,
+                                prompt = job.prompt,
+                                negativePrompt = job.negativePrompt,
+                                model = gen.model.ifBlank { job.modelsJoined.split("||").firstOrNull().orEmpty() },
+                                seed = gen.seed,
+                                steps = job.steps,
+                                cfg = job.cfg,
+                                clipSkip = job.clipSkip,
+                                sampler = job.sampler,
+                                scheduler = job.scheduler,
+                                width = job.width,
+                                height = job.height,
+                                destinationLabel = stored.destinationLabel,
+                                isFavorite = false,
+                                partialFromCancel = partialFromCancel,
+                                requestJson = job.submittedPayloadJson,
+                                statusMetadataJson = statusMeta,
+                                createdAtMillis = System.currentTimeMillis(),
+                            ),
+                        )
+                        rowId != -1L
+                    }
+                },
+                deleteFile = { uriString ->
+                    storageManager.deleteBackedFile(uriString)
+                },
             )
 
-            val statusMeta = json.encodeToString(GeneratedImageDto.serializer(), gen)
-            savedImageDao.upsert(
-                SavedImageEntity(
-                    id = "img_${gen.id}",
-                    requestId = job.requestId,
-                    generationId = gen.id,
-                    fileUri = stored.uriString,
-                    prompt = job.prompt,
-                    negativePrompt = job.negativePrompt,
-                    model = gen.model.ifBlank { job.modelsJoined.split("||").firstOrNull().orEmpty() },
-                    seed = gen.seed,
-                    steps = job.steps,
-                    cfg = job.cfg,
-                    clipSkip = job.clipSkip,
-                    sampler = job.sampler,
-                    scheduler = job.scheduler,
-                    width = job.width,
-                    height = job.height,
-                    destinationLabel = stored.destinationLabel,
-                    isFavorite = false,
-                    partialFromCancel = partialFromCancel,
-                    requestJson = job.submittedPayloadJson,
-                    statusMetadataJson = statusMeta,
-                    createdAtMillis = System.currentTimeMillis(),
-                ),
-            )
-            newlySaved++
+            if (outcome is GenerationPersistOutcome.NewlyPersisted) {
+                newlySaved++
+            }
         }
         return PersistGenerationsResult(
             savedCount = newlySaved,

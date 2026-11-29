@@ -151,6 +151,9 @@ interface SavedImageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(image: SavedImageEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(image: SavedImageEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(images: List<SavedImageEntity>)
 
