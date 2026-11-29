@@ -106,6 +106,16 @@ class GalleryPaginationEngineTest {
                 columns = 2,
             ),
         )
+        // 1 column single-image paging
+        assertEquals(
+            1,
+            GalleryPaginationEngine.calculateItemsPerPage(
+                availableWidthDp = 400f,
+                availableHeightDp = 800f,
+                columns = 1,
+                paginationBarHeightDp = 52f,
+            ),
+        )
     }
 
     @Test

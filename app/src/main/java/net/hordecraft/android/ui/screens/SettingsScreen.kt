@@ -473,7 +473,7 @@ fun SettingsScreen(
                     },
                     {
                         SettingsChipGroupCard(title = "Gallery Columns") {
-                            (2..6).forEach { count ->
+                            (1..6).forEach { count ->
                                 ToggleChipButton(
                                     text = count.toString(),
                                     selected = settings.galleryColumns == count,

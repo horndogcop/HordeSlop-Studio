@@ -243,7 +243,7 @@ fun GalleryScreen(
         }
     }
 
-    val columns = settings.galleryColumns.coerceIn(2, 6)
+    val columns = settings.galleryColumns.coerceIn(1, 6)
 
     Column(
         modifier = Modifier
@@ -456,11 +456,11 @@ fun GalleryScreen(
                         expanded = columnsMenuExpanded,
                         onDismissRequest = { columnsMenuExpanded = false },
                     ) {
-                        (2..6).forEach { count ->
+                        (1..6).forEach { count ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "$count per row",
+                                        text = if (count == 1) "1 per row" else "$count per row",
                                         fontWeight = if (count == columns) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (count == columns) HordeColors.TealSoft else HordeColors.TextPrimary,
                                     )

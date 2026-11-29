@@ -108,7 +108,7 @@ class SettingsDataStore(private val context: Context) {
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
-            galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(2, 6),
+            galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
         )
@@ -210,7 +210,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setGalleryColumns(columns: Int) {
-        context.dataStore.edit { it[Keys.GALLERY_COLUMNS] = columns.coerceIn(2, 6) }
+        context.dataStore.edit { it[Keys.GALLERY_COLUMNS] = columns.coerceIn(1, 6) }
     }
 
     suspend fun setGalleryPagedMode(enabled: Boolean) {
@@ -240,7 +240,7 @@ class SettingsDataStore(private val context: Context) {
                 .joinToString("\n")
             prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
             prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
-            prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(2, 6)
+            prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
             prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
             prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
         }

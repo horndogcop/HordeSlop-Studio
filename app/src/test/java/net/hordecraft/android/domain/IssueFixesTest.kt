@@ -1074,14 +1074,24 @@ class IssueFixesTest {
                 baseBundle.copy(
                     formatVersion = 2,
                     appSettings = net.hordeslop.studio.data.local.AppSettingsBackupDto(
-                        galleryColumns = 1,
+                        galleryColumns = 0,
                     ),
                 ),
             )
-            assertTrue("Expected exception for galleryColumns=1", false)
+            assertTrue("Expected exception for galleryColumns=0", false)
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message?.contains("galleryColumns") == true)
         }
+
+        // 1 column is valid
+        net.hordeslop.studio.data.local.DatabaseBackupCodec.validateBackupBundle(
+            baseBundle.copy(
+                formatVersion = 2,
+                appSettings = net.hordeslop.studio.data.local.AppSettingsBackupDto(
+                    galleryColumns = 1,
+                ),
+            ),
+        )
 
         // Blank prompt history id
         try {

@@ -95,7 +95,7 @@ object GalleryPaginationEngine {
         horizontalSpacingDp: Float = 8f,
         verticalSpacingDp: Float = 8f,
     ): Int {
-        val safeColumns = columns.coerceIn(2, 6)
+        val safeColumns = columns.coerceIn(1, 6)
         val availableGridHeight = (availableHeightDp - paginationBarHeightDp).coerceAtLeast(1f)
         val totalHorizontalSpacing = horizontalSpacingDp * (safeColumns - 1)
         val itemWidth = ((availableWidthDp - totalHorizontalSpacing) / safeColumns).coerceAtLeast(1f)

@@ -284,7 +284,7 @@ object DatabaseBackupCodec {
             .ifEmpty { listOf(HordeConstants.DEFAULT_STYLES_REPO_URL) },
         preventMediaIndexing = dto.preventMediaIndexing,
         globalRateLimitSeconds = dto.globalRateLimitSeconds.coerceIn(1, 30),
-        galleryColumns = dto.galleryColumns.coerceIn(2, 6),
+        galleryColumns = dto.galleryColumns.coerceIn(1, 6),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
     )
@@ -305,7 +305,7 @@ object DatabaseBackupCodec {
      * Fields validated here:
      * - Format version must be >= 1 (also checked in [decodeJson]).
      * - If appSettings is present, `globalRateLimitSeconds` must be in [1, 30] and `galleryColumns`
-     *   in [2, 6].
+     *   in [1, 6].
      * - Enum-keyed string fields (`navLayout`, `generateButtonPlacement`) are intentionally NOT
      *   validated. An unrecognised key means the backup was produced by a newer app version with
      *   an enum variant this version doesn't know; the `fromKey` helpers fall back to safe
@@ -319,8 +319,8 @@ object DatabaseBackupCodec {
             require(s.globalRateLimitSeconds in 1..30) {
                 "Invalid globalRateLimitSeconds in backup: ${s.globalRateLimitSeconds} (must be 1–30)"
             }
-            require(s.galleryColumns in 2..6) {
-                "Invalid galleryColumns in backup: ${s.galleryColumns} (must be 2–6)"
+            require(s.galleryColumns in 1..6) {
+                "Invalid galleryColumns in backup: ${s.galleryColumns} (must be 1–6)"
             }
         }
 
