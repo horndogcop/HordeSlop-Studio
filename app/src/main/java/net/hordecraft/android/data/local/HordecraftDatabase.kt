@@ -142,6 +142,9 @@ interface SavedImageDao {
     @Query("SELECT * FROM saved_images ORDER BY createdAtMillis DESC")
     fun observeAll(): Flow<List<SavedImageEntity>>
 
+    @Query("SELECT * FROM saved_images WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): SavedImageEntity?
+
     @Query("SELECT * FROM saved_images WHERE generationId = :generationId LIMIT 1")
     suspend fun findByGenerationId(generationId: String): SavedImageEntity?
 
@@ -161,7 +164,15 @@ interface SavedImageDao {
     suspend fun setFavorite(id: String, fav: Boolean)
 
     @Query("UPDATE saved_images SET fileUri = :fileUri, destinationLabel = :destinationLabel WHERE id = :id")
-    suspend fun updateFileLocation(id: String, fileUri: String, destinationLabel: String)
+    suspend fun updateFileLocation(id: String, fileUri: String, destinationLabel: String): Int
+
+    @Query("UPDATE saved_images SET fileUri = :fileUri, destinationLabel = :destinationLabel WHERE id = :id AND fileUri = :expectedFileUri")
+    suspend fun updateFileLocationIfMatching(
+        id: String,
+        expectedFileUri: String,
+        fileUri: String,
+        destinationLabel: String,
+    ): Int
 
     @Query("DELETE FROM saved_images WHERE id = :id")
     suspend fun deleteById(id: String)

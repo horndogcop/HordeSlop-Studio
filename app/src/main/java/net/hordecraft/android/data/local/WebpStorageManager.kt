@@ -15,7 +15,9 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -23,6 +25,7 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 
 data class StoredWebpResult(
     val uriString: String,
@@ -80,7 +83,20 @@ class WebpStorageManager(private val context: Context) {
             // Internal app storage (when configured or if external storage unavailable)
             val internalDir = File(context.filesDir, "images").apply { mkdirs() }
             val internalFile = File(internalDir, fileName)
-            tempWebp.copyTo(internalFile, overwrite = true)
+            try {
+                tempWebp.inputStream().use { input ->
+                    FileOutputStream(internalFile).use { output ->
+                        val bytesCopied = input.copyTo(output)
+                        if (tempWebp.length() > 0L && bytesCopied <= 0L) {
+                            throw IOException("Copied 0 bytes to ${internalFile.absolutePath}")
+                        }
+                        output.flush()
+                    }
+                }
+            } catch (t: Throwable) {
+                runCatching { internalFile.delete() }
+                throw t
+            }
             StoredWebpResult(
                 uriString = Uri.fromFile(internalFile).toString(),
                 destinationLabel = "App Storage/images",
@@ -141,16 +157,39 @@ class WebpStorageManager(private val context: Context) {
         return uri.path?.startsWith(internalDir) == true
     }
 
-    suspend fun moveInternalImageToExternal(
+    suspend fun copyInternalImageToExternal(
         uriString: String,
         settings: AppSettings,
     ): StoredWebpResult? = withContext(Dispatchers.IO) {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@withContext null
-        val sourceFile = uri.path?.let(::File)?.takeIf { it.exists() } ?: return@withContext null
-        val externalResult = writeFileToExternalStorage(sourceFile, sourceFile.name, settings)
-            ?: return@withContext null
-        sourceFile.delete()
-        externalResult
+        if (uri.scheme != null && uri.scheme != "file") return@withContext null
+        val sourceFile = uri.path?.let(::File)?.takeIf { it.exists() && it.isFile } ?: return@withContext null
+        writeFileToExternalStorage(sourceFile, sourceFile.name, settings)
+    }
+
+    suspend fun moveInternalImageToExternal(
+        uriString: String,
+        settings: AppSettings,
+        persistNewLocation: suspend (StoredWebpResult) -> Boolean,
+    ): StoredWebpResult? {
+        val externalResult = copyInternalImageToExternal(uriString, settings) ?: return null
+        val persisted = try {
+            persistNewLocation(externalResult)
+        } catch (t: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { deleteBackedFile(externalResult.uriString) }
+            }
+            if (t is CancellationException) throw t
+            return null
+        }
+        if (!persisted) {
+            withContext(NonCancellable) {
+                runCatching { deleteBackedFile(externalResult.uriString) }
+            }
+            return null
+        }
+        deleteBackedFile(uriString)
+        return externalResult
     }
 
     private fun writeFileToExternalStorage(
@@ -160,52 +199,127 @@ class WebpStorageManager(private val context: Context) {
     ): StoredWebpResult? {
         val treeUri = settings.safTreeUri?.let(Uri::parse)
         if (settings.storageMode.name == "SAF" && treeUri != null) {
-            val parent = DocumentFile.fromTreeUri(context, treeUri)
-            val targetDoc = parent?.createFile("image/webp", fileName)
-            if (targetDoc != null) {
-                context.contentResolver.openOutputStream(targetDoc.uri)?.use { out ->
-                    sourceFile.inputStream().copyTo(out)
-                }
-                return StoredWebpResult(
-                    uriString = targetDoc.uri.toString(),
-                    destinationLabel = settings.safFolderLabel,
-                )
-            }
+            writeToSaf(sourceFile, fileName, treeUri, settings.safFolderLabel)?.let { return it }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, "image/webp")
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/HordeSlop Studio")
-            }
-            val itemUri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            if (itemUri != null) {
-                context.contentResolver.openOutputStream(itemUri)?.use { out ->
-                    sourceFile.inputStream().copyTo(out)
-                }
-                return StoredWebpResult(
-                    uriString = itemUri.toString(),
-                    destinationLabel = "Downloads/HordeSlop Studio",
-                )
-            }
+            writeToMediaStoreDownloads(sourceFile, fileName)?.let { return it }
         } else {
-            @Suppress("DEPRECATION")
-            val downloadsDir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "HordeSlop Studio",
-            )
-            downloadsDir.mkdirs()
-            if (downloadsDir.canWrite()) {
-                val outFile = File(downloadsDir, fileName)
-                sourceFile.copyTo(outFile, overwrite = true)
-                return StoredWebpResult(
-                    uriString = Uri.fromFile(outFile).toString(),
-                    destinationLabel = "Downloads/HordeSlop Studio",
-                )
-            }
+            writeToLegacyDownloads(sourceFile, fileName)?.let { return it }
         }
         return null
+    }
+
+    private fun writeToSaf(
+        sourceFile: File,
+        fileName: String,
+        treeUri: Uri,
+        destinationLabel: String,
+    ): StoredWebpResult? {
+        val parent = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull() ?: return null
+        val targetDoc = runCatching { parent.createFile("image/webp", fileName) }.getOrNull() ?: return null
+        val copied = copyFileToContentUri(sourceFile, targetDoc.uri) {
+            val deleted = runCatching { targetDoc.delete() }.getOrDefault(false)
+            if (!deleted) {
+                runCatching { context.contentResolver.delete(targetDoc.uri, null, null) }
+            }
+        }
+        return if (copied) {
+            StoredWebpResult(
+                uriString = targetDoc.uri.toString(),
+                destinationLabel = destinationLabel,
+            )
+        } else {
+            null
+        }
+    }
+
+    private fun writeToMediaStoreDownloads(
+        sourceFile: File,
+        fileName: String,
+    ): StoredWebpResult? {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, "image/webp")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/HordeSlop Studio")
+        }
+        val itemUri = runCatching {
+            context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+        val copied = copyFileToContentUri(sourceFile, itemUri) {
+            runCatching { context.contentResolver.delete(itemUri, null, null) }
+        }
+        return if (copied) {
+            StoredWebpResult(
+                uriString = itemUri.toString(),
+                destinationLabel = "Downloads/HordeSlop Studio",
+            )
+        } else {
+            null
+        }
+    }
+
+    private fun writeToLegacyDownloads(
+        sourceFile: File,
+        fileName: String,
+    ): StoredWebpResult? {
+        @Suppress("DEPRECATION")
+        val downloadsDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "HordeSlop Studio",
+        )
+        downloadsDir.mkdirs()
+        if (!downloadsDir.canWrite()) return null
+        val outFile = File(downloadsDir, fileName)
+        val copied = try {
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val bytesCopied = input.copyTo(output)
+                    if (sourceFile.length() > 0L && bytesCopied <= 0L) {
+                        throw IOException("Copied 0 bytes to ${outFile.absolutePath}")
+                    }
+                    output.flush()
+                }
+            }
+            true
+        } catch (t: Throwable) {
+            runCatching { outFile.delete() }
+            if (t is CancellationException) throw t
+            false
+        }
+        return if (copied) {
+            StoredWebpResult(
+                uriString = Uri.fromFile(outFile).toString(),
+                destinationLabel = "Downloads/HordeSlop Studio",
+            )
+        } else {
+            null
+        }
+    }
+
+    private fun copyFileToContentUri(
+        sourceFile: File,
+        destinationUri: Uri,
+        cleanupDestination: () -> Unit,
+    ): Boolean {
+        return try {
+            val out = context.contentResolver.openOutputStream(destinationUri)
+                ?: throw IOException("ContentResolver returned null output stream for $destinationUri")
+            out.use { output ->
+                sourceFile.inputStream().use { input ->
+                    val bytesCopied = input.copyTo(output)
+                    if (sourceFile.length() > 0L && bytesCopied <= 0L) {
+                        throw IOException("Copied 0 bytes for ${sourceFile.name}")
+                    }
+                }
+                output.flush()
+            }
+            true
+        } catch (t: Throwable) {
+            cleanupDestination()
+            if (t is CancellationException) throw t
+            false
+        }
     }
 
     private fun ensureWebpBytes(rawBytes: ByteArray): ByteArray {
