@@ -90,6 +90,7 @@ data class ActiveJobEntity(
     val createdAtMillis: Long,
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
+    val warningsJson: String = "[]",
 )
 
 @Dao
@@ -236,7 +237,7 @@ interface ActiveJobDao {
         SavedImageEntity::class,
         ActiveJobEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -253,12 +254,18 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN warningsJson TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build()
     }

@@ -88,6 +88,7 @@ data class ActiveJobBackupDto(
     val createdAtMillis: Long = 0L,
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
+    val warningsJson: String = "[]",
 )
 
 /**
@@ -257,6 +258,7 @@ object DatabaseBackupCodec {
                 createdAtMillis = it.createdAtMillis,
                 dismissed = it.dismissed,
                 dismissedAtFinishedCount = it.dismissedAtFinishedCount,
+                warningsJson = it.warningsJson,
             )
         },
     )
@@ -474,6 +476,7 @@ object DatabaseBackupCodec {
                                     createdAtMillis = c.lng("createdAtMillis", 0L),
                                     dismissed = c.bool("dismissed", false),
                                     dismissedAtFinishedCount = c.int("dismissedAtFinishedCount", 0),
+                                    warningsJson = c.str("warningsJson", "[]"),
                                 ),
                             )
                         }
@@ -564,6 +567,7 @@ object DatabaseBackupCodec {
         createdAtMillis = createdAtMillis,
         dismissed = dismissed,
         dismissedAtFinishedCount = dismissedAtFinishedCount,
+        warningsJson = warningsJson,
     )
 
     private fun Cursor.str(col: String, fallback: String = ""): String {

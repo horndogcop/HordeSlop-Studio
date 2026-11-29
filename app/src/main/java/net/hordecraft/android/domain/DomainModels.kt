@@ -228,6 +228,12 @@ data class CivitaiBaseModelGroup(
     val apiValues: List<String>,
 )
 
+@Serializable
+data class RequestWarning(
+    val code: String = "",
+    val message: String = "",
+)
+
 data class HordeJob(
     val id: String,
     val requestId: String,
@@ -243,7 +249,11 @@ data class HordeJob(
     val submittedPayloadJson: String,
     val errorMessage: String? = null,
     val createdAtMillis: Long = 0L,
-)
+    val warnings: List<RequestWarning> = emptyList(),
+) {
+    val hasNoAvailableWorkerWarning: Boolean
+        get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }
+}
 
 enum class JobStatus {
     LOCAL_QUEUED,
