@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -1260,25 +1261,57 @@ class HordecraftRepository(
         }
     }
 
+    data class ExternalMoveBatchResult(
+        val movedCount: Int,
+        val failedCount: Int,
+    )
+
     suspend fun moveImageToExternalStorage(image: SavedImage): String? {
         if (!storageManager.isInternalImageUri(image.fileUri)) return null
         val settings = settingsStore.settings.first()
-        val moved = storageManager.moveInternalImageToExternal(image.fileUri, settings) ?: return null
-        savedImageDao.updateFileLocation(image.id, moved.uriString, moved.destinationLabel)
+        val moved = storageManager.moveInternalImageToExternal(image.fileUri, settings) { external ->
+            database.withTransaction {
+                savedImageDao.updateFileLocationIfMatching(
+                    id = image.id,
+                    expectedFileUri = image.fileUri,
+                    fileUri = external.uriString,
+                    destinationLabel = external.destinationLabel,
+                ) > 0
+            }
+        } ?: return null
         return moved.destinationLabel
     }
 
-    suspend fun moveAllInternalImagesToExternalStorage(): Int {
+    suspend fun moveAllInternalImagesToExternalStorage(): Int =
+        moveAllInternalImagesToExternalStorageReport().movedCount
+
+    suspend fun moveAllInternalImagesToExternalStorageReport(): ExternalMoveBatchResult {
         val settings = settingsStore.settings.first()
         val all = savedImageDao.getAll()
         var movedCount = 0
+        var failedCount = 0
         for (entity in all) {
             if (!storageManager.isInternalImageUri(entity.fileUri)) continue
-            val moved = storageManager.moveInternalImageToExternal(entity.fileUri, settings) ?: continue
-            savedImageDao.updateFileLocation(entity.id, moved.uriString, moved.destinationLabel)
-            movedCount++
+            val moved = storageManager.moveInternalImageToExternal(entity.fileUri, settings) { external ->
+                database.withTransaction {
+                    savedImageDao.updateFileLocationIfMatching(
+                        id = entity.id,
+                        expectedFileUri = entity.fileUri,
+                        fileUri = external.uriString,
+                        destinationLabel = external.destinationLabel,
+                    ) > 0
+                }
+            }
+            if (moved != null) {
+                movedCount++
+            } else {
+                failedCount++
+            }
         }
-        return movedCount
+        return ExternalMoveBatchResult(
+            movedCount = movedCount,
+            failedCount = failedCount,
+        )
     }
 
     suspend fun syncNoMediaFiles() {
@@ -1519,7 +1552,14 @@ class HordecraftRepository(
             statusMetadataJson = "{\"imported\":true,\"generator\":\"${meta.generatorSource}\",\"format\":\"${meta.format}\"}",
             createdAtMillis = System.currentTimeMillis(),
         )
-        savedImageDao.upsert(entity)
+        try {
+            savedImageDao.upsert(entity)
+        } catch (t: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { storageManager.deleteBackedFile(stored.uriString) }
+            }
+            throw t
+        }
         SavedImage(
             id = entity.id,
             requestId = entity.requestId,

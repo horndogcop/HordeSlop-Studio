@@ -987,15 +987,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveImageToExternalStorage(image: SavedImage) {
         viewModelScope.launch {
-            val dest = repo.moveImageToExternalStorage(image)
+            val dest = runCatching { repo.moveImageToExternalStorage(image) }.getOrNull()
             showToast(if (dest != null) "Moved to $dest" else "Failed to move image")
         }
     }
 
     fun moveAllInternalImagesToExternal() {
         viewModelScope.launch {
-            val count = repo.moveAllInternalImagesToExternalStorage()
-            showToast(if (count > 0) "Moved $count image(s) to external storage" else "No internal images to move")
+            val result = runCatching { repo.moveAllInternalImagesToExternalStorageReport() }
+                .getOrNull()
+            val message = when {
+                result == null -> "Failed to move images to external storage"
+                result.movedCount > 0 && result.failedCount > 0 ->
+                    "Moved ${result.movedCount} image(s); ${result.failedCount} failed"
+                result.movedCount > 0 -> "Moved ${result.movedCount} image(s) to external storage"
+                result.failedCount > 0 -> "Failed to move ${result.failedCount} image(s) to external storage"
+                else -> "No internal images to move"
+            }
+            showToast(message)
         }
     }
 
