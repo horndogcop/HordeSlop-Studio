@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "net.hordeslop.studio"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 35
         versionCode = overrideVersionCode ?: 1
         versionName = overrideVersionName ?: "0.4.0-beta.2"
