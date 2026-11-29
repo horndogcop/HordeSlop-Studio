@@ -153,6 +153,7 @@ fun StudioScreen(
     val activeNonEmptyStyles = studio.activeStyles.filter { it.id != "none" }
     val isMultiStyle = studio.multiStyleEnabled && activeNonEmptyStyles.size > 1
     val enabledParamAlpha = if (isMultiStyle) 0.90f else 1.0f
+    val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
 
     LaunchedEffect(Unit) {
         vm.refreshQueueTracking()
@@ -343,12 +344,12 @@ fun StudioScreen(
                             onClick = { showModelModal = true },
                         )
                     }
-                    Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.SIZE)) enabledParamAlpha else 1f)) {
+                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
                         PickerRowButton(
                             label = "Size",
-                            value = "${studio.width} × ${studio.height} · ${SizeMathEngine.formatAspectRatioLabel(studio.width, studio.height)} · ${SizeMathEngine.formatMegapixels(studio.width, studio.height)}",
-                            locked = studio.isFieldLocked(StyleFieldLock.SIZE),
-                            onClick = { if (!studio.isFieldLocked(StyleFieldLock.SIZE)) showSizeModal = true },
+                            value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
+                            locked = sizeResolution.isLocked,
+                            onClick = { if (!sizeResolution.isLocked) showSizeModal = true },
                         )
                     }
                 }
@@ -1025,8 +1026,8 @@ fun StudioScreen(
 
     if (showSizeModal) {
         SizePickerDialog(
-            width = studio.width,
-            height = studio.height,
+            width = sizeResolution.width,
+            height = sizeResolution.height,
             onApply = { w, h ->
                 vm.updateSize(w, h)
                 showSizeModal = false

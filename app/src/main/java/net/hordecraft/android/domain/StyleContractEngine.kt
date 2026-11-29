@@ -33,6 +33,23 @@ data class StudioSubmissionSpec(
     val loras: List<AttachedLora>,
     val tis: List<AttachedTi>,
     val hiresFix: Boolean = false,
+    val sizeLockEnabled: Boolean = false,
+    val hasManualSizeOverride: Boolean = false,
+)
+
+data class StyleSizeResolution(
+    val width: Int,
+    val height: Int,
+    val styleProvidedWidth: Int?,
+    val styleProvidedHeight: Int?,
+    val winningStyleId: String?,
+    val hasStyleSize: Boolean,
+    val isLocked: Boolean,
+    val isLockedBySetting: Boolean,
+    val isLockedByStylePolicy: Boolean,
+    val isManualOverride: Boolean,
+    val differsFromStyleSize: Boolean,
+    val parameterAlpha: Float,
 )
 
 data class GenerationChunk(
@@ -52,6 +69,74 @@ data class GenerationChunk(
 
 object StyleContractEngine {
     private val prettyJson = Json { prettyPrint = true }
+
+    private fun HordeStyle.hasValidDimensions(): Boolean {
+        val w = width
+        val h = height
+        return w != null && h != null && w > 0 && h > 0
+    }
+
+    fun resolveStyleSize(
+        selectedStyles: List<HordeStyle>,
+        sizeLockEnabled: Boolean,
+        manualWidth: Int,
+        manualHeight: Int,
+        hasManualOverride: Boolean = true,
+        multiStyleEnabled: Boolean = false,
+    ): StyleSizeResolution {
+        val safeManualW = SizeMathEngine.snapTo64(manualWidth)
+        val safeManualH = SizeMathEngine.snapTo64(manualHeight)
+        val nonEmptyStyles = selectedStyles.filter { it.id != "none" }
+        val winningStyle = nonEmptyStyles.lastOrNull { it.hasValidDimensions() }
+
+        if (winningStyle == null) {
+            return StyleSizeResolution(
+                width = safeManualW,
+                height = safeManualH,
+                styleProvidedWidth = null,
+                styleProvidedHeight = null,
+                winningStyleId = null,
+                hasStyleSize = false,
+                isLocked = false,
+                isLockedBySetting = false,
+                isLockedByStylePolicy = false,
+                isManualOverride = false,
+                differsFromStyleSize = false,
+                parameterAlpha = 1.0f,
+            )
+        }
+
+        val styleW = SizeMathEngine.snapTo64(winningStyle.width!!)
+        val styleH = SizeMathEngine.snapTo64(winningStyle.height!!)
+        val differs = safeManualW != styleW || safeManualH != styleH
+        val lockedByStylePolicy = StyleFieldLock.SIZE in winningStyle.lockedFields
+        val lockedBySetting = sizeLockEnabled
+        val isLocked = lockedBySetting || lockedByStylePolicy
+        val preserveManual = !isLocked && hasManualOverride && differs
+        val resolvedW = if (preserveManual) safeManualW else styleW
+        val resolvedH = if (preserveManual) safeManualH else styleH
+        val alpha = when {
+            isLocked -> 1.0f
+            preserveManual -> 1.0f
+            multiStyleEnabled && nonEmptyStyles.size > 1 -> 0.90f
+            else -> 1.0f
+        }
+
+        return StyleSizeResolution(
+            width = resolvedW,
+            height = resolvedH,
+            styleProvidedWidth = styleW,
+            styleProvidedHeight = styleH,
+            winningStyleId = winningStyle.id,
+            hasStyleSize = true,
+            isLocked = isLocked,
+            isLockedBySetting = lockedBySetting,
+            isLockedByStylePolicy = lockedByStylePolicy,
+            isManualOverride = preserveManual,
+            differsFromStyleSize = differs,
+            parameterAlpha = alpha,
+        )
+    }
 
     fun buildSubmissionChunks(spec: StudioSubmissionSpec): List<GenerationChunk> {
         val safeCount = spec.imageCount.coerceAtLeast(1)
@@ -77,6 +162,13 @@ object StyleContractEngine {
                 } else {
                     spec.selectedModels
                 }
+                val sizeRes = resolveStyleSize(
+                    selectedStyles = listOf(styleTarget),
+                    sizeLockEnabled = spec.sizeLockEnabled,
+                    manualWidth = spec.width,
+                    manualHeight = spec.height,
+                    hasManualOverride = spec.hasManualSizeOverride,
+                )
                 spec.copy(
                     activeStyle = styleTarget,
                     activeStyles = listOf(styleTarget),
@@ -86,13 +178,22 @@ object StyleContractEngine {
                     clipSkip = styleTarget.clipSkip ?: spec.clipSkip,
                     sampler = styleTarget.sampler ?: spec.sampler,
                     scheduler = styleTarget.scheduler ?: spec.scheduler,
-                    width = styleTarget.width ?: spec.width,
-                    height = styleTarget.height ?: spec.height,
+                    width = sizeRes.width,
+                    height = sizeRes.height,
                 )
             } else {
+                val sizeRes = resolveStyleSize(
+                    selectedStyles = listOf(styleTarget),
+                    sizeLockEnabled = spec.sizeLockEnabled,
+                    manualWidth = spec.width,
+                    manualHeight = spec.height,
+                    hasManualOverride = true,
+                )
                 spec.copy(
                     activeStyle = styleTarget,
                     activeStyles = listOf(styleTarget),
+                    width = sizeRes.width,
+                    height = sizeRes.height,
                 )
             }
 
@@ -142,6 +243,13 @@ object StyleContractEngine {
         } else {
             emptySet()
         }
+        val sizeRes = resolveStyleSize(
+            selectedStyles = effectiveStyles,
+            sizeLockEnabled = spec.sizeLockEnabled,
+            manualWidth = spec.width,
+            manualHeight = spec.height,
+            hasManualOverride = spec.hasManualSizeOverride || effectiveStyles.size <= 1,
+        )
 
         val params = buildJsonObject {
             put("n", chunkN.coerceIn(1, HordeConstants.MAX_IMAGES_PER_REQUEST))
@@ -152,8 +260,8 @@ object StyleContractEngine {
                 put("clip_skip", spec.clipSkip)
                 put("sampler_name", spec.sampler)
                 put("scheduler", spec.scheduler)
-                put("width", SizeMathEngine.snapTo64(spec.width))
-                put("height", SizeMathEngine.snapTo64(spec.height))
+                put("width", sizeRes.width)
+                put("height", sizeRes.height)
             } else {
                 if (StyleFieldLock.STEPS !in locked && spec.steps != serverStyle.steps) {
                     put("steps", spec.steps)
@@ -170,9 +278,11 @@ object StyleContractEngine {
                 if (StyleFieldLock.SCHEDULER !in locked && spec.scheduler != serverStyle.scheduler) {
                     put("scheduler", spec.scheduler)
                 }
-                if (StyleFieldLock.SIZE !in locked && (spec.width != serverStyle.width || spec.height != serverStyle.height)) {
-                    put("width", SizeMathEngine.snapTo64(spec.width))
-                    put("height", SizeMathEngine.snapTo64(spec.height))
+                val serverHasSize = serverStyle.hasValidDimensions()
+                val serverSizeLocked = serverHasSize && sizeRes.isLocked
+                if (!serverSizeLocked && (!serverHasSize || sizeRes.width != serverStyle.width || sizeRes.height != serverStyle.height)) {
+                    put("width", sizeRes.width)
+                    put("height", sizeRes.height)
                 }
             }
 

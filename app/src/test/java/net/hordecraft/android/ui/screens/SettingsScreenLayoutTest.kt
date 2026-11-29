@@ -77,6 +77,7 @@ class SettingsScreenLayoutTest {
             setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
             setUseSeparateActivities = { currentSettings = currentSettings.copy(useSeparateActivities = it) },
             setShowRawRequestReview = { currentSettings = currentSettings.copy(showRawRequestReview = it) },
+            setLockStyleSize = { currentSettings = currentSettings.copy(lockStyleSize = it) },
             setLauncherIcon = { currentSettings = currentSettings.copy(launcherIcon = it) },
             saveCivitaiApiKey = {
                 savedCivitaiKeys += it
@@ -378,6 +379,10 @@ class SettingsScreenLayoutTest {
         // Toggle Model previews preference
         composeTestRule.onNodeWithText("Model previews").performScrollTo().performClick()
         assertEquals(false, recorder.currentSettings.showModelPreviews)
+
+        // Toggle Lock style size preference
+        composeTestRule.onNodeWithText("Lock style size").performScrollTo().performClick()
+        assertEquals(true, recorder.currentSettings.lockStyleSize)
 
         // Select 1 gallery column
         composeTestRule.onNodeWithText("1").performScrollTo().performClick()

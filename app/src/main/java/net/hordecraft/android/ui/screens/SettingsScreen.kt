@@ -541,6 +541,14 @@ fun SettingsScreen(
                             onCheckedChange = callbacks.setShowRawRequestReview,
                         )
                     },
+                    {
+                        SettingsToggleRow(
+                            title = "Lock style size",
+                            subtitle = "Lock image size to dimensions provided by selected styles",
+                            checked = settings.lockStyleSize,
+                            onCheckedChange = callbacks.setLockStyleSize,
+                        )
+                    },
                 )
 
                 SettingsResponsiveColumns(

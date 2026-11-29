@@ -39,6 +39,7 @@ import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.domain.StyleSizeResolution
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.UserStatsSummary
@@ -91,6 +92,10 @@ data class StudioUiState(
     val liveRemoteLoading: Boolean = false,
     val liveRemoteError: String? = null,
     val liveRemoteLastUpdatedMillis: Long = 0L,
+    val manualWidth: Int = width,
+    val manualHeight: Int = height,
+    val hasManualSizeOverride: Boolean = false,
+    val sizeLockEnabled: Boolean = false,
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
@@ -103,8 +108,60 @@ data class StudioUiState(
     val primaryModel: HordeModel
         get() = models.firstOrNull { it.name == selectedModels.firstOrNull() } ?: models.first()
 
+    fun resolveSize(sizeLockEnabled: Boolean = this.sizeLockEnabled): StyleSizeResolution =
+        StyleContractEngine.resolveStyleSize(
+            selectedStyles = activeStyles,
+            sizeLockEnabled = sizeLockEnabled,
+            manualWidth = manualWidth,
+            manualHeight = manualHeight,
+            hasManualOverride = hasManualSizeOverride,
+            multiStyleEnabled = multiStyleEnabled,
+        )
+
     fun isFieldLocked(lock: StyleFieldLock): Boolean =
-        activeStyles.any { it.id != "none" && lock in it.lockedFields }
+        if (lock == StyleFieldLock.SIZE) {
+            resolveSize().isLocked
+        } else {
+            activeStyles.any { it.id != "none" && lock in it.lockedFields }
+        }
+
+    fun withResolvedStyleSize(
+        sizeLockEnabled: Boolean = this.sizeLockEnabled,
+        previousState: StudioUiState? = null,
+    ): StudioUiState {
+        var nextManualW = manualWidth
+        var nextManualH = manualHeight
+        val initial = StyleContractEngine.resolveStyleSize(
+            selectedStyles = activeStyles,
+            sizeLockEnabled = sizeLockEnabled,
+            manualWidth = nextManualW,
+            manualHeight = nextManualH,
+            hasManualOverride = hasManualSizeOverride,
+            multiStyleEnabled = multiStyleEnabled,
+        )
+        if (!initial.hasStyleSize && !hasManualSizeOverride && previousState != null) {
+            val prevHadStyleSize = previousState.resolveSize(sizeLockEnabled).hasStyleSize
+            if (prevHadStyleSize) {
+                nextManualW = previousState.width
+                nextManualH = previousState.height
+            }
+        }
+        val resolved = StyleContractEngine.resolveStyleSize(
+            selectedStyles = activeStyles,
+            sizeLockEnabled = sizeLockEnabled,
+            manualWidth = nextManualW,
+            manualHeight = nextManualH,
+            hasManualOverride = hasManualSizeOverride,
+            multiStyleEnabled = multiStyleEnabled,
+        )
+        return copy(
+            sizeLockEnabled = sizeLockEnabled,
+            manualWidth = nextManualW,
+            manualHeight = nextManualH,
+            width = resolved.width,
+            height = resolved.height,
+        )
+    }
 
     fun withRecomputedClipSkipLocation(): StudioUiState =
         copy(clipSkipInAdvanced = shouldMoveClipSkipToAdvanced(primaryModel, clipSkip, activeStyle))
@@ -163,6 +220,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            repo.settingsFlow.collect { s ->
+                _studio.update { state ->
+                    state.withResolvedStyleSize(sizeLockEnabled = s.lockStyleSize)
+                }
+            }
+        }
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
@@ -200,7 +264,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     recommendedSamplers = fetchedSamplers?.first ?: state.recommendedSamplers,
                     allSamplers = fetchedSamplers?.second ?: state.allSamplers,
                     loadingModels = false,
-                ).withRecomputedClipSkipLocation()
+                ).withResolvedStyleSize().withRecomputedClipSkipLocation()
             }
         }
     }
@@ -290,8 +354,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 clipSkip = live.clipSkip?.coerceIn(1, 12) ?: state.clipSkip,
                 sampler = resolvedSampler,
                 scheduler = resolvedScheduler,
-                width = live.width?.let(SizeMathEngine::snapTo64) ?: state.width,
-                height = live.height?.let(SizeMathEngine::snapTo64) ?: state.height,
+                manualWidth = live.width?.let(SizeMathEngine::snapTo64) ?: state.manualWidth,
+                manualHeight = live.height?.let(SizeMathEngine::snapTo64) ?: state.manualHeight,
+                hasManualSizeOverride = false,
                 imageCount = live.imageCount.coerceIn(1, 100),
                 hiresFix = live.hiresFix ?: state.hiresFix,
                 nsfw = live.nsfw ?: state.nsfw,
@@ -299,7 +364,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedStyleId = "none",
                 selectedStyleIds = listOf("none"),
                 toastMessage = "Applied live request parameters to Studio",
-            ).withRecomputedClipSkipLocation()
+            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
         }
     }
 
@@ -319,11 +384,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateDispatchMode(mode: MultiModelDispatchMode) = _studio.update { it.copy(dispatchMode = mode) }
 
     fun updateSize(width: Int, height: Int) {
-        _studio.update {
-            it.copy(
-                width = SizeMathEngine.snapTo64(width),
-                height = SizeMathEngine.snapTo64(height),
-            )
+        _studio.update { state ->
+            if (state.resolveSize().isLocked) return@update state
+            val snappedW = SizeMathEngine.snapTo64(width)
+            val snappedH = SizeMathEngine.snapTo64(height)
+            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
+            state.copy(
+                manualWidth = snappedW,
+                manualHeight = snappedH,
+                hasManualSizeOverride = hasNonEmptyStyle,
+            ).withResolvedStyleSize()
         }
     }
 
@@ -355,14 +425,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyPrimaryModelDefaults(model: HordeModel) {
         _studio.update { state ->
+            val sizeLocked = state.resolveSize().isLocked
+            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
             state.copy(
                 steps = if (!state.isFieldLocked(StyleFieldLock.STEPS)) model.defaultSteps else state.steps,
                 sampler = if (!state.isFieldLocked(StyleFieldLock.SAMPLER)) model.defaultSampler else state.sampler,
                 scheduler = if (!state.isFieldLocked(StyleFieldLock.SCHEDULER)) model.defaultScheduler else state.scheduler,
                 clipSkip = if (!state.isFieldLocked(StyleFieldLock.CLIP_SKIP)) model.defaultClipSkip else state.clipSkip,
-                width = if (!state.isFieldLocked(StyleFieldLock.SIZE)) model.suggestedWidth else state.width,
-                height = if (!state.isFieldLocked(StyleFieldLock.SIZE)) model.suggestedHeight else state.height,
-            ).withRecomputedClipSkipLocation()
+                manualWidth = if (!sizeLocked) model.suggestedWidth else state.manualWidth,
+                manualHeight = if (!sizeLocked) model.suggestedHeight else state.manualHeight,
+                hasManualSizeOverride = if (!sizeLocked) hasNonEmptyStyle else state.hasManualSizeOverride,
+            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
         }
     }
 
@@ -394,7 +467,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 multiStyleEnabled = enabled,
                 selectedStyleId = trimmed.firstOrNull() ?: "none",
                 selectedStyleIds = trimmed,
-            )
+            ).withResolvedStyleSize(previousState = state)
         }
     }
 
@@ -413,6 +486,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 (currentIds - style.id).ifEmpty { listOf("none") }
             }
+            val hasStyleSize = style.width != null && style.height != null && style.width > 0 && style.height > 0
             state.copy(
                 selectedStyleId = nextIds.firstOrNull() ?: "none",
                 selectedStyleIds = nextIds,
@@ -421,9 +495,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sampler = if (adding) style.sampler ?: state.sampler else state.sampler,
                 scheduler = if (adding) style.scheduler ?: state.scheduler else state.scheduler,
                 clipSkip = if (adding) style.clipSkip ?: state.clipSkip else state.clipSkip,
-                width = if (adding) style.width ?: state.width else state.width,
-                height = if (adding) style.height ?: state.height else state.height,
-            ).withRecomputedClipSkipLocation()
+                hasManualSizeOverride = if (adding && hasStyleSize) false else state.hasManualSizeOverride,
+            ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
         }
     }
 
@@ -454,13 +527,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedStyleId = "none",
             selectedStyleIds = listOf("none"),
             selectedModels = listOf(targetModel.name),
-            width = 512,
-            height = 512,
+            manualWidth = 512,
+            manualHeight = 512,
+            hasManualSizeOverride = false,
             steps = targetModel.defaultSteps,
             clipSkip = targetModel.defaultClipSkip,
             sampler = targetModel.defaultSampler,
             scheduler = targetModel.defaultScheduler,
-        ).withRecomputedClipSkipLocation()
+        ).withResolvedStyleSize().withRecomputedClipSkipLocation()
     }
 
     private fun applySingleStyleToState(state: StudioUiState, style: HordeStyle): StudioUiState {
@@ -480,9 +554,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sampler = style.sampler ?: state.sampler,
             scheduler = style.scheduler ?: state.scheduler,
             clipSkip = style.clipSkip ?: state.clipSkip,
-            width = style.width ?: state.width,
-            height = style.height ?: state.height,
-        ).withRecomputedClipSkipLocation()
+            hasManualSizeOverride = false,
+        ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
     }
 
     fun selectStyle(style: HordeStyle) {
@@ -561,11 +634,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 clipSkip = image.clipSkip,
                 sampler = image.sampler,
                 scheduler = image.scheduler,
-                width = image.width,
-                height = image.height,
+                manualWidth = SizeMathEngine.snapTo64(image.width),
+                manualHeight = SizeMathEngine.snapTo64(image.height),
+                hasManualSizeOverride = false,
                 selectedStyleId = "none",
                 selectedStyleIds = listOf("none"),
-            ).withRecomputedClipSkipLocation()
+            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
         }
     }
 
@@ -592,12 +666,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scheduler = meta.scheduler?.let { sc ->
                     HordeConstants.OFFICIAL_SCHEDULERS.firstOrNull { it.equals(sc, ignoreCase = true) } ?: sc
                 } ?: state.scheduler,
-                width = meta.width ?: state.width,
-                height = meta.height ?: state.height,
+                manualWidth = meta.width?.let(SizeMathEngine::snapTo64) ?: state.manualWidth,
+                manualHeight = meta.height?.let(SizeMathEngine::snapTo64) ?: state.manualHeight,
+                hasManualSizeOverride = false,
                 selectedStyleId = "none",
                 selectedStyleIds = listOf("none"),
                 toastMessage = message,
-            ).withRecomputedClipSkipLocation()
+            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
         }
         showToast(message)
     }
@@ -686,8 +761,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun buildCurrentStudioSpec(st: StudioUiState = _studio.value): StudioSubmissionSpec =
-        StudioSubmissionSpec(
+    fun buildCurrentStudioSpec(st: StudioUiState = _studio.value): StudioSubmissionSpec {
+        val sizeRes = st.resolveSize()
+        return StudioSubmissionSpec(
             prompt = st.prompt,
             negativePrompt = st.negativePrompt,
             selectedModels = st.selectedModels,
@@ -698,8 +774,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             steps = st.steps,
             cfg = st.cfg,
             clipSkip = st.clipSkip,
-            width = st.width,
-            height = st.height,
+            width = sizeRes.width,
+            height = sizeRes.height,
             sampler = st.sampler,
             scheduler = st.scheduler,
             nsfw = st.nsfw,
@@ -708,7 +784,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loras = st.loras,
             tis = st.tis,
             hiresFix = st.hiresFix,
+            sizeLockEnabled = st.sizeLockEnabled,
+            hasManualSizeOverride = st.hasManualSizeOverride,
         )
+    }
 
     fun copyCurrentRequestAsCurl() {
         val st = _studio.value
@@ -929,6 +1008,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGalleryPagedMode(enabled: Boolean) {
         viewModelScope.launch { repo.settingsStore.setGalleryPagedMode(enabled) }
+    }
+
+    fun setLockStyleSize(enabled: Boolean) {
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(lockStyleSize = enabled),
+        )
+        _studio.update { state ->
+            state.withResolvedStyleSize(sizeLockEnabled = enabled)
+        }
+        viewModelScope.launch { repo.settingsStore.setLockStyleSize(enabled) }
     }
 
     fun setGlobalRateLimitSeconds(seconds: Int) {
