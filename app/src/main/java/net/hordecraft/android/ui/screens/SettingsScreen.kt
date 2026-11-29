@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,36 +21,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,8 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +71,7 @@ import net.hordeslop.studio.R
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
+import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -89,12 +80,32 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordeColors
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     vm: MainViewModel,
     settings: AppSettings,
     toastMessage: String? = null,
+) {
+    val callbacks = remember(vm) { vm.toSettingsCallbacks() }
+    SettingsScreen(
+        settings = settings,
+        callbacks = callbacks,
+        toastMessage = toastMessage,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    callbacks: SettingsCallbacks,
+    toastMessage: String? = null,
+    onOpenSupportedLinks: (() -> Unit)? = null,
+    onPickStorageFolder: (() -> Unit)? = null,
+    onExportDatabase: (() -> Unit)? = null,
+    onImportDatabase: (() -> Unit)? = null,
+    onOpenNotificationChannel: ((String) -> Unit)? = null,
+    onOpenExternalUrl: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -103,7 +114,8 @@ fun SettingsScreen(
     var draftCivitaiKey by remember(settings.civitaiApiKey) { mutableStateOf(settings.civitaiApiKey) }
     var showCivitaiKey by remember { mutableStateOf(false) }
 
-    val isOfficialEndpoint = HordeConstants.normalizeBaseUrl(settings.apiBaseUrl) == HordeConstants.DEFAULT_API_BASE_URL
+    val isOfficialEndpoint =
+        HordeConstants.normalizeBaseUrl(settings.apiBaseUrl) == HordeConstants.DEFAULT_API_BASE_URL
     var endpointModeOther by remember(settings.apiBaseUrl) { mutableStateOf(!isOfficialEndpoint) }
     var draftEndpointUrl by remember(settings.apiBaseUrl) { mutableStateOf(settings.apiBaseUrl) }
 
@@ -127,7 +139,7 @@ fun SettingsScreen(
                 )
             }
             val display = DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Selected Folder"
-            vm.setStorageSafTree(treeUri.toString(), display)
+            callbacks.setStorageSafTree(treeUri.toString(), display)
         }
     }
 
@@ -135,7 +147,7 @@ fun SettingsScreen(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) {
-            vm.exportDatabase(uri)
+            callbacks.exportDatabase(uri)
         }
     }
 
@@ -149,8 +161,12 @@ fun SettingsScreen(
     }
 
     fun openExternalUrl(url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        if (onOpenExternalUrl != null) {
+            onOpenExternalUrl(url)
+        } else {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
         }
     }
 
@@ -171,29 +187,53 @@ fun SettingsScreen(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .testTag(SettingsTestTags.AI_NOTICE_CARD),
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(SettingsLayoutSpec.SubCardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.Info, null, tint = HordeColors.AmberText, modifier = Modifier.size(16.dp))
-                        Text("Built with AI", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.AmberText)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = HordeColors.AmberText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Built with AI",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.AmberText,
+                        )
                     }
                     if (!settings.aiNoticeDismissed) {
                         IconButton(
-                            onClick = { vm.setAiNoticeDismissed(true) },
-                            modifier = Modifier.size(24.dp),
+                            onClick = { callbacks.setAiNoticeDismissed(true) },
+                            modifier = Modifier
+                                .size(SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.AI_NOTICE_DISMISS_BUTTON),
                         ) {
-                            Icon(Icons.Outlined.Close, "Dismiss AI Notice", tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Dismiss AI Notice",
+                                tint = HordeColors.TextMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
                 }
                 Text(
-                    "All code in HordeSlop Studio is 100% vibeslopped by AI (${BuildConfig.AI_ATTRIBUTION_MODEL}).",
+                    text = "All code in HordeSlop Studio is 100% vibeslopped by AI (${BuildConfig.AI_ATTRIBUTION_MODEL}).",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )
@@ -201,40 +241,48 @@ fun SettingsScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        toastMessage?.let { msg ->
-            LaunchedEffect(msg) {
-                kotlinx.coroutines.delay(2_800L)
-                vm.clearToast()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = SettingsLayoutSpec.MaxContentWidth)
+                .padding(SettingsLayoutSpec.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.SectionGap),
+        ) {
+            toastMessage?.let { msg ->
+                LaunchedEffect(msg) {
+                    kotlinx.coroutines.delay(2_800L)
+                    callbacks.clearToast()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(SettingsLayoutSpec.InputShape)
+                        .background(HordeColors.TealContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
+                }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(HordeColors.TealContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
+
+            // Top of Settings: AI Notice (if not dismissed)
+            if (!settings.aiNoticeDismissed) {
+                aiNoticeComposable()
             }
-        }
 
-        // Top of Settings: AI Notice (if not dismissed)
-        if (!settings.aiNoticeDismissed) {
-            aiNoticeComposable()
-        }
-
-        // AI Horde section: Horde API Key + Server URL (#89)
-        StudioCard {
-            CollapsiblePrefHeader(
+            // 1. AI Horde
+            CollapsibleSettingsSectionCard(
                 title = "AI Horde",
                 collapsed = aiHordeCollapsed,
                 onToggle = { aiHordeCollapsed = !aiHordeCollapsed },
+                sectionTestTag = SettingsTestTags.SECTION_AI_HORDE,
+                headerTestTag = SettingsTestTags.HEADER_AI_HORDE,
+                bodyTestTag = SettingsTestTags.BODY_AI_HORDE,
                 trailing = {
                     Text(
                         text = when (currentAuthMode) {
@@ -246,47 +294,42 @@ fun SettingsScreen(
                         color = HordeColors.TealSoft,
                     )
                 },
-            )
-
-            if (!aiHordeCollapsed) {
+            ) {
                 val apiKeySection: @Composable () -> Unit = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("API Key", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = draftHordeKey,
-                                onValueChange = { draftHordeKey = it },
-                                singleLine = true,
-                                visualTransformation = if (showHordeKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { showHordeKey = !showHordeKey }) {
-                                        Icon(
-                                            if (showHordeKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                            contentDescription = if (showHordeKey) "Hide API Key" else "Show API Key",
-                                        )
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("horde_api_key_input"),
-                            )
-                            Button(
-                                onClick = { vm.saveHordeApiKey(draftHordeKey) },
-                                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                                modifier = Modifier.testTag("save_horde_api_key_button"),
-                            ) {
-                                Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
+                    SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.HORDE_KEY_CARD)) {
+                        Text(
+                            text = "API Key",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HordeColors.TextPrimary,
+                        )
+                        SettingsFieldActionRow(
+                            value = draftHordeKey,
+                            onValueChange = { draftHordeKey = it },
+                            actionLabel = "Save",
+                            onAction = { callbacks.saveHordeApiKey(draftHordeKey) },
+                            placeholder = "Leave blank for anonymous",
+                            isSecret = true,
+                            secretVisible = showHordeKey,
+                            onToggleSecretVisibility = { showHordeKey = !showHordeKey },
+                            secretToggleContentDescription = if (showHordeKey) "Hide API Key" else "Show API Key",
+                            inputTestTag = "horde_api_key_input",
+                            buttonTestTag = "save_horde_api_key_button",
+                        )
                     }
                 }
 
                 val serverSection: @Composable () -> Unit = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Server", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                    SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.HORDE_SERVER_CARD)) {
+                        Text(
+                            text = "Server",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HordeColors.TextPrimary,
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ToggleChipButton(
                                 text = "aihorde.net",
@@ -294,7 +337,7 @@ fun SettingsScreen(
                                 onClick = {
                                     endpointModeOther = false
                                     draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
-                                    vm.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
+                                    callbacks.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
                                 },
                             )
                             ToggleChipButton(
@@ -302,129 +345,96 @@ fun SettingsScreen(
                                 selected = endpointModeOther,
                                 onClick = {
                                     endpointModeOther = true
-                                    if (draftEndpointUrl.isBlank()) draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
+                                    if (draftEndpointUrl.isBlank()) {
+                                        draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
+                                    }
                                 },
                             )
                         }
                         if (endpointModeOther) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = draftEndpointUrl,
-                                    onValueChange = { draftEndpointUrl = it },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("server_url_input"),
-                                )
-                                Button(
-                                    onClick = { vm.saveApiBaseUrl(draftEndpointUrl) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                                    modifier = Modifier.testTag("apply_server_url_button"),
-                                ) {
-                                    Text("Apply", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                                }
-                            }
+                            SettingsFieldActionRow(
+                                value = draftEndpointUrl,
+                                onValueChange = { draftEndpointUrl = it },
+                                actionLabel = "Apply",
+                                onAction = { callbacks.saveApiBaseUrl(draftEndpointUrl) },
+                                placeholder = "https://aihorde.net/api/v2/",
+                                inputTestTag = "server_url_input",
+                                buttonTestTag = "apply_server_url_button",
+                            )
                         }
                     }
                 }
 
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 520.dp) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("horde_key_server_dual_row"),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) { apiKeySection() }
-                            Box(modifier = Modifier.weight(1f)) { serverSection() }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            apiKeySection()
-                            HorizontalDivider(color = HordeColors.BorderSubtle)
-                            serverSection()
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = HordeColors.BorderSubtle)
+                SettingsResponsiveColumns(
+                    items = listOf(apiKeySection, serverSection),
+                    gridTestTag = SettingsTestTags.HORDE_KEY_SERVER_DUAL_ROW,
+                )
 
                 var draftRateLimit by remember(settings.globalRateLimitSeconds) {
                     mutableIntStateOf(settings.globalRateLimitSeconds.coerceIn(1, 30))
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Rate Limit", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                    Text(
-                        text = "1 request / ${draftRateLimit}s",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TealSoft,
+
+                val rateLimitSection: @Composable () -> Unit = {
+                    SettingsSliderCard(
+                        label = "Rate Limit",
+                        valueText = "1 request / ${draftRateLimit}s",
+                        value = draftRateLimit.toFloat(),
+                        onValueChange = { draftRateLimit = it.roundToInt().coerceIn(1, 30) },
+                        onValueChangeFinished = { callbacks.setGlobalRateLimitSeconds(draftRateLimit) },
+                        valueRange = 1f..30f,
+                        steps = 28,
+                        cardTestTag = SettingsTestTags.HORDE_RATE_LIMIT_CARD,
+                        labelTestTag = SettingsTestTags.HORDE_RATE_LIMIT_LABEL,
+                        valueTestTag = SettingsTestTags.HORDE_RATE_LIMIT_VALUE,
+                        sliderTestTag = SettingsTestTags.HORDE_RATE_LIMIT_SLIDER,
                     )
                 }
-                Slider(
-                    value = draftRateLimit.toFloat(),
-                    onValueChange = { draftRateLimit = it.roundToInt().coerceIn(1, 30) },
-                    onValueChangeFinished = { vm.setGlobalRateLimitSeconds(draftRateLimit) },
-                    valueRange = 1f..30f,
-                    steps = 28,
-                )
 
-                HorizontalDivider(color = HordeColors.BorderSubtle)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(HordeColors.SubCardSurface)
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .clickable { net.hordeslop.studio.domain.GenerationUrlParser.openByDefaultSettings(context) }
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Open Supported Links", fontSize = 13.sp, color = HordeColors.TextPrimary)
-                        Text("Associate aihorde.net, ArtBot & StableUI links in Open by Default", fontSize = 11.sp, color = HordeColors.TextMuted)
-                    }
-                    Text("Configure", fontSize = 12.sp, color = HordeColors.TealSoft)
+                val supportedLinksSection: @Composable () -> Unit = {
+                    SettingsActionRowCard(
+                        title = "Open Supported Links",
+                        subtitle = "Associate aihorde.net, ArtBot & StableUI links in Open by Default",
+                        trailingText = "Configure",
+                        cardTestTag = SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW,
+                        onClick = {
+                            if (onOpenSupportedLinks != null) {
+                                onOpenSupportedLinks()
+                            } else {
+                                GenerationUrlParser.openByDefaultSettings(context)
+                            }
+                        },
+                    )
                 }
+
+                SettingsResponsiveColumns(
+                    items = listOf(rateLimitSection, supportedLinksSection),
+                )
             }
-        }
 
-        // Preferences: Interface, Civitai, Styles Repos, Storage, Database
-        StudioCard {
-            Text("Preferences", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-
-            // Section 1: Interface & Controls
-            CollapsiblePrefHeader(
+            // 2. Interface & Controls
+            CollapsibleSettingsSectionCard(
                 title = "Interface & Controls",
                 collapsed = interfaceCollapsed,
                 onToggle = { interfaceCollapsed = !interfaceCollapsed },
-            )
-            if (!interfaceCollapsed) {
-                val interfaceControlItems: List<@Composable () -> Unit> = listOf(
+                sectionTestTag = SettingsTestTags.SECTION_INTERFACE,
+                headerTestTag = SettingsTestTags.HEADER_INTERFACE,
+                bodyTestTag = SettingsTestTags.BODY_INTERFACE,
+            ) {
+                val selectorItems: List<@Composable () -> Unit> = listOf(
                     {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(HordeColors.SubCardSurface)
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                .clickable { showLauncherIconModal = true }
-                                .padding(10.dp)
-                                .testTag("app_icon_setting_row"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsActionRowCard(
+                            title = "App Icon",
+                            subtitle = if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) {
+                                "Robot (Default)"
+                            } else {
+                                "Haidra Logo"
+                            },
+                            trailingText = "Change",
+                            cardTestTag = SettingsTestTags.APP_ICON_ROW,
+                            onClick = { showLauncherIconModal = true },
+                            leadingContent = {
                                 if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) {
-                                    Icon(Icons.Outlined.Android, null, tint = HordeColors.TealSoft)
+                                    Icon(Icons.Outlined.Android, contentDescription = null, tint = HordeColors.TealSoft)
                                 } else {
                                     AsyncImage(
                                         model = R.drawable.ic_haidra_logo,
@@ -433,75 +443,54 @@ fun SettingsScreen(
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
-                                Column {
-                                    Text("App Icon", fontSize = 13.sp, color = HordeColors.TextPrimary)
-                                    Text(
-                                        if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) "Robot (Default)" else "Haidra Logo",
-                                        fontSize = 11.sp,
-                                        color = HordeColors.TextMuted,
-                                    )
-                                }
-                            }
-                            Text("Change", fontSize = 12.sp, color = HordeColors.TealSoft)
-                        }
+                            },
+                        )
                     },
                     {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Navigation", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                NavLayoutMode.entries.forEach { mode ->
-                                    ToggleChipButton(
-                                        text = mode.label,
-                                        selected = settings.navLayout == mode,
-                                        onClick = { vm.setNavLayout(mode) },
-                                    )
-                                }
+                        SettingsChipGroupCard(
+                            title = "Navigation",
+                            cardTestTag = SettingsTestTags.INTERFACE_NAV_CARD,
+                        ) {
+                            NavLayoutMode.entries.forEach { mode ->
+                                ToggleChipButton(
+                                    text = mode.label,
+                                    selected = settings.navLayout == mode,
+                                    onClick = { callbacks.setNavLayout(mode) },
+                                )
                             }
                         }
                     },
                     {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Generate Button", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                GenerateButtonPlacement.entries.forEach { placement ->
-                                    ToggleChipButton(
-                                        text = placement.label,
-                                        selected = settings.generateButtonPlacement == placement,
-                                        onClick = { vm.setGenerateButtonPlacement(placement) },
-                                    )
-                                }
+                        SettingsChipGroupCard(title = "Generate Button") {
+                            GenerateButtonPlacement.entries.forEach { placement ->
+                                ToggleChipButton(
+                                    text = placement.label,
+                                    selected = settings.generateButtonPlacement == placement,
+                                    onClick = { callbacks.setGenerateButtonPlacement(placement) },
+                                )
                             }
                         }
                     },
                     {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Gallery Columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                (2..6).forEach { count ->
-                                    ToggleChipButton(
-                                        text = count.toString(),
-                                        selected = settings.galleryColumns == count,
-                                        onClick = { vm.setGalleryColumns(count) },
-                                    )
-                                }
+                        SettingsChipGroupCard(title = "Gallery Columns") {
+                            (2..6).forEach { count ->
+                                ToggleChipButton(
+                                    text = count.toString(),
+                                    selected = settings.galleryColumns == count,
+                                    onClick = { callbacks.setGalleryColumns(count) },
+                                )
                             }
                         }
                     },
+                )
+
+                val toggleItems: List<@Composable () -> Unit> = listOf(
                     {
                         SettingsToggleRow(
                             title = "Model previews",
                             subtitle = "Show images when picking models",
                             checked = settings.showModelPreviews,
-                            onCheckedChange = vm::setShowModelPreviews,
+                            onCheckedChange = callbacks.setShowModelPreviews,
                         )
                     },
                     {
@@ -509,7 +498,7 @@ fun SettingsScreen(
                             title = "Full-screen gallery",
                             subtitle = "Open tapped images in full screen",
                             checked = settings.skipGalleryModalToFullscreen,
-                            onCheckedChange = vm::setSkipGalleryModalToFullscreen,
+                            onCheckedChange = callbacks.setSkipGalleryModalToFullscreen,
                         )
                     },
                     {
@@ -517,7 +506,7 @@ fun SettingsScreen(
                             title = "Gallery prompt preview",
                             subtitle = "Show prompt text overlay on gallery cards",
                             checked = settings.showGalleryPromptOverlay,
-                            onCheckedChange = vm::setShowGalleryPromptOverlay,
+                            onCheckedChange = callbacks.setShowGalleryPromptOverlay,
                         )
                     },
                     {
@@ -525,7 +514,7 @@ fun SettingsScreen(
                             title = "Paged gallery",
                             subtitle = "Page through images instead of infinite scrolling",
                             checked = settings.galleryPagedMode,
-                            onCheckedChange = vm::setGalleryPagedMode,
+                            onCheckedChange = callbacks.setGalleryPagedMode,
                         )
                     },
                     {
@@ -533,7 +522,7 @@ fun SettingsScreen(
                             title = "Auto-clear completed requests",
                             subtitle = "Automatically clear finished items from Queue",
                             checked = settings.autoClearCompletedQueue,
-                            onCheckedChange = vm::setAutoClearCompletedQueue,
+                            onCheckedChange = callbacks.setAutoClearCompletedQueue,
                         )
                     },
                     {
@@ -541,7 +530,7 @@ fun SettingsScreen(
                             title = "Separate windows",
                             subtitle = "Open screens separately in Recents",
                             checked = settings.useSeparateActivities,
-                            onCheckedChange = vm::setUseSeparateActivities,
+                            onCheckedChange = callbacks.setUseSeparateActivities,
                         )
                     },
                     {
@@ -549,151 +538,193 @@ fun SettingsScreen(
                             title = "Review raw API JSON",
                             subtitle = "Inspect and edit request JSON before sending",
                             checked = settings.showRawRequestReview,
-                            onCheckedChange = vm::setShowRawRequestReview,
+                            onCheckedChange = callbacks.setShowRawRequestReview,
                         )
                     },
                 )
 
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 520.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("interface_controls_dual_grid"),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            interfaceControlItems.chunked(2).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) { rowItems[0]() }
-                                    if (rowItems.size > 1) {
-                                        Box(modifier = Modifier.weight(1f)) { rowItems[1]() }
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            interfaceControlItems.forEach { item -> item() }
-                        }
-                    }
-                }
+                SettingsResponsiveColumns(
+                    items = selectorItems,
+                    gridTestTag = SettingsTestTags.INTERFACE_SELECTORS_GRID,
+                )
+
+                SettingsResponsiveColumns(
+                    items = toggleItems,
+                    gridTestTag = SettingsTestTags.INTERFACE_TOGGLES_GRID,
+                )
             }
 
-            HorizontalDivider(color = HordeColors.BorderSubtle)
-
-            // Section 2: Civitai API Key
-            CollapsiblePrefHeader(
-                title = "Civitai API Key (Optional)",
+            // 3. Civitai
+            CollapsibleSettingsSectionCard(
+                title = "Civitai",
                 collapsed = civitaiCollapsed,
                 onToggle = { civitaiCollapsed = !civitaiCollapsed },
+                sectionTestTag = SettingsTestTags.SECTION_CIVITAI,
+                headerTestTag = SettingsTestTags.HEADER_CIVITAI,
+                bodyTestTag = SettingsTestTags.BODY_CIVITAI,
                 trailing = {
-                    Text(if (settings.civitaiApiKey.isNotBlank()) "Saved" else "None", fontSize = 11.sp, color = HordeColors.TextMuted)
+                    Text(
+                        text = if (settings.civitaiApiKey.isNotBlank()) "Saved" else "Optional",
+                        fontSize = 12.sp,
+                        color = if (settings.civitaiApiKey.isNotBlank()) HordeColors.TealSoft else HordeColors.TextMuted,
+                    )
                 },
-            )
-            if (!civitaiCollapsed) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+            ) {
+                SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.CIVITAI_KEY_CARD)) {
+                    Text(
+                        text = "Civitai API Key",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TextPrimary,
+                    )
+                    Text(
+                        text = "Optional key used for higher rate limits and private model lookups.",
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                    SettingsFieldActionRow(
                         value = draftCivitaiKey,
                         onValueChange = { draftCivitaiKey = it },
-                        singleLine = true,
-                        placeholder = { Text("Civitai key...") },
-                        visualTransformation = if (showCivitaiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showCivitaiKey = !showCivitaiKey }) {
-                                Icon(if (showCivitaiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
+                        actionLabel = "Save",
+                        onAction = { callbacks.saveCivitaiApiKey(draftCivitaiKey) },
+                        placeholder = "Civitai key...",
+                        isSecret = true,
+                        secretVisible = showCivitaiKey,
+                        onToggleSecretVisibility = { showCivitaiKey = !showCivitaiKey },
+                        secretToggleContentDescription = if (showCivitaiKey) "Hide Civitai API Key" else "Show Civitai API Key",
+                        inputTestTag = SettingsTestTags.CIVITAI_KEY_INPUT,
+                        buttonTestTag = SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON,
                     )
-                    Button(
-                        onClick = { vm.saveCivitaiApiKey(draftCivitaiKey) },
-                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                    ) {
-                        Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                    }
                 }
             }
 
-            HorizontalDivider(color = HordeColors.BorderSubtle)
-
-            // Section 3: Styles Repos
-            CollapsiblePrefHeader(
-                title = "Styles Repos (${settings.stylesRepoUrls.size})",
+            // 4. Styles Repositories
+            CollapsibleSettingsSectionCard(
+                title = "Styles Repositories",
                 collapsed = stylesReposCollapsed,
                 onToggle = { stylesReposCollapsed = !stylesReposCollapsed },
+                sectionTestTag = SettingsTestTags.SECTION_STYLES_REPOS,
+                headerTestTag = SettingsTestTags.HEADER_STYLES_REPOS,
+                bodyTestTag = SettingsTestTags.BODY_STYLES_REPOS,
                 trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = { vm.resetStylesRepoUrls() },
+                    Text(
+                        text = "${settings.stylesRepoUrls.size} configured",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                },
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val resetButton: @Composable (Modifier) -> Unit = { mod ->
+                        OutlinedButton(
+                            onClick = { callbacks.resetStylesRepoUrls() },
+                            shape = SettingsLayoutSpec.InputShape,
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.STYLES_RESET_BUTTON),
                         ) {
-                            Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.size(3.dp))
-                            Text("Reset", fontSize = 11.sp)
+                            Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Reset", fontSize = 12.sp)
                         }
-                        TextButton(
+                    }
+                    val addButton: @Composable (Modifier) -> Unit = { mod ->
+                        Button(
                             onClick = {
                                 draftRepoUrl = ""
                                 editingRepoIndex = -1
                             },
+                            shape = SettingsLayoutSpec.InputShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.STYLES_ADD_BUTTON),
                         ) {
-                            Icon(Icons.Outlined.Add, null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.size(3.dp))
-                            Text("Add", fontSize = 11.sp)
+                            Icon(
+                                Icons.Outlined.Add,
+                                contentDescription = null,
+                                tint = Color(0xFF020617),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.size(6.dp))
+                            Text("Add Repo", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                         }
                     }
-                },
-            )
-            if (!stylesReposCollapsed) {
+
+                    if (stackActions) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            addButton(Modifier.fillMaxWidth())
+                            resetButton(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            resetButton(Modifier.weight(1f))
+                            addButton(Modifier.weight(1f))
+                        }
+                    }
+                }
+
                 if (settings.stylesRepoUrls.isEmpty()) {
-                    Text("No styles repos configured.", fontSize = 11.sp, color = HordeColors.TextMuted)
+                    SettingsSubCard {
+                        Text(
+                            text = "No styles repos configured.",
+                            fontSize = 12.sp,
+                            color = HordeColors.TextMuted,
+                        )
+                    }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
                         settings.stylesRepoUrls.forEachIndexed { idx, repoUrl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(SettingsLayoutSpec.SubCardShape)
                                     .background(HordeColors.SubCardSurface)
-                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
+                                    .padding(start = SettingsLayoutSpec.SubCardPadding, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = repoUrl,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = HordeColors.TextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 4.dp),
                                 )
                                 IconButton(
                                     onClick = {
                                         draftRepoUrl = repoUrl
                                         editingRepoIndex = idx
                                     },
-                                    modifier = Modifier.size(28.dp),
                                 ) {
-                                    Icon(Icons.Outlined.Edit, "Edit repo", tint = HordeColors.TextSecondary, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Outlined.Edit,
+                                        contentDescription = "Edit repo",
+                                        tint = HordeColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                                 IconButton(
                                     onClick = {
                                         val updated = settings.stylesRepoUrls.toMutableList().apply { removeAt(idx) }
-                                        vm.saveStylesRepoUrls(updated)
+                                        callbacks.saveStylesRepoUrls(updated)
                                     },
-                                    modifier = Modifier.size(28.dp),
                                 ) {
-                                    Icon(Icons.Outlined.DeleteOutline, "Remove repo", tint = HordeColors.RoseText, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Remove repo",
+                                        tint = HordeColors.RoseText,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
                         }
@@ -701,9 +732,7 @@ fun SettingsScreen(
                 }
             }
 
-            HorizontalDivider(color = HordeColors.BorderSubtle)
-
-            // Section 4: Storage Location
+            // 5. Storage
             val activeStorageSummary = when {
                 settings.keepImagesInInternalStorage -> "Internal"
                 settings.storageMode == StorageMode.SAF -> "Custom"
@@ -714,149 +743,230 @@ fun SettingsScreen(
             } else {
                 settings.safFolderLabel
             }
-            CollapsiblePrefHeader(
-                title = "Storage Location",
+            CollapsibleSettingsSectionCard(
+                title = "Storage",
                 collapsed = storageCollapsed,
                 onToggle = { storageCollapsed = !storageCollapsed },
+                sectionTestTag = SettingsTestTags.SECTION_STORAGE,
+                headerTestTag = SettingsTestTags.HEADER_STORAGE,
+                bodyTestTag = SettingsTestTags.BODY_STORAGE,
                 trailing = {
-                    Text(activeStorageSummary, fontSize = 11.sp, color = HordeColors.TextMuted)
+                    Text(
+                        text = activeStorageSummary,
+                        fontSize = 12.sp,
+                        color = HordeColors.TealSoft,
+                    )
                 },
-            )
-            if (!storageCollapsed) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = HordeColors.InputSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .clickable { safFolderLauncher.launch(null) },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+            ) {
+                SettingsActionRowCard(
+                    title = "Saving to: $activeStoragePath",
+                    subtitle = "Tap to choose a custom folder",
+                    cardTestTag = SettingsTestTags.STORAGE_PICKER_CARD,
+                    onClick = {
+                        if (onPickStorageFolder != null) {
+                            onPickStorageFolder()
+                        } else {
+                            safFolderLauncher.launch(null)
+                        }
+                    },
+                    leadingContent = {
+                        Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = HordeColors.TealSoft)
+                    },
+                    trailingText = "Choose",
+                )
+
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackChoices = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val downloadsBtn: @Composable (Modifier) -> Unit = { mod ->
+                        OutlinedButton(
+                            onClick = { callbacks.setStorageDownloads() },
+                            shape = SettingsLayoutSpec.InputShape,
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.STORAGE_DOWNLOADS_BUTTON),
+                        ) {
                             Text(
-                                text = "Saving to: $activeStoragePath",
+                                text = "Downloads/HordeSlop Studio",
                                 fontSize = 12.sp,
-                                color = HordeColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+                    val internalBtn: @Composable (Modifier) -> Unit = { mod ->
+                        Button(
+                            onClick = { callbacks.setKeepImagesInInternalStorage(true) },
+                            shape = SettingsLayoutSpec.InputShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (settings.keepImagesInInternalStorage) HordeColors.TealPrimary else HordeColors.ElevatedButton,
+                            ),
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON),
+                        ) {
                             Text(
-                                text = "Tap to choose a custom folder",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
+                                text = "Use Internal Storage",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (settings.keepImagesInInternalStorage) Color(0xFF020617) else HordeColors.TextPrimary,
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Choose storage folder",
-                            tint = HordeColors.TextMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    }
+
+                    if (stackChoices) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            downloadsBtn(Modifier.fillMaxWidth())
+                            internalBtn(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            downloadsBtn(Modifier.weight(1f))
+                            internalBtn(Modifier.weight(1f))
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                val moveExternalCard: @Composable () -> Unit = {
                     OutlinedButton(
-                        onClick = { vm.setStorageDownloads() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Downloads/HordeSlop Studio", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Button(
-                        onClick = { vm.setKeepImagesInInternalStorage(true) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (settings.keepImagesInInternalStorage) HordeColors.TealPrimary else HordeColors.ElevatedButton,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = "Use Internal Storage",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (settings.keepImagesInInternalStorage) Color(0xFF020617) else HordeColors.TextPrimary,
-                        )
-                    }
-                }
-                if (!settings.keepImagesInInternalStorage) {
-                    Row(
+                        onClick = { callbacks.moveAllInternalImagesToExternal() },
+                        shape = SettingsLayoutSpec.InputShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { vm.setPreventMediaIndexing(!settings.preventMediaIndexing) },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                            .testTag(SettingsTestTags.STORAGE_MOVE_EXTERNAL_BUTTON),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Hide images from gallery apps", fontSize = 13.sp, color = HordeColors.TextPrimary)
-                            Text("Prevent Android media indexing with a .nomedia file", fontSize = 11.sp, color = HordeColors.TextMuted)
-                        }
-                        Checkbox(
-                            checked = settings.preventMediaIndexing,
-                            onCheckedChange = vm::setPreventMediaIndexing,
+                        Text(
+                            text = "Move internal images to external storage",
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                OutlinedButton(
-                    onClick = { vm.moveAllInternalImagesToExternal() },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Move internal images to external storage", fontSize = 11.sp)
+
+                if (!settings.keepImagesInInternalStorage) {
+                    val hideMediaCard: @Composable () -> Unit = {
+                        SettingsToggleRow(
+                            title = "Hide images from gallery apps",
+                            subtitle = "Prevent Android media indexing with a .nomedia file",
+                            checked = settings.preventMediaIndexing,
+                            onCheckedChange = callbacks.setPreventMediaIndexing,
+                            rowTestTag = SettingsTestTags.STORAGE_HIDE_MEDIA_TOGGLE,
+                        )
+                    }
+                    SettingsResponsiveColumns(items = listOf(hideMediaCard, moveExternalCard))
+                } else {
+                    moveExternalCard()
                 }
             }
 
-            HorizontalDivider(color = HordeColors.BorderSubtle)
-
-            // Section 5: Database
-            CollapsiblePrefHeader(
+            // 6. Database Backup & Restore
+            CollapsibleSettingsSectionCard(
                 title = "Database Backup & Restore",
                 collapsed = databaseCollapsed,
                 onToggle = { databaseCollapsed = !databaseCollapsed },
-            )
-            if (!databaseCollapsed) {
+                sectionTestTag = SettingsTestTags.SECTION_DATABASE,
+                headerTestTag = SettingsTestTags.HEADER_DATABASE,
+                bodyTestTag = SettingsTestTags.BODY_DATABASE,
+            ) {
                 Text(
-                    "Back up or restore prompt history, favorites, model defaults, and gallery metadata.",
-                    fontSize = 11.sp,
+                    text = "Back up or restore prompt history, favorites, model defaults, and gallery metadata.",
+                    fontSize = 12.sp,
                     color = HordeColors.TextMuted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { exportDbLauncher.launch("hordeslop-studio-database.json") },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Export", fontSize = 12.sp)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackButtons = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val exportBtn: @Composable (Modifier) -> Unit = { mod ->
+                        OutlinedButton(
+                            onClick = {
+                                if (onExportDatabase != null) {
+                                    onExportDatabase()
+                                } else {
+                                    exportDbLauncher.launch("hordeslop-studio-database.json")
+                                }
+                            },
+                            shape = SettingsLayoutSpec.InputShape,
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.DB_EXPORT_BUTTON),
+                        ) {
+                            Text("Export", fontSize = 12.sp)
+                        }
                     }
-                    Button(
-                        onClick = { importDbLauncher.launch(arrayOf("application/json", "*/*")) },
-                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.ElevatedButton),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Import", fontSize = 12.sp, color = HordeColors.TextPrimary)
+                    val importBtn: @Composable (Modifier) -> Unit = { mod ->
+                        Button(
+                            onClick = {
+                                if (onImportDatabase != null) {
+                                    onImportDatabase()
+                                } else {
+                                    importDbLauncher.launch(arrayOf("application/json", "*/*"))
+                                }
+                            },
+                            shape = SettingsLayoutSpec.InputShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = HordeColors.ElevatedButton),
+                            modifier = mod
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .testTag(SettingsTestTags.DB_IMPORT_BUTTON),
+                        ) {
+                            Text("Import", fontSize = 12.sp, color = HordeColors.TextPrimary)
+                        }
+                    }
+
+                    if (stackButtons) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            exportBtn(Modifier.fillMaxWidth())
+                            importBtn(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            exportBtn(Modifier.weight(1f))
+                            importBtn(Modifier.weight(1f))
+                        }
                     }
                 }
             }
-        }
 
-        // Notifications
-        StudioCard {
-            CollapsiblePrefHeader(
+            // 7. Notifications (second-to-last)
+            CollapsibleSettingsSectionCard(
                 title = "Notifications",
                 collapsed = notificationsCollapsed,
                 onToggle = { notificationsCollapsed = !notificationsCollapsed },
-            )
-            if (!notificationsCollapsed) {
-                HordeConstants.NOTIFICATION_CHANNELS.forEach { ch ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(HordeColors.SubCardSurface)
-                            .clickable {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                sectionTestTag = SettingsTestTags.SECTION_NOTIFICATIONS,
+                headerTestTag = SettingsTestTags.HEADER_NOTIFICATIONS,
+                bodyTestTag = SettingsTestTags.BODY_NOTIFICATIONS,
+                trailing = {
+                    Text(
+                        text = "${HordeConstants.NOTIFICATION_CHANNELS.size} channels",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                },
+            ) {
+                val channelItems: List<@Composable () -> Unit> = HordeConstants.NOTIFICATION_CHANNELS.map { ch ->
+                    {
+                        SettingsActionRowCard(
+                            title = ch.name,
+                            subtitle = ch.importanceLabel,
+                            trailingText = if (ch.activeInMvp) "System" else "Later",
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Notifications,
+                                    contentDescription = null,
+                                    tint = if (ch.activeInMvp) HordeColors.TealSoft else HordeColors.TextMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            onClick = {
+                                if (onOpenNotificationChannel != null) {
+                                    onOpenNotificationChannel(ch.id)
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                     runCatching {
                                         context.startActivity(
                                             Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
@@ -865,423 +975,120 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                            }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text(ch.name, fontSize = 12.sp, color = HordeColors.TextPrimary)
-                            Text(ch.importanceLabel, fontSize = 11.sp, color = HordeColors.TextMuted)
-                        }
-                        if (!ch.activeInMvp) {
-                            Text("Later", fontSize = 11.sp, color = HordeColors.TextMuted)
-                        }
+                            },
+                        )
                     }
                 }
+                SettingsResponsiveColumns(
+                    items = channelItems,
+                    gridTestTag = SettingsTestTags.NOTIFICATIONS_GRID,
+                )
             }
-        }
 
-        // Open Source Licenses & Privacy / Legal (Modals)
-        StudioCard {
-            CollapsiblePrefHeader(
+            // 8. Licenses & Privacy (always last)
+            CollapsibleSettingsSectionCard(
                 title = "Licenses & Privacy",
                 collapsed = legalCollapsed,
                 onToggle = { legalCollapsed = !legalCollapsed },
-            )
-            if (!legalCollapsed) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(HordeColors.SubCardSurface)
-                        .clickable { showOssCreditsModal = true }
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Balance, null, tint = HordeColors.TealSoft)
-                        Column {
-                            Text("Open Source Licenses", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                            Text("AGPL-3.0-or-later", fontSize = 11.sp, color = HordeColors.TextMuted)
-                        }
-                    }
-                    Text("View", fontSize = 12.sp, color = HordeColors.TealSoft)
-                }
+                sectionTestTag = SettingsTestTags.SECTION_LEGAL,
+                headerTestTag = SettingsTestTags.HEADER_LEGAL,
+                bodyTestTag = SettingsTestTags.BODY_LEGAL,
+            ) {
+                val legalItems: List<@Composable () -> Unit> = listOf(
+                    {
+                        SettingsActionRowCard(
+                            title = "Open Source Licenses",
+                            subtitle = "AGPL-3.0-or-later",
+                            trailingText = "View",
+                            cardTestTag = SettingsTestTags.OPEN_OSS_LICENSES_ROW,
+                            onClick = { showOssCreditsModal = true },
+                            leadingContent = {
+                                Icon(Icons.Outlined.Balance, contentDescription = null, tint = HordeColors.TealSoft)
+                            },
+                        )
+                    },
+                    {
+                        SettingsActionRowCard(
+                            title = "Privacy & Legal",
+                            subtitle = "App privacy, AI Horde terms & links",
+                            trailingText = "View",
+                            cardTestTag = SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW,
+                            onClick = { showPrivacyLegalModal = true },
+                            leadingContent = {
+                                Icon(Icons.Outlined.PrivacyTip, contentDescription = null, tint = HordeColors.TealSoft)
+                            },
+                        )
+                    },
+                )
+                SettingsResponsiveColumns(
+                    items = legalItems,
+                    gridTestTag = SettingsTestTags.LEGAL_GRID,
+                )
+            }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(HordeColors.SubCardSurface)
-                        .clickable { showPrivacyLegalModal = true }
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Privacy & Legal", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                        Text("App privacy, AI Horde terms & links", fontSize = 11.sp, color = HordeColors.TextMuted)
-                    }
-                    Text("View", fontSize = 12.sp, color = HordeColors.TealSoft)
-                }
+            // Bottom of Settings: AI Notice (when dismissed from top)
+            if (settings.aiNoticeDismissed) {
+                aiNoticeComposable()
             }
         }
-
-        // Bottom of Settings: AI Notice (when dismissed from top)
-        if (settings.aiNoticeDismissed) {
-            aiNoticeComposable()
-        }
     }
 
-    // Add/Edit Styles Repo Modal
     editingRepoIndex?.let { targetIdx ->
-        AlertDialog(
-            onDismissRequest = { editingRepoIndex = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text(if (targetIdx < 0) "Add Styles Repo" else "Edit Styles Repo", color = HordeColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Enter a GitHub repository URL or raw styles.json URL.",
-                        fontSize = 12.sp,
-                        color = HordeColors.TextSecondary,
-                    )
-                    OutlinedTextField(
-                        value = draftRepoUrl,
-                        onValueChange = { draftRepoUrl = it },
-                        singleLine = true,
-                        placeholder = { Text("https://github.com/...") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+        AddEditStylesRepoDialog(
+            isAdd = targetIdx < 0,
+            draftRepoUrl = draftRepoUrl,
+            onDraftRepoUrlChange = { draftRepoUrl = it },
+            onDismiss = { editingRepoIndex = null },
+            onSave = {
+                val trimmed = draftRepoUrl.trim()
+                if (trimmed.isNotEmpty()) {
+                    val list = settings.stylesRepoUrls.toMutableList()
+                    if (targetIdx < 0) {
+                        list += trimmed
+                    } else if (targetIdx in list.indices) {
+                        list[targetIdx] = trimmed
+                    }
+                    callbacks.saveStylesRepoUrls(list)
                 }
-            },
-            dismissButton = { OutlinedButton(onClick = { editingRepoIndex = null }) { Text("Cancel") } },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                    onClick = {
-                        val trimmed = draftRepoUrl.trim()
-                        if (trimmed.isNotEmpty()) {
-                            val list = settings.stylesRepoUrls.toMutableList()
-                            if (targetIdx < 0) {
-                                list += trimmed
-                            } else if (targetIdx in list.indices) {
-                                list[targetIdx] = trimmed
-                            }
-                            vm.saveStylesRepoUrls(list)
-                        }
-                        editingRepoIndex = null
-                    },
-                ) {
-                    Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                }
+                editingRepoIndex = null
             },
         )
     }
 
-    // Import Database Confirmation Modal
     pendingImportUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { pendingImportUri = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Import Database", color = HordeColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Restore history, favorites, model defaults, and gallery records from the selected backup.",
-                        fontSize = 12.sp,
-                        color = HordeColors.TextSecondary,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { replaceExistingOnImport = !replaceExistingOnImport },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = replaceExistingOnImport,
-                            onCheckedChange = { replaceExistingOnImport = it },
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text("Replace existing data", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                            Text(
-                                "Unchecked merges backup entries with existing records.",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                            )
-                        }
-                    }
-                }
-            },
-            dismissButton = { OutlinedButton(onClick = { pendingImportUri = null }) { Text("Cancel") } },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                    onClick = {
-                        vm.importDatabase(uri, replaceExistingOnImport)
-                        pendingImportUri = null
-                    },
-                ) {
-                    Text("Import", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                }
+        ImportDatabaseDialog(
+            replaceExistingOnImport = replaceExistingOnImport,
+            onReplaceExistingChange = { replaceExistingOnImport = it },
+            onDismiss = { pendingImportUri = null },
+            onConfirmImport = {
+                callbacks.importDatabase(uri, replaceExistingOnImport)
+                pendingImportUri = null
             },
         )
     }
 
-    // Launcher Icon Modal
     if (showLauncherIconModal) {
-        AlertDialog(
-            onDismissRequest = { showLauncherIconModal = false },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("App Icon", color = HordeColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                    ) {
-                        Text(
-                            "HordeSlop Studio is not affiliated with AI Horde or Haidra.",
-                            fontSize = 12.sp,
-                            color = HordeColors.AmberText,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(
-                                    1.dp,
-                                    if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable {
-                                    vm.setLauncherIcon(LauncherIconChoice.ROBOT_PLACEHOLDER)
-                                    showLauncherIconModal = false
-                                },
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Outlined.Android, null, tint = HordeColors.TealSoft, modifier = Modifier.size(32.dp))
-                                Text("Robot", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                                Text("Default", fontSize = 10.sp, color = HordeColors.TextMuted)
-                            }
-                        }
-
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(
-                                    1.dp,
-                                    if (settings.launcherIcon == LauncherIconChoice.HORDE_HAIDRA) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable {
-                                    vm.setLauncherIcon(LauncherIconChoice.HORDE_HAIDRA)
-                                    showLauncherIconModal = false
-                                },
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AsyncImage(
-                                    model = R.drawable.ic_haidra_logo,
-                                    contentDescription = "Haidra Logo",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(32.dp),
-                                )
-                                Text("Haidra", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                                Text("Logo", fontSize = 10.sp, color = HordeColors.TextMuted)
-                            }
-                        }
-                    }
-                }
+        LauncherIconDialog(
+            selectedChoice = settings.launcherIcon,
+            onSelectChoice = { choice ->
+                callbacks.setLauncherIcon(choice)
+                showLauncherIconModal = false
             },
-            confirmButton = { TextButton(onClick = { showLauncherIconModal = false }) { Text("Close") } },
+            onDismiss = { showLauncherIconModal = false },
         )
     }
 
-    // Open Source Licenses Modal
     if (showOssCreditsModal) {
-        AlertDialog(
-            onDismissRequest = { showOssCreditsModal = false },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Open Source Licenses", color = HordeColors.TextPrimary) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 380.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text("Licensed under AGPL-3.0-or-later.", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                    HordeConstants.OSS_CREDITS.forEach { lib ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { openExternalUrl(lib.url) }
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(lib.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                                Text(lib.license, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextMuted)
-                            }
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
-                        }
-                        HorizontalDivider(color = HordeColors.BorderSubtle)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showOssCreditsModal = false }) { Text("Close") } },
+        OssLicensesDialog(
+            onOpenUrl = ::openExternalUrl,
+            onDismiss = { showOssCreditsModal = false },
         )
     }
 
-    // Unified Privacy & Legal Modal
     if (showPrivacyLegalModal) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyLegalModal = false },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Privacy & Legal", color = HordeColors.TextPrimary) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            "Nothing is saved or collected by the developer; prompts, keys, and images stay on your device and the server you use.",
-                            fontSize = 12.sp,
-                            color = HordeColors.TextSecondary,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("AI Horde Privacy Policy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                            Text(
-                                "Last updated 18 Mar 2024. Explains personal data handling, API key authentication, temporary prompt/image transit through volunteer workers, and privacy rights.",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                            )
-                            Text(
-                                "aihorde.net/privacy",
-                                fontSize = 11.sp,
-                                color = HordeColors.TealSoft,
-                                modifier = Modifier.clickable { openExternalUrl("https://aihorde.net/privacy") },
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("AI Horde Terms and Conditions", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                            Text(
-                                "Last updated 07 Jan 2023. Sets rules for using AI Horde services, prohibited content restrictions, and volunteer network availability without warranty.",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                            )
-                            Text(
-                                "aihorde.net/terms",
-                                fontSize = 11.sp,
-                                color = HordeColors.TealSoft,
-                                modifier = Modifier.clickable { openExternalUrl("https://aihorde.net/terms") },
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { openExternalUrl("https://aihorde.net") }) { Text("aihorde.net", fontSize = 11.sp) }
-                        OutlinedButton(onClick = { openExternalUrl("https://haidra.net") }) { Text("haidra.net", fontSize = 11.sp) }
-                        OutlinedButton(onClick = { openExternalUrl(BuildConfig.REPO_URL) }) { Text("Source Code", fontSize = 11.sp) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showPrivacyLegalModal = false }) { Text("Close") } },
+        PrivacyLegalDialog(
+            onOpenUrl = ::openExternalUrl,
+            onDismiss = { showPrivacyLegalModal = false },
         )
     }
 }
-
-@Composable
-private fun CollapsiblePrefHeader(
-    title: String,
-    collapsed: Boolean,
-    onToggle: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .clickable { onToggle() }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-            Icon(
-                if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                contentDescription = if (collapsed) "Expand $title" else "Collapse $title",
-                tint = HordeColors.TextMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        trailing?.invoke()
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 13.sp, color = HordeColors.TextPrimary)
-            Text(subtitle, fontSize = 11.sp, color = HordeColors.TextMuted)
-        }
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
