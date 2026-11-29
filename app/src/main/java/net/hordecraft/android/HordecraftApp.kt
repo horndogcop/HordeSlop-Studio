@@ -92,6 +92,7 @@ class AppContainer(context: Application) {
     val hordeApi: HordeApiService = hordeRetrofit.create(HordeApiService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
+    val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
     val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
     val singleActivityDestination = MutableStateFlow(ActivityDestination.MAIN)
@@ -112,6 +113,7 @@ class AppContainer(context: Application) {
         storageManager = storageManager,
         downloadOkHttpClient = rawOkHttp,
         json = json,
+        styleCacheManager = styleCacheManager,
     )
 }
 

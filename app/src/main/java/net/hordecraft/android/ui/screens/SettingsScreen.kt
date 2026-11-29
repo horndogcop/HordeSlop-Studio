@@ -676,6 +676,32 @@ fun SettingsScreen(
                     }
                 }
 
+                var isClearingStylesCache by remember { mutableStateOf(false) }
+
+                OutlinedButton(
+                    onClick = {
+                        if (!isClearingStylesCache) {
+                            isClearingStylesCache = true
+                            callbacks.clearStylesCache()
+                            isClearingStylesCache = false
+                        }
+                    },
+                    enabled = !isClearingStylesCache,
+                    shape = SettingsLayoutSpec.InputShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                        .testTag(SettingsTestTags.CLEAR_STYLES_CACHE_BUTTON),
+                ) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text("Clear styles cache", fontSize = 12.sp)
+                }
+
                 if (settings.stylesRepoUrls.isEmpty()) {
                     SettingsSubCard {
                         Text(

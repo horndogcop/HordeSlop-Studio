@@ -130,6 +130,7 @@ object SettingsTestTags {
 
     const val STYLES_ADD_BUTTON = "styles_repos_add_button"
     const val STYLES_RESET_BUTTON = "styles_repos_reset_button"
+    const val CLEAR_STYLES_CACHE_BUTTON = "clear_styles_cache_button"
 
     const val STORAGE_PICKER_CARD = "storage_picker_card"
     const val STORAGE_DOWNLOADS_BUTTON = "storage_downloads_button"
@@ -166,6 +167,7 @@ data class SettingsCallbacks(
     val saveCivitaiApiKey: (String) -> Unit,
     val saveStylesRepoUrls: (List<String>) -> Unit,
     val resetStylesRepoUrls: () -> Unit,
+    val clearStylesCache: () -> Unit = {},
     val setStorageDownloads: () -> Unit,
     val setStorageSafTree: (String, String) -> Unit,
     val setKeepImagesInInternalStorage: (Boolean) -> Unit,
@@ -196,6 +198,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     saveCivitaiApiKey = ::saveCivitaiApiKey,
     saveStylesRepoUrls = ::saveStylesRepoUrls,
     resetStylesRepoUrls = ::resetStylesRepoUrls,
+    clearStylesCache = ::clearStylesCache,
     setStorageDownloads = ::setStorageDownloads,
     setStorageSafTree = ::setStorageSafTree,
     setKeepImagesInInternalStorage = ::setKeepImagesInInternalStorage,

@@ -426,6 +426,7 @@ object HordeConstants {
         "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/styles.json"
     const val DEFAULT_STYLES_PREVIEWS_URL =
         "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/previews.json"
+    const val STYLE_CACHE_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000L
     const val ANONYMOUS_KEY = "0000000000"
     const val HAIDRA_LOGO_URL = "https://haidra.net/content/images/2024/11/haidra-transparent.png"
     const val APP_REPO_URL = "https://github.com/horndogcop/hordeslop-studio"
