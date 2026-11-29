@@ -1266,6 +1266,7 @@ class IssueFixesTest {
             galleryColumns = 5,
             showGalleryPromptOverlay = false,
             galleryPagedMode = true,
+            lockStyleSize = true,
             // device-bound / secret — should not appear in restored portable fields
             hordeApiKey = "device_secret",
             civitaiApiKey = "civ_device",
@@ -1313,6 +1314,7 @@ class IssueFixesTest {
         assertEquals(5, merged.galleryColumns)
         assertEquals(false, merged.showGalleryPromptOverlay)
         assertEquals(true, merged.galleryPagedMode)
+        assertEquals(true, merged.lockStyleSize)
 
         // Device-bound / secret fields from the target device must be preserved
         assertEquals("device_key_on_target", merged.hordeApiKey)
@@ -1361,5 +1363,90 @@ class IssueFixesTest {
         // The log would have recorded rollbackError separately; here we just verify
         // it is distinct from the compound exception's cause.
         assertTrue(rollbackError.message?.contains("rollback") == true)
+    }
+
+    @Test
+    fun mapApiStyleDoesNotLockSizeWhenDimensionsOmitted() {
+        val repo = ModelReferenceRepository(okhttp3.OkHttpClient(), json)
+        val strictPolicy = json.parseToJsonElement("""{"override":"listed","overridable":[]}""").jsonObject
+        val noSizeDto = net.hordeslop.studio.data.remote.HordeStyleDto(
+            id = "api-no-size",
+            name = "NoSize",
+            parameterPolicy = strictPolicy,
+            params = json.parseToJsonElement("""{"steps":25}""").jsonObject,
+        )
+        val mappedNoSize = repo.mapApiStyle(noSizeDto)
+        assertFalse(StyleFieldLock.SIZE in mappedNoSize.lockedFields)
+
+        val sizedDto = noSizeDto.copy(
+            id = "api-sized",
+            params = json.parseToJsonElement("""{"width":512,"height":768}""").jsonObject,
+        )
+        val mappedSized = repo.mapApiStyle(sizedDto)
+        assertTrue(StyleFieldLock.SIZE in mappedSized.lockedFields)
+    }
+
+    @Test
+    fun studioUiStateDelegatesSizeAndLockToCentralResolver() {
+        val styleWithSize = HordeStyle(
+            id = "s-sized",
+            name = "Sized",
+            source = "AI-Horde-Styles",
+            width = 512,
+            height = 768,
+        )
+        val styleNoSize = HordeStyle(
+            id = "s-nosize",
+            name = "NoSize",
+            source = "AI-Horde-Styles",
+        )
+        val initial = net.hordeslop.studio.ui.StudioUiState(
+            styles = listOf(
+                HordeStyle(id = "none", name = "Raw Prompt", source = "None"),
+                styleWithSize,
+                styleNoSize,
+            ),
+            selectedStyleId = "s-sized",
+            selectedStyleIds = listOf("s-sized"),
+            manualWidth = 1024,
+            manualHeight = 1024,
+            hasManualSizeOverride = false,
+            sizeLockEnabled = false,
+        ).withResolvedStyleSize()
+
+        assertEquals(512, initial.width)
+        assertEquals(768, initial.height)
+        assertFalse(initial.isFieldLocked(StyleFieldLock.SIZE))
+
+        // Manual override while lock is off is preserved
+        val manualAdjusted = initial.copy(
+            manualWidth = 640,
+            manualHeight = 896,
+            hasManualSizeOverride = true,
+        ).withResolvedStyleSize()
+        assertEquals(640, manualAdjusted.width)
+        assertEquals(896, manualAdjusted.height)
+
+        // Enabling lock enforces style size without erasing stored manual override
+        val locked = manualAdjusted.withResolvedStyleSize(sizeLockEnabled = true)
+        assertEquals(512, locked.width)
+        assertEquals(768, locked.height)
+        assertTrue(locked.isFieldLocked(StyleFieldLock.SIZE))
+
+        // Turning lock back off restores the manual override
+        val unlockedAgain = locked.withResolvedStyleSize(sizeLockEnabled = false)
+        assertEquals(640, unlockedAgain.width)
+        assertEquals(896, unlockedAgain.height)
+        assertFalse(unlockedAgain.isFieldLocked(StyleFieldLock.SIZE))
+
+        // Switching to a no-size style retains current size and unlocks
+        val switchedToNoSize = initial.copy(
+            selectedStyleId = "s-nosize",
+            selectedStyleIds = listOf("s-nosize"),
+        ).withResolvedStyleSize(previousState = initial)
+        assertEquals(512, switchedToNoSize.width)
+        assertEquals(768, switchedToNoSize.height)
+        assertFalse(switchedToNoSize.isFieldLocked(StyleFieldLock.SIZE))
+        assertEquals(1.0f, switchedToNoSize.resolveSize().parameterAlpha, 0.001f)
     }
 }

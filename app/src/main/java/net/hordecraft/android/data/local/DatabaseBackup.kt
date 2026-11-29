@@ -119,6 +119,7 @@ data class AppSettingsBackupDto(
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
+    val lockStyleSize: Boolean = false,
 )
 
 @Serializable
@@ -177,6 +178,7 @@ object DatabaseBackupCodec {
                 galleryColumns = it.galleryColumns,
                 showGalleryPromptOverlay = it.showGalleryPromptOverlay,
                 galleryPagedMode = it.galleryPagedMode,
+                lockStyleSize = it.lockStyleSize,
             )
         },
         promptHistory = promptHistory.map {
@@ -287,6 +289,7 @@ object DatabaseBackupCodec {
         galleryColumns = dto.galleryColumns.coerceIn(1, 6),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
+        lockStyleSize = dto.lockStyleSize,
     )
 
     /**

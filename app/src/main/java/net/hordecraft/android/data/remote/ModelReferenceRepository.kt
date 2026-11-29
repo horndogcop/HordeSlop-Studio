@@ -322,7 +322,6 @@ class ModelReferenceRepository(
     ): HordeStyle {
         val parts = dto.prompt.split("###", limit = 2)
         val params = dto.params
-        val locks = resolveLockedFields(dto.parameterPolicy, hasModels = dto.models.isNotEmpty())
         val modelName = dto.models.firstOrNull()
 
         val steps = params?.get("steps")?.jsonPrimitiveOrNull()?.intOrNull
@@ -334,6 +333,11 @@ class ModelReferenceRepository(
         val clipSkip = params?.get("clip_skip")?.jsonPrimitiveOrNull()?.intOrNull
         val w = params?.get("width")?.jsonPrimitiveOrNull()?.intOrNull
         val h = params?.get("height")?.jsonPrimitiveOrNull()?.intOrNull
+        val locks = resolveLockedFields(
+            parameterPolicy = dto.parameterPolicy,
+            hasModels = dto.models.isNotEmpty(),
+            hasSize = w != null && h != null && w > 0 && h > 0,
+        )
 
         val key = dto.name.trim().lowercase()
         // Styles API uses only its own built-in examples (never the styles preview repo).
@@ -374,6 +378,7 @@ class ModelReferenceRepository(
         fun resolveLockedFields(
             parameterPolicy: JsonObject?,
             hasModels: Boolean,
+            hasSize: Boolean = true,
         ): Set<StyleFieldLock> {
             val policy = parameterPolicy ?: return emptySet()
             val override = policy["override"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
@@ -397,7 +402,7 @@ class ModelReferenceRepository(
                 locks += StyleFieldLock.SCHEDULER
             }
             if ("clip_skip" !in overridable) locks += StyleFieldLock.CLIP_SKIP
-            if ("width" !in overridable && "height" !in overridable) {
+            if (hasSize && "width" !in overridable && "height" !in overridable) {
                 locks += StyleFieldLock.SIZE
             }
             return locks

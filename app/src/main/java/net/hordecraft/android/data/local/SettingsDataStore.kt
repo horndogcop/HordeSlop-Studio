@@ -43,6 +43,7 @@ data class AppSettings(
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
+    val lockStyleSize: Boolean = false,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -71,6 +72,7 @@ class SettingsDataStore(private val context: Context) {
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
+        val LOCK_STYLE_SIZE = booleanPreferencesKey("lock_style_size")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -111,6 +113,7 @@ class SettingsDataStore(private val context: Context) {
             galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
+            lockStyleSize = prefs[Keys.LOCK_STYLE_SIZE] ?: false,
         )
     }
 
@@ -217,6 +220,10 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.GALLERY_PAGED_MODE] = enabled }
     }
 
+    suspend fun setLockStyleSize(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOCK_STYLE_SIZE] = enabled }
+    }
+
     suspend fun setGlobalRateLimitSeconds(seconds: Int) {
         context.dataStore.edit { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
     }
@@ -243,6 +250,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
             prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
             prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
+            prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
         }
     }
 }
