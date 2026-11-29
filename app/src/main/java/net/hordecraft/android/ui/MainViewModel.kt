@@ -987,15 +987,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveImageToExternalStorage(image: SavedImage) {
         viewModelScope.launch {
-            val dest = repo.moveImageToExternalStorage(image)
-            showToast(if (dest != null) "Moved to $dest" else "Failed to move image")
+            val result = repo.moveImageToExternalStorage(image)
+            when (result) {
+                is net.hordeslop.studio.data.local.MoveExternalResult.Success ->
+                    showToast("Moved to ${result.stored.destinationLabel}")
+                is net.hordeslop.studio.data.local.MoveExternalResult.Failure ->
+                    showToast("Failed to move image: ${result.reason}")
+            }
         }
     }
 
     fun moveAllInternalImagesToExternal() {
         viewModelScope.launch {
-            val count = repo.moveAllInternalImagesToExternalStorage()
-            showToast(if (count > 0) "Moved $count image(s) to external storage" else "No internal images to move")
+            val result = repo.moveAllInternalImagesToExternalStorage()
+            val msg = when {
+                result.movedCount > 0 && result.failedCount > 0 ->
+                    "Moved ${result.movedCount} image(s), ${result.failedCount} failed"
+                result.movedCount > 0 ->
+                    "Moved ${result.movedCount} image(s) to external storage"
+                result.failedCount > 0 ->
+                    "Failed to move ${result.failedCount} image(s): ${result.lastFailureReason ?: "Unknown error"}"
+                else ->
+                    "No internal images to move"
+            }
+            showToast(msg)
         }
     }
 

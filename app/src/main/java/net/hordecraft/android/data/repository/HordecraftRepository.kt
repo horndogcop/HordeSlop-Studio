@@ -32,6 +32,7 @@ import net.hordeslop.studio.data.local.DatabaseSyncCounts
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.ModelDefaultsDao
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
+import net.hordeslop.studio.data.local.MoveExternalResult
 import net.hordeslop.studio.data.local.PromptHistoryDao
 import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.data.local.SavedImageDao
@@ -1220,25 +1221,29 @@ class HordecraftRepository(
         }
     }
 
-    suspend fun moveImageToExternalStorage(image: SavedImage): String? {
-        if (!storageManager.isInternalImageUri(image.fileUri)) return null
+    suspend fun moveImageToExternalStorage(image: SavedImage): MoveExternalResult {
+        if (!storageManager.isInternalImageUri(image.fileUri)) {
+            return MoveExternalResult.Failure("Image is not stored internally")
+        }
         val settings = settingsStore.settings.first()
-        val moved = storageManager.moveInternalImageToExternal(image.fileUri, settings) ?: return null
-        savedImageDao.updateFileLocation(image.id, moved.uriString, moved.destinationLabel)
-        return moved.destinationLabel
+        return ImageStorageCoordinator.moveImageToExternal(
+            imageId = image.id,
+            fileUri = image.fileUri,
+            settings = settings,
+            storageManager = storageManager,
+            updateFileLocation = savedImageDao::updateFileLocation,
+        )
     }
 
-    suspend fun moveAllInternalImagesToExternalStorage(): Int {
+    suspend fun moveAllInternalImagesToExternalStorage(): ImageStorageCoordinator.BatchMoveResult {
         val settings = settingsStore.settings.first()
         val all = savedImageDao.getAll()
-        var movedCount = 0
-        for (entity in all) {
-            if (!storageManager.isInternalImageUri(entity.fileUri)) continue
-            val moved = storageManager.moveInternalImageToExternal(entity.fileUri, settings) ?: continue
-            savedImageDao.updateFileLocation(entity.id, moved.uriString, moved.destinationLabel)
-            movedCount++
-        }
-        return movedCount
+        return ImageStorageCoordinator.moveAllInternalImagesToExternal(
+            images = all,
+            settings = settings,
+            storageManager = storageManager,
+            updateFileLocation = savedImageDao::updateFileLocation,
+        )
     }
 
     suspend fun syncNoMediaFiles() {
