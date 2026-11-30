@@ -1451,41 +1451,43 @@ class IssueFixesTest {
     }
 
     @Test
-    fun styleCacheManagerClearingOnlyDeletesStylesDirectoryAndPreservesOtherData() = kotlinx.coroutines.runBlocking {
-        val rootDir = java.io.File(System.getProperty("java.io.tmpdir", "/tmp"), "test_styles_cache_${System.currentTimeMillis()}")
-        val stylesDir = java.io.File(rootDir, "styles")
-        val manager = net.hordeslop.studio.data.local.StyleCacheManager(
-            json = json,
-            baseCacheDir = stylesDir,
-        )
+    fun styleCacheManagerClearingOnlyDeletesStylesDirectoryAndPreservesOtherData() {
+        kotlinx.coroutines.runBlocking {
+            val rootDir = java.io.File(System.getProperty("java.io.tmpdir", "/tmp"), "test_styles_cache_${System.currentTimeMillis()}")
+            val stylesDir = java.io.File(rootDir, "styles")
+            val manager = net.hordeslop.studio.data.local.StyleCacheManager(
+                json = json,
+                baseCacheDir = stylesDir,
+            )
 
-        // Save a style in cache
-        manager.saveCachedApiBundle(listOf(HordeStyle(id = "s1", name = "Test Style", source = "Styles API")))
+            // Save a style in cache
+            manager.saveCachedApiBundle(listOf(HordeStyle(id = "s1", name = "Test Style", source = "Styles API")))
 
-        // Put a simulated db file and settings file in rootDir
-        val dbFile = java.io.File(rootDir, "hordecraft.db")
-        val settingsFile = java.io.File(rootDir, "settings.preferences_pb")
-        dbFile.writeText("database-records-stay-intact")
-        settingsFile.writeText("api-keys-stay-intact")
+            // Put a simulated db file and settings file in rootDir
+            val dbFile = java.io.File(rootDir, "hordecraft.db")
+            val settingsFile = java.io.File(rootDir, "settings.preferences_pb")
+            dbFile.writeText("database-records-stay-intact")
+            settingsFile.writeText("api-keys-stay-intact")
 
-        assertTrue(java.io.File(stylesDir, "api_styles.json").exists())
-        assertTrue(dbFile.exists())
-        assertTrue(settingsFile.exists())
+            assertTrue(java.io.File(stylesDir, "api_styles.json").exists())
+            assertTrue(dbFile.exists())
+            assertTrue(settingsFile.exists())
 
-        // Clear cache
-        val cleared = manager.clearCache()
-        assertTrue(cleared)
+            // Clear cache
+            val cleared = manager.clearCache()
+            assertTrue(cleared)
 
-        // Styles cache is gone
-        assertFalse(java.io.File(stylesDir, "api_styles.json").exists())
+            // Styles cache is gone
+            assertFalse(java.io.File(stylesDir, "api_styles.json").exists())
 
-        // Database and settings files are untouched!
-        assertTrue(dbFile.exists())
-        assertEquals("database-records-stay-intact", dbFile.readText())
-        assertTrue(settingsFile.exists())
-        assertEquals("api-keys-stay-intact", settingsFile.readText())
+            // Database and settings files are untouched!
+            assertTrue(dbFile.exists())
+            assertEquals("database-records-stay-intact", dbFile.readText())
+            assertTrue(settingsFile.exists())
+            assertEquals("api-keys-stay-intact", settingsFile.readText())
 
-        rootDir.deleteRecursively()
+            rootDir.deleteRecursively()
+        }
     }
 
     @Test

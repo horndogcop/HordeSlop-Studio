@@ -51,7 +51,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun apiStylesAreCachedAfterSuccessfulSaveAndRetrieved() = runBlocking {
+    fun apiStylesAreCachedAfterSuccessfulSaveAndRetrieved() : Unit = runBlocking {
         val sampleStyles = listOf(
             HordeStyle(
                 id = "style_1",
@@ -99,7 +99,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun repositoryStylesAreCachedByKeyAndRetrieved() = runBlocking {
+    fun repositoryStylesAreCachedByKeyAndRetrieved() : Unit = runBlocking {
         val repoUrl = "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/styles.json"
         val sampleStyles = listOf(
             HordeStyle(
@@ -125,7 +125,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun expiredEntriesAreDetected() = runBlocking {
+    fun expiredEntriesAreDetected() : Unit = runBlocking {
         val now = 1_000_000L
         val expiredBundle = cacheManager.saveCachedApiBundle(
             styles = listOf(HordeStyle(id = "s1", name = "S1", source = "api")),
@@ -137,7 +137,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun corruptedCacheFileIsIgnoredAndDeleted() = runBlocking {
+    fun corruptedCacheFileIsIgnoredAndDeleted() : Unit = runBlocking {
         cacheDir.mkdirs()
         val file = File(cacheDir, StyleCacheManager.API_CACHE_FILENAME)
         file.writeText("{ this is definitely not valid json !!! }", Charsets.UTF_8)
@@ -149,7 +149,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun incompatibleSchemaVersionIsIgnoredAndEvicted() = runBlocking {
+    fun incompatibleSchemaVersionIsIgnoredAndEvicted() : Unit = runBlocking {
         cacheDir.mkdirs()
         val file = File(cacheDir, StyleCacheManager.API_CACHE_FILENAME)
         val outdatedJson = """
@@ -169,7 +169,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun manualClearingRemovesOnlyStylesCacheFiles() = runBlocking {
+    fun manualClearingRemovesOnlyStylesCacheFiles() : Unit = runBlocking {
         // Place files inside styles cache dir
         cacheManager.saveCachedApiBundle(listOf(HordeStyle(id = "1", name = "Test", source = "api")))
         val repoUrl = "https://example.com/custom/styles.json"
@@ -198,7 +198,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun clearingHandlesMissingCacheDirectorySafely() = runBlocking {
+    fun clearingHandlesMissingCacheDirectorySafely() : Unit = runBlocking {
         // Ensure cacheDir does not exist
         if (cacheDir.exists()) cacheDir.deleteRecursively()
         assertFalse(cacheDir.exists())
@@ -208,7 +208,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun cacheSurvivesManagerRestart() = runBlocking {
+    fun cacheSurvivesManagerRestart() : Unit = runBlocking {
         cacheManager.saveCachedApiBundle(listOf(HordeStyle(id = "1", name = "Persisted Style", source = "api")))
 
         // Create a new manager pointing to same cache directory
@@ -225,7 +225,7 @@ class StyleCacheManagerTest {
     }
 
     @Test
-    fun concurrentReadsAndWritesDoNotCorruptCache() = runBlocking(Dispatchers.IO) {
+    fun concurrentReadsAndWritesDoNotCorruptCache() : Unit = runBlocking(Dispatchers.IO) {
         val jobs = (1..20).map { i ->
             async {
                 val style = HordeStyle(id = "s_$i", name = "Concurrent Style $i", source = "api")
