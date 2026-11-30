@@ -175,7 +175,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp, height = 4200.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 4450.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -286,7 +286,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun compactLayoutUsesSingleColumnAndAlignedBoundsWithoutClipping() {
         val recorder = RecordingCallbacks()
-        setSettingsContent(recorder, width = 360.dp, height = 4200.dp)
+        setSettingsContent(recorder, width = 360.dp, height = 4450.dp)
 
         val keyBounds = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
         val serverBounds = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
