@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -67,6 +68,9 @@ class SettingsScreenLayoutTest {
             setGlobalRateLimitSeconds = {
                 savedRateLimits += it
                 currentSettings = currentSettings.copy(globalRateLimitSeconds = it)
+            },
+            setBackgroundCollectorAutoMode = {
+                currentSettings = currentSettings.copy(backgroundCollectorAutoMode = it)
             },
             setNavLayout = { currentSettings = currentSettings.copy(navLayout = it) },
             setGenerateButtonPlacement = { currentSettings = currentSettings.copy(generateButtonPlacement = it) },
@@ -377,6 +381,16 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithTag("server_url_input").performTextReplacement("https://custom.horde.test/api/v2/")
         composeTestRule.onNodeWithTag("apply_server_url_button").performClick()
         assertEquals(listOf("https://custom.horde.test/api/v2/"), recorder.savedApiUrls)
+
+        // Background collector auto-start tri-state selector
+        assertEquals(BackgroundCollectorAutoMode.NO, recorder.currentSettings.backgroundCollectorAutoMode)
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).performScrollTo()
+        composeTestRule.onNodeWithText("Yes").performScrollTo().performClick()
+        assertEquals(BackgroundCollectorAutoMode.YES, recorder.currentSettings.backgroundCollectorAutoMode)
+        composeTestRule.onNodeWithText("Last State").performScrollTo().performClick()
+        assertEquals(BackgroundCollectorAutoMode.REMEMBER_LAST, recorder.currentSettings.backgroundCollectorAutoMode)
+        composeTestRule.onNodeWithText("No").performScrollTo().performClick()
+        assertEquals(BackgroundCollectorAutoMode.NO, recorder.currentSettings.backgroundCollectorAutoMode)
 
         // Toggle Model previews preference
         composeTestRule.onNodeWithText("Model previews").performScrollTo().performClick()

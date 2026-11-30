@@ -17,8 +17,10 @@ import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.service.NotificationChannels
+import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.ui.StudioUiState
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -43,6 +45,9 @@ class AppContainer(context: Application) {
     private val currentBaseUrl = AtomicReference(HordeConstants.DEFAULT_API_BASE_URL)
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
     val currentSettings = AtomicReference(AppSettings())
+    val backgroundCollectorEnabled = MutableStateFlow(false)
+    @Volatile
+    private var collectorStartupResolved: Boolean = false
 
     init {
         appScope.launch {
@@ -50,6 +55,17 @@ class AppContainer(context: Application) {
                 currentSettings.set(s)
                 currentBaseUrl.set(s.apiBaseUrl)
                 currentApiKey.set(s.hordeApiKey)
+                if (!collectorStartupResolved) {
+                    collectorStartupResolved = true
+                    val shouldStart = BackgroundCollectorPolicy.resolveStartupEnabled(
+                        autoMode = s.backgroundCollectorAutoMode,
+                        lastEnabled = s.backgroundCollectorLastEnabled,
+                    )
+                    backgroundCollectorEnabled.value = shouldStart
+                    if (shouldStart) {
+                        runCatching { OutsideCollectorService.start(context) }
+                    }
+                }
             }
         }
     }

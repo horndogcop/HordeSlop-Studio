@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -118,6 +119,7 @@ object SettingsTestTags {
     const val HORDE_RATE_LIMIT_VALUE = "horde_rate_limit_value"
     const val HORDE_RATE_LIMIT_SLIDER = "horde_rate_limit_slider"
     const val OPEN_SUPPORTED_LINKS_ROW = "open_supported_links_row"
+    const val HORDE_BACKGROUND_COLLECTOR_CARD = "horde_background_collector_card"
 
     const val APP_ICON_ROW = "app_icon_setting_row"
     const val INTERFACE_NAV_CARD = "interface_nav_card"
@@ -152,6 +154,7 @@ data class SettingsCallbacks(
     val saveHordeApiKey: (String) -> Unit,
     val saveApiBaseUrl: (String) -> Unit,
     val setGlobalRateLimitSeconds: (Int) -> Unit,
+    val setBackgroundCollectorAutoMode: (BackgroundCollectorAutoMode) -> Unit = {},
     val setNavLayout: (NavLayoutMode) -> Unit,
     val setGenerateButtonPlacement: (GenerateButtonPlacement) -> Unit,
     val setGalleryColumns: (Int) -> Unit,
@@ -183,6 +186,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     saveHordeApiKey = ::saveHordeApiKey,
     saveApiBaseUrl = ::saveApiBaseUrl,
     setGlobalRateLimitSeconds = ::setGlobalRateLimitSeconds,
+    setBackgroundCollectorAutoMode = ::setBackgroundCollectorAutoMode,
     setNavLayout = ::setNavLayout,
     setGenerateButtonPlacement = ::setGenerateButtonPlacement,
     setGalleryColumns = ::setGalleryColumns,

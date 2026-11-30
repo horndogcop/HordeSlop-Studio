@@ -70,6 +70,7 @@ import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.R
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
@@ -409,6 +410,20 @@ fun SettingsScreen(
                 SettingsResponsiveColumns(
                     items = listOf(rateLimitSection, supportedLinksSection),
                 )
+
+                SettingsChipGroupCard(
+                    title = "Background Collector",
+                    subtitle = "Automatically enable 30s background polling for outside-client results on launch",
+                    cardTestTag = SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD,
+                ) {
+                    BackgroundCollectorAutoMode.entries.forEach { mode ->
+                        ToggleChipButton(
+                            text = mode.label,
+                            selected = settings.backgroundCollectorAutoMode == mode,
+                            onClick = { callbacks.setBackgroundCollectorAutoMode(mode) },
+                        )
+                    }
+                }
             }
 
             // 2. Interface & Controls

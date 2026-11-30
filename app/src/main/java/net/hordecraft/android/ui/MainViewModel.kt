@@ -20,6 +20,7 @@ import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
@@ -46,6 +47,7 @@ import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.service.HordeJobService
+import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.domain.StyleContractEngine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -228,6 +230,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val pendingGallerySearchQuery: StateFlow<String?> = app.container.pendingGallerySearchQuery.asStateFlow()
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
+    val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -240,6 +243,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
+        if (app.container.backgroundCollectorEnabled.value) {
+            runCatching { OutsideCollectorService.start(app) }
+        }
     }
 
     fun clearToast() {
@@ -1190,6 +1196,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.container.currentSettings.get().copy(globalRateLimitSeconds = clamped),
         )
         viewModelScope.launch { repo.settingsStore.setGlobalRateLimitSeconds(clamped) }
+    }
+
+    fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
+        viewModelScope.launch { repo.settingsStore.setBackgroundCollectorAutoMode(mode) }
+    }
+
+    fun setBackgroundCollectorEnabled(enabled: Boolean) {
+        app.container.backgroundCollectorEnabled.value = enabled
+        viewModelScope.launch {
+            repo.settingsStore.setBackgroundCollectorLastEnabled(enabled)
+        }
+        if (enabled) {
+            runCatching { OutsideCollectorService.start(app) }
+            showToast("Background collector enabled (polling every 30s)")
+        } else {
+            OutsideCollectorService.stop(app)
+            showToast("Background collector stopped")
+        }
     }
 
     fun saveStylesRepoUrls(urls: List<String>) {
