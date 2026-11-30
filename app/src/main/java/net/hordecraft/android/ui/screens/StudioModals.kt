@@ -78,6 +78,8 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.PseudoModel
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.SliderMath
@@ -481,6 +483,14 @@ fun ModelPickerDialog(
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val filteredPseudoModels = remember(query) {
+        PseudoModel.entries.filter { pseudo ->
+            query.isBlank() ||
+                pseudo.displayName.contains(query, ignoreCase = true) ||
+                pseudo.subtitle.contains(query, ignoreCase = true) ||
+                PseudoModels.STYLE_CATEGORY.contains(query, ignoreCase = true)
+        }
+    }
     val filtered = models.filter {
         query.isBlank() || it.name.contains(query, ignoreCase = true) || it.baseline.contains(query, ignoreCase = true)
     }
@@ -558,6 +568,62 @@ fun ModelPickerDialog(
                 .weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            items(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
+                val selected = pseudo.displayName in selectedModels
+                val groupInfo = when (pseudo) {
+                    PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
+                    else -> {
+                        val matched = PseudoModels.matchingModels(pseudo, models)
+                        val activeWorkers = matched.count { it.workers > 0 }
+                        "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
+                    }
+                }
+                Surface(
+                    color = HordeColors.SubCardSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable { onToggleModel(pseudo.displayName) },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    pseudo.displayName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                )
+                                Text(
+                                    text = "Pseudo-model",
+                                    fontSize = 10.sp,
+                                    color = HordeColors.TealSoft,
+                                )
+                            }
+                            Text(
+                                text = groupInfo,
+                                fontSize = 11.sp,
+                                color = HordeColors.TextMuted,
+                            )
+                        }
+                        RadioButton(selected = selected, onClick = { onToggleModel(pseudo.displayName) })
+                    }
+                }
+            }
             items(filtered, key = { it.name }) { model ->
                 val selected = model.name in selectedModels
                 Surface(
@@ -630,6 +696,7 @@ fun ModelPickerDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StylesPickerDialog(
     styles: List<HordeStyle>,
@@ -642,6 +709,7 @@ fun StylesPickerDialog(
     var query by remember { mutableStateOf("") }
     var showApiStyles by remember { mutableStateOf(true) }
     var showRepoStyles by remember { mutableStateOf(true) }
+    var showPseudoStyles by remember { mutableStateOf(true) }
     var selectedCategory by remember { mutableStateOf("All") }
     var categoryMenuOpen by remember { mutableStateOf(false) }
 
@@ -653,14 +721,17 @@ fun StylesPickerDialog(
             .sortedBy { it.lowercase() }
     }
 
-    val filtered = remember(styles, query, showApiStyles, showRepoStyles, selectedCategory) {
+    val filtered = remember(styles, query, showApiStyles, showRepoStyles, showPseudoStyles, selectedCategory) {
         styles.filter { st ->
             if (st.id == "none") {
                 return@filter query.isBlank() || st.name.contains(query, ignoreCase = true)
             }
-            val matchesSource = (showApiStyles && st.inApi) ||
-                (showRepoStyles && st.inRepo) ||
-                (!st.inApi && !st.inRepo)
+            val isPseudo = PseudoModels.isPseudoStyle(st)
+            val matchesSource = when {
+                isPseudo -> showPseudoStyles
+                st.inApi || st.inRepo -> (showApiStyles && st.inApi) || (showRepoStyles && st.inRepo)
+                else -> true
+            }
             if (!matchesSource) return@filter false
 
             val matchesCategory = selectedCategory == "All" ||
@@ -711,26 +782,31 @@ fun StylesPickerDialog(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { showApiStyles = !showApiStyles },
-                ) {
-                    Checkbox(checked = showApiStyles, onCheckedChange = { showApiStyles = it })
-                    Text("Styles API", fontSize = 11.sp, color = HordeColors.TextSecondary)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { showRepoStyles = !showRepoStyles },
-                ) {
-                    Checkbox(checked = showRepoStyles, onCheckedChange = { showRepoStyles = it })
-                    Text("Styles repo", fontSize = 11.sp, color = HordeColors.TextSecondary)
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showApiStyles = !showApiStyles },
+            ) {
+                Checkbox(checked = showApiStyles, onCheckedChange = { showApiStyles = it })
+                Text("Styles API", fontSize = 11.sp, color = HordeColors.TextSecondary)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showRepoStyles = !showRepoStyles },
+            ) {
+                Checkbox(checked = showRepoStyles, onCheckedChange = { showRepoStyles = it })
+                Text("Styles repo", fontSize = 11.sp, color = HordeColors.TextSecondary)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showPseudoStyles = !showPseudoStyles },
+            ) {
+                Checkbox(checked = showPseudoStyles, onCheckedChange = { showPseudoStyles = it })
+                Text("Pseudo-models", fontSize = 11.sp, color = HordeColors.TextSecondary)
             }
 
             if (availableCategories.isNotEmpty()) {
@@ -793,6 +869,7 @@ fun StylesPickerDialog(
                     listOfNotNull(style.previewImageUrl)
                 }.take(3)
                 val sourceLabel = when {
+                    PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
                     style.inApi && style.inRepo -> "Styles API · Repo"
                     style.inApi -> "Styles API"
                     style.inRepo -> "Styles repo"
@@ -800,7 +877,9 @@ fun StylesPickerDialog(
                 }
                 val subtitle = buildList {
                     add(sourceLabel)
-                    style.model?.let { add(it) }
+                    if (!PseudoModels.isPseudoStyle(style)) {
+                        style.model?.let { add(it) }
+                    }
                     if (style.categories.isNotEmpty()) {
                         add(style.categories.take(2).joinToString(", "))
                     }

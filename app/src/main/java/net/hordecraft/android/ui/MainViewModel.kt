@@ -35,6 +35,8 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
+import net.hordeslop.studio.domain.PseudoModel
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.StudioSubmissionSpec
@@ -55,7 +57,7 @@ data class StudioUiState(
     val selectedModels: List<String> = listOf("Juggernaut XL"),
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
-    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
+    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")) + PseudoModels.allAsStyles(),
     val selectedStyleId: String = "none",
     val selectedStyleIds: List<String> = listOf("none"),
     val multiStyleEnabled: Boolean = false,
@@ -96,6 +98,7 @@ data class StudioUiState(
     val manualHeight: Int = height,
     val hasManualSizeOverride: Boolean = false,
     val sizeLockEnabled: Boolean = false,
+    val lastRandomPickedModel: String? = null,
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
@@ -104,6 +107,13 @@ data class StudioUiState(
 
     val activeStyle: HordeStyle?
         get() = activeStyles.firstOrNull()
+
+    val activePseudoModel: PseudoModel?
+        get() = selectedModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
+            ?: selectedStyleIds.firstNotNullOfOrNull { PseudoModels.fromStyleId(it) }
+
+    val isPseudoModelLocked: Boolean
+        get() = activePseudoModel?.locksAllParameters == true
 
     val primaryModel: HordeModel
         get() = models.firstOrNull { it.name == selectedModels.firstOrNull() } ?: models.first()
@@ -119,10 +129,10 @@ data class StudioUiState(
         )
 
     fun isFieldLocked(lock: StyleFieldLock): Boolean =
-        if (lock == StyleFieldLock.SIZE) {
-            resolveSize().isLocked
-        } else {
-            activeStyles.any { it.id != "none" && lock in it.lockedFields }
+        when {
+            isPseudoModelLocked && lock != StyleFieldLock.MODEL -> true
+            lock == StyleFieldLock.SIZE -> resolveSize().isLocked
+            else -> activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) && lock in it.lockedFields }
         }
 
     fun withResolvedStyleSize(
@@ -255,8 +265,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _studio.update { state ->
                 val nextModels = fetchedModels?.ifEmpty { state.models } ?: state.models
-                val nextSelected = state.selectedModels.filter { sel -> nextModels.any { it.name == sel } }
-                    .ifEmpty { listOf(nextModels.first().name) }
+                val nextSelected = state.selectedModels.filter { sel ->
+                    PseudoModels.isPseudoModelName(sel) || nextModels.any { it.name == sel }
+                }.ifEmpty { listOf(nextModels.first().name) }
                 state.copy(
                     models = nextModels,
                     selectedModels = nextSelected,
@@ -410,23 +421,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleModelSelection(modelName: String) {
         _studio.update { state ->
+            val pseudo = PseudoModels.fromModelName(modelName)
+            if (pseudo != null) {
+                return@update applyPseudoModelToState(state, pseudo)
+            }
+            val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) "none" else state.selectedStyleId
+            val cleanedStyleIds = state.selectedStyleIds
+                .filterNot { PseudoModels.isPseudoStyleId(it) }
+                .ifEmpty { listOf("none") }
+            val currentRealModels = state.selectedModels.filterNot { PseudoModels.isPseudoModelName(it) }
             if (!state.multiModelEnabled) {
-                return@update state.copy(selectedModels = listOf(modelName)).withRecomputedClipSkipLocation()
+                return@update state.copy(
+                    selectedModels = listOf(modelName),
+                    selectedStyleId = cleanedStyleId,
+                    selectedStyleIds = cleanedStyleIds,
+                ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             }
-            val exists = modelName in state.selectedModels
+            val exists = modelName in currentRealModels
             val next = if (exists) {
-                if (state.selectedModels.size > 1) state.selectedModels - modelName else state.selectedModels
+                if (currentRealModels.size > 1) currentRealModels - modelName else currentRealModels
             } else {
-                state.selectedModels + modelName
+                currentRealModels + modelName
             }
-            state.copy(selectedModels = next).withRecomputedClipSkipLocation()
+            state.copy(
+                selectedModels = next,
+                selectedStyleId = cleanedStyleId,
+                selectedStyleIds = cleanedStyleIds,
+            ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+        }
+    }
+
+    private fun applyPseudoModelToState(state: StudioUiState, pseudo: PseudoModel): StudioUiState {
+        return when (pseudo) {
+            PseudoModel.LET_HORDE_DECIDE -> {
+                val keepCurrentStyle = !state.multiStyleEnabled &&
+                    state.selectedStyleId != "none" &&
+                    !PseudoModels.isPseudoStyleId(state.selectedStyleId)
+                state.copy(
+                    multiModelEnabled = false,
+                    selectedModels = listOf(pseudo.displayName),
+                    selectedStyleId = if (keepCurrentStyle) state.selectedStyleId else pseudo.styleId,
+                    selectedStyleIds = if (keepCurrentStyle) state.selectedStyleIds else listOf(pseudo.styleId),
+                    multiStyleEnabled = if (keepCurrentStyle) state.multiStyleEnabled else false,
+                ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+            }
+
+            PseudoModel.RANDOM_MODEL -> {
+                val picked = PseudoModels.pickRandomModel(
+                    models = state.models,
+                    excludeName = state.lastRandomPickedModel,
+                )
+                val snappedW = SizeMathEngine.snapTo64(picked.suggestedWidth)
+                val snappedH = SizeMathEngine.snapTo64(picked.suggestedHeight)
+                state.copy(
+                    multiModelEnabled = false,
+                    selectedModels = listOf(pseudo.displayName),
+                    multiStyleEnabled = false,
+                    selectedStyleId = pseudo.styleId,
+                    selectedStyleIds = listOf(pseudo.styleId),
+                    seed = "",
+                    steps = picked.defaultSteps,
+                    cfg = PseudoModels.defaultCfgFor(picked),
+                    clipSkip = picked.defaultClipSkip,
+                    sampler = picked.defaultSampler,
+                    scheduler = picked.defaultScheduler,
+                    manualWidth = snappedW,
+                    manualHeight = snappedH,
+                    width = snappedW,
+                    height = snappedH,
+                    hiresFix = false,
+                    hasManualSizeOverride = false,
+                    lastRandomPickedModel = picked.name,
+                ).withRecomputedClipSkipLocation()
+            }
+
+            PseudoModel.SD15_REALISTIC,
+            PseudoModel.SD15_ANIME,
+            PseudoModel.SDXL_REALISTIC,
+            PseudoModel.SDXL_ANIME -> {
+                val defaults = PseudoModels.resolveGroupDefaults(pseudo)
+                state.copy(
+                    multiModelEnabled = false,
+                    selectedModels = listOf(pseudo.displayName),
+                    multiStyleEnabled = false,
+                    selectedStyleId = pseudo.styleId,
+                    selectedStyleIds = listOf(pseudo.styleId),
+                    seed = "",
+                    steps = defaults.steps,
+                    cfg = defaults.cfg,
+                    clipSkip = defaults.clipSkip,
+                    sampler = defaults.sampler,
+                    scheduler = defaults.scheduler,
+                    manualWidth = defaults.width,
+                    manualHeight = defaults.height,
+                    width = defaults.width,
+                    height = defaults.height,
+                    hiresFix = false,
+                    hasManualSizeOverride = false,
+                ).withRecomputedClipSkipLocation()
+            }
         }
     }
 
     fun applyPrimaryModelDefaults(model: HordeModel) {
         _studio.update { state ->
             val sizeLocked = state.resolveSize().isLocked
-            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
+            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
             state.copy(
                 steps = if (!state.isFieldLocked(StyleFieldLock.STEPS)) model.defaultSteps else state.steps,
                 sampler = if (!state.isFieldLocked(StyleFieldLock.SAMPLER)) model.defaultSampler else state.sampler,
@@ -473,23 +573,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleStyleSelection(style: HordeStyle) {
         _studio.update { state ->
+            PseudoModels.fromStyleId(style.id)?.let { pseudo ->
+                return@update applyPseudoModelToState(state, pseudo)
+            }
             if (!state.multiStyleEnabled) {
                 return@update applySingleStyleToState(state, style)
             }
             if (style.id == "none") {
                 return@update applyRawPromptStyleToState(state)
             }
-            val currentIds = state.selectedStyleIds.filter { it != "none" }
+            val currentIds = state.selectedStyleIds.filter { it != "none" && !PseudoModels.isPseudoStyleId(it) }
             val adding = style.id !in currentIds
             val nextIds = if (adding) {
                 currentIds + style.id
             } else {
                 (currentIds - style.id).ifEmpty { listOf("none") }
             }
+            val nextModels = if (state.activePseudoModel?.locksAllParameters == true) {
+                val fallbackReal = state.models.firstOrNull { !PseudoModels.isPseudoModelName(it.name) }?.name
+                    ?: "Juggernaut XL"
+                listOf(fallbackReal)
+            } else {
+                state.selectedModels
+            }
             val hasStyleSize = style.width != null && style.height != null && style.width > 0 && style.height > 0
             state.copy(
                 selectedStyleId = nextIds.firstOrNull() ?: "none",
                 selectedStyleIds = nextIds,
+                selectedModels = nextModels,
                 steps = if (adding) style.steps ?: state.steps else state.steps,
                 cfg = if (adding) style.cfg ?: state.cfg else state.cfg,
                 sampler = if (adding) style.sampler ?: state.sampler else state.sampler,
@@ -538,13 +649,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applySingleStyleToState(state: StudioUiState, style: HordeStyle): StudioUiState {
+        PseudoModels.fromStyleId(style.id)?.let { pseudo ->
+            return applyPseudoModelToState(state, pseudo)
+        }
         if (style.id == "none") {
             return applyRawPromptStyleToState(state)
         }
         val nextModels = style.model?.let { m ->
             state.models.firstOrNull { it.name.equals(m, ignoreCase = true) }?.name?.let(::listOf)
                 ?: state.selectedModels
-        } ?: state.selectedModels
+        } ?: if (state.activePseudoModel?.locksAllParameters == true) {
+            listOf(state.models.firstOrNull { !PseudoModels.isPseudoModelName(it.name) }?.name ?: "Juggernaut XL")
+        } else {
+            state.selectedModels
+        }
         return state.copy(
             selectedStyleId = style.id,
             selectedStyleIds = listOf(style.id),
@@ -786,13 +904,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hiresFix = st.hiresFix,
             sizeLockEnabled = st.sizeLockEnabled,
             hasManualSizeOverride = st.hasManualSizeOverride,
+            availableModels = st.models,
+            lastRandomModel = st.lastRandomPickedModel,
         )
+    }
+
+    private fun recordRandomPickedModel(pickedName: String?) {
+        if (pickedName.isNullOrBlank()) return
+        _studio.update { state ->
+            if (state.activePseudoModel != PseudoModel.RANDOM_MODEL) {
+                return@update state.copy(lastRandomPickedModel = pickedName)
+            }
+            val model = state.models.firstOrNull { it.name.equals(pickedName, ignoreCase = true) }
+            if (model == null) {
+                state.copy(lastRandomPickedModel = pickedName)
+            } else {
+                val snappedW = SizeMathEngine.snapTo64(model.suggestedWidth)
+                val snappedH = SizeMathEngine.snapTo64(model.suggestedHeight)
+                state.copy(
+                    lastRandomPickedModel = model.name,
+                    steps = model.defaultSteps,
+                    cfg = PseudoModels.defaultCfgFor(model),
+                    clipSkip = model.defaultClipSkip,
+                    sampler = model.defaultSampler,
+                    scheduler = model.defaultScheduler,
+                    manualWidth = snappedW,
+                    manualHeight = snappedH,
+                    width = snappedW,
+                    height = snappedH,
+                ).withRecomputedClipSkipLocation()
+            }
+        }
     }
 
     fun copyCurrentRequestAsCurl() {
         val st = _studio.value
         val chunks = StyleContractEngine.buildSubmissionChunks(buildCurrentStudioSpec(st))
-        val firstPayload = chunks.firstOrNull()?.payload ?: return
+        val firstChunk = chunks.firstOrNull() ?: return
+        if (st.activePseudoModel == PseudoModel.RANDOM_MODEL) {
+            recordRandomPickedModel(firstChunk.models.firstOrNull())
+        }
+        val firstPayload = firstChunk.payload
         val s = settings.value
         val curl = StyleContractEngine.buildCurlCommand(s.apiBaseUrl, s.hordeApiKey, firstPayload)
         repo.storageManager.copyText("curl command", curl)
@@ -811,9 +963,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Copied curl command")
     }
 
-    fun prepareRawSubmissionPayloads(): List<String> =
-        StyleContractEngine.buildSubmissionChunks(buildCurrentStudioSpec())
-            .map { it.payloadJsonString }
+    fun prepareRawSubmissionPayloads(): List<String> {
+        val st = _studio.value
+        val chunks = StyleContractEngine.buildSubmissionChunks(buildCurrentStudioSpec(st))
+        if (st.activePseudoModel == PseudoModel.RANDOM_MODEL) {
+            recordRandomPickedModel(chunks.lastOrNull()?.models?.firstOrNull())
+        }
+        return chunks.map { it.payloadJsonString }
+    }
 
     fun submitRawGenerationPayloads(rawJsons: List<String>) {
         val st = _studio.value
@@ -835,10 +992,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Enter a prompt first")
             return
         }
+        val spec = buildCurrentStudioSpec(st)
         viewModelScope.launch {
             runCatching {
-                repo.submitGeneration(buildCurrentStudioSpec(st))
+                repo.submitGeneration(spec)
             }.onSuccess { jobs ->
+                if (st.activePseudoModel == PseudoModel.RANDOM_MODEL) {
+                    val pickedName = jobs.lastOrNull()?.modelsJoined
+                        ?.split("||")
+                        ?.firstOrNull { it.isNotBlank() && !PseudoModels.isPseudoModelName(it) }
+                    recordRandomPickedModel(pickedName)
+                }
                 HordeJobService.startPolling(app)
                 showToast("Queued ${jobs.size} request(s)")
             }.onFailure { err ->

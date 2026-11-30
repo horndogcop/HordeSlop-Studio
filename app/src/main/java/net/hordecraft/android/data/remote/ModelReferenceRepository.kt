@@ -38,6 +38,8 @@ data class ModelRefEntry(
     val suggestedMaxCfg: Float = 9.5f,
     val suggestedWidth: Int = 512,
     val suggestedHeight: Int = 512,
+    val modelStyle: String = "",
+    val tags: List<String> = emptyList(),
 )
 
 class ModelReferenceRepository(
@@ -80,14 +82,19 @@ class ModelReferenceRepository(
                         isXlLike -> 30
                         else -> 28
                     }
+                    val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                    val tags = (obj["tags"] as? JsonArray)
+                        ?.mapNotNull { it.jsonPrimitiveOrNull()?.contentOrNull?.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?: emptyList()
                     result[modelName] = ModelRefEntry(
                         baseline = baseline,
-                        description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
                         showcases = showcases,
                         defaultSteps = defSteps,
-                        defaultSampler = configObj?.get("sampler")?.jsonPrimitive?.contentOrNull
+                        defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
                             ?: "k_euler",
-                        defaultScheduler = configObj?.get("scheduler")?.jsonPrimitive?.contentOrNull
+                        defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
                             ?: "normal",
                         defaultClipSkip = 1,
                         suggestedMinSteps = if (isSchnell) 4 else 18,
@@ -96,6 +103,8 @@ class ModelReferenceRepository(
                         suggestedMaxCfg = maxSize,
                         suggestedWidth = defDim,
                         suggestedHeight = defDim,
+                        modelStyle = refStyle,
+                        tags = tags,
                     )
                 }
             }
@@ -142,6 +151,8 @@ class ModelReferenceRepository(
                     suggestedHeight = defHeight,
                     previewImageUrls = ref?.showcases.orEmpty(),
                     showcaseText = ref?.description?.take(120).orEmpty(),
+                    modelStyle = ref?.modelStyle.orEmpty(),
+                    tags = ref?.tags.orEmpty(),
                 )
             }
         }

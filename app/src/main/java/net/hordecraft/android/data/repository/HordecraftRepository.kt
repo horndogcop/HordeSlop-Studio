@@ -260,7 +260,8 @@ class HordecraftRepository(
             cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
         }
 
-        mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
+        val merged = mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
+        listOf(merged.first()) + net.hordeslop.studio.domain.PseudoModels.allAsStyles() + merged.drop(1)
     }
 
     suspend fun fetchSamplers(): Pair<List<String>, List<String>> {

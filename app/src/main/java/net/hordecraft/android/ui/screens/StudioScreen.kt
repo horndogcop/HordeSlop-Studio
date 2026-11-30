@@ -152,8 +152,14 @@ fun StudioScreen(
     val activeStyle = studio.activeStyle
     val activeNonEmptyStyles = studio.activeStyles.filter { it.id != "none" }
     val isMultiStyle = studio.multiStyleEnabled && activeNonEmptyStyles.size > 1
-    val enabledParamAlpha = if (isMultiStyle) 0.90f else 1.0f
+    val isPseudoLocked = studio.isPseudoModelLocked
+    val enabledParamAlpha = when {
+        isPseudoLocked -> 0.5f
+        isMultiStyle -> 0.90f
+        else -> 1.0f
+    }
     val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
+    val sizeLocked = sizeResolution.isLocked || isPseudoLocked
 
     LaunchedEffect(Unit) {
         vm.refreshQueueTracking()
@@ -335,7 +341,7 @@ fun StudioScreen(
                         locked = false,
                         onClick = { showStylesModal = true },
                     )
-                    Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.MODEL)) enabledParamAlpha else 1f)) {
+                    Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.MODEL)) 1.0f else 0.55f)) {
                         PickerRowButton(
                             label = "Models",
                             value = if (studio.selectedModels.size == 1) studio.selectedModels.first()
@@ -344,12 +350,19 @@ fun StudioScreen(
                             onClick = { showModelModal = true },
                         )
                     }
-                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
+                    Box(modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else sizeResolution.parameterAlpha)) {
                         PickerRowButton(
                             label = "Size",
                             value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
-                            locked = sizeResolution.isLocked,
-                            onClick = { if (!sizeResolution.isLocked) showSizeModal = true },
+                            locked = sizeLocked,
+                            onClick = { if (!sizeLocked) showSizeModal = true },
+                        )
+                    }
+                    if (isPseudoLocked) {
+                        Text(
+                            text = "Locked to ${studio.activePseudoModel?.displayName ?: "pseudo-model"} defaults",
+                            fontSize = 11.sp,
+                            color = HordeColors.TealSoft,
                         )
                     }
                 }
@@ -368,7 +381,7 @@ fun StudioScreen(
                     // CFG (Logarithmic 1..20, first 2/3 1..6)
                     val cfgZone = SliderMath.cfgZone(studio.cfg, primaryModel.suggestedMinCfg, primaryModel.suggestedMaxCfg)
                     val renderStepsSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.STEPS)) enabledParamAlpha else 1f)) {
+                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.STEPS)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                             LogIntSliderRow(
                                 label = "Steps",
                                 value = studio.steps,
@@ -383,7 +396,7 @@ fun StudioScreen(
                         }
                     }
                     val renderCfgSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.CFG)) enabledParamAlpha else 1f)) {
+                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.CFG)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                             LogFloatSliderRow(
                                 label = "CFG Scale",
                                 value = studio.cfg,
@@ -412,7 +425,7 @@ fun StudioScreen(
                     // Clip Skip (1..12 slider + numeric input)
                     val clipZone = SliderMath.clipSkipZone(studio.clipSkip)
                     val renderClipSkipSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)) enabledParamAlpha else 1f)) {
+                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                             LinearIntSliderRow(
                                 label = "Clip Skip",
                                 value = studio.clipSkip,
@@ -429,7 +442,7 @@ fun StudioScreen(
                     }
 
                     // Sampler Dropdown
-                    Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.SAMPLER)) enabledParamAlpha else 1f)) {
+                    Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                         DropdownFieldRow(
                             label = "Sampler",
                             selected = studio.sampler,
@@ -444,8 +457,10 @@ fun StudioScreen(
                                 Text(
                                     text = if (studio.showAllSamplers) "Recommended" else "All samplers",
                                     fontSize = 11.sp,
-                                    color = HordeColors.TealSoft,
-                                    modifier = Modifier.clickable { vm.toggleAllSamplers() },
+                                    color = if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) HordeColors.TextMuted else HordeColors.TealSoft,
+                                    modifier = Modifier.clickable(enabled = !studio.isFieldLocked(StyleFieldLock.SAMPLER)) {
+                                        vm.toggleAllSamplers()
+                                    },
                                 )
                             },
                         )
@@ -479,12 +494,13 @@ fun StudioScreen(
                                 OutlinedTextField(
                                     value = studio.seed,
                                     onValueChange = vm::updateSeed,
+                                    enabled = !isPseudoLocked,
                                     singleLine = true,
                                     label = { Text("Seed", fontSize = 12.sp) },
                                     placeholder = { Text("Blank = random") },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).alpha(if (isPseudoLocked) 0.5f else 1f),
                                 )
-                                Box(modifier = Modifier.weight(1f).alpha(if (!studio.isFieldLocked(StyleFieldLock.SCHEDULER)) enabledParamAlpha else 1f)) {
+                                Box(modifier = Modifier.weight(1f).alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                                     DropdownFieldRow(
                                         label = "Scheduler",
                                         selected = studio.scheduler,
@@ -498,12 +514,13 @@ fun StudioScreen(
                             OutlinedTextField(
                                 value = studio.seed,
                                 onValueChange = vm::updateSeed,
+                                enabled = !isPseudoLocked,
                                 singleLine = true,
                                 label = { Text("Seed", fontSize = 12.sp) },
                                 placeholder = { Text("Blank = random") },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().alpha(if (isPseudoLocked) 0.5f else 1f),
                             )
-                            Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.SCHEDULER)) enabledParamAlpha else 1f)) {
+                            Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                                 DropdownFieldRow(
                                     label = "Scheduler",
                                     selected = studio.scheduler,
@@ -554,9 +571,14 @@ fun StudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { vm.updateHiresFix(!studio.hiresFix) },
+                                    .alpha(if (isPseudoLocked) 0.5f else 1f)
+                                    .clickable(enabled = !isPseudoLocked) { vm.updateHiresFix(!studio.hiresFix) },
                             ) {
-                                Checkbox(checked = studio.hiresFix, onCheckedChange = vm::updateHiresFix)
+                                Checkbox(
+                                    checked = studio.hiresFix,
+                                    enabled = !isPseudoLocked,
+                                    onCheckedChange = vm::updateHiresFix,
+                                )
                                 Text("Hires-Fix", fontSize = 12.sp, color = HordeColors.TextSecondary)
                             }
                         }
@@ -580,9 +602,20 @@ fun StudioScreen(
                     onToggle = { loraSectionCollapsed = !loraSectionCollapsed },
                 )
                 if (!loraSectionCollapsed) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isPseudoLocked) {
+                        Text(
+                            text = "LoRAs & Embeddings are disabled while pseudo-model defaults are active.",
+                            fontSize = 11.sp,
+                            color = HordeColors.TextMuted,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else 1f),
+                    ) {
                         OutlinedButton(
                             onClick = { civitaiSearchTab = "lora" },
+                            enabled = !isPseudoLocked,
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
@@ -591,6 +624,7 @@ fun StudioScreen(
                         }
                         OutlinedButton(
                             onClick = { civitaiSearchTab = "ti" },
+                            enabled = !isPseudoLocked,
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
@@ -632,10 +666,10 @@ fun StudioScreen(
                                             },
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { vm.moveLora(idx, -1) }, enabled = idx > 0, modifier = Modifier.size(28.dp)) {
+                                        IconButton(onClick = { vm.moveLora(idx, -1) }, enabled = !isPseudoLocked && idx > 0, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Outlined.ArrowUpward, "Up", modifier = Modifier.size(15.dp))
                                         }
-                                        IconButton(onClick = { vm.moveLora(idx, 1) }, enabled = idx < studio.loras.lastIndex, modifier = Modifier.size(28.dp)) {
+                                        IconButton(onClick = { vm.moveLora(idx, 1) }, enabled = !isPseudoLocked && idx < studio.loras.lastIndex, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Outlined.ArrowDownward, "Down", modifier = Modifier.size(15.dp))
                                         }
                                         IconButton(
@@ -646,7 +680,7 @@ fun StudioScreen(
                                         ) {
                                             Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, modifier = Modifier.size(16.dp))
                                         }
-                                        IconButton(onClick = { vm.removeLora(lora.id) }, modifier = Modifier.size(28.dp)) {
+                                        IconButton(onClick = { vm.removeLora(lora.id) }, enabled = !isPseudoLocked, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Outlined.Clear, "Remove", tint = HordeColors.RoseText, modifier = Modifier.size(15.dp))
                                         }
                                     }
@@ -668,7 +702,7 @@ fun StudioScreen(
                                                     },
                                                     decimals = 2,
                                                     zone = SliderMath.strengthZone(lora.strengthModel),
-                                                    enabled = true,
+                                                    enabled = !isPseudoLocked,
                                                 )
                                             }
                                             Box(Modifier.weight(1f)) {
@@ -684,7 +718,7 @@ fun StudioScreen(
                                                     },
                                                     decimals = 2,
                                                     zone = SliderMath.strengthZone(lora.strengthClip),
-                                                    enabled = true,
+                                                    enabled = !isPseudoLocked,
                                                 )
                                             }
                                         }
@@ -703,8 +737,8 @@ fun StudioScreen(
                                             Text(
                                                 text = "Edit",
                                                 fontSize = 12.sp,
-                                                color = HordeColors.TealSoft,
-                                                modifier = Modifier.clickable { loraDetailTarget = lora },
+                                                color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
+                                                modifier = Modifier.clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
                                             )
                                         }
                                     }
@@ -771,7 +805,7 @@ fun StudioScreen(
                                         ) {
                                             Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, modifier = Modifier.size(16.dp))
                                         }
-                                        IconButton(onClick = { vm.removeTi(ti.id) }, modifier = Modifier.size(28.dp)) {
+                                        IconButton(onClick = { vm.removeTi(ti.id) }, enabled = !isPseudoLocked, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Outlined.Clear, "Remove", tint = HordeColors.RoseText, modifier = Modifier.size(15.dp))
                                         }
                                     }
@@ -796,7 +830,7 @@ fun StudioScreen(
                                         },
                                         decimals = 2,
                                         zone = SliderMath.strengthZone(ti.strength),
-                                        enabled = true,
+                                        enabled = !isPseudoLocked,
                                     )
 
                                     val apiActive = ti.injectTi != TiInjectMode.NONE
@@ -1828,7 +1862,12 @@ private fun DropdownFieldRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(selected, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextPrimary)
+                Text(
+                    selected,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (enabled) HordeColors.TextPrimary else HordeColors.TextMuted,
+                )
                 Icon(Icons.Outlined.ExpandMore, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

@@ -1,5 +1,6 @@
 package net.hordeslop.studio.domain
 
+import kotlin.random.Random
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -35,6 +36,8 @@ data class StudioSubmissionSpec(
     val hiresFix: Boolean = false,
     val sizeLockEnabled: Boolean = false,
     val hasManualSizeOverride: Boolean = false,
+    val availableModels: List<HordeModel> = emptyList(),
+    val lastRandomModel: String? = null,
 )
 
 data class StyleSizeResolution(
@@ -138,7 +141,10 @@ object StyleContractEngine {
         )
     }
 
-    fun buildSubmissionChunks(spec: StudioSubmissionSpec): List<GenerationChunk> {
+    fun buildSubmissionChunks(
+        spec: StudioSubmissionSpec,
+        random: Random = Random.Default,
+    ): List<GenerationChunk> {
         val safeCount = spec.imageCount.coerceAtLeast(1)
         val perGroupCounts = mutableListOf<Int>()
         var remaining = safeCount
@@ -152,10 +158,24 @@ object StyleContractEngine {
             .ifEmpty { listOfNotNull(spec.activeStyle?.takeIf { it.id != "none" }) }
         val styleTargets: List<HordeStyle?> = if (effectiveStyles.isEmpty()) listOf(null) else effectiveStyles
 
+        var lastRandomModelName: String? = spec.lastRandomModel
         val chunks = mutableListOf<GenerationChunk>()
         for (styleTarget in styleTargets) {
+            val isPseudoStyleTarget = styleTarget != null && PseudoModels.isPseudoStyle(styleTarget)
             val perStyleSpec = if (styleTarget == null) {
                 spec.copy(activeStyle = null, activeStyles = emptyList())
+            } else if (isPseudoStyleTarget) {
+                val targetPseudoModel = styleTarget.model?.takeIf { it.isNotBlank() } ?: styleTarget.name
+                val resolvedModels = if (spec.selectedModels.any { PseudoModels.isPseudoModelName(it) }) {
+                    spec.selectedModels
+                } else {
+                    listOf(targetPseudoModel)
+                }
+                spec.copy(
+                    activeStyle = null,
+                    activeStyles = emptyList(),
+                    selectedModels = resolvedModels,
+                )
             } else if (effectiveStyles.size > 1) {
                 val resolvedModels = if (spec.selectedModels.size <= 1 && !styleTarget.model.isNullOrBlank()) {
                     listOf(styleTarget.model)
@@ -204,21 +224,81 @@ object StyleContractEngine {
             }
 
             for (groupModels in modelGroups) {
+                val pseudo = groupModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
                 for (chunkN in perGroupCounts) {
-                    val payload = buildSinglePayload(perStyleSpec, groupModels, chunkN)
+                    var effectiveChunkSpec = perStyleSpec
+                    val payloadModels: List<String> = when (pseudo) {
+                        null -> groupModels
+                        PseudoModel.LET_HORDE_DECIDE -> emptyList()
+                        PseudoModel.RANDOM_MODEL -> {
+                            val picked = PseudoModels.pickRandomModel(
+                                models = spec.availableModels,
+                                excludeName = lastRandomModelName,
+                                random = random,
+                            )
+                            lastRandomModelName = picked.name
+                            effectiveChunkSpec = perStyleSpec.copy(
+                                activeStyle = null,
+                                activeStyles = emptyList(),
+                                selectedModels = listOf(picked.name),
+                                seed = "",
+                                steps = picked.defaultSteps,
+                                cfg = PseudoModels.defaultCfgFor(picked),
+                                clipSkip = picked.defaultClipSkip,
+                                sampler = picked.defaultSampler,
+                                scheduler = picked.defaultScheduler,
+                                width = SizeMathEngine.snapTo64(picked.suggestedWidth),
+                                height = SizeMathEngine.snapTo64(picked.suggestedHeight),
+                                hiresFix = false,
+                                loras = emptyList(),
+                                tis = emptyList(),
+                                sizeLockEnabled = false,
+                                hasManualSizeOverride = false,
+                            )
+                            listOf(picked.name)
+                        }
+                        PseudoModel.SD15_REALISTIC,
+                        PseudoModel.SD15_ANIME,
+                        PseudoModel.SDXL_REALISTIC,
+                        PseudoModel.SDXL_ANIME -> {
+                            val defaults = PseudoModels.resolveGroupDefaults(pseudo)
+                            val groupModelNames = PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
+                            effectiveChunkSpec = perStyleSpec.copy(
+                                activeStyle = null,
+                                activeStyles = emptyList(),
+                                selectedModels = groupModelNames,
+                                seed = "",
+                                steps = defaults.steps,
+                                cfg = defaults.cfg,
+                                clipSkip = defaults.clipSkip,
+                                sampler = defaults.sampler,
+                                scheduler = defaults.scheduler,
+                                width = SizeMathEngine.snapTo64(defaults.width),
+                                height = SizeMathEngine.snapTo64(defaults.height),
+                                hiresFix = false,
+                                loras = emptyList(),
+                                tis = emptyList(),
+                                sizeLockEnabled = false,
+                                hasManualSizeOverride = false,
+                            )
+                            groupModelNames
+                        }
+                    }
+
+                    val payload = buildSinglePayload(effectiveChunkSpec, payloadModels, chunkN)
                     chunks += GenerationChunk(
-                        models = groupModels,
+                        models = payloadModels,
                         count = chunkN,
                         payload = payload,
                         payloadJsonString = prettyJson.encodeToString(JsonObject.serializer(), payload),
-                        styleName = styleTarget?.name,
-                        steps = perStyleSpec.steps,
-                        cfg = perStyleSpec.cfg,
-                        clipSkip = perStyleSpec.clipSkip,
-                        sampler = perStyleSpec.sampler,
-                        scheduler = perStyleSpec.scheduler,
-                        width = SizeMathEngine.snapTo64(perStyleSpec.width),
-                        height = SizeMathEngine.snapTo64(perStyleSpec.height),
+                        styleName = styleTarget?.takeIf { !PseudoModels.isPseudoStyle(it) }?.name,
+                        steps = effectiveChunkSpec.steps,
+                        cfg = effectiveChunkSpec.cfg,
+                        clipSkip = effectiveChunkSpec.clipSkip,
+                        sampler = effectiveChunkSpec.sampler,
+                        scheduler = effectiveChunkSpec.scheduler,
+                        width = SizeMathEngine.snapTo64(effectiveChunkSpec.width),
+                        height = SizeMathEngine.snapTo64(effectiveChunkSpec.height),
                     )
                 }
             }
