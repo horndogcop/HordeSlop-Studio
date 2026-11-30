@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -44,6 +45,8 @@ data class AppSettings(
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
     val lockStyleSize: Boolean = false,
+    val backgroundCollectorAutoMode: BackgroundCollectorAutoMode = BackgroundCollectorAutoMode.NO,
+    val backgroundCollectorLastEnabled: Boolean = false,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -73,6 +76,8 @@ class SettingsDataStore(private val context: Context) {
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
         val LOCK_STYLE_SIZE = booleanPreferencesKey("lock_style_size")
+        val BACKGROUND_COLLECTOR_AUTO_MODE = stringPreferencesKey("background_collector_auto_mode")
+        val BACKGROUND_COLLECTOR_LAST_ENABLED = booleanPreferencesKey("background_collector_last_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -114,6 +119,10 @@ class SettingsDataStore(private val context: Context) {
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
             lockStyleSize = prefs[Keys.LOCK_STYLE_SIZE] ?: false,
+            backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(
+                prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE],
+            ),
+            backgroundCollectorLastEnabled = prefs[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] ?: false,
         )
     }
 
@@ -228,6 +237,14 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
     }
 
+    suspend fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
+        context.dataStore.edit { it[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = mode.storageKey }
+    }
+
+    suspend fun setBackgroundCollectorLastEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] = enabled }
+    }
+
     /**
      * Apply all portable settings from [merged] in a single DataStore edit, keeping the write
      * atomic. Device-bound and secret fields (API keys, SAF URI, storage mode, launcher icon,
@@ -251,6 +268,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
             prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
             prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
+            prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
         }
     }
 }

@@ -35,7 +35,7 @@ object NotificationChannels {
                 "Other App Checks",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Reserved for later background checks from external requests."
+                description = "Polls every 30s in the background to collect results from other AI Horde clients."
             },
             NotificationChannel(
                 CHANNEL_QUEUE,

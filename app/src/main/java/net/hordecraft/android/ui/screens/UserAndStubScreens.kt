@@ -42,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -244,6 +247,7 @@ fun UserScreen(
     val stats = studio.userStats
     val performance = studio.hordePerformance
     val authMode = AuthMode.inferFromKey(settings.hordeApiKey)
+    val collectorEnabled by vm.backgroundCollectorEnabled.collectAsState()
 
     LaunchedEffect(settings.hordeApiKey) {
         vm.refreshLiveRemoteGenerations()
@@ -503,6 +507,62 @@ fun UserScreen(
                         fontSize = 12.sp,
                         color = HordeColors.TextMuted,
                     )
+
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (collectorEnabled) HordeColors.TealPrimary.copy(alpha = 0.5f) else HordeColors.BorderSubtle,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { vm.setBackgroundCollectorEnabled(!collectorEnabled) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Background Collector (30s)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = HordeColors.TextPrimary,
+                                )
+                                Text(
+                                    text = when {
+                                        collectorEnabled && authMode != AuthMode.USER_KEY ->
+                                            "Active, waiting for a personal API key in Settings"
+                                        collectorEnabled ->
+                                            "Polling every 30s on Other App Checks channel"
+                                        else ->
+                                            "Automatically collect outside-client results in the background"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (collectorEnabled) HordeColors.TealSoft else HordeColors.TextMuted,
+                                )
+                            }
+                            Switch(
+                                checked = collectorEnabled,
+                                onCheckedChange = vm::setBackgroundCollectorEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color(0xFF020617),
+                                    checkedTrackColor = HordeColors.TealPrimary,
+                                ),
+                            )
+                        }
+                    }
 
                     if (studio.liveRemoteLoading) {
                         LinearProgressIndicator(

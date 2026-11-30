@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -121,6 +122,7 @@ data class AppSettingsBackupDto(
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
     val lockStyleSize: Boolean = false,
+    val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
 )
 
 @Serializable
@@ -180,6 +182,7 @@ object DatabaseBackupCodec {
                 showGalleryPromptOverlay = it.showGalleryPromptOverlay,
                 galleryPagedMode = it.galleryPagedMode,
                 lockStyleSize = it.lockStyleSize,
+                backgroundCollectorAutoMode = it.backgroundCollectorAutoMode.storageKey,
             )
         },
         promptHistory = promptHistory.map {
@@ -292,6 +295,7 @@ object DatabaseBackupCodec {
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
         lockStyleSize = dto.lockStyleSize,
+        backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
     )
 
     /**

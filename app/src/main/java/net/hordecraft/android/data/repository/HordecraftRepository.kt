@@ -50,6 +50,7 @@ import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.ClassifiedJobTransition
@@ -465,6 +466,41 @@ class HordecraftRepository(
             )
         }
         activeJobDao.upsert(entity)
+    }
+
+    suspend fun collectOutsideClientResults(): OutsideCollectionSummary {
+        val fetchResult = fetchLiveRemoteGenerations()
+        if (fetchResult.authMode != AuthMode.USER_KEY || fetchResult.errorMessage != null) {
+            return OutsideCollectionSummary(
+                fetchResult = fetchResult,
+                adoptedRequestIds = emptyList(),
+            )
+        }
+        val existingIds = activeJobDao.getAll()
+            .flatMap { listOf(it.id, it.requestId) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val toAdopt = BackgroundCollectorPolicy.filterNewlyDiscoveredOutsideItems(
+            fetchedItems = fetchResult.items,
+            existingJobIds = existingIds,
+        )
+        val adoptedIds = mutableListOf<String>()
+        for (item in toAdopt) {
+            runCatching { adoptRemoteGeneration(item) }
+                .onSuccess { adoptedIds += item.requestId }
+        }
+        val adoptedSet = adoptedIds.toSet()
+        val updatedItems = if (adoptedSet.isEmpty()) {
+            fetchResult.items
+        } else {
+            fetchResult.items.map { item ->
+                if (item.requestId in adoptedSet) item.copy(isTrackedLocally = true) else item
+            }
+        }
+        return OutsideCollectionSummary(
+            fetchResult = fetchResult.copy(items = updatedItems),
+            adoptedRequestIds = adoptedIds,
+        )
     }
 
     suspend fun cancelRemoteGeneration(requestId: String): Boolean {
@@ -1474,6 +1510,7 @@ class HordecraftRepository(
                     advancedCollapsed = current.advancedCollapsed,
                     onboardingCompleted = current.onboardingCompleted,
                     aiNoticeDismissed = current.aiNoticeDismissed,
+                    backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,
                 ) else current
                 DatabaseBackupCodec.mergeSettings(settingsDto, base)
             }
@@ -1737,6 +1774,14 @@ class HordecraftRepository(
         val alchemyRequestIds: List<String> = emptyList(),
         val errorMessage: String? = null,
     )
+
+    data class OutsideCollectionSummary(
+        val fetchResult: LiveGenerationsFetchResult,
+        val adoptedRequestIds: List<String> = emptyList(),
+    ) {
+        val adoptedCount: Int
+            get() = adoptedRequestIds.size
+    }
 
     /** Snapshot of Room table contents taken before a replace-mode import. Used for rollback. */
     private data class RoomSnapshot(

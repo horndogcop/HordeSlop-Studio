@@ -96,6 +96,24 @@ enum class StorageMode(val storageKey: String) {
     }
 }
 
+enum class BackgroundCollectorAutoMode(val storageKey: String, val label: String) {
+    NO("no", "No"),
+    YES("yes", "Yes"),
+    REMEMBER_LAST("last", "Last State"),
+    ;
+
+    fun resolveInitialEnabled(lastEnabled: Boolean): Boolean = when (this) {
+        YES -> true
+        NO -> false
+        REMEMBER_LAST -> lastEnabled
+    }
+
+    companion object {
+        fun fromKey(key: String?): BackgroundCollectorAutoMode =
+            entries.firstOrNull { it.storageKey == key } ?: NO
+    }
+}
+
 enum class SliderZone {
     NORMAL,
     YELLOW,
@@ -554,7 +572,7 @@ object HordeConstants {
     val NOTIFICATION_CHANNELS = listOf(
         NotificationChannelSpec("hordeslop_ongoing", "Generation Progress", "Low (Silent)", true),
         NotificationChannelSpec("hordeslop_results", "Finished & Failed Images", "Default", true),
-        NotificationChannelSpec("hordeslop_outside", "Other App Checks", "Low (Later)", false),
+        NotificationChannelSpec("hordeslop_outside", "Other App Checks", "Low (30s Collector)", true),
         NotificationChannelSpec("hordeslop_queue", "Queue & Rate Alerts", "Default", true),
     )
 
