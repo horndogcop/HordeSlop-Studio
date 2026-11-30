@@ -160,7 +160,9 @@ class PseudoModelsTest {
             AttachedTi(
                 id = "ti-1",
                 modelId = 300L,
+                modelVersionId = 301L,
                 name = "TestTi",
+                versionLabel = "v1",
                 injectTi = TiInjectMode.NEGPROMPT,
             ),
         ),
