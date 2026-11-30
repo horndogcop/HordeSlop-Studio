@@ -246,7 +246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _studio.update { it.copy(loadingModels = true) }
             val (fetchedModels, fetchedStyles, fetchedSamplers) = coroutineScope {
                 val modelsDeferred = async { runCatching { repo.fetchModels() }.getOrNull() }
-                val stylesDeferred = async { runCatching { repo.fetchStyles() }.getOrNull() }
+                val stylesDeferred = async { runCatching { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
                 val samplersDeferred = async { runCatching { repo.fetchSamplers() }.getOrNull() }
                 Triple(modelsDeferred.await(), stylesDeferred.await(), samplersDeferred.await())
             }
@@ -1039,6 +1039,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.settingsStore.resetStylesRepoUrls()
             refreshCatalogs(force = true)
+        }
+    }
+
+    fun clearStylesCache(onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            val success = runCatching { repo.clearStylesCache() }.getOrDefault(false)
+            if (success) {
+                showToast("Styles cache cleared")
+            } else {
+                showToast("Unable to clear styles cache")
+            }
+            onResult?.invoke(success)
         }
     }
 

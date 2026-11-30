@@ -47,6 +47,7 @@ class SettingsScreenLayoutTest {
         var savedCivitaiKeys = mutableListOf<String>()
         var savedRateLimits = mutableListOf<Int>()
         var resetStylesCalls = 0
+        var clearStylesCacheCalls = 0
         var moveExternalCalls = 0
         var exportCalls = 0
         var importCalls = 0
@@ -85,6 +86,7 @@ class SettingsScreenLayoutTest {
             },
             saveStylesRepoUrls = { currentSettings = currentSettings.copy(stylesRepoUrls = it) },
             resetStylesRepoUrls = { resetStylesCalls++ },
+            clearStylesCache = { clearStylesCacheCalls++ },
             setStorageDownloads = { currentSettings = currentSettings.copy(keepImagesInInternalStorage = false) },
             setStorageSafTree = { uri, label ->
                 currentSettings = currentSettings.copy(safTreeUri = uri, safFolderLabel = label)
@@ -396,6 +398,10 @@ class SettingsScreenLayoutTest {
         // Reset Styles Repos
         composeTestRule.onNodeWithTag(SettingsTestTags.STYLES_RESET_BUTTON).performScrollTo().performClick()
         assertEquals(1, recorder.resetStylesCalls)
+
+        // Clear Styles Cache
+        composeTestRule.onNodeWithTag(SettingsTestTags.CLEAR_STYLES_CACHE_BUTTON).performScrollTo().performClick()
+        assertEquals(1, recorder.clearStylesCacheCalls)
 
         // Storage actions
         composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_HIDE_MEDIA_TOGGLE).performScrollTo().performClick()

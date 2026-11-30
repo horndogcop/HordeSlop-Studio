@@ -93,6 +93,8 @@ class HordecraftRepository(
     val storageManager: WebpStorageManager,
     private val downloadOkHttpClient: OkHttpClient,
     private val json: Json,
+    val styleCacheManager: net.hordeslop.studio.data.local.StyleCacheManager =
+        net.hordeslop.studio.data.local.StyleCacheManager(context, json),
 ) {
     private val prettyJson = Json { prettyPrint = true }
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
@@ -178,7 +180,18 @@ class HordecraftRepository(
         return modelRefRepo.mergeModels(live, refMap, savedDefaults)
     }
 
-    suspend fun fetchStyles(knownUsername: String? = null): List<HordeStyle> = coroutineScope {
+    suspend fun clearStylesCache(): Boolean = withContext(Dispatchers.IO) {
+        val cleared = styleCacheManager.clearCache()
+        if (cleared) {
+            modelRefRepo.clearStylePreviewsCache()
+        }
+        cleared
+    }
+
+    suspend fun fetchStyles(
+        knownUsername: String? = null,
+        forceRefresh: Boolean = false,
+    ): List<HordeStyle> = coroutineScope {
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
         val settings = settingsStore.settings.first()
         val resolvedUsername = knownUsername ?: if (AuthMode.inferFromKey(settings.hordeApiKey) == AuthMode.USER_KEY) {
@@ -195,27 +208,56 @@ class HordecraftRepository(
                 emptyMap()
             }
         }
+
+        val cachedApiBundle = styleCacheManager.getCachedApiBundle()
+        val isApiCacheValid = cachedApiBundle != null && !cachedApiBundle.isExpired() && !forceRefresh
+
         val apiDeferred = async {
-            val collected = mutableListOf<net.hordeslop.studio.data.remote.HordeStyleDto>()
-            for (page in 1..15) {
-                val batch = runCatching { hordeApi.getImageStyles(page = page) }.getOrNull() ?: break
-                if (batch.isEmpty()) break
-                collected += batch
-                if (batch.size < 25) break
+            if (isApiCacheValid) {
+                null
+            } else {
+                var fetchSucceeded = false
+                val collected = mutableListOf<net.hordeslop.studio.data.remote.HordeStyleDto>()
+                try {
+                    for (page in 1..15) {
+                        val batch = hordeApi.getImageStyles(page = page)
+                        if (batch.isEmpty()) break
+                        collected += batch
+                        if (batch.size < 25) break
+                    }
+                    fetchSucceeded = true
+                } catch (_: Exception) {
+                    fetchSucceeded = false
+                }
+                if (fetchSucceeded) collected else null
             }
-            collected
         }
 
         val previewsMap = previewsDeferred.await()
         val (repoStyles, repoCategoriesMap) = runCatching {
-            modelRefRepo.loadRepoStylesFromUrls(settings.stylesRepoUrls, previewsMap)
-        }.getOrDefault(emptyList<HordeStyle>() to emptyMap())
-        val apiStyles = apiDeferred.await().map {
-            modelRefRepo.mapApiStyle(
-                dto = it,
-                repoCategories = repoCategoriesMap,
-                currentUsername = resolvedUsername,
+            modelRefRepo.loadRepoStylesFromUrls(
+                repoUrls = settings.stylesRepoUrls,
+                previewsMap = previewsMap,
+                styleCacheManager = styleCacheManager,
+                forceRefresh = forceRefresh,
             )
+        }.getOrDefault(emptyList<HordeStyle>() to emptyMap())
+
+        val liveApiDtos = apiDeferred.await()
+        val apiStyles: List<HordeStyle> = if (liveApiDtos != null) {
+            val liveMapped = liveApiDtos.map {
+                modelRefRepo.mapApiStyle(
+                    dto = it,
+                    repoCategories = repoCategoriesMap,
+                    currentUsername = resolvedUsername,
+                )
+            }
+            val cachedStyles = cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
+            val merged = ModelReferenceRepository.mergeLiveAndCachedStyles(liveMapped, cachedStyles)
+            styleCacheManager.saveCachedApiBundle(merged)
+            merged
+        } else {
+            cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
         }
 
         mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)

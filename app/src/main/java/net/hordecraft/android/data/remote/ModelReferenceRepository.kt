@@ -172,6 +172,10 @@ class ModelReferenceRepository(
         result
     }
 
+    fun clearStylePreviewsCache() {
+        cachedStylePreviews = null
+    }
+
     private fun fetchPreviewsMapFromUrl(url: String): Map<String, List<String>> {
         val result = mutableMapOf<String, List<String>>()
         runCatching {
@@ -196,118 +200,194 @@ class ModelReferenceRepository(
         return result
     }
 
-    private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
+    fun parseCategoriesJson(body: String): Map<String, List<String>> {
         val result = mutableMapOf<String, MutableList<String>>()
-        runCatching {
-            val req = Request.Builder().url(categoriesUrl).build()
-            rawOkHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val body = resp.body?.string().orEmpty()
-                val root = json.parseToJsonElement(body).jsonObject
-                for ((categoryName, elem) in root) {
-                    val cleanCat = categoryName.trim()
-                    if (cleanCat.isEmpty()) continue
-                    val styleNames = elem as? JsonArray ?: continue
-                    for (entry in styleNames) {
-                        val nameKey = entry.jsonPrimitiveOrNull()?.contentOrNull?.trim()?.lowercase()
-                            ?: continue
-                        if (nameKey.isEmpty()) continue
-                        val list = result.getOrPut(nameKey) { mutableListOf() }
-                        if (cleanCat !in list) list += cleanCat
-                    }
-                }
+        val root = json.parseToJsonElement(body).jsonObject
+        for ((categoryName, elem) in root) {
+            val cleanCat = categoryName.trim()
+            if (cleanCat.isEmpty()) continue
+            val styleNames = elem as? JsonArray ?: continue
+            for (entry in styleNames) {
+                val nameKey = entry.jsonPrimitiveOrNull()?.contentOrNull?.trim()?.lowercase()
+                    ?: continue
+                if (nameKey.isEmpty()) continue
+                val list = result.getOrPut(nameKey) { mutableListOf() }
+                if (cleanCat !in list) list += cleanCat
             }
         }
         return result
     }
 
+    private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
+        var result: Map<String, List<String>> = emptyMap()
+        runCatching {
+            val req = Request.Builder().url(categoriesUrl).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                result = parseCategoriesJson(body)
+            }
+        }
+        return result
+    }
+
+    fun parseRepoStylesJson(
+        body: String,
+        isOfficialRepo: Boolean,
+        previewsMap: Map<String, List<String>>,
+        categoriesByStyleKey: Map<String, List<String>>,
+    ): List<HordeStyle> {
+        val list = mutableListOf<HordeStyle>()
+        val root = json.parseToJsonElement(body).jsonObject
+        for ((styleName, elem) in root) {
+            val obj = elem as? JsonObject ?: continue
+            val key = styleName.trim().lowercase()
+            val rawPrompt = obj["prompt"]?.jsonPrimitiveOrNull()?.contentOrNull ?: "{p}###{np}"
+            val parts = rawPrompt.split("###", limit = 2)
+            val modelName = obj["model"]?.jsonPrimitiveOrNull()?.contentOrNull
+                ?: (obj["models"] as? JsonArray)?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
+
+            val steps = obj["steps"]?.jsonPrimitiveOrNull()?.intOrNull
+            val cfg = obj["cfg_scale"]?.jsonPrimitiveOrNull()?.floatOrNull
+            val sampler = obj["sampler_name"]?.jsonPrimitiveOrNull()?.contentOrNull
+            val karras = obj["karras"]?.jsonPrimitiveOrNull()?.booleanOrNull
+            val scheduler = obj["scheduler"]?.jsonPrimitiveOrNull()?.contentOrNull
+                ?: karras?.let { if (it) "karras" else "normal" }
+            val clipSkip = obj["clip_skip"]?.jsonPrimitiveOrNull()?.intOrNull
+            val w = obj["width"]?.jsonPrimitiveOrNull()?.intOrNull
+            val h = obj["height"]?.jsonPrimitiveOrNull()?.intOrNull
+
+            val stylePreviews = if (isOfficialRepo) previewsMap[key].orEmpty().distinct() else emptyList()
+            val cats = categoriesByStyleKey[key].orEmpty()
+
+            list += HordeStyle(
+                id = styleName,
+                name = styleName,
+                source = "Styles repo",
+                model = modelName,
+                promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
+                negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
+                steps = steps,
+                cfg = cfg,
+                sampler = sampler,
+                scheduler = scheduler,
+                clipSkip = clipSkip,
+                width = w,
+                height = h,
+                lockedFields = emptySet(),
+                previewImageUrl = stylePreviews.firstOrNull(),
+                previewImageUrls = stylePreviews,
+                rawPromptTemplate = rawPrompt,
+                categories = cats,
+                inApi = false,
+                inRepo = true,
+            )
+        }
+        return list
+    }
+
     suspend fun loadRepoStylesFromUrls(
         repoUrls: List<String>,
         previewsMap: Map<String, List<String>>,
+        styleCacheManager: net.hordeslop.studio.data.local.StyleCacheManager? = null,
+        forceRefresh: Boolean = false,
     ): Pair<List<HordeStyle>, Map<String, List<String>>> = withContext(Dispatchers.IO) {
         val stylesByKey = LinkedHashMap<String, HordeStyle>()
         val categoriesByStyleKey = mutableMapOf<String, MutableList<String>>()
+
+        fun applyStyleToMap(st: HordeStyle, isOfficialRepo: Boolean) {
+            val key = st.name.trim().lowercase()
+            val existing = stylesByKey[key]
+            stylesByKey[key] = if (existing == null) {
+                st
+            } else {
+                st.copy(
+                    categories = (existing.categories + st.categories).distinct(),
+                    previewImageUrls = if (isOfficialRepo) {
+                        (st.previewImageUrls + existing.previewImageUrls).distinct()
+                    } else {
+                        emptyList()
+                    },
+                    previewImageUrl = if (isOfficialRepo) {
+                        st.previewImageUrl ?: existing.previewImageUrl
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
 
         for (rawUrl in repoUrls) {
             val stylesUrl = normalizeStylesRepoUrl(rawUrl)
             if (stylesUrl.isBlank()) continue
             val isOfficialRepo = isOfficialStylesRepoUrl(stylesUrl)
 
-            val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
-            val repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
-            repoCategories.forEach { (styleKey, cats) ->
-                val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                cats.forEach { c -> if (c !in target) target += c }
-            }
+            val cachedBundle = styleCacheManager?.getCachedRepoBundle(stylesUrl)
+            val isCacheValid = cachedBundle != null && !cachedBundle.isExpired() && !forceRefresh
 
-            runCatching {
-                val req = Request.Builder().url(stylesUrl).build()
-                rawOkHttpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string().orEmpty()
-                    val root = json.parseToJsonElement(body).jsonObject
-                    for ((styleName, elem) in root) {
-                        val obj = elem as? JsonObject ?: continue
-                        val key = styleName.trim().lowercase()
-                        val rawPrompt = obj["prompt"]?.jsonPrimitiveOrNull()?.contentOrNull ?: "{p}###{np}"
-                        val parts = rawPrompt.split("###", limit = 2)
-                        val modelName = obj["model"]?.jsonPrimitiveOrNull()?.contentOrNull
-                            ?: (obj["models"] as? JsonArray)?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
+            if (isCacheValid) {
+                val cached = cachedBundle!!
+                cached.categories.forEach { (styleKey, cats) ->
+                    val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                    cats.forEach { c -> if (c !in target) target += c }
+                }
+                for (dto in cached.styles) {
+                    val st = dto.toHordeStyle()
+                    applyStyleToMap(st, isOfficialRepo)
+                }
+            } else {
+                val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
+                var repoCategories: Map<String, List<String>>? = null
+                var repoStyles: List<HordeStyle>? = null
 
-                        val steps = obj["steps"]?.jsonPrimitiveOrNull()?.intOrNull
-                        val cfg = obj["cfg_scale"]?.jsonPrimitiveOrNull()?.floatOrNull
-                        val sampler = obj["sampler_name"]?.jsonPrimitiveOrNull()?.contentOrNull
-                        val karras = obj["karras"]?.jsonPrimitiveOrNull()?.booleanOrNull
-                        val scheduler = obj["scheduler"]?.jsonPrimitiveOrNull()?.contentOrNull
-                            ?: karras?.let { if (it) "karras" else "normal" }
-                        val clipSkip = obj["clip_skip"]?.jsonPrimitiveOrNull()?.intOrNull
-                        val w = obj["width"]?.jsonPrimitiveOrNull()?.intOrNull
-                        val h = obj["height"]?.jsonPrimitiveOrNull()?.intOrNull
+                runCatching {
+                    repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
+                }
 
-                        // Styles preview repo applies only to the official AI Horde styles repo.
-                        val stylePreviews = if (isOfficialRepo) previewsMap[key].orEmpty().distinct() else emptyList()
-                        val cats = categoriesByStyleKey[key]?.toList().orEmpty()
-
-                        val mapped = HordeStyle(
-                            id = styleName,
-                            name = styleName,
-                            source = "Styles repo",
-                            model = modelName,
-                            promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
-                            negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
-                            steps = steps,
-                            cfg = cfg,
-                            sampler = sampler,
-                            scheduler = scheduler,
-                            clipSkip = clipSkip,
-                            width = w,
-                            height = h,
-                            lockedFields = emptySet(),
-                            previewImageUrl = stylePreviews.firstOrNull(),
-                            previewImageUrls = stylePreviews,
-                            rawPromptTemplate = rawPrompt,
-                            categories = cats,
-                            inApi = false,
-                            inRepo = true,
-                        )
-                        val existing = stylesByKey[key]
-                        stylesByKey[key] = if (existing == null) {
-                            mapped
-                        } else {
-                            mapped.copy(
-                                categories = (existing.categories + mapped.categories).distinct(),
-                                previewImageUrls = if (isOfficialRepo) {
-                                    (mapped.previewImageUrls + existing.previewImageUrls).distinct()
-                                } else {
-                                    emptyList()
-                                },
-                                previewImageUrl = if (isOfficialRepo) {
-                                    mapped.previewImageUrl ?: existing.previewImageUrl
-                                } else {
-                                    null
-                                },
+                runCatching {
+                    val req = Request.Builder().url(stylesUrl).build()
+                    rawOkHttpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body?.string().orEmpty()
+                            repoStyles = parseRepoStylesJson(
+                                body = body,
+                                isOfficialRepo = isOfficialRepo,
+                                previewsMap = previewsMap,
+                                categoriesByStyleKey = repoCategories.orEmpty(),
                             )
                         }
+                    }
+                }
+
+                if (repoStyles != null) {
+                    val liveStyles = repoStyles!!
+                    val liveCats = repoCategories.orEmpty()
+                    liveCats.forEach { (styleKey, cats) ->
+                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                        cats.forEach { c -> if (c !in target) target += c }
+                    }
+
+                    val cachedStyles = cachedBundle?.styles?.map { it.toHordeStyle() }.orEmpty()
+                    val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
+                    val mergedCategories = mergeCategories(liveCats, cachedBundle?.categories.orEmpty())
+
+                    styleCacheManager?.saveCachedRepoBundle(
+                        repoUrl = stylesUrl,
+                        styles = mergedStyles,
+                        categories = mergedCategories,
+                    )
+
+                    for (st in mergedStyles) {
+                        applyStyleToMap(st, isOfficialRepo)
+                    }
+                } else if (cachedBundle != null) {
+                    val cached = cachedBundle
+                    cached.categories.forEach { (styleKey, cats) ->
+                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                        cats.forEach { c -> if (c !in target) target += c }
+                    }
+                    for (dto in cached.styles) {
+                        applyStyleToMap(dto.toHordeStyle(), isOfficialRepo)
                     }
                 }
             }
@@ -470,6 +550,27 @@ class ModelReferenceRepository(
             } else {
                 "$stylesJsonUrl/$fileName"
             }
+        }
+
+        fun mergeLiveAndCachedStyles(
+            liveStyles: List<HordeStyle>,
+            cachedStyles: List<HordeStyle>,
+        ): List<HordeStyle> {
+            val liveKeys = liveStyles.map { it.name.trim().lowercase() }.toSet()
+            val cacheOnly = cachedStyles.filter { it.name.trim().lowercase() !in liveKeys }
+            return liveStyles + cacheOnly
+        }
+
+        fun mergeCategories(
+            live: Map<String, List<String>>,
+            cached: Map<String, List<String>>,
+        ): Map<String, List<String>> {
+            val result = live.mapValues { it.value.toMutableList() }.toMutableMap()
+            cached.forEach { (k, list) ->
+                val target = result.getOrPut(k) { mutableListOf() }
+                list.forEach { c -> if (c !in target) target += c }
+            }
+            return result
         }
     }
 

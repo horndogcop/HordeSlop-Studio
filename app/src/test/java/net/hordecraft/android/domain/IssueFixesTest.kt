@@ -1449,4 +1449,92 @@ class IssueFixesTest {
         assertFalse(switchedToNoSize.isFieldLocked(StyleFieldLock.SIZE))
         assertEquals(1.0f, switchedToNoSize.resolveSize().parameterAlpha, 0.001f)
     }
+
+    @Test
+    fun styleCacheManagerClearingOnlyDeletesStylesDirectoryAndPreservesOtherData() {
+        kotlinx.coroutines.runBlocking {
+            val rootDir = java.io.File(System.getProperty("java.io.tmpdir", "/tmp"), "test_styles_cache_${System.currentTimeMillis()}")
+            val stylesDir = java.io.File(rootDir, "styles")
+            val manager = net.hordeslop.studio.data.local.StyleCacheManager(
+                json = json,
+                baseCacheDir = stylesDir,
+            )
+
+            // Save a style in cache
+            manager.saveCachedApiBundle(listOf(HordeStyle(id = "s1", name = "Test Style", source = "Styles API")))
+
+            // Put a simulated db file and settings file in rootDir
+            val dbFile = java.io.File(rootDir, "hordecraft.db")
+            val settingsFile = java.io.File(rootDir, "settings.preferences_pb")
+            dbFile.writeText("database-records-stay-intact")
+            settingsFile.writeText("api-keys-stay-intact")
+
+            assertTrue(java.io.File(stylesDir, "api_styles.json").exists())
+            assertTrue(dbFile.exists())
+            assertTrue(settingsFile.exists())
+
+            // Clear cache
+            val cleared = manager.clearCache()
+            assertTrue(cleared)
+
+            // Styles cache is gone
+            assertFalse(java.io.File(stylesDir, "api_styles.json").exists())
+
+            // Database and settings files are untouched!
+            assertTrue(dbFile.exists())
+            assertEquals("database-records-stay-intact", dbFile.readText())
+            assertTrue(settingsFile.exists())
+            assertEquals("api-keys-stay-intact", settingsFile.readText())
+
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun styleCacheBundleSerializationRoundtrip() {
+        val bundle = net.hordeslop.studio.data.local.StyleCacheBundleDto(
+            schemaVersion = 1,
+            sourceType = "api",
+            sourceUrl = "https://aihorde.net/api/v2/styles/image",
+            fetchedAt = 1000L,
+            expiresAt = 2000L,
+            styles = listOf(
+                net.hordeslop.studio.data.local.CachedStyleDto(
+                    id = "id_1",
+                    name = "Vibrant Comic",
+                    source = "Styles API",
+                    model = "SDXL",
+                    promptTemplate = "{p}, comic book art",
+                    negativeTemplate = "{np}, realistic",
+                    steps = 35,
+                    cfg = 6.5f,
+                    width = 1024,
+                    height = 1024,
+                    lockedFields = listOf("STEPS", "SIZE"),
+                    categories = listOf("Comic", "Digital Art"),
+                    creator = "artist#1234",
+                    isUserCreated = false,
+                    inApi = true,
+                    inRepo = false,
+                ),
+            ),
+            categories = mapOf("comic" to listOf("Comic")),
+        )
+
+        val text = json.encodeToString(net.hordeslop.studio.data.local.StyleCacheBundleDto.serializer(), bundle)
+        val decoded = json.decodeFromString(net.hordeslop.studio.data.local.StyleCacheBundleDto.serializer(), text)
+
+        assertEquals(1, decoded.schemaVersion)
+        assertEquals("api", decoded.sourceType)
+        assertEquals(1, decoded.styles.size)
+        val style = decoded.styles[0].toHordeStyle("artist#1234")
+        assertEquals("Vibrant Comic", style.name)
+        assertEquals(35, style.steps)
+        assertEquals(6.5f, style.cfg)
+        assertEquals(1024, style.width)
+        assertEquals(1024, style.height)
+        assertTrue(style.isUserCreated)
+        assertTrue(style.lockedFields.contains(StyleFieldLock.STEPS))
+        assertTrue(style.lockedFields.contains(StyleFieldLock.SIZE))
+    }
 }
