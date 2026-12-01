@@ -285,11 +285,15 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo().performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
         composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo().performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
         composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo().performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
         composeTestRule.waitForIdle()
 
         restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.mainClock.advanceTimeBy(500)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(SettingsTestTags.BODY_AI_HORDE).assertDoesNotExist()
