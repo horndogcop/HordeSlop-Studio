@@ -503,4 +503,313 @@ class GenerationUrlParserTest {
         val hugeCompressed = createCompressedShareQuery(hugePayload, urlSafe = true, nowrap = true)
         assertNull(StudioLinkDecoder.decodeSharePayload(hugeCompressed))
     }
+
+    @Test
+    fun strictBase64ValidationRejectsMalformedAlphabetsPaddingAndNonCanonicalBits() {
+        // Valid canonical controls (padded standard & unpadded URL-safe)
+        assertEquals("A", String(StudioLinkDecoder.decodeBase64Any("QQ==")!!, Charsets.US_ASCII))
+        assertEquals("AB", String(StudioLinkDecoder.decodeBase64Any("QUI=")!!, Charsets.US_ASCII))
+        assertEquals("A", String(StudioLinkDecoder.fromBase64Url("QQ")!!, Charsets.US_ASCII))
+        assertEquals("AB", String(StudioLinkDecoder.fromBase64Url("QUI")!!, Charsets.US_ASCII))
+
+        // Invalid characters & internal whitespace
+        assertNull(StudioLinkDecoder.decodeBase64Any(""))
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab*c"))
+        assertNull(StudioLinkDecoder.decodeBase64Any("YWJj ZGVm"))
+        assertNull(StudioLinkDecoder.decodeBase64Any("YWJj\nZGVm"))
+
+        // Mixed standard (+/) and URL-safe (-_) alphabets must fail strictly
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab+c-d=="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab/c_d=="))
+
+        // URL-safe r= decoder must reject standard (+/), padding (=), and whitespace
+        assertNull(StudioLinkDecoder.fromBase64Url("ab+c"))
+        assertNull(StudioLinkDecoder.fromBase64Url("ab/c"))
+        assertNull(StudioLinkDecoder.fromBase64Url("QQ=="))
+        assertNull(StudioLinkDecoder.fromBase64Url("ab cd"))
+
+        // Invalid length and malformed padding positions / counts
+        assertNull(StudioLinkDecoder.decodeBase64Any("abcde")) // length % 4 == 1
+        assertNull(StudioLinkDecoder.decodeBase64Any("==="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("===="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("a==="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("abc=="))
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab=c"))
+        assertNull(StudioLinkDecoder.decodeBase64Any("ab==cdef"))
+
+        // Non-canonical trailing unused bits (RFC 4648 section 3.5)
+        assertNull(StudioLinkDecoder.decodeBase64Any("QR==")) // c1 low 4 bits != 0
+        assertNull(StudioLinkDecoder.decodeBase64Any("QR"))
+        assertNull(StudioLinkDecoder.fromBase64Url("QR"))
+        assertNull(StudioLinkDecoder.decodeBase64Any("QUJ=")) // c2 low 2 bits != 0
+        assertNull(StudioLinkDecoder.decodeBase64Any("QUJ"))
+        assertNull(StudioLinkDecoder.fromBase64Url("QUJ"))
+
+        // Malformed share=, request=, and r= URLs must fail cleanly with hasMetadata = false
+        val malformedUrls = listOf(
+            "https://stableui.org/?share=YWJj%20ZGVm",
+            "https://stableui.org/?share=ab%2Bc-d%3D%3D",
+            "https://tinybots.net/artbot/create#share=ab%3D%3Dcdef",
+            "https://stableui.org/?request=QR%3D%3D",
+            "https://aihorde.net/studio?r=ab%2Bc",
+            "https://aihorde.net/studio?r=QQ%3D%3D",
+            "https://aihorde.net/studio?r=QUJ",
+        )
+        for (url in malformedUrls) {
+            val parsed = GenerationUrlParser.parseString(url)
+            assertNotNull("Expected non-null fallback for $url", parsed)
+            assertFalse("Expected malformed Base64 to yield hasMetadata=false for $url", parsed!!.hasMetadata)
+        }
+        assertNull(StudioLinkDecoder.readLink { key -> if (key == "r") "QUJ" else null })
+        assertNull(StudioLinkDecoder.decodeJsonObject("ab==cdef"))
+    }
+
+    @Test
+    fun parsesSanitizedAiHordeNetStudioLinkFixture() {
+        // Real sanitized https://aihorde.net/studio?r=... v1 studio-link fixture (raw DEFLATE + Base64URL)
+        val fixtureUrl =
+            "https://aihorde.net/studio?r=PZBPb8IwDMW_SmQumxRNULHR9bZpR24choRQFFqvzZp_c1IQQv3uc2HsZsvPv_fsCxyhWkgg_BkwZaguECm4yBWkwVuTxSFk7U2trWgJ0XdhSChOJneitTol0QSHYjabiYMdiM5SnHRGcpp6kOBCgzZBtYM3e8AmvGte3q7Fw-Zju36EvYSoSbs0GSftokVSXjtk-1410cWoCsec-qtViTPw4OXpWULKGHmpKLlEbFheLlfF64KlJ9Pkjo-aF0sJHZq2y_eutiaq1Jt4vbnXRJohmQaUYMO12V3gz3-xLG9Ak9QRKZng79rrVVDNn8obcypXLPTfWGeVybQtEiO0P8O4H8cp73nKDp_Tb-rAZgwOjCXTYNpM03X4TzP-Ag&title=Botanical+Glasshouse"
+
+        val result = GenerationUrlParser.parseString(fixtureUrl)
+        assertNotNull(result)
+        result!!
+        assertTrue(result.hasMetadata)
+        assertEquals("AI Horde", result.metadata.generatorSource)
+        assertEquals("sunlit botanical greenhouse with glass dome", result.metadata.prompt)
+        assertEquals("blurry, watermark", result.metadata.negativePrompt)
+        assertEquals("AlbedoBase XL (SDXL)", result.metadata.model)
+        assertEquals("k_dpmpp_2m", result.metadata.sampler)
+        assertEquals(6.5f, result.metadata.cfg ?: 0f, 0.01f)
+        assertEquals(28, result.metadata.steps)
+        assertEquals("847291", result.metadata.seed)
+        assertEquals(1024, result.metadata.width)
+        assertEquals(1024, result.metadata.height)
+        assertEquals(1, result.metadata.clipSkip)
+        assertEquals("karras", result.metadata.scheduler)
+        assertEquals(listOf("148291 (0.8)"), result.metadata.loras)
+        assertEquals(1, result.metadata.loraSpecs.size)
+        assertEquals("148291", result.metadata.loraSpecs[0].name)
+        assertEquals(0.8f, result.metadata.loraSpecs[0].strengthModel, 0.01f)
+        assertEquals(0.7f, result.metadata.loraSpecs[0].strengthClip, 0.01f)
+        assertEquals(true, result.metadata.loraSpecs[0].isVersion)
+        assertEquals("any", result.metadata.loraSpecs[0].injectTrigger)
+        assertEquals("curated:Watercolor", result.metadata.rawFields["styleKey"])
+        assertEquals("true", result.metadata.rawFields["overridesStyleLoras"])
+        assertEquals("Botanical Glasshouse", result.metadata.rawFields["title"])
+    }
+
+    @Test
+    fun resolvesConflictingDirectFragmentAndNestedFieldPrecedenceDeterministically() {
+        val packedR = createPackedStudioLink(
+            """{"v":1,"request":{"prompt":"from-r","negative_prompt":"neg-r","models":["ModelFromR"],"params":{"steps":15,"cfg_scale":5.0,"width":512,"height":512}}}""",
+        )
+        val stableUiShare = createCompressedShareQuery(
+            "prompt=from-share&steps=25&cfg_scale=6.0&model_name=ModelFromShare&seed=777",
+            urlSafe = false,
+            nowrap = true,
+        )
+        val shareJson = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"prompt":"from-share-json","models":["ModelFromShareJson"],"steps":22,"seed":"888"}""".toByteArray(Charsets.UTF_8),
+        )
+        val requestJson = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"prompt":"from-request","models":["ModelFromRequest"],"steps":18,"seed":"999"}""".toByteArray(Charsets.UTF_8),
+        )
+
+        // 1. Direct query > fragment > packed r=, repeated query keeps first key, size= beats width/height
+        val conflictUrl =
+            "https://aihorde.net/studio?r=$packedR&prompt=from-query&steps=21&steps=99&width=512&height=512&size=768x1024#prompt=from-fragment&steps=44&seed=frag-seed"
+        val results = List(3) { GenerationUrlParser.parseString(conflictUrl)!! }
+        results.forEach { res ->
+            assertTrue(res.hasMetadata)
+            assertEquals("from-query", res.metadata.prompt) // query beats fragment and r=
+            assertEquals("neg-r", res.metadata.negativePrompt) // inherited from r=
+            assertEquals("ModelFromR", res.metadata.model) // inherited from r=
+            assertEquals(21, res.metadata.steps) // first query key wins over duplicate steps=99 & fragment steps=44
+            assertEquals(5.0f, res.metadata.cfg ?: 0f, 0.01f) // inherited from r=
+            assertEquals("frag-seed", res.metadata.seed) // fragment wins where query omitted seed
+            assertEquals(768, res.metadata.width) // size= beats width=/height=
+            assertEquals(1024, res.metadata.height)
+        }
+
+        // 2. Direct query overrides StableUI decompressed share= query
+        val shareConflict = GenerationUrlParser.parseString(
+            "https://stableui.org/?share=${java.net.URLEncoder.encode(stableUiShare, "UTF-8")}&steps=42",
+        )!!
+        assertEquals("from-share", shareConflict.metadata.prompt)
+        assertEquals(42, shareConflict.metadata.steps)
+        assertEquals(6.0f, shareConflict.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("ModelFromShare", shareConflict.metadata.model)
+
+        // 3. Nested JSON precedence: r= > share= JSON > request=
+        val allThree = GenerationUrlParser.parseString(
+            "https://example.org/?r=$packedR&share=$shareJson&request=$requestJson",
+        )!!
+        assertEquals("from-r", allThree.metadata.prompt)
+        assertEquals("ModelFromR", allThree.metadata.model)
+
+        val shareVsRequest = GenerationUrlParser.parseString(
+            "https://example.org/?share=$shareJson&request=$requestJson",
+        )!!
+        assertEquals("from-share-json", shareVsRequest.metadata.prompt)
+        assertEquals("ModelFromShareJson", shareVsRequest.metadata.model)
+    }
+
+    @Test
+    fun allSupportedProviderOrdinaryPagesFallBackToBrowser() {
+        val nonMetadataProviderPages = listOf(
+            "https://aihorde.net/",
+            "https://www.aihorde.net/",
+            "https://aihorde.net/faq",
+            "https://aihorde.net/news",
+            "https://aihorde.net/workers",
+            "https://tinybots.net/artbot",
+            "https://tinybots.net/artbot/",
+            "https://www.tinybots.net/artbot/about",
+            "https://tinybots.net/artbot/settings",
+            "https://tinybots.net/artbot/privacy",
+            "https://stableui.org/",
+            "https://www.stableui.org/workers",
+            "https://stableui.net/",
+            "https://stableui.net/about",
+            "https://aqualxx.github.io/stable-ui/",
+            "https://aqualxx.github.io/stable-ui/?tab=workers",
+            "https://efreak.github.io/stable-ui/faq",
+        )
+        for (page in nonMetadataProviderPages) {
+            val result = GenerationUrlParser.parseString(page)
+            assertNotNull("Expected parsed result for $page", result)
+            assertFalse("Expected hasMetadata=false for browser fallback on $page", result!!.hasMetadata)
+        }
+    }
+
+    @Test
+    fun handlesZlibRawDeflateAndRejectsTruncatedTrailingOversizedAndBombs() {
+        // Explicit valid raw-DEFLATE (nowrap=true) & zlib (nowrap=false)
+        val rawBytes = compressBytes("prompt=raw_ok&steps=20".toByteArray(Charsets.UTF_8), nowrap = true)
+        val zlibBytes = compressBytes("""{"prompt":"zlib_ok","steps":22}""".toByteArray(Charsets.UTF_8), nowrap = false)
+        assertEquals("prompt=raw_ok&steps=20", String(StudioLinkDecoder.inflateDeflateBytes(rawBytes)!!, Charsets.UTF_8))
+        assertEquals("""{"prompt":"zlib_ok","steps":22}""", String(StudioLinkDecoder.inflateDeflateBytes(zlibBytes)!!, Charsets.UTF_8))
+
+        // Trailing garbage bytes after valid DEFLATE stream must fail (remaining > 0)
+        val rawWithGarbage = rawBytes + byteArrayOf(0x01, 0x02, 0x03)
+        val zlibWithGarbage = zlibBytes + byteArrayOf(0x7F, 0x00)
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(rawWithGarbage))
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(zlibWithGarbage))
+
+        // Truncated raw-DEFLATE and truncated zlib streams must fail cleanly
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(rawBytes.copyOf(rawBytes.size - 3)))
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(zlibBytes.copyOf(zlibBytes.size - 3)))
+
+        // Oversized encoded share= (>16384 chars) and r= (>4096 chars)
+        val oversizedShare = "A".repeat(16385)
+        assertNull(StudioLinkDecoder.decodeSharePayload(oversizedShare))
+        assertFalse(GenerationUrlParser.parseString("https://stableui.org/?share=$oversizedShare")!!.hasMetadata)
+
+        val oversizedR = "A".repeat(StudioLinkDecoder.STUDIO_LINK_MAX_PARAM_CHARS + 1)
+        assertNull(StudioLinkDecoder.fromBase64Url(oversizedR))
+        assertNull(StudioLinkDecoder.readLink { key -> if (key == "r") oversizedR else null })
+
+        // Decompression bombs: small compressed payload expanding past 32 KB (MAX_UNPACKED_BYTES)
+        val bombInput = "a".repeat(120_000).toByteArray(Charsets.US_ASCII)
+        val rawBomb = compressBytes(bombInput, nowrap = true)
+        val zlibBomb = compressBytes(bombInput, nowrap = false)
+        assertTrue(rawBomb.size < 512 && zlibBomb.size < 512)
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(rawBomb))
+        assertNull(StudioLinkDecoder.inflateDeflateBytes(zlibBomb))
+        val bombShare = Base64.getEncoder().encodeToString(zlibBomb)
+        val bombR = Base64.getUrlEncoder().withoutPadding().encodeToString(rawBomb)
+        assertFalse(GenerationUrlParser.parseString("https://tinybots.net/artbot/create#share=$bombShare")!!.hasMetadata)
+        assertFalse(GenerationUrlParser.parseString("https://aihorde.net/studio?r=$bombR")!!.hasMetadata)
+    }
+
+    @Test
+    fun parsingPerformsZeroNetworkOrHttpRequests() {
+        val connectionAttempted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+        server.soTimeout = 300
+        val acceptThread = Thread {
+            runCatching {
+                server.accept().use {
+                    connectionAttempted.set(true)
+                }
+            }
+        }
+        acceptThread.start()
+        try {
+            val base = "http://127.0.0.1:${server.localPort}"
+            val direct = GenerationUrlParser.parseString("$base/?prompt=offline_only&steps=20")
+            val share = createCompressedShareQuery("prompt=compressed_local&steps=25", urlSafe = false, nowrap = true)
+            val compressed = GenerationUrlParser.parseString("$base/?share=${java.net.URLEncoder.encode(share, "UTF-8")}")
+            val fallback = GenerationUrlParser.parseString("$base/short/abc123")
+
+            assertTrue(direct!!.hasMetadata)
+            assertTrue(compressed!!.hasMetadata)
+            assertFalse(fallback!!.hasMetadata)
+            Thread.sleep(60)
+            assertFalse("Parser must never initiate HTTP/TCP connections", connectionAttempted.get())
+        } finally {
+            server.close()
+            acceptThread.join(500)
+        }
+    }
+
+    @Test
+    fun parsesPercentEncodingForPlusHashPercentFragmentsAndDoubleEncodedShares() {
+        // + as space in normal query params, %2B as literal '+', %23 as '#', %25 as '%'
+        val queryUrl =
+            "https://aihorde.net/?prompt=golden+cat+C%2B%2B+100%25+%23tag&negative_prompt=%23blur+50%25&steps=24"
+        val queryRes = GenerationUrlParser.parseString(queryUrl)!!
+        assertTrue(queryRes.hasMetadata)
+        assertEquals("golden cat C++ 100% #tag", queryRes.metadata.prompt)
+        assertEquals("#blur 50%", queryRes.metadata.negativePrompt)
+        assertEquals(24, queryRes.metadata.steps)
+
+        // + and %2B / %23 / %25 in fragment parameters
+        val fragUrl =
+            "https://aihorde.net/#prompt=100%25+neon%2Bsign+%23v1&negative_prompt=bad%231&steps=30"
+        val fragRes = GenerationUrlParser.parseString(fragUrl)!!
+        assertTrue(fragRes.hasMetadata)
+        assertEquals("100% neon+sign #v1", fragRes.metadata.prompt)
+        assertEquals("bad#1", fragRes.metadata.negativePrompt)
+        assertEquals(30, fragRes.metadata.steps)
+
+        // Raw '+' preserved inside Base64-friendly keys (share=) alongside single & double encoding
+        val artBotPayload = """{"prompt":"crimson+dawn","negative":"blurry","models":["Deliberate"],"steps":28,"cfg_scale":7.0,"sampler":"k_euler","karras":true}"""
+        val zlibBytes = compressBytes(artBotPayload.toByteArray(Charsets.UTF_8), nowrap = false)
+        val stdB64 = Base64.getEncoder().encodeToString(zlibBytes)
+        assertTrue(stdB64.contains('+') && stdB64.contains('/') && stdB64.contains('='))
+
+        val rawPlusQueryRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create?share=$stdB64")!!
+        assertTrue(rawPlusQueryRes.hasMetadata)
+        assertEquals("crimson+dawn", rawPlusQueryRes.metadata.prompt)
+
+        val doubleEncodedB64 = java.net.URLEncoder.encode(java.net.URLEncoder.encode(stdB64, "UTF-8"), "UTF-8")
+
+        val doubleQueryRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create?share=$doubleEncodedB64")!!
+        assertTrue(doubleQueryRes.hasMetadata)
+        assertEquals("ArtBot", doubleQueryRes.metadata.generatorSource)
+        assertEquals("crimson+dawn", doubleQueryRes.metadata.prompt)
+        assertEquals(28, doubleQueryRes.metadata.steps)
+
+        val doubleFragRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create#share=$doubleEncodedB64")!!
+        assertTrue(doubleFragRes.hasMetadata)
+        assertEquals("ArtBot", doubleFragRes.metadata.generatorSource)
+        assertEquals("crimson+dawn", doubleFragRes.metadata.prompt)
+        assertEquals("Deliberate", doubleFragRes.metadata.model)
+    }
+
+    private fun compressBytes(input: ByteArray, nowrap: Boolean): ByteArray {
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, nowrap)
+        deflater.setInput(input)
+        deflater.finish()
+        val buffer = ByteArray(1024)
+        val baos = java.io.ByteArrayOutputStream()
+        while (!deflater.finished()) {
+            val count = deflater.deflate(buffer)
+            baos.write(buffer, 0, count)
+        }
+        deflater.end()
+        return baos.toByteArray()
+    }
 }
