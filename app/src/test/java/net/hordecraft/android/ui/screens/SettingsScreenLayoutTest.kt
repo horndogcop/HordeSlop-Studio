@@ -145,6 +145,11 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
     }
 
+    private fun settleCompose() {
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+    }
+
     private fun nodeForTag(tag: String): SemanticsNode =
         composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
 
@@ -270,32 +275,50 @@ class SettingsScreenLayoutTest {
 
     @Test
     fun collapsedStatePersistsAcrossStateRestoration() {
-        val restorationTester = StateRestorationTester(composeTestRule)
-        val recorder = RecordingCallbacks()
-        restorationTester.setContent {
-            HordecraftTheme {
-                Box(modifier = Modifier.width(412.dp).height(900.dp)) {
-                    SettingsScreen(
-                        settings = recorder.currentSettings,
-                        callbacks = recorder.callbacks,
-                    )
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            val restorationTester = StateRestorationTester(composeTestRule)
+            val recorder = RecordingCallbacks()
+            restorationTester.setContent {
+                HordecraftTheme {
+                    Box(modifier = Modifier.width(412.dp).height(5000.dp)) {
+                        SettingsScreen(
+                            settings = recorder.currentSettings,
+                            callbacks = recorder.callbacks,
+                        )
+                    }
                 }
             }
+            composeTestRule.mainClock.advanceTimeBy(200)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo()
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performClick()
+            composeTestRule.mainClock.advanceTimeBy(200)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo()
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performClick()
+            composeTestRule.mainClock.advanceTimeBy(200)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo()
+            composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performClick()
+            composeTestRule.mainClock.advanceTimeBy(200)
+            composeTestRule.waitForIdle()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            composeTestRule.mainClock.advanceTimeBy(200)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag(SettingsTestTags.BODY_AI_HORDE).assertDoesNotExist()
+            composeTestRule.onNodeWithTag(SettingsTestTags.BODY_NOTIFICATIONS).assertDoesNotExist()
+            composeTestRule.onNodeWithTag(SettingsTestTags.BODY_LEGAL).assertDoesNotExist()
+            composeTestRule.onNodeWithTag(SettingsTestTags.BODY_INTERFACE).performScrollTo().assertIsDisplayed()
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
         }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo().performClick()
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        restorationTester.emulateSavedInstanceStateRestore()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_AI_HORDE).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_NOTIFICATIONS).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_LEGAL).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(SettingsTestTags.BODY_INTERFACE).performScrollTo().assertIsDisplayed()
     }
 
     @Test

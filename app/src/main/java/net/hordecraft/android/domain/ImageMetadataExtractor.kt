@@ -22,6 +22,14 @@ import java.nio.ByteOrder
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
+data class ParsedLoraSpec(
+    val name: String,
+    val strengthModel: Float = 1.0f,
+    val strengthClip: Float = strengthModel,
+    val isVersion: Boolean? = null,
+    val injectTrigger: String? = null,
+)
+
 data class ParsedImageMetadata(
     val format: String, // "PNG", "WebP", "JPEG", "Unknown"
     val generatorSource: String, // e.g. "Automatic1111", "ComfyUI", "AI Horde", "HordeSlop Studio", "Exif"
@@ -39,9 +47,33 @@ data class ParsedImageMetadata(
     val clipSkip: Int? = null,
     val rawMetadataText: String = "",
     val loras: List<String> = emptyList(),
+    val loraSpecs: List<ParsedLoraSpec> = emptyList(),
 ) {
     val hasMeaningfulMetadata: Boolean
-        get() = prompt.isNotBlank() || !model.isNullOrBlank() || steps != null || seed != null || rawFields.isNotEmpty()
+        get() = prompt.isNotBlank() ||
+            !model.isNullOrBlank() ||
+            steps != null ||
+            seed != null ||
+            loras.isNotEmpty() ||
+            loraSpecs.isNotEmpty() ||
+            rawFields.isNotEmpty()
+
+    companion object {
+        private val DISPLAY_LORA_REGEX = Regex("""^(.+?)\s*\((-?\d+(?:\.\d+)?)\)$""")
+
+        fun parseDisplayLora(entry: String): ParsedLoraSpec? {
+            val trimmed = entry.trim()
+            if (trimmed.isEmpty()) return null
+            val match = DISPLAY_LORA_REGEX.matchEntire(trimmed)
+            return if (match != null) {
+                val name = match.groupValues[1].trim()
+                val strength = match.groupValues[2].toFloatOrNull() ?: 1.0f
+                if (name.isEmpty()) null else ParsedLoraSpec(name = name, strengthModel = strength, strengthClip = strength)
+            } else {
+                ParsedLoraSpec(name = trimmed, strengthModel = 1.0f, strengthClip = 1.0f)
+            }
+        }
+    }
 }
 
 object ImageMetadataExtractor {

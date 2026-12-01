@@ -842,8 +842,9 @@ fun StudioScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            val versionSuffix = if (lora.modelVersionId > 0L) " · v${lora.modelVersionId}" else ""
                                             Text(
-                                                text = "Model ${String.format(Locale.US, "%.2f", lora.strengthModel)} · Clip ${String.format(Locale.US, "%.2f", lora.strengthClip)} · v${lora.modelVersionId}",
+                                                text = "Model ${String.format(Locale.US, "%.2f", lora.strengthModel)} · Clip ${String.format(Locale.US, "%.2f", lora.strengthClip)}$versionSuffix",
                                                 fontSize = 11.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = HordeColors.TextMuted,

@@ -93,7 +93,7 @@ class PasteGenerationUrlDialogTest {
     }
 
     @Test
-    fun pasteDialogShowsBrowserFallbackAndDisablesApplyForNonMetadataLink() {
+    fun pasteDialogShowsBrowserFallbackAndDisablesApplyForNonMetadataLinks() {
         var appliedMeta: ParsedImageMetadata? = null
         composeTestRule.setContent {
             HordecraftTheme {
@@ -109,5 +109,17 @@ class PasteGenerationUrlDialogTest {
         composeTestRule.onNodeWithTag("apply_url_metadata_button").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("open_url_in_browser_button").assertIsDisplayed()
         assertNull(appliedMeta)
+
+        for (nonMetadataUrl in listOf(
+            "https://tinybots.net/artbot/about",
+            "https://stableui.org/workers",
+            "https://aqualxx.github.io/stable-ui/?tab=workers",
+        )) {
+            composeTestRule.onNodeWithTag("paste_url_input").performTextReplacement(nonMetadataUrl)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("apply_url_metadata_button").assertIsNotEnabled()
+            composeTestRule.onNodeWithTag("open_url_in_browser_button").assertIsDisplayed()
+            assertNull(appliedMeta)
+        }
     }
 }

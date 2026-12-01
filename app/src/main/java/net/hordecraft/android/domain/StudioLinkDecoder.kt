@@ -134,7 +134,7 @@ object StudioLinkDecoder {
             return DecodedSharePayload.JsonPayload(directJson)
         }
 
-        val bytes = decodeBase64Any(trimmed) ?: return null
+        val bytes = decodeBase64Candidate(trimmed) ?: return null
         val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
         val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
         if (plainJson != null) {
@@ -161,7 +161,7 @@ object StudioLinkDecoder {
         val direct = parseJsonObjectIfValid(unescapeLeadingBrace(trimmed))
         if (direct != null) return direct
 
-        val bytes = decodeBase64Any(trimmed) ?: return null
+        val bytes = decodeBase64Candidate(trimmed) ?: return null
         val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
         val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
         if (plainJson != null) return plainJson
@@ -171,12 +171,27 @@ object StudioLinkDecoder {
         return parseJsonObjectIfValid(unescapeLeadingBrace(inflatedText))
     }
 
+    private fun decodeBase64Candidate(trimmed: String): ByteArray? {
+        decodeBase64Any(trimmed)?.let { return it }
+        if (trimmed.contains('%')) {
+            val unescaped = percentDecode(trimmed, decodePlusAsSpace = false).trim()
+            if (unescaped != trimmed) {
+                return decodeBase64Any(unescaped)
+            }
+        }
+        return null
+    }
+
     private fun unescapeLeadingBrace(input: String): String {
         var current = input.trim()
-        while (current.startsWith("%7b", ignoreCase = true) || current.startsWith("%257b", ignoreCase = true)) {
+        var iterations = 0
+        while (iterations < 3 &&
+            (current.startsWith("%7b", ignoreCase = true) || current.startsWith("%257b", ignoreCase = true))
+        ) {
             val decoded = percentDecode(current, decodePlusAsSpace = false).trim()
             if (decoded == current) break
             current = decoded
+            iterations++
         }
         return current
     }
@@ -198,26 +213,23 @@ object StudioLinkDecoder {
 
     fun fromBase64Url(text: String): ByteArray? {
         if (text.isEmpty() || text.length > STUDIO_LINK_MAX_PARAM_CHARS) return null
-        for (i in 0 until text.length) {
-            val c = text[i]
-            val valid = (c in 'A'..'Z') || (c in 'a'..'z') || (c in '0'..'9') || c == '-' || c == '_'
-            if (!valid) return null
-        }
-        return decodeBase64Any(text)
+        return decodeBase64Strict(
+            text = text,
+            allowStandard = false,
+            allowUrlSafe = true,
+            allowPadding = false,
+            allowUnpadded = true,
+        )
     }
 
-    fun decodeBase64Any(text: String): ByteArray? {
-        val clean = text.filter { !it.isWhitespace() }
-        if (clean.isEmpty()) return null
-        val normalized = clean.replace('-', '+').replace('_', '/')
-        if (normalized.length % 4 == 1) return null
-        val padded = when (normalized.length % 4) {
-            2 -> "$normalized=="
-            3 -> "$normalized="
-            else -> normalized
-        }
-        return decodeBase64Bytes(padded)
-    }
+    fun decodeBase64Any(text: String): ByteArray? =
+        decodeBase64Strict(
+            text = text,
+            allowStandard = true,
+            allowUrlSafe = true,
+            allowPadding = true,
+            allowUnpadded = true,
+        )
 
     fun inflateDeflateBytes(bytes: ByteArray, maxBytes: Int = MAX_UNPACKED_BYTES): ByteArray? {
         if (bytes.isEmpty()) return null
@@ -258,33 +270,95 @@ object StudioLinkDecoder {
         }
     }
 
-    private fun decodeBase64Bytes(input: String): ByteArray? {
-        val clean = input.filter { !it.isWhitespace() }
-        if (clean.isEmpty() || clean.length % 4 != 0) return null
-        val out = ByteArrayOutputStream((clean.length / 4) * 3)
-        var i = 0
-        while (i < clean.length) {
-            val c0 = base64Index(clean[i])
-            val c1 = base64Index(clean[i + 1])
-            val ch2 = clean[i + 2]
-            val ch3 = clean[i + 3]
-            if (c0 < 0 || c1 < 0) return null
-            val b0 = (c0 shl 2) or (c1 shr 4)
-            out.write(b0)
-            if (ch2 != '=') {
-                val c2 = base64Index(ch2)
-                if (c2 < 0) return null
-                out.write(((c1 and 0x0F) shl 4) or (c2 shr 2))
-                if (ch3 != '=') {
-                    val c3 = base64Index(ch3)
-                    if (c3 < 0) return null
-                    out.write(((c2 and 0x03) shl 6) or c3)
+    private fun decodeBase64Bytes(input: String): ByteArray? =
+        decodeBase64Strict(
+            text = input,
+            allowStandard = true,
+            allowUrlSafe = false,
+            allowPadding = true,
+            allowUnpadded = false,
+        )
+
+    private fun decodeBase64Strict(
+        text: String,
+        allowStandard: Boolean,
+        allowUrlSafe: Boolean,
+        allowPadding: Boolean,
+        allowUnpadded: Boolean,
+    ): ByteArray? {
+        if (text.isEmpty()) return null
+        var sawStd = false
+        var sawUrl = false
+        var firstPadIdx = -1
+
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            if (ch == '=') {
+                if (!allowPadding) return null
+                if (firstPadIdx == -1) {
+                    firstPadIdx = i
                 }
-            } else if (ch3 != '=') {
-                return null
+            } else {
+                if (firstPadIdx != -1) return null
+                when (ch) {
+                    in 'A'..'Z', in 'a'..'z', in '0'..'9' -> Unit
+                    '+', '/' -> {
+                        if (!allowStandard) return null
+                        sawStd = true
+                    }
+                    '-', '_' -> {
+                        if (!allowUrlSafe) return null
+                        sawUrl = true
+                    }
+                    else -> return null
+                }
             }
+        }
+
+        if (sawStd && sawUrl) return null
+
+        if (firstPadIdx != -1) {
+            if (text.length % 4 != 0) return null
+            val padCount = text.length - firstPadIdx
+            if (padCount > 2) return null
+        } else if (!allowUnpadded && text.length % 4 != 0) {
+            return null
+        }
+
+        val dataLen = if (firstPadIdx != -1) firstPadIdx else text.length
+        if (dataLen == 0 || dataLen % 4 == 1) return null
+
+        val out = ByteArrayOutputStream(((dataLen + 3) / 4) * 3)
+        val fullGroupsEnd = (dataLen / 4) * 4
+        var i = 0
+        while (i < fullGroupsEnd) {
+            val c0 = base64Index(text[i])
+            val c1 = base64Index(text[i + 1])
+            val c2 = base64Index(text[i + 2])
+            val c3 = base64Index(text[i + 3])
+            out.write((c0 shl 2) or (c1 shr 4))
+            out.write(((c1 and 0x0F) shl 4) or (c2 shr 2))
+            out.write(((c2 and 0x03) shl 6) or c3)
             i += 4
         }
+
+        when (dataLen - fullGroupsEnd) {
+            2 -> {
+                val c0 = base64Index(text[i])
+                val c1 = base64Index(text[i + 1])
+                if ((c1 and 0x0F) != 0) return null
+                out.write((c0 shl 2) or (c1 shr 4))
+            }
+            3 -> {
+                val c0 = base64Index(text[i])
+                val c1 = base64Index(text[i + 1])
+                val c2 = base64Index(text[i + 2])
+                if ((c2 and 0x03) != 0) return null
+                out.write((c0 shl 2) or (c1 shr 4))
+                out.write(((c1 and 0x0F) shl 4) or (c2 shr 2))
+            }
+        }
+
         return out.toByteArray()
     }
 
@@ -292,8 +366,8 @@ object StudioLinkDecoder {
         in 'A'..'Z' -> ch - 'A'
         in 'a'..'z' -> ch - 'a' + 26
         in '0'..'9' -> ch - '0' + 52
-        '+' -> 62
-        '/' -> 63
+        '+', '-' -> 62
+        '/', '_' -> 63
         else -> -1
     }
 

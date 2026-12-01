@@ -38,6 +38,7 @@ import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
+import net.hordeslop.studio.domain.ParsedLoraSpec
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
 import net.hordeslop.studio.domain.PseudoModel
@@ -45,6 +46,7 @@ import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.SizeMathEngine
+import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.StyleSizeResolution
@@ -183,7 +185,105 @@ data class StudioUiState(
     fun withRecomputedClipSkipLocation(): StudioUiState =
         copy(clipSkipInAdvanced = shouldMoveClipSkipToAdvanced(primaryModel, clipSkip, activeStyle))
 
+    fun applyingParsedMetadata(
+        meta: ParsedImageMetadata,
+        toastMessage: String? = this.toastMessage,
+    ): StudioUiState {
+        val nextModels = if (!meta.model.isNullOrBlank()) {
+            val matched = models.firstOrNull { it.name.equals(meta.model, ignoreCase = true) }?.name
+            listOf(matched ?: meta.model)
+        } else {
+            selectedModels
+        }
+        val nextLoras = resolveAttachedLoras(meta, loras, civitaiResultsLoras, primaryModel.baseline)
+        return copy(
+            prompt = meta.prompt.ifBlank { prompt },
+            negativePrompt = meta.negativePrompt,
+            selectedModels = nextModels,
+            seed = meta.seed ?: seed,
+            steps = meta.steps ?: steps,
+            cfg = meta.cfg ?: cfg,
+            clipSkip = meta.clipSkip ?: clipSkip,
+            sampler = meta.sampler?.let { s ->
+                allSamplers.firstOrNull { it.equals(s, ignoreCase = true) } ?: s
+            } ?: sampler,
+            scheduler = meta.scheduler?.let { sc ->
+                HordeConstants.OFFICIAL_SCHEDULERS.firstOrNull { it.equals(sc, ignoreCase = true) } ?: sc
+            } ?: scheduler,
+            manualWidth = meta.width?.let(SizeMathEngine::snapTo64) ?: manualWidth,
+            manualHeight = meta.height?.let(SizeMathEngine::snapTo64) ?: manualHeight,
+            hasManualSizeOverride = false,
+            selectedStyleId = "none",
+            selectedStyleIds = listOf("none"),
+            loras = nextLoras ?: loras,
+            toastMessage = toastMessage,
+        ).withResolvedStyleSize().withRecomputedClipSkipLocation()
+    }
+
     companion object {
+        fun resolveAttachedLoras(
+            meta: ParsedImageMetadata,
+            existingLoras: List<AttachedLora>,
+            catalogLoras: List<AttachedLora>,
+            fallbackBaseModel: String = "SDXL 1.0",
+        ): List<AttachedLora>? {
+            val specs: List<ParsedLoraSpec> = when {
+                meta.loraSpecs.isNotEmpty() -> meta.loraSpecs
+                meta.loras.isNotEmpty() -> meta.loras.mapNotNull(ParsedImageMetadata::parseDisplayLora)
+                else -> return null
+            }
+            if (specs.isEmpty()) return null
+            val pool = existingLoras + catalogLoras
+            val resolved = mutableListOf<AttachedLora>()
+            val seenModelIds = mutableSetOf<Long>()
+            specs.forEachIndexed { index, spec ->
+                if (resolved.size >= HordeConstants.MAX_ATTACHED_LORAS) return@forEachIndexed
+                val matched = pool.firstOrNull { it.modelVersionId > 0L && it.modelVersionId.toString() == spec.name }
+                    ?: pool.firstOrNull { it.modelId > 0L && it.modelId.toString() == spec.name }
+                    ?: pool.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }
+                val numericId = spec.name.toLongOrNull()?.takeIf { it > 0L }
+                val versionId = when (spec.isVersion) {
+                    false -> 0L
+                    true -> numericId ?: matched?.modelVersionId ?: 0L
+                    null -> matched?.modelVersionId ?: numericId ?: 0L
+                }
+                val modelId = matched?.modelId ?: numericId ?: -(index + 1L)
+                if (!seenModelIds.add(modelId)) return@forEachIndexed
+                val triggerMode = when (spec.injectTrigger?.lowercase()) {
+                    "all" -> LoraTriggerMode.ALL
+                    "any" -> LoraTriggerMode.RANDOM
+                    null -> matched?.triggerMode ?: LoraTriggerMode.CUSTOM
+                    else -> LoraTriggerMode.CUSTOM
+                }
+                val selectedTriggers = if (!spec.injectTrigger.isNullOrBlank() &&
+                    spec.injectTrigger.lowercase() !in setOf("all", "any")
+                ) {
+                    listOf(spec.injectTrigger)
+                } else {
+                    matched?.selectedTriggers ?: emptyList()
+                }
+                val useApiTrigger = !spec.injectTrigger.isNullOrBlank() || (matched?.useApiTrigger == true)
+                resolved += AttachedLora(
+                    id = matched?.id ?: "imported_lora_${index}_${spec.name}",
+                    modelId = modelId,
+                    name = matched?.name ?: spec.name,
+                    versionName = matched?.versionName ?: if (versionId > 0L) "v$versionId" else "Imported",
+                    modelVersionId = versionId,
+                    strengthModel = spec.strengthModel.coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX),
+                    strengthClip = spec.strengthClip.coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX),
+                    baseModel = matched?.baseModel ?: fallbackBaseModel,
+                    trainedWords = matched?.trainedWords ?: emptyList(),
+                    useApiTrigger = useApiTrigger,
+                    triggerTarget = matched?.triggerTarget ?: PromptTarget.PROMPT,
+                    triggerMode = triggerMode,
+                    selectedTriggers = selectedTriggers,
+                    versions = matched?.versions ?: emptyList(),
+                    previews = matched?.previews ?: emptyList(),
+                )
+            }
+            return resolved
+        }
+
         fun shouldMoveClipSkipToAdvanced(
             model: HordeModel,
             clipSkip: Int,
@@ -781,33 +881,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun applyParsedImageMetadata(meta: ParsedImageMetadata, toastOverride: String? = null) {
         val message = toastOverride ?: "Applied metadata from image to Studio"
         _studio.update { state ->
-            val nextModels = if (!meta.model.isNullOrBlank()) {
-                val matched = state.models.firstOrNull { it.name.equals(meta.model, ignoreCase = true) }?.name
-                listOf(matched ?: meta.model)
-            } else {
-                state.selectedModels
-            }
-            state.copy(
-                prompt = meta.prompt.ifBlank { state.prompt },
-                negativePrompt = meta.negativePrompt,
-                selectedModels = nextModels,
-                seed = meta.seed ?: state.seed,
-                steps = meta.steps ?: state.steps,
-                cfg = meta.cfg ?: state.cfg,
-                clipSkip = meta.clipSkip ?: state.clipSkip,
-                sampler = meta.sampler?.let { s ->
-                    state.allSamplers.firstOrNull { it.equals(s, ignoreCase = true) } ?: s
-                } ?: state.sampler,
-                scheduler = meta.scheduler?.let { sc ->
-                    HordeConstants.OFFICIAL_SCHEDULERS.firstOrNull { it.equals(sc, ignoreCase = true) } ?: sc
-                } ?: state.scheduler,
-                manualWidth = meta.width?.let(SizeMathEngine::snapTo64) ?: state.manualWidth,
-                manualHeight = meta.height?.let(SizeMathEngine::snapTo64) ?: state.manualHeight,
-                hasManualSizeOverride = false,
-                selectedStyleId = "none",
-                selectedStyleIds = listOf("none"),
-                toastMessage = message,
-            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
+            state.applyingParsedMetadata(meta, toastMessage = message)
         }
         showToast(message)
     }
