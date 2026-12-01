@@ -400,7 +400,22 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithText("Lock style size").performScrollTo().performClick()
         assertEquals(true, recorder.currentSettings.lockStyleSize)
 
-        // Select 1 gallery column
+        // Select 1 gallery column and verify square chip dimensions
+        (1..6).forEach { count ->
+            composeTestRule
+                .onNodeWithTag("gallery_columns_chip_$count", useUnmergedTree = true)
+                .performScrollTo()
+            val node = nodeForTag("gallery_columns_chip_$count")
+            assertTrue(
+                "Gallery column chip $count layout size should be square (was ${node.size.width}x${node.size.height})",
+                abs(node.size.width - node.size.height) <= 2,
+            )
+            val bounds = node.boundsInRoot
+            assertTrue(
+                "Gallery column chip $count should be square (was ${bounds.width}x${bounds.height})",
+                abs(bounds.width - bounds.height) <= 2f,
+            )
+        }
         composeTestRule.onNodeWithText("1").performScrollTo().performClick()
         assertEquals(1, recorder.currentSettings.galleryColumns)
 

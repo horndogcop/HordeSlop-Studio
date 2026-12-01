@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -1890,10 +1891,13 @@ fun ToggleChipButton(
     text: String,
     selected: Boolean,
     italic: Boolean = false,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+    square: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) HordeColors.TealContainer else HordeColors.ElevatedButton)
             .border(
@@ -1902,15 +1906,49 @@ fun ToggleChipButton(
                 RoundedCornerShape(8.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .then(if (square) Modifier else Modifier.padding(contentPadding)),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-            color = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
-        )
+        if (square) {
+            Layout(
+                content = {
+                    Box(
+                        modifier = Modifier.padding(contentPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = text,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                            color = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
+                        )
+                    }
+                },
+            ) { measurables, constraints ->
+                val placeable = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val side = maxOf(
+                    placeable.width,
+                    placeable.height,
+                    constraints.minWidth,
+                    constraints.minHeight,
+                ).let { target -> minOf(target, constraints.maxWidth, constraints.maxHeight) }
+                layout(side, side) {
+                    placeable.placeRelative(
+                        x = (side - placeable.width) / 2,
+                        y = (side - placeable.height) / 2,
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                color = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
+            )
+        }
     }
 }
 
