@@ -57,6 +57,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -139,6 +140,8 @@ object SettingsTestTags {
     const val STORAGE_INTERNAL_BUTTON = "storage_internal_button"
     const val STORAGE_HIDE_MEDIA_TOGGLE = "storage_hide_media_toggle"
     const val STORAGE_MOVE_EXTERNAL_BUTTON = "storage_move_external_button"
+    const val STORAGE_EMBED_METADATA_TOGGLE = "storage_embed_metadata_toggle"
+    const val STORAGE_SHARE_METADATA_CARD = "storage_share_metadata_card"
 
     const val DB_EXPORT_BUTTON = "database_export_button"
     const val DB_IMPORT_BUTTON = "database_import_button"
@@ -175,6 +178,8 @@ data class SettingsCallbacks(
     val setStorageSafTree: (String, String) -> Unit,
     val setKeepImagesInInternalStorage: (Boolean) -> Unit,
     val setPreventMediaIndexing: (Boolean) -> Unit,
+    val setEmbedMetadataOnSave: (Boolean) -> Unit = {},
+    val setShareMetadataPreference: (ShareMetadataPreference) -> Unit = {},
     val moveAllInternalImagesToExternal: () -> Unit,
     val exportDatabase: (Uri) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
@@ -207,6 +212,8 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setStorageSafTree = ::setStorageSafTree,
     setKeepImagesInInternalStorage = ::setKeepImagesInInternalStorage,
     setPreventMediaIndexing = ::setPreventMediaIndexing,
+    setEmbedMetadataOnSave = ::setEmbedMetadataOnSave,
+    setShareMetadataPreference = ::setShareMetadataPreference,
     moveAllInternalImagesToExternal = ::moveAllInternalImagesToExternal,
     exportDatabase = ::exportDatabase,
     importDatabase = ::importDatabase,

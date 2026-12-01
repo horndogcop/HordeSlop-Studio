@@ -26,6 +26,14 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import net.hordeslop.studio.domain.ImageMetadataStripper
+import net.hordeslop.studio.domain.SavedImage
+
+enum class ShareMetadataAction {
+    AS_IS,
+    INCLUDE_METADATA,
+    STRIP_METADATA,
+}
 
 data class StoredWebpResult(
     val uriString: String,
@@ -54,23 +62,27 @@ class WebpStorageManager(private val context: Context) {
         val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
         try {
             val webpBytes = ensureWebpBytes(rawBytes)
-            tempWebp.writeBytes(webpBytes)
-            embedExifMetadata(
-                file = tempWebp,
-                generationId = generationId,
-                requestId = requestId,
-                prompt = prompt,
-                negativePrompt = negativePrompt,
-                model = model,
-                seed = seed,
-                steps = steps,
-                cfg = cfg,
-                clipSkip = clipSkip,
-                sampler = sampler,
-                scheduler = scheduler,
-                width = width,
-                height = height,
-            )
+            if (settings.embedMetadataOnSave) {
+                tempWebp.writeBytes(webpBytes)
+                embedExifMetadata(
+                    file = tempWebp,
+                    generationId = generationId,
+                    requestId = requestId,
+                    prompt = prompt,
+                    negativePrompt = negativePrompt,
+                    model = model,
+                    seed = seed,
+                    steps = steps,
+                    cfg = cfg,
+                    clipSkip = clipSkip,
+                    sampler = sampler,
+                    scheduler = scheduler,
+                    width = width,
+                    height = height,
+                )
+            } else {
+                tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
+            }
 
             val fileName = "hordeslop_${generationId.take(12)}_${System.currentTimeMillis()}.webp"
             syncNoMediaFiles(settings)
@@ -416,14 +428,77 @@ class WebpStorageManager(private val context: Context) {
         }
     }
 
+    suspend fun hasEmbeddedMetadata(uriString: String): Boolean = withContext(Dispatchers.IO) {
+        val bytes = readBytesForUri(uriString) ?: return@withContext false
+        ImageMetadataStripper.hasEmbeddedMetadata(bytes)
+    }
+
     suspend fun createShareIntent(uriString: String): Intent? = withContext(Dispatchers.IO) {
         val contentUri = toShareableContentUri(uriString) ?: return@withContext null
+        buildShareIntentForUri(contentUri)
+    }
+
+    suspend fun createShareIntent(
+        image: SavedImage,
+        action: ShareMetadataAction,
+    ): Intent? = withContext(Dispatchers.IO) {
+        if (action == ShareMetadataAction.AS_IS) {
+            val contentUri = toShareableContentUri(image.fileUri) ?: return@withContext null
+            return@withContext buildShareIntentForUri(contentUri)
+        }
+
+        val bytes = readBytesForUri(image.fileUri) ?: return@withContext null
+        val currentlyHasMetadata = ImageMetadataStripper.hasEmbeddedMetadata(bytes)
+
+        val contentUri = when (action) {
+            ShareMetadataAction.AS_IS -> toShareableContentUri(image.fileUri)
+            ShareMetadataAction.STRIP_METADATA -> {
+                if (!currentlyHasMetadata) {
+                    toShareableContentUri(image.fileUri)
+                } else {
+                    val strippedBytes = ImageMetadataStripper.stripMetadata(bytes)
+                    writeTempShareFile(
+                        fileName = shareTempFileName(image.generationId, "clean"),
+                        bytes = strippedBytes,
+                    )
+                }
+            }
+            ShareMetadataAction.INCLUDE_METADATA -> {
+                if (currentlyHasMetadata) {
+                    toShareableContentUri(image.fileUri)
+                } else {
+                    val shareFile = createTempShareFile(shareTempFileName(image.generationId, "meta"))
+                    shareFile.writeBytes(ensureWebpBytes(bytes))
+                    embedExifMetadata(
+                        file = shareFile,
+                        generationId = image.generationId,
+                        requestId = image.requestId,
+                        prompt = image.prompt,
+                        negativePrompt = image.negativePrompt,
+                        model = image.model,
+                        seed = image.seed,
+                        steps = image.steps,
+                        cfg = image.cfg,
+                        clipSkip = image.clipSkip,
+                        sampler = image.sampler,
+                        scheduler = image.scheduler,
+                        width = image.width,
+                        height = image.height,
+                    )
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+                }
+            }
+        } ?: return@withContext null
+
+        buildShareIntentForUri(contentUri)
+    }
+
+    private fun buildShareIntentForUri(contentUri: Uri): Intent =
         Intent(Intent.ACTION_SEND).apply {
             type = "image/webp"
             putExtra(Intent.EXTRA_STREAM, contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }
 
     suspend fun createOpenInIntent(uriString: String): Intent? = withContext(Dispatchers.IO) {
         val contentUri = toShareableContentUri(uriString) ?: return@withContext null
@@ -456,12 +531,47 @@ class WebpStorageManager(private val context: Context) {
         }
     }
 
+    private fun readBytesForUri(uriString: String): ByteArray? {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        return runCatching {
+            when (uri.scheme) {
+                "file", null -> uri.path?.let(::File)?.takeIf { it.exists() && it.isFile }?.readBytes()
+                else -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+        }.getOrNull()
+    }
+
+    private fun shareTempFileName(generationId: String, suffix: String): String {
+        val safeId = generationId.ifBlank { "image" }.take(12).replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return "hordeslop_share_${safeId}_${suffix}_${System.currentTimeMillis()}.webp"
+    }
+
+    private fun createTempShareFile(fileName: String): File {
+        val shareDir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+        pruneOldShareFiles(shareDir)
+        return File(shareDir, fileName)
+    }
+
+    private fun writeTempShareFile(fileName: String, bytes: ByteArray): Uri {
+        val shareFile = createTempShareFile(fileName)
+        shareFile.writeBytes(bytes)
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+    }
+
+    private fun pruneOldShareFiles(shareDir: File) {
+        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+        shareDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     private fun toShareableContentUri(uriString: String): Uri? {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
         if (uri.scheme == "content") return uri
         val sourceFile = uri.path?.let(::File)?.takeIf { it.exists() } ?: return null
-        val shareDir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-        val shareFile = File(shareDir, sourceFile.name)
+        val shareFile = createTempShareFile(sourceFile.name)
         FileOutputStream(shareFile).use { out ->
             sourceFile.inputStream().copyTo(out)
         }

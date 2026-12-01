@@ -141,6 +141,12 @@ object ImageMetadataExtractor {
             offset = dataEnd + 4 // skip CRC
         }
 
+        // Also check ExifInterface for embedded EXIF in PNG
+        runCatching {
+            val exif = ExifInterface(ByteArrayInputStream(bytes))
+            populateFromExifInterface(exif, rawFields)
+        }
+
         return interpretFields(
             format = "PNG",
             rawFields = rawFields,

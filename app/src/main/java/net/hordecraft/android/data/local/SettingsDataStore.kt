@@ -15,6 +15,7 @@ import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hordeslop_studio_prefs")
@@ -47,6 +48,8 @@ data class AppSettings(
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: BackgroundCollectorAutoMode = BackgroundCollectorAutoMode.NO,
     val backgroundCollectorLastEnabled: Boolean = false,
+    val embedMetadataOnSave: Boolean = true,
+    val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -78,6 +81,8 @@ class SettingsDataStore(private val context: Context) {
         val LOCK_STYLE_SIZE = booleanPreferencesKey("lock_style_size")
         val BACKGROUND_COLLECTOR_AUTO_MODE = stringPreferencesKey("background_collector_auto_mode")
         val BACKGROUND_COLLECTOR_LAST_ENABLED = booleanPreferencesKey("background_collector_last_enabled")
+        val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
+        val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -123,6 +128,10 @@ class SettingsDataStore(private val context: Context) {
                 prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE],
             ),
             backgroundCollectorLastEnabled = prefs[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] ?: false,
+            embedMetadataOnSave = prefs[Keys.EMBED_METADATA_ON_SAVE] ?: true,
+            shareMetadataPreference = ShareMetadataPreference.fromKey(
+                prefs[Keys.SHARE_METADATA_PREFERENCE],
+            ),
         )
     }
 
@@ -245,6 +254,26 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] = enabled }
     }
 
+    suspend fun setEmbedMetadataOnSave(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.EMBED_METADATA_ON_SAVE] ?: true
+            prefs[Keys.EMBED_METADATA_ON_SAVE] = enabled
+            if (current != enabled) {
+                prefs.remove(Keys.SHARE_METADATA_PREFERENCE)
+            }
+        }
+    }
+
+    suspend fun setShareMetadataPreference(preference: ShareMetadataPreference) {
+        context.dataStore.edit { prefs ->
+            if (preference == ShareMetadataPreference.ASK) {
+                prefs.remove(Keys.SHARE_METADATA_PREFERENCE)
+            } else {
+                prefs[Keys.SHARE_METADATA_PREFERENCE] = preference.storageKey
+            }
+        }
+    }
+
     /**
      * Apply all portable settings from [merged] in a single DataStore edit, keeping the write
      * atomic. Device-bound and secret fields (API keys, SAF URI, storage mode, launcher icon,
@@ -269,6 +298,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
             prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
             prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
+            prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
+            prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
         }
     }
 }
