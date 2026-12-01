@@ -1054,7 +1054,7 @@ fun SettingsScreen(
                     {
                         SettingsActionRowCard(
                             title = "Open Source Licenses",
-                            subtitle = "AGPL-3.0-or-later",
+                            subtitle = "Apache-2.0 / Unlicense",
                             trailingText = "View",
                             cardTestTag = SettingsTestTags.OPEN_OSS_LICENSES_ROW,
                             onClick = { showOssCreditsModal = true },

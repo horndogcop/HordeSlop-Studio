@@ -25,7 +25,7 @@ Native Kotlin & Jetpack Compose Android client (`minSdk 23`) for [aihorde.net](h
 
 ## Build & Run
 
-Open the repository root (`hordeslop-studio/`) in **Android Studio Ladybug+** (AGPL-3.0-or-later, AGP `8.7.3`, Kotlin `2.0.21`, JDK `17`, Gradle `8.9`, `minSdk 23`, `targetSdk 35`).
+Open the repository root (`hordeslop-studio/`) in **Android Studio Ladybug+** (Apache-2.0 / Unlicense, AGP `8.7.3`, Kotlin `2.0.21`, JDK `17`, Gradle `8.9`, `minSdk 23`, `targetSdk 35`).
 
 Run unit tests locally with Gradle once Android SDK / JDK 17 is configured:
 
@@ -41,4 +41,4 @@ Upcoming Tier 2 wallpaper plans include **Muzei Live Wallpaper integration** and
 
 ## License
 
-Licensed under **GNU AGPLv3 or later** (`AGPL-3.0-or-later`) — chosen as the broadest copyleft license compatible with all Apache-2.0 Android/Kotlin dependencies.
+Dual-licensed under the **Apache License, Version 2.0** (`Apache-2.0`) or **The Unlicense** (`Unlicense`) at your option.

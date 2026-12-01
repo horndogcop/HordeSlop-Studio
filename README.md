@@ -17,4 +17,4 @@ HordeSlop Studio is an Android app for generating AI images on [AI Horde](https:
 ## Notes
 
 - Developer setup, technical details, and roadmap: see [DEVELOPMENT.md](DEVELOPMENT.md) and the [project roadmap](https://github.com/users/horndogcop/projects/1).
-- Licensed under [GNU AGPLv3 or later](LICENSE).
+- Dual-licensed under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) or [The Unlicense](https://unlicense.org) (see [LICENSE](LICENSE)).

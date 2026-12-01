@@ -1,8 +1,9 @@
-GNU AFFERO GENERAL PUBLIC LICENSE
-Version 3, 19 November 2007 (AGPL-3.0-or-later)
+Apache License, Version 2.0 / The Unlicense
+SPDX-License-Identifier: Apache-2.0 OR Unlicense
 
 Copyright (C) 2026 HordeSlop Studio Contributors
-Full license text: https://www.gnu.org/licenses/agpl-3.0.txt
+Apache 2.0 license: https://www.apache.org/licenses/LICENSE-2.0
+The Unlicense: https://unlicense.org/
 
 All application code in this repository is vibeslopped by AI (models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest)
-and released under the GNU Affero General Public License v3.0 or (at your option) any later version.
+and released under the Apache License, Version 2.0 (Apache-2.0) or The Unlicense (Unlicense), at your option.

@@ -236,7 +236,7 @@ internal fun OssLicensesDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} · Licensed under AGPL-3.0-or-later.",
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} · Licensed under Apache-2.0 / Unlicense.",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )
