@@ -445,6 +445,48 @@ class GenerationUrlParserTest {
     }
 
     @Test
+    fun parsesStableUiAndArtBotPayloadsIndependentlyOfHost() {
+        val stableUiQuery = "prompt=ocean%20lighthouse&width=640&height=896&steps=22&cfg_scale=6.5&sampler_name=k_euler&karras=true&model_name=Deliberate&seed=99"
+        val stableUiShare = createCompressedShareQuery(stableUiQuery, urlSafe = false, nowrap = true)
+        val stableUiUnrelated = GenerationUrlParser.parseString("https://unrelated.example.org/custom/view?share=$stableUiShare")
+        assertNotNull(stableUiUnrelated)
+        stableUiUnrelated!!
+        assertTrue(stableUiUnrelated.hasMetadata)
+        assertEquals("StableUI", stableUiUnrelated.metadata.generatorSource)
+        assertEquals("ocean lighthouse", stableUiUnrelated.metadata.prompt)
+        assertEquals("Deliberate", stableUiUnrelated.metadata.model)
+        assertEquals(640, stableUiUnrelated.metadata.width)
+        assertEquals(896, stableUiUnrelated.metadata.height)
+        assertEquals(22, stableUiUnrelated.metadata.steps)
+        assertEquals("karras", stableUiUnrelated.metadata.scheduler)
+        assertEquals("99", stableUiUnrelated.metadata.seed)
+
+        val artBotJson = """{"prompt":"autumn bridge","negative":"lowres","models":["AlbedoBase XL (SDXL)"],"steps":26,"cfg_scale":7.0,"sampler":"k_euler_a","karras":true,"clipskip":2,"loras":[{"name":"watercolor","strength":0.6}]}"""
+        val artBotShare = java.net.URLEncoder.encode(createCompressedShareQuery(artBotJson, urlSafe = false, nowrap = false), "UTF-8")
+        val artBotUnrelated = GenerationUrlParser.parseString("https://mirror-host.example.net/any/path#share=$artBotShare")
+        assertNotNull(artBotUnrelated)
+        artBotUnrelated!!
+        assertTrue(artBotUnrelated.hasMetadata)
+        assertEquals("ArtBot", artBotUnrelated.metadata.generatorSource)
+        assertEquals("autumn bridge", artBotUnrelated.metadata.prompt)
+        assertEquals("lowres", artBotUnrelated.metadata.negativePrompt)
+        assertEquals("AlbedoBase XL (SDXL)", artBotUnrelated.metadata.model)
+        assertEquals(2, artBotUnrelated.metadata.clipSkip)
+        assertEquals(listOf("watercolor (0.6)"), artBotUnrelated.metadata.loras)
+
+        val studioPayload = """{"v":1,"request":{"prompt":"mountain observatory","models":["SDXL_base"],"params":{"steps":30}}}"""
+        val packedR = createPackedStudioLink(studioPayload)
+        val studioUnrelated = GenerationUrlParser.parseString("https://unknown-frontpage.example.com/studio?r=$packedR")
+        assertNotNull(studioUnrelated)
+        studioUnrelated!!
+        assertTrue(studioUnrelated.hasMetadata)
+        assertEquals("AI Horde", studioUnrelated.metadata.generatorSource)
+        assertEquals("mountain observatory", studioUnrelated.metadata.prompt)
+        assertEquals("SDXL_base", studioUnrelated.metadata.model)
+        assertEquals(30, studioUnrelated.metadata.steps)
+    }
+
+    @Test
     fun rejectsCorruptAndOversizedCompressedPayloadsGracefully() {
         // Corrupt/truncated deflate stream inside valid base64
         val corruptDeflate = Base64.getEncoder().encodeToString(byteArrayOf(0x78, 0x9c.toByte(), 0x01, 0x02))

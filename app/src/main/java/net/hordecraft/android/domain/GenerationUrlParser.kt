@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import java.net.URI
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
@@ -22,6 +24,24 @@ data class ParsedGenerationUrlResult(
     val originalUrl: String,
 )
 
+/**
+ * Parses generation metadata from shared web URLs locally (never performing network fetches)
+ * using a payload-first, host-independent decoding pipeline.
+ *
+ * Supported formats:
+ * - **AI Horde Frontpage**: packed `r=` v1 studio links (Base64URL + raw DEFLATE JSON) and simple
+ *   `model` / `style` / `styleId` / `title` links.
+ * - **StableUI**: `share=` compressed query strings (Base64 + raw DEFLATE, including `model_name`),
+ *   `request=` Base64/JSON payloads, and direct query/fragment parameters.
+ * - **ArtBot**: `#share=` fragment payloads (URL-encoded Base64 + zlib DEFLATE `imageRequest` JSON,
+ *   including `negative`, `clipskip`, and `loras[].strength`) and `?model=&steps=&cfg_scale=&clip=`.
+ * - **Generic parameter URLs**: standard query or `#` fragment parameters on any `http`/`https` host.
+ *
+ * Unsupported source-specific formats (non-crashing fallback to `hasMetadata = false` + browser open):
+ * - Server-resolved shortlinks or bare job/image IDs without embedded parameters (not fetched remotely).
+ * - Binary source-image/ControlNet mask payloads, non-HTTP(S) schemes, or corrupt/oversized (>32 KB)
+ *   compressed payloads.
+ */
 object GenerationUrlParser {
     private val urlExtractRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
@@ -42,19 +62,9 @@ object GenerationUrlParser {
         val scheme = parsedUri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return null
 
-        val host = parsedUri.host?.lowercase().orEmpty()
-        val path = parsedUri.path?.lowercase().orEmpty()
-        var generatorSource = when {
-            host.contains("tinybots") || host.contains("artbot") -> "ArtBot"
-            host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
-            host.contains("stableui") || host.contains("stable-ui") ||
-                ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"
-            else -> "Web Link"
-        }
-
         val params = LinkedHashMap<String, String>()
 
-        // 1. Collect standard query parameters from rawQuery
+        // 1. Collect standard query parameters from rawQuery (host-independent)
         StudioLinkDecoder.collectQueryPairs(parsedUri.rawQuery, params)
 
         // 2. Collect query-like parameters from rawFragment (e.g. #create?prompt=..., #share=..., or #prompt=...&steps=25)
@@ -63,22 +73,16 @@ object GenerationUrlParser {
             StudioLinkDecoder.parseFragmentParameters(rawFragment, params)
         }
 
-        // 3. Expand 'share' parameter (StableUI deflated query string, ArtBot deflated JSON, or plain/Base64 JSON)
-        val shareJson = params["share"]?.takeIf { it.isNotBlank() }?.let { shareVal ->
-            when (val decoded = StudioLinkDecoder.decodeSharePayload(shareVal)) {
-                is StudioLinkDecoder.DecodedSharePayload.QueryPayload -> {
-                    StudioLinkDecoder.collectQueryPairs(decoded.queryString, params)
-                    if (generatorSource == "Web Link") {
-                        generatorSource = "StableUI"
-                    }
-                    null
-                }
-                is StudioLinkDecoder.DecodedSharePayload.JsonPayload -> decoded.json
-                null -> null
-            }
+        // 3. Decode 'share' payload (StableUI deflated query string, ArtBot deflated JSON, or plain/Base64 JSON)
+        val decodedShare = params["share"]?.takeIf { it.isNotBlank() }?.let { shareVal ->
+            StudioLinkDecoder.decodeSharePayload(shareVal)
         }
+        if (decodedShare is StudioLinkDecoder.DecodedSharePayload.QueryPayload) {
+            StudioLinkDecoder.collectQueryPairs(decodedShare.queryString, params)
+        }
+        val shareJson = (decodedShare as? StudioLinkDecoder.DecodedSharePayload.JsonPayload)?.json
 
-        // 4. Inspect AI Horde studio link parameters (readLink) or nested JSON payloads
+        // 4. Inspect packed studio link parameters (readLink) or nested JSON payloads regardless of host
         var jsonPrompt = ""
         var jsonNegPrompt = ""
         var jsonModel: String? = null
@@ -173,7 +177,7 @@ object GenerationUrlParser {
             }
         }
 
-        // 5. Extract parameters from direct query/fragment keys
+        // 5. Extract parameters from direct/expanded query and fragment keys
         val rawPrompt = params["prompt"] ?: params["p"] ?: params["prompt_text"] ?: jsonPrompt
         var prompt = rawPrompt.trim()
         var negativePrompt = (
@@ -243,6 +247,24 @@ object GenerationUrlParser {
             jsonLoras.isNotEmpty() ||
             studioPayload != null
 
+        // Infer source payload-first, falling back to host/path only as an optional display label.
+        val payloadSource = when {
+            studioPayload != null && studioPayload.kind == "full" -> "AI Horde"
+            decodedShare is StudioLinkDecoder.DecodedSharePayload.QueryPayload -> "StableUI"
+            shareJson != null && looksLikeArtBotPayload(shareJson) -> "ArtBot"
+            else -> null
+        }
+        val host = parsedUri.host?.lowercase().orEmpty()
+        val path = parsedUri.path?.lowercase().orEmpty()
+        val hostSourceHint = when {
+            host.contains("tinybots") || host.contains("artbot") -> "ArtBot"
+            host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
+            host.contains("stableui") || host.contains("stable-ui") ||
+                ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"
+            else -> null
+        }
+        val generatorSource = payloadSource ?: hostSourceHint ?: "Web Link"
+
         val meta = ParsedImageMetadata(
             format = "URL",
             generatorSource = generatorSource,
@@ -267,6 +289,16 @@ object GenerationUrlParser {
             metadata = meta,
             originalUrl = candidateUrl,
         )
+    }
+
+    private fun looksLikeArtBotPayload(obj: JsonObject): Boolean {
+        if ("clipskip" in obj || "negative" in obj) return true
+        if ("sampler" in obj && "cfg_scale" in obj) return true
+        val loras = obj["loras"] as? JsonArray ?: return false
+        return loras.any { elem ->
+            val loraObj = elem as? JsonObject
+            loraObj != null && "strength" in loraObj
+        }
     }
 
     private fun emptyResult(url: String) = ParsedGenerationUrlResult(
