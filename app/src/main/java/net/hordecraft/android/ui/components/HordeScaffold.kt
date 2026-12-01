@@ -294,7 +294,7 @@ fun HordeModeScaffold(
             drawerContent = {
                 ModalDrawerSheet(drawerContainerColor = HordeColors.BarSurface) {
                     Text(
-                        text = "HordeSlop Studio",
+                        text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = HordeColors.TextPrimary,
