@@ -78,6 +78,7 @@ import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -918,6 +919,32 @@ fun SettingsScreen(
                 } else {
                     moveExternalCard()
                 }
+
+                val embedMetadataCard: @Composable () -> Unit = {
+                    SettingsToggleRow(
+                        title = "Embed image metadata",
+                        subtitle = "Save prompt, model, and generation parameters inside image files",
+                        checked = settings.embedMetadataOnSave,
+                        onCheckedChange = callbacks.setEmbedMetadataOnSave,
+                        rowTestTag = SettingsTestTags.STORAGE_EMBED_METADATA_TOGGLE,
+                    )
+                }
+                val shareMetadataCard: @Composable () -> Unit = {
+                    SettingsChipGroupCard(
+                        title = "When sharing images",
+                        subtitle = "Changing automatic metadata embedding resets this choice to Ask every time",
+                        cardTestTag = SettingsTestTags.STORAGE_SHARE_METADATA_CARD,
+                    ) {
+                        ShareMetadataPreference.entries.forEach { pref ->
+                            ToggleChipButton(
+                                text = pref.label,
+                                selected = settings.shareMetadataPreference == pref,
+                                onClick = { callbacks.setShareMetadataPreference(pref) },
+                            )
+                        }
+                    }
+                }
+                SettingsResponsiveColumns(items = listOf(embedMetadataCard, shareMetadataCard))
             }
 
             // 6. Database Backup & Restore

@@ -119,6 +119,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.GalleryFilterState
 import net.hordeslop.studio.domain.GalleryGridEntry
@@ -133,6 +134,7 @@ import net.hordeslop.studio.domain.ImageMetadataExtractor
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.SavedImage
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
@@ -169,6 +171,8 @@ fun GalleryScreen(
     var inspectedMetadata by remember { mutableStateOf<ParsedImageMetadata?>(null) }
     var isExtractingMetadata by remember { mutableStateOf(false) }
     var showPasteUrlDialog by remember { mutableStateOf(false) }
+    var sharePromptImage by remember { mutableStateOf<SavedImage?>(null) }
+    var sharePromptHasMetadata by remember { mutableStateOf(false) }
 
     val inspectPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -775,8 +779,21 @@ fun GalleryScreen(
                 onCopyCurl = vm::copyJsonRequestAsCurl,
                 onShare = { img ->
                     scope.launch {
-                        vm.buildShareIntent(img.fileUri)?.let { intent ->
-                            context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                        when (settings.shareMetadataPreference) {
+                            ShareMetadataPreference.ALWAYS_INCLUDE -> {
+                                vm.buildShareIntent(img, ShareMetadataAction.INCLUDE_METADATA)?.let { intent ->
+                                    context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                                }
+                            }
+                            ShareMetadataPreference.ALWAYS_STRIP -> {
+                                vm.buildShareIntent(img, ShareMetadataAction.STRIP_METADATA)?.let { intent ->
+                                    context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                                }
+                            }
+                            ShareMetadataPreference.ASK -> {
+                                sharePromptHasMetadata = vm.hasEmbeddedMetadata(img.fileUri)
+                                sharePromptImage = img
+                            }
                         }
                     }
                 },
@@ -863,6 +880,147 @@ fun GalleryScreen(
             onDismiss = { showPasteUrlDialog = false },
         )
     }
+
+    sharePromptImage?.let { targetImage ->
+        ShareMetadataDialog(
+            hasEmbeddedMetadata = sharePromptHasMetadata,
+            onChoose = { action, neverAskAgain ->
+                sharePromptImage = null
+                if (neverAskAgain) {
+                    val persistedPref = when (action) {
+                        ShareMetadataAction.STRIP_METADATA -> ShareMetadataPreference.ALWAYS_STRIP
+                        ShareMetadataAction.INCLUDE_METADATA -> ShareMetadataPreference.ALWAYS_INCLUDE
+                        ShareMetadataAction.AS_IS -> {
+                            if (sharePromptHasMetadata) {
+                                ShareMetadataPreference.ALWAYS_INCLUDE
+                            } else {
+                                ShareMetadataPreference.ALWAYS_STRIP
+                            }
+                        }
+                    }
+                    vm.setShareMetadataPreference(persistedPref)
+                }
+                scope.launch {
+                    vm.buildShareIntent(targetImage, action)?.let { intent ->
+                        context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                    }
+                }
+            },
+            onDismiss = { sharePromptImage = null },
+        )
+    }
+}
+
+internal object ShareMetadataDialogTags {
+    const val DIALOG = "share_metadata_dialog"
+    const val PRIMARY_BUTTON = "share_metadata_primary_button"
+    const val SECONDARY_BUTTON = "share_metadata_secondary_button"
+    const val NEVER_ASK_CHECKBOX = "share_metadata_never_ask_checkbox"
+    const val CANCEL_BUTTON = "share_metadata_cancel_button"
+}
+
+@Composable
+internal fun ShareMetadataDialog(
+    hasEmbeddedMetadata: Boolean,
+    onChoose: (action: ShareMetadataAction, neverAskAgain: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var neverAskAgain by remember { mutableStateOf(false) }
+
+    val title = if (hasEmbeddedMetadata) {
+        "Embedded metadata found"
+    } else {
+        "No embedded metadata"
+    }
+    val description = if (hasEmbeddedMetadata) {
+        "This image contains embedded generation metadata. Strip it before sharing, or keep it attached?"
+    } else {
+        "This image does not have generation metadata embedded. Embed its generation details before sharing?"
+    }
+    val primaryLabel = if (hasEmbeddedMetadata) "Strip metadata" else "Embed metadata"
+    val primaryAction = if (hasEmbeddedMetadata) {
+        ShareMetadataAction.STRIP_METADATA
+    } else {
+        ShareMetadataAction.INCLUDE_METADATA
+    }
+    val secondaryLabel = if (hasEmbeddedMetadata) "Keep metadata" else "Share without metadata"
+    val secondaryAction = if (hasEmbeddedMetadata) {
+        ShareMetadataAction.INCLUDE_METADATA
+    } else {
+        ShareMetadataAction.STRIP_METADATA
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag(ShareMetadataDialogTags.DIALOG),
+        title = {
+            Text(
+                text = title,
+                color = HordeColors.TextPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = description,
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { neverAskAgain = !neverAskAgain }
+                        .padding(vertical = 2.dp),
+                ) {
+                    Checkbox(
+                        checked = neverAskAgain,
+                        onCheckedChange = { neverAskAgain = it },
+                        modifier = Modifier.testTag(ShareMetadataDialogTags.NEVER_ASK_CHECKBOX),
+                    )
+                    Text(
+                        text = "Never ask again",
+                        fontSize = 13.sp,
+                        color = HordeColors.TextPrimary,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                        onClick = { onChoose(primaryAction, neverAskAgain) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(ShareMetadataDialogTags.PRIMARY_BUTTON),
+                    ) {
+                        Text(
+                            text = primaryLabel,
+                            color = Color(0xFF020617),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onChoose(secondaryAction, neverAskAgain) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(ShareMetadataDialogTags.SECONDARY_BUTTON),
+                    ) {
+                        Text(secondaryLabel)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(ShareMetadataDialogTags.CANCEL_BUTTON),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

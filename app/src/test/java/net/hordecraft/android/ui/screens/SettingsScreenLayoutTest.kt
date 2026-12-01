@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
+@Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class SettingsScreenLayoutTest {
 
     @get:Rule
@@ -97,6 +98,20 @@ class SettingsScreenLayoutTest {
             },
             setKeepImagesInInternalStorage = { currentSettings = currentSettings.copy(keepImagesInInternalStorage = it) },
             setPreventMediaIndexing = { currentSettings = currentSettings.copy(preventMediaIndexing = it) },
+            setEmbedMetadataOnSave = { enabled ->
+                val changed = currentSettings.embedMetadataOnSave != enabled
+                currentSettings = currentSettings.copy(
+                    embedMetadataOnSave = enabled,
+                    shareMetadataPreference = if (changed) {
+                        ShareMetadataPreference.ASK
+                    } else {
+                        currentSettings.shareMetadataPreference
+                    },
+                )
+            },
+            setShareMetadataPreference = { pref ->
+                currentSettings = currentSettings.copy(shareMetadataPreference = pref)
+            },
             moveAllInternalImagesToExternal = { moveExternalCalls++ },
             exportDatabase = { _: Uri -> },
             importDatabase = { _: Uri, _: Boolean -> },
@@ -175,7 +190,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp, height = 4450.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 5000.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -437,6 +452,14 @@ class SettingsScreenLayoutTest {
         assertEquals(true, recorder.currentSettings.preventMediaIndexing)
         composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_MOVE_EXTERNAL_BUTTON).performScrollTo().performClick()
         assertEquals(1, recorder.moveExternalCalls)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_SHARE_METADATA_CARD).performScrollTo()
+        composeTestRule.onNodeWithText(ShareMetadataPreference.ALWAYS_STRIP.label).performScrollTo().performClick()
+        assertEquals(ShareMetadataPreference.ALWAYS_STRIP, recorder.currentSettings.shareMetadataPreference)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_EMBED_METADATA_TOGGLE).performScrollTo().performClick()
+        assertEquals(false, recorder.currentSettings.embedMetadataOnSave)
+        assertEquals(ShareMetadataPreference.ASK, recorder.currentSettings.shareMetadataPreference)
 
         // Database actions
         composeTestRule.onNodeWithTag(SettingsTestTags.DB_EXPORT_BUTTON).performScrollTo().performClick()

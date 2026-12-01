@@ -114,6 +114,18 @@ enum class BackgroundCollectorAutoMode(val storageKey: String, val label: String
     }
 }
 
+enum class ShareMetadataPreference(val storageKey: String, val label: String) {
+    ASK("ask", "Ask every time"),
+    ALWAYS_INCLUDE("include", "Include metadata"),
+    ALWAYS_STRIP("strip", "Strip metadata"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): ShareMetadataPreference =
+            entries.firstOrNull { it.storageKey == key } ?: ASK
+    }
+}
+
 enum class SliderZone {
     NORMAL,
     YELLOW,

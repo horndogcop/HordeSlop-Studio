@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
@@ -42,6 +43,7 @@ import net.hordeslop.studio.domain.PromptTarget
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.SavedImage
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleFieldLock
@@ -1107,7 +1109,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun hasEmbeddedMetadata(uriString: String): Boolean =
+        repo.storageManager.hasEmbeddedMetadata(uriString)
+
     suspend fun buildShareIntent(uriString: String): Intent? = repo.storageManager.createShareIntent(uriString)
+    suspend fun buildShareIntent(image: SavedImage, action: ShareMetadataAction): Intent? =
+        repo.storageManager.createShareIntent(image, action)
     suspend fun buildOpenInIntent(uriString: String): Intent? = repo.storageManager.createOpenInIntent(uriString)
 
     fun setImageAsWallpaper(uriString: String, whichFlags: Int) {
@@ -1280,6 +1287,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.settingsStore.setPreventMediaIndexing(enabled)
             repo.syncNoMediaFiles()
+        }
+    }
+
+    fun setEmbedMetadataOnSave(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.settingsStore.setEmbedMetadataOnSave(enabled)
+        }
+    }
+
+    fun setShareMetadataPreference(preference: ShareMetadataPreference) {
+        viewModelScope.launch {
+            repo.settingsStore.setShareMetadataPreference(preference)
         }
     }
 

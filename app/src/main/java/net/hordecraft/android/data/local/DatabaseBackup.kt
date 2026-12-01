@@ -10,6 +10,7 @@ import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import java.io.File
 
@@ -142,6 +143,8 @@ data class AppSettingsBackupDto(
     val galleryPagedMode: Boolean = false,
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
+    val embedMetadataOnSave: Boolean = true,
+    val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
 )
 
 @Serializable
@@ -205,6 +208,8 @@ object DatabaseBackupCodec {
                 galleryPagedMode = it.galleryPagedMode,
                 lockStyleSize = it.lockStyleSize,
                 backgroundCollectorAutoMode = it.backgroundCollectorAutoMode.storageKey,
+                embedMetadataOnSave = it.embedMetadataOnSave,
+                shareMetadataPreference = it.shareMetadataPreference.storageKey,
             )
         },
         promptHistory = promptHistory.map {
@@ -337,6 +342,8 @@ object DatabaseBackupCodec {
         galleryPagedMode = dto.galleryPagedMode,
         lockStyleSize = dto.lockStyleSize,
         backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
+        embedMetadataOnSave = dto.embedMetadataOnSave,
+        shareMetadataPreference = ShareMetadataPreference.fromKey(dto.shareMetadataPreference),
     )
 
     /**
