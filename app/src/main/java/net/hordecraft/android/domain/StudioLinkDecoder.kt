@@ -135,23 +135,23 @@ object StudioLinkDecoder {
         }
 
         val bytes = decodeBase64Any(trimmed) ?: return null
-        val inflated = inflateDeflateBytes(bytes)
-        if (inflated != null) {
-            val text = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-            if (text.isEmpty()) return null
-            val inflatedJson = parseJsonObjectIfValid(unescapeLeadingBrace(text))
-            if (inflatedJson != null) {
-                return DecodedSharePayload.JsonPayload(inflatedJson)
-            }
-            if (looksLikeQueryString(text)) {
-                return DecodedSharePayload.QueryPayload(text)
-            }
-            return null
+        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
+        val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
+        if (plainJson != null) {
+            return DecodedSharePayload.JsonPayload(plainJson)
         }
 
-        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-        val plainJson = parseJsonObjectIfValid(unescapeLeadingBrace(decodedString)) ?: return null
-        return DecodedSharePayload.JsonPayload(plainJson)
+        val inflated = inflateDeflateBytes(bytes) ?: return null
+        val text = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
+        if (text.isEmpty()) return null
+        val inflatedJson = parseJsonObjectIfValid(unescapeLeadingBrace(text))
+        if (inflatedJson != null) {
+            return DecodedSharePayload.JsonPayload(inflatedJson)
+        }
+        if (looksLikeQueryString(text)) {
+            return DecodedSharePayload.QueryPayload(text)
+        }
+        return null
     }
 
     fun decodeJsonObject(candidate: String): JsonObject? {
@@ -162,14 +162,13 @@ object StudioLinkDecoder {
         if (direct != null) return direct
 
         val bytes = decodeBase64Any(trimmed) ?: return null
-        val inflated = inflateDeflateBytes(bytes)
-        if (inflated != null) {
-            val inflatedText = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-            return parseJsonObjectIfValid(unescapeLeadingBrace(inflatedText))
-        }
+        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
+        val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
+        if (plainJson != null) return plainJson
 
-        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-        return parseJsonObjectIfValid(unescapeLeadingBrace(decodedString))
+        val inflated = inflateDeflateBytes(bytes) ?: return null
+        val inflatedText = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
+        return parseJsonObjectIfValid(unescapeLeadingBrace(inflatedText))
     }
 
     private fun unescapeLeadingBrace(input: String): String {
@@ -247,6 +246,9 @@ object StudioLinkDecoder {
                 if (baos.size() > maxBytes) {
                     return null
                 }
+            }
+            if (inflater.remaining > 0) {
+                return null
             }
             baos.toByteArray()
         } catch (_: Throwable) {
