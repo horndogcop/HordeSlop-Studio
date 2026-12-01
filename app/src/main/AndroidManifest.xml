@@ -92,6 +92,17 @@
                 <data android:host="efreak.github.io" />
                 <data android:pathPrefix="/stable-ui" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="stableui.org" />
+                <data android:host="www.stableui.org" />
+                <data android:host="stableui.net" />
+                <data android:host="www.stableui.net" />
+            </intent-filter>
         </activity>
 
         <!-- Switchable Launcher Icons -->
