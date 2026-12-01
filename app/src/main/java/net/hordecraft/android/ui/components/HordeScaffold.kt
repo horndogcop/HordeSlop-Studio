@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -63,8 +64,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -200,17 +204,61 @@ fun HordeModeScaffold(
                         }
                     },
                     title = {
-                        Column {
-                            Text(
-                                text = currentDestination.label,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "$authLabel · $cleanHost",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("header_title_column"),
+                            ) {
+                                Text(
+                                    text = currentDestination.label,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "$authLabel · $cleanHost",
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (BuildConfig.DEBUG) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier
+                                        .padding(start = 8.dp, end = 4.dp)
+                                        .widthIn(max = 185.dp)
+                                        .testTag("debug_build_header_info"),
+                                ) {
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_COMMIT}",
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = HordeColors.TextMuted,
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${BuildConfig.GIT_TAG} · ${BuildConfig.GIT_BRANCH}",
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = HordeColors.TextMuted,
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     },
                     actions = {

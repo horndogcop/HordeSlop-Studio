@@ -24,6 +24,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest\"")
         buildConfigField("String", "REPO_URL", "\"https://github.com/horndogcop/hordeslop-studio\"")
+
+        fun gitOutput(vararg args: String): String? = runCatching {
+            val exec = providers.exec {
+                isIgnoreExitValue = true
+                commandLine(*args)
+            }
+            if (exec.result.get().exitValue == 0) {
+                exec.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        fun escapeBuildConfigString(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+        val gitBranch = System.getenv("GITHUB_HEAD_REF")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv("GITHUB_REF_NAME")?.trim()?.takeIf { it.isNotEmpty() && !it.endsWith("/merge") }
+            ?: gitOutput("git", "rev-parse", "--abbrev-ref", "HEAD")?.takeIf { it != "HEAD" }
+            ?: "detached"
+        val gitCommit = gitOutput("git", "rev-parse", "--short", "HEAD") ?: "unknown"
+        val gitTag = gitOutput("git", "describe", "--tags", "--abbrev=0")
+            ?: gitOutput("git", "describe", "--tags", "--always")
+            ?: "untagged"
+
+        buildConfigField("String", "GIT_BRANCH", "\"${escapeBuildConfigString(gitBranch)}\"")
+        buildConfigField("String", "GIT_COMMIT", "\"${escapeBuildConfigString(gitCommit)}\"")
+        buildConfigField("String", "GIT_TAG", "\"${escapeBuildConfigString(gitTag)}\"")
     }
 
     signingConfigs {
