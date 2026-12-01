@@ -98,6 +98,121 @@ class GenerationUrlParserTest {
         assertEquals("cozy library", stableUiOrg.metadata.prompt)
     }
 
+    private fun createCompressedShareQuery(
+        queryStr: String,
+        urlSafe: Boolean = false,
+        nowrap: Boolean = true,
+    ): String {
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, nowrap)
+        val input = queryStr.toByteArray(Charsets.UTF_8)
+        deflater.setInput(input)
+        deflater.finish()
+        val buffer = ByteArray(1024)
+        val baos = java.io.ByteArrayOutputStream()
+        while (!deflater.finished()) {
+            val count = deflater.deflate(buffer)
+            baos.write(buffer, 0, count)
+        }
+        deflater.end()
+        return if (urlSafe) {
+            Base64.getUrlEncoder().withoutPadding().encodeToString(baos.toByteArray())
+        } else {
+            // StableUI ImageActions.vue uses browser btoa(deflateRaw(...)) -> standard Base64 with + / =
+            Base64.getEncoder().encodeToString(baos.toByteArray())
+        }
+    }
+
+    @Test
+    fun parsesStableUiCompressedShareQueryString() {
+        // Includes prompt with ### negative prompt, model_name, post_processing, hires_fix, tiling, clip_skip
+        val queryStr = "prompt=a%20cute%20kitten%20%23%23%23%20blurry%2C%20lowres&width=512&height=768&steps=25&cfg_scale=7.0&sampler_name=k_euler&karras=true&model_name=ICBINP&seed=42&clip_skip=2&hires_fix=true&tiling=false&post_processing=[\"GFPGAN\"]"
+        val shareStandardB64 = createCompressedShareQuery(queryStr, urlSafe = false, nowrap = true)
+        val result = GenerationUrlParser.parseString("https://aqualxx.github.io/stable-ui/?share=$shareStandardB64")
+        assertNotNull(result)
+        result!!
+        assertTrue(result.hasMetadata)
+        assertEquals("StableUI", result.metadata.generatorSource)
+        assertEquals("a cute kitten", result.metadata.prompt)
+        assertEquals("blurry, lowres", result.metadata.negativePrompt)
+        assertEquals(512, result.metadata.width)
+        assertEquals(768, result.metadata.height)
+        assertEquals(25, result.metadata.steps)
+        assertEquals(7.0f, result.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("k_euler", result.metadata.sampler)
+        assertEquals("karras", result.metadata.scheduler)
+        assertEquals("ICBINP", result.metadata.model)
+        assertEquals("42", result.metadata.seed)
+        assertEquals(2, result.metadata.clipSkip)
+
+        // Also verify efreak.github.io/stable-ui and stableui.net with URL-safe Base64
+        val shareUrlSafe = createCompressedShareQuery(queryStr, urlSafe = true, nowrap = true)
+        val efreakRes = GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/?share=$shareUrlSafe")
+        assertNotNull(efreakRes)
+        assertTrue(efreakRes!!.hasMetadata)
+        assertEquals("StableUI", efreakRes.metadata.generatorSource)
+        assertEquals("ICBINP", efreakRes.metadata.model)
+
+        val netRes = GenerationUrlParser.parseString("https://stableui.net/images?share=$shareStandardB64")
+        assertNotNull(netRes)
+        assertTrue(netRes!!.hasMetadata)
+        assertEquals("StableUI", netRes.metadata.generatorSource)
+        assertEquals("ICBINP", netRes.metadata.model)
+    }
+
+    @Test
+    fun parsesArtBotCompressedShareHashAndQueryLinks() {
+        // ArtBot imageViewActions.tsx builds: ${baseUrl}/create#share=${encodeURIComponent(btoa(pako.deflate(JSON.stringify(imageRequest))))}
+        val artBotRequestJson = """
+            {
+              "prompt": "sunlit forest temple with mossy statues",
+              "negative": "ugly, watermark, deformed",
+              "models": ["AlbedoBase XL (SDXL)"],
+              "steps": 28,
+              "cfg_scale": 6.5,
+              "sampler": "k_euler_a",
+              "karras": true,
+              "seed": "778899",
+              "width": 1024,
+              "height": 1024,
+              "clipskip": 2,
+              "loras": [{"name": "pixel_art_xl", "strength": 0.75, "clip": 1}]
+            }
+        """.trimIndent()
+        val zlibStandardB64 = createCompressedShareQuery(artBotRequestJson, urlSafe = false, nowrap = false)
+        val urlEncodedB64 = java.net.URLEncoder.encode(zlibStandardB64, "UTF-8")
+        val artBotShareUrl = "https://tinybots.net/artbot/create#share=$urlEncodedB64"
+
+        val result = GenerationUrlParser.parseString(artBotShareUrl)
+        assertNotNull(result)
+        result!!
+        assertTrue(result.hasMetadata)
+        assertEquals("ArtBot", result.metadata.generatorSource)
+        assertEquals("sunlit forest temple with mossy statues", result.metadata.prompt)
+        assertEquals("ugly, watermark, deformed", result.metadata.negativePrompt)
+        assertEquals("AlbedoBase XL (SDXL)", result.metadata.model)
+        assertEquals(28, result.metadata.steps)
+        assertEquals(6.5f, result.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("k_euler_a", result.metadata.sampler)
+        assertEquals("karras", result.metadata.scheduler)
+        assertEquals("778899", result.metadata.seed)
+        assertEquals(1024, result.metadata.width)
+        assertEquals(1024, result.metadata.height)
+        assertEquals(2, result.metadata.clipSkip)
+        assertEquals(listOf("pixel_art_xl (0.75)"), result.metadata.loras)
+
+        // ArtBot useCustomQueryParams format (?model=...&steps=...&cfg_scale=...&clip=...)
+        val queryResult = GenerationUrlParser.parseString(
+            "https://tinybots.net/artbot/create?model=Deliberate&steps=24&cfg_scale=6.0&clip=2",
+        )
+        assertNotNull(queryResult)
+        assertTrue(queryResult!!.hasMetadata)
+        assertEquals("ArtBot", queryResult.metadata.generatorSource)
+        assertEquals("Deliberate", queryResult.metadata.model)
+        assertEquals(24, queryResult.metadata.steps)
+        assertEquals(6.0f, queryResult.metadata.cfg ?: 0f, 0.01f)
+        assertEquals(2, queryResult.metadata.clipSkip)
+    }
+
     @Test
     fun nonMetadataLinksReportHasMetadataFalseAndFragmentParamsParse() {
         val news = GenerationUrlParser.parseString("https://aihorde.net/news")
@@ -328,6 +443,64 @@ class GenerationUrlParserTest {
         assertEquals("curated:Anime", result.metadata.rawFields["styleKey"])
         assertEquals("Anime", result.metadata.rawFields["style"])
     }
+
+    @Test
+    fun parsesStableUiAndArtBotPayloadsIndependentlyOfHost() {
+        val stableUiQuery = "prompt=ocean%20lighthouse&width=640&height=896&steps=22&cfg_scale=6.5&sampler_name=k_euler&karras=true&model_name=Deliberate&seed=99"
+        val stableUiShare = createCompressedShareQuery(stableUiQuery, urlSafe = false, nowrap = true)
+        val stableUiUnrelated = GenerationUrlParser.parseString("https://unrelated.example.org/custom/view?share=$stableUiShare")
+        assertNotNull(stableUiUnrelated)
+        stableUiUnrelated!!
+        assertTrue(stableUiUnrelated.hasMetadata)
+        assertEquals("StableUI", stableUiUnrelated.metadata.generatorSource)
+        assertEquals("ocean lighthouse", stableUiUnrelated.metadata.prompt)
+        assertEquals("Deliberate", stableUiUnrelated.metadata.model)
+        assertEquals(640, stableUiUnrelated.metadata.width)
+        assertEquals(896, stableUiUnrelated.metadata.height)
+        assertEquals(22, stableUiUnrelated.metadata.steps)
+        assertEquals("karras", stableUiUnrelated.metadata.scheduler)
+        assertEquals("99", stableUiUnrelated.metadata.seed)
+
+        val artBotJson = """{"prompt":"autumn bridge","negative":"lowres","models":["AlbedoBase XL (SDXL)"],"steps":26,"cfg_scale":7.0,"sampler":"k_euler_a","karras":true,"clipskip":2,"loras":[{"name":"watercolor","strength":0.6}]}"""
+        val artBotShare = java.net.URLEncoder.encode(createCompressedShareQuery(artBotJson, urlSafe = false, nowrap = false), "UTF-8")
+        val artBotUnrelated = GenerationUrlParser.parseString("https://mirror-host.example.net/any/path#share=$artBotShare")
+        assertNotNull(artBotUnrelated)
+        artBotUnrelated!!
+        assertTrue(artBotUnrelated.hasMetadata)
+        assertEquals("ArtBot", artBotUnrelated.metadata.generatorSource)
+        assertEquals("autumn bridge", artBotUnrelated.metadata.prompt)
+        assertEquals("lowres", artBotUnrelated.metadata.negativePrompt)
+        assertEquals("AlbedoBase XL (SDXL)", artBotUnrelated.metadata.model)
+        assertEquals(2, artBotUnrelated.metadata.clipSkip)
+        assertEquals(listOf("watercolor (0.6)"), artBotUnrelated.metadata.loras)
+
+        val studioPayload = """{"v":1,"request":{"prompt":"mountain observatory","models":["SDXL_base"],"params":{"steps":30}}}"""
+        val packedR = createPackedStudioLink(studioPayload)
+        val studioUnrelated = GenerationUrlParser.parseString("https://unknown-frontpage.example.com/studio?r=$packedR")
+        assertNotNull(studioUnrelated)
+        studioUnrelated!!
+        assertTrue(studioUnrelated.hasMetadata)
+        assertEquals("AI Horde", studioUnrelated.metadata.generatorSource)
+        assertEquals("mountain observatory", studioUnrelated.metadata.prompt)
+        assertEquals("SDXL_base", studioUnrelated.metadata.model)
+        assertEquals(30, studioUnrelated.metadata.steps)
+    }
+
+    @Test
+    fun rejectsCorruptAndOversizedCompressedPayloadsGracefully() {
+        // Corrupt/truncated deflate stream inside valid base64
+        val corruptDeflate = Base64.getEncoder().encodeToString(byteArrayOf(0x78, 0x9c.toByte(), 0x01, 0x02))
+        val corruptShare = GenerationUrlParser.parseString("https://stableui.net/?share=$corruptDeflate")
+        assertNotNull(corruptShare)
+        assertFalse(corruptShare!!.hasMetadata)
+
+        val corruptStudio = GenerationUrlParser.parseString("https://aihorde.net/generate/image?r=not-valid-deflate")
+        assertNotNull(corruptStudio)
+        assertFalse(corruptStudio!!.hasMetadata)
+
+        // Oversized payload exceeding MAX_UNPACKED_BYTES (32KB)
+        val hugePayload = "prompt=" + "a".repeat(40000)
+        val hugeCompressed = createCompressedShareQuery(hugePayload, urlSafe = true, nowrap = true)
+        assertNull(StudioLinkDecoder.decodeSharePayload(hugeCompressed))
+    }
 }
-
-
