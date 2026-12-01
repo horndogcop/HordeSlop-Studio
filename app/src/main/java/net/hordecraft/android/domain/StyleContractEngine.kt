@@ -386,8 +386,16 @@ object StyleContractEngine {
                         )
                         add(
                             buildJsonObject {
-                                put("name", lora.modelVersionId.toString())
-                                put("is_version", true)
+                                if (lora.modelVersionId > 0L) {
+                                    put("name", lora.modelVersionId.toString())
+                                    put("is_version", true)
+                                } else if (lora.modelId > 0L) {
+                                    put("name", lora.modelId.toString())
+                                    put("is_version", false)
+                                } else {
+                                    put("name", lora.name)
+                                    put("is_version", false)
+                                }
                                 put("model", lora.strengthModel)
                                 put("clip", lora.strengthClip)
                                 if (trigger != null) {

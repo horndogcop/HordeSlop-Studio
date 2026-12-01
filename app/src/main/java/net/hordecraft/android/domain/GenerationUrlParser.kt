@@ -95,6 +95,7 @@ object GenerationUrlParser {
         var jsonHeight: Int? = null
         var jsonClipSkip: Int? = null
         val jsonLoras = mutableListOf<String>()
+        val jsonLoraSpecs = mutableListOf<ParsedLoraSpec>()
 
         val studioPayload = StudioLinkDecoder.readLink { key -> params[key] }
         if (studioPayload != null) {
@@ -164,14 +165,27 @@ object GenerationUrlParser {
             loraArray?.forEach { elem ->
                 runCatching {
                     val obj = elem.jsonObject
-                    val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
                     val strength = obj["model"]?.jsonPrimitive?.floatOrNull
                         ?: obj["strength"]?.jsonPrimitive?.floatOrNull
                         ?: 1.0f
-                    if (!name.isNullOrBlank()) jsonLoras += "$name ($strength)"
+                    val clip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strength
+                    val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
+                    val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                    if (!name.isNullOrBlank()) {
+                        jsonLoras += "$name ($strength)"
+                        jsonLoraSpecs += ParsedLoraSpec(
+                            name = name,
+                            strengthModel = strength,
+                            strengthClip = clip,
+                            isVersion = isVersion,
+                            injectTrigger = injectTrigger,
+                        )
+                    }
                 }.onFailure {
-                    elem.jsonPrimitive.contentOrNull?.takeIf { s -> s.isNotBlank() }?.let { s ->
+                    elem.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() }?.let { s ->
                         jsonLoras += s
+                        ParsedImageMetadata.parseDisplayLora(s)?.let(jsonLoraSpecs::add)
                     }
                 }
             }
@@ -282,6 +296,7 @@ object GenerationUrlParser {
             clipSkip = clipSkip,
             rawMetadataText = candidateUrl,
             loras = jsonLoras,
+            loraSpecs = jsonLoraSpecs,
         )
 
         return ParsedGenerationUrlResult(
