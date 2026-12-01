@@ -28,6 +28,8 @@ import kotlinx.serialization.json.put
 import net.hordeslop.studio.data.local.ActiveJobDao
 import net.hordeslop.studio.data.local.ActiveJobEntity
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.AssetFavoriteDao
+import net.hordeslop.studio.data.local.AssetFavoriteEntity
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.DatabaseBackupCodec.toEntity
 import net.hordeslop.studio.data.local.DatabaseSyncCounts
@@ -40,6 +42,8 @@ import net.hordeslop.studio.data.local.SavedImageDao
 import net.hordeslop.studio.data.local.SavedImageEntity
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.WebpStorageManager
+import net.hordeslop.studio.data.local.toDomain
+import net.hordeslop.studio.data.local.toEntity
 import net.hordeslop.studio.data.remote.CivitaiApiService
 import net.hordeslop.studio.data.remote.CivitaiModelDto
 import net.hordeslop.studio.data.remote.GeneratedImageDto
@@ -47,6 +51,9 @@ import net.hordeslop.studio.data.remote.GenerationCheckDto
 import net.hordeslop.studio.data.remote.GenerationStatusDto
 import net.hordeslop.studio.data.remote.HordeApiService
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.AssetFavoritePolicy
+import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
@@ -70,8 +77,10 @@ import net.hordeslop.studio.domain.PollApiOutcome
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.RequestWarning
 import net.hordeslop.studio.domain.SavedImage
+import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
+import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import okhttp3.OkHttpClient
@@ -96,11 +105,16 @@ class HordecraftRepository(
     private val json: Json,
     val styleCacheManager: net.hordeslop.studio.data.local.StyleCacheManager =
         net.hordeslop.studio.data.local.StyleCacheManager(context, json),
+    private val assetFavoriteDao: AssetFavoriteDao = database.assetFavoriteDao(),
 ) {
     private val prettyJson = Json { prettyPrint = true }
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settings
+
+    val assetFavoritesFlow: Flow<List<AssetFavorite>> = assetFavoriteDao.observeAll().map { list ->
+        AssetFavoritePolicy.deduplicate(list.map { it.toDomain() })
+    }
 
     val historyFlow: Flow<List<PromptRecord>> = promptHistoryDao.observeAll().map { list ->
         list.map { e ->
@@ -1440,17 +1454,128 @@ class HordecraftRepository(
 
     suspend fun updateJobRecord(job: ActiveJobEntity) = activeJobDao.upsert(job)
 
+    suspend fun getAssetFavorites(): List<AssetFavorite> =
+        AssetFavoritePolicy.deduplicate(assetFavoriteDao.getAll().map { it.toDomain() })
+
+    suspend fun findAssetFavorite(id: String): AssetFavorite? = assetFavoriteDao.findById(id)?.toDomain()
+
+    suspend fun isAssetFavorite(type: AssetFavoriteType, modelId: Long, modelVersionId: Long): Boolean =
+        assetFavoriteDao.findExisting(type.name, modelId, modelVersionId) != null
+
+    suspend fun saveLoraFavorite(
+        lora: AttachedLora,
+        customName: String? = null,
+        strengthModel: Float = lora.strengthModel,
+        strengthClip: Float = lora.strengthClip,
+    ): AssetFavorite.Lora {
+        val displayName = (customName ?: lora.name).trim()
+        val existing = assetFavoriteDao.findExisting(AssetFavoriteType.LORA.name, lora.modelId, lora.modelVersionId)
+        val nextSortOrder = existing?.sortOrder ?: (assetFavoriteDao.getAll().maxOfOrNull { it.sortOrder }?.plus(1) ?: 0)
+        val candidate = AssetFavorite.Lora(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            modelId = lora.modelId,
+            modelVersionId = lora.modelVersionId,
+            name = displayName,
+            assetName = lora.name,
+            versionLabel = lora.versionName,
+            baseModel = lora.baseModel,
+            strengthModel = strengthModel,
+            strengthClip = strengthClip,
+            sourceUrl = if (lora.modelId > 0) "https://civitai.com/models/${lora.modelId}?modelVersionId=${lora.modelVersionId}" else "",
+            createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+            sortOrder = nextSortOrder,
+            isAvailable = existing?.isAvailable ?: (lora.modelId > 0L),
+        )
+        val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.Lora
+        assetFavoriteDao.upsert(validated.toEntity())
+        return validated
+    }
+
+    suspend fun saveTiFavorite(
+        ti: AttachedTi,
+        customName: String? = null,
+        triggerText: String? = null,
+        strength: Float = ti.strength,
+    ): AssetFavorite.TextualInversion {
+        val displayName = (customName ?: ti.name).trim()
+        val rawTrigger = triggerText?.trim() ?: TemplatePrompts.formatEmbeddingSnippet(ti.modelId, strength)
+        val existing = assetFavoriteDao.findExisting(AssetFavoriteType.TEXTUAL_INVERSION.name, ti.modelId, ti.modelVersionId)
+        val nextSortOrder = existing?.sortOrder ?: (assetFavoriteDao.getAll().maxOfOrNull { it.sortOrder }?.plus(1) ?: 0)
+        val candidate = AssetFavorite.TextualInversion(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            modelId = ti.modelId,
+            modelVersionId = ti.modelVersionId,
+            name = displayName,
+            assetName = ti.name,
+            versionLabel = ti.versionLabel,
+            baseModel = ti.baseModel,
+            triggerText = rawTrigger,
+            strength = strength,
+            sourceUrl = if (ti.modelId > 0) "https://civitai.com/models/${ti.modelId}" else "",
+            createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+            sortOrder = nextSortOrder,
+            isAvailable = existing?.isAvailable ?: (ti.modelId > 0L),
+        )
+        val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.TextualInversion
+        assetFavoriteDao.upsert(validated.toEntity())
+        return validated
+    }
+
+    suspend fun updateAssetFavorite(favorite: AssetFavorite) {
+        val validated = AssetFavoritePolicy.validate(favorite).getOrThrow()
+        assetFavoriteDao.upsert(validated.toEntity())
+    }
+
+    suspend fun markAssetFavoriteAvailability(id: String, available: Boolean) {
+        val existing = assetFavoriteDao.findById(id) ?: return
+        assetFavoriteDao.upsert(existing.copy(isAvailable = available))
+    }
+
+    suspend fun moveAssetFavorite(id: String, delta: Int) {
+        if (delta == 0) return
+        database.withTransaction {
+            val all = AssetFavoritePolicy.deduplicate(assetFavoriteDao.getAll().map { it.toDomain() })
+            val index = all.indexOfFirst { it.id == id }
+            if (index < 0) return@withTransaction
+            val targetIndex = (index + delta).coerceIn(0, all.lastIndex)
+            if (targetIndex == index) return@withTransaction
+            val reordered = all.toMutableList()
+            val moved = reordered.removeAt(index)
+            reordered.add(targetIndex, moved)
+            val updatedEntities = reordered.mapIndexed { orderIdx, fav ->
+                when (fav) {
+                    is AssetFavorite.Lora -> fav.copy(sortOrder = orderIdx)
+                    is AssetFavorite.TextualInversion -> fav.copy(sortOrder = orderIdx)
+                }.toEntity()
+            }
+            assetFavoriteDao.upsertAll(updatedEntities)
+        }
+    }
+
+    suspend fun deleteAssetFavorite(id: String) {
+        assetFavoriteDao.deleteById(id)
+    }
+
+    suspend fun deleteAssetFavoriteByAsset(type: AssetFavoriteType, modelId: Long, modelVersionId: Long) {
+        val existing = assetFavoriteDao.findExisting(type.name, modelId, modelVersionId)
+        if (existing != null) {
+            assetFavoriteDao.deleteById(existing.id)
+        }
+    }
+
     suspend fun exportDatabaseToUri(uri: Uri): DatabaseSyncCounts = withContext(Dispatchers.IO) {
         val history = promptHistoryDao.getAll()
         val defaults = modelDefaultsDao.getAll()
         val images = savedImageDao.getAll()
         val jobs = activeJobDao.getAll()
+        val favorites = assetFavoriteDao.getAll()
         val currentSettings = settingsStore.settings.first()
         val bundle = DatabaseBackupCodec.buildBundle(
             promptHistory = history,
             modelDefaults = defaults,
             savedImages = images,
             activeJobs = jobs,
+            assetFavorites = favorites,
             settings = currentSettings,
         )
         val encoded = DatabaseBackupCodec.encodeJson(bundle)
@@ -1464,6 +1589,7 @@ class HordecraftRepository(
             modelDefaultsCount = defaults.size,
             savedImagesCount = images.size,
             activeJobsCount = jobs.size,
+            assetFavoritesCount = favorites.size,
         )
     }
 
@@ -1491,6 +1617,9 @@ class HordecraftRepository(
             val defaultEntities = bundle.modelDefaults.map { it.toEntity() }
             val imageEntities = bundle.savedImages.map { it.toEntity() }
             val jobEntities = bundle.activeJobs.map { it.toEntity() }
+            val favoriteEntities = AssetFavoritePolicy
+                .deduplicate(bundle.assetFavorites.map { it.toEntity().toDomain() })
+                .map { it.toEntity() }
 
             // Validate and compute the settings patch before touching Room so that a bad
             // settings section cannot leave the database partially modified with no settings
@@ -1525,6 +1654,7 @@ class HordecraftRepository(
                         defaults = modelDefaultsDao.getAll(),
                         images = savedImageDao.getAll(),
                         jobs = activeJobDao.getAll(),
+                        favorites = assetFavoriteDao.getAll(),
                     )
                 }
             } else {
@@ -1537,11 +1667,13 @@ class HordecraftRepository(
                     modelDefaultsDao.deleteAll()
                     savedImageDao.deleteAll()
                     activeJobDao.deleteAll()
+                    assetFavoriteDao.deleteAll()
                 }
                 if (historyEntities.isNotEmpty()) promptHistoryDao.upsertAll(historyEntities)
                 if (defaultEntities.isNotEmpty()) modelDefaultsDao.upsertAll(defaultEntities)
                 if (imageEntities.isNotEmpty()) savedImageDao.upsertAll(imageEntities)
                 if (jobEntities.isNotEmpty()) activeJobDao.upsertAll(jobEntities)
+                if (favoriteEntities.isNotEmpty()) assetFavoriteDao.upsertAll(favoriteEntities)
             }
 
             // Apply portable settings atomically (single DataStore edit) after the Room
@@ -1566,10 +1698,12 @@ class HordecraftRepository(
                                     modelDefaultsDao.deleteAll()
                                     savedImageDao.deleteAll()
                                     activeJobDao.deleteAll()
+                                    assetFavoriteDao.deleteAll()
                                     if (roomSnapshot.history.isNotEmpty()) promptHistoryDao.upsertAll(roomSnapshot.history)
                                     if (roomSnapshot.defaults.isNotEmpty()) modelDefaultsDao.upsertAll(roomSnapshot.defaults)
                                     if (roomSnapshot.images.isNotEmpty()) savedImageDao.upsertAll(roomSnapshot.images)
                                     if (roomSnapshot.jobs.isNotEmpty()) activeJobDao.upsertAll(roomSnapshot.jobs)
+                                    if (roomSnapshot.favorites.isNotEmpty()) assetFavoriteDao.upsertAll(roomSnapshot.favorites)
                                 }
                             }.onFailure { rollbackErr ->
                                 rollbackFailed = true
@@ -1598,6 +1732,7 @@ class HordecraftRepository(
                 modelDefaultsCount = defaultEntities.size,
                 savedImagesCount = imageEntities.size,
                 activeJobsCount = jobEntities.size,
+                assetFavoritesCount = favoriteEntities.size,
                 settingsApplied = settingsApplied,
             )
         }
@@ -1789,6 +1924,7 @@ class HordecraftRepository(
         val defaults: List<ModelDefaultsEntity>,
         val images: List<SavedImageEntity>,
         val jobs: List<ActiveJobEntity>,
+        val favorites: List<AssetFavoriteEntity> = emptyList(),
     )
 
     companion object {

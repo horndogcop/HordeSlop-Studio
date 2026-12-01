@@ -17,6 +17,9 @@ import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.AssetFavoritePolicy
+import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
@@ -220,6 +223,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val activeJobs: StateFlow<List<HordeJob>> = repo.activeJobsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList(),
+    )
+
+    val assetFavorites: StateFlow<List<AssetFavorite>> = repo.assetFavoritesFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         emptyList(),
@@ -1309,8 +1318,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repo.exportDatabaseToUri(uri) }
                 .onSuccess { counts ->
+                    val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     showToast(
-                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults",
+                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote",
                     )
                 }
                 .onFailure { err ->
@@ -1325,9 +1335,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { counts ->
                     refreshCatalogs(force = true)
                     refreshQueueTracking()
+                    val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     val settingsNote = if (counts.settingsApplied) ", settings restored" else ""
                     showToast(
-                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$settingsNote",
+                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote",
                     )
                 }
                 .onFailure { err ->
@@ -1341,6 +1352,165 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.settingsStore.setHordeApiKey(keyInput)
             repo.settingsStore.setOnboardingCompleted(true)
             refreshUserStats()
+        }
+    }
+
+    fun saveLoraFavorite(lora: AttachedLora, customName: String? = null) {
+        viewModelScope.launch {
+            runCatching { repo.saveLoraFavorite(lora, customName) }
+                .onSuccess { showToast("Saved LoRA favorite '${it.name}'") }
+                .onFailure { showToast(it.message ?: "Failed to save favorite") }
+        }
+    }
+
+    fun saveTiFavorite(ti: AttachedTi, customName: String? = null, triggerText: String? = null) {
+        viewModelScope.launch {
+            runCatching { repo.saveTiFavorite(ti, customName, triggerText) }
+                .onSuccess { showToast("Saved embedding favorite '${it.name}'") }
+                .onFailure { showToast(it.message ?: "Failed to save favorite") }
+        }
+    }
+
+    fun toggleLoraFavorite(lora: AttachedLora) {
+        viewModelScope.launch {
+            val isFav = repo.isAssetFavorite(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
+            if (isFav) {
+                runCatching {
+                    repo.deleteAssetFavoriteByAsset(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
+                }
+                    .onSuccess { showToast("Removed '${lora.name}' from favorites") }
+                    .onFailure { showToast("Failed to remove favorite") }
+            } else {
+                saveLoraFavorite(lora)
+            }
+        }
+    }
+
+    fun toggleTiFavorite(ti: AttachedTi) {
+        viewModelScope.launch {
+            val isFav = repo.isAssetFavorite(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
+            if (isFav) {
+                runCatching {
+                    repo.deleteAssetFavoriteByAsset(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
+                }
+                    .onSuccess { showToast("Removed '${ti.name}' from favorites") }
+                    .onFailure { showToast("Failed to remove favorite") }
+            } else {
+                saveTiFavorite(ti)
+            }
+        }
+    }
+
+    fun updateAssetFavorite(favorite: AssetFavorite) {
+        viewModelScope.launch {
+            runCatching { repo.updateAssetFavorite(favorite) }
+                .onSuccess { showToast("Updated favorite '${favorite.name.trim()}'") }
+                .onFailure { showToast(it.message ?: "Failed to update favorite") }
+        }
+    }
+
+    fun moveAssetFavorite(id: String, delta: Int) {
+        viewModelScope.launch {
+            runCatching { repo.moveAssetFavorite(id, delta) }
+                .onFailure { showToast("Failed to reorder favorite") }
+        }
+    }
+
+    fun removeAssetFavorite(id: String) {
+        viewModelScope.launch {
+            runCatching { repo.deleteAssetFavorite(id) }
+                .onSuccess { showToast("Removed favorite") }
+                .onFailure { showToast("Failed to remove favorite") }
+        }
+    }
+
+    fun applyAssetFavorite(favorite: AssetFavorite) {
+        _studio.update { state -> applyFavoriteToState(state, favorite) }
+    }
+
+    companion object {
+        fun applyFavoriteToState(state: StudioUiState, favorite: AssetFavorite): StudioUiState {
+            val validation = AssetFavoritePolicy.validate(favorite)
+            val validated = validation.getOrElse { err ->
+                return state.copy(toastMessage = err.message ?: "Invalid favorite")
+            }
+            if (!AssetFavoritePolicy.isAvailableInCatalog(validated, state.civitaiResultsLoras, state.civitaiResultsTis)) {
+                return state.copy(toastMessage = "Favorite '${validated.name}' is unavailable and was not applied")
+            }
+            return when (validated) {
+                is AssetFavorite.Lora -> {
+                    val existingIdx = state.loras.indexOfFirst { it.modelId == validated.modelId }
+                    val nextLoras = if (existingIdx >= 0) {
+                        state.loras.mapIndexed { idx, l ->
+                            if (idx == existingIdx) {
+                                l.copy(
+                                    modelVersionId = validated.modelVersionId,
+                                    versionName = validated.versionLabel.ifBlank { l.versionName },
+                                    baseModel = validated.baseModel.ifBlank { l.baseModel },
+                                    strengthModel = validated.strengthModel,
+                                    strengthClip = validated.strengthClip,
+                                )
+                            } else l
+                        }
+                    } else {
+                        if (state.loras.size >= HordeConstants.MAX_ATTACHED_LORAS) {
+                            return state.copy(toastMessage = "Max ${HordeConstants.MAX_ATTACHED_LORAS} LoRAs")
+                        }
+                        val attachedLora = AttachedLora(
+                            id = java.util.UUID.randomUUID().toString(),
+                            modelId = validated.modelId,
+                            name = validated.assetName.ifBlank { validated.name },
+                            versionName = validated.versionLabel,
+                            modelVersionId = validated.modelVersionId,
+                            strengthModel = validated.strengthModel,
+                            strengthClip = validated.strengthClip,
+                            baseModel = validated.baseModel.ifBlank { "SDXL 1.0" },
+                        )
+                        state.loras + attachedLora
+                    }
+                    state.copy(loras = nextLoras, toastMessage = "Applied LoRA favorite '${validated.name}'")
+                }
+                is AssetFavorite.TextualInversion -> {
+                    val existingIdx = state.tis.indexOfFirst { it.modelId == validated.modelId }
+                    val nextTis = if (existingIdx >= 0) {
+                        state.tis.mapIndexed { idx, t ->
+                            if (idx == existingIdx) {
+                                t.copy(
+                                    modelVersionId = if (validated.modelVersionId > 0L) validated.modelVersionId else t.modelVersionId,
+                                    versionLabel = validated.versionLabel.ifBlank { t.versionLabel },
+                                    baseModel = validated.baseModel.ifBlank { t.baseModel },
+                                    strength = validated.strength,
+                                )
+                            } else t
+                        }
+                    } else {
+                        if (state.tis.size >= HordeConstants.MAX_ATTACHED_TIS) {
+                            return state.copy(toastMessage = "Max ${HordeConstants.MAX_ATTACHED_TIS} embeddings")
+                        }
+                        val attachedTi = AttachedTi(
+                            id = java.util.UUID.randomUUID().toString(),
+                            modelId = validated.modelId,
+                            modelVersionId = validated.modelVersionId,
+                            name = validated.assetName.ifBlank { validated.name },
+                            versionLabel = validated.versionLabel,
+                            strength = validated.strength,
+                            injectTi = TiInjectMode.PROMPT,
+                            baseModel = validated.baseModel.ifBlank { "SD 1.5" },
+                        )
+                        state.tis + attachedTi
+                    }
+                    val updatedPrompt = if (validated.triggerText.isNotBlank() && !state.prompt.contains(validated.triggerText)) {
+                        TemplatePrompts.appendToken(state.prompt, validated.triggerText)
+                    } else {
+                        state.prompt
+                    }
+                    state.copy(
+                        tis = nextTis,
+                        prompt = updatedPrompt,
+                        toastMessage = "Applied embedding favorite '${validated.name}'",
+                    )
+                }
+            }
         }
     }
 }

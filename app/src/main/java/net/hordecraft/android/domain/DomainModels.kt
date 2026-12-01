@@ -242,6 +242,145 @@ data class AttachedTi(
     val baseModel: String = "SD 1.5",
 )
 
+enum class AssetFavoriteType {
+    LORA,
+    TEXTUAL_INVERSION;
+
+    companion object {
+        fun fromStorage(raw: String?): AssetFavoriteType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: LORA
+    }
+}
+
+sealed interface AssetFavorite {
+    val id: String
+    val type: AssetFavoriteType
+    val modelId: Long
+    val modelVersionId: Long
+    val name: String
+    val assetName: String
+    val versionLabel: String
+    val baseModel: String
+    val sourceUrl: String
+    val createdAtMillis: Long
+    val sortOrder: Int
+    val isAvailable: Boolean
+
+    @Serializable
+    data class Lora(
+        override val id: String,
+        override val modelId: Long,
+        override val modelVersionId: Long,
+        override val name: String,
+        override val assetName: String,
+        override val versionLabel: String,
+        override val baseModel: String = "",
+        val strengthModel: Float = 0.75f,
+        val strengthClip: Float = 0.75f,
+        override val sourceUrl: String = "",
+        override val createdAtMillis: Long = 0L,
+        override val sortOrder: Int = 0,
+        override val isAvailable: Boolean = true,
+    ) : AssetFavorite {
+        override val type: AssetFavoriteType get() = AssetFavoriteType.LORA
+    }
+
+    @Serializable
+    data class TextualInversion(
+        override val id: String,
+        override val modelId: Long,
+        override val modelVersionId: Long = 0L,
+        override val name: String,
+        override val assetName: String,
+        override val versionLabel: String = "",
+        override val baseModel: String = "",
+        val triggerText: String = "",
+        val strength: Float = 1.0f,
+        override val sourceUrl: String = "",
+        override val createdAtMillis: Long = 0L,
+        override val sortOrder: Int = 0,
+        override val isAvailable: Boolean = true,
+    ) : AssetFavorite {
+        override val type: AssetFavoriteType get() = AssetFavoriteType.TEXTUAL_INVERSION
+    }
+}
+
+object AssetFavoritePolicy {
+    fun isWeightValid(value: Float): Boolean =
+        value.isFinite() && value in SliderMath.STRENGTH_SLIDER_MIN..SliderMath.STRENGTH_SLIDER_MAX
+
+    fun sanitizeStrength(raw: Float, fallback: Float): Float =
+        if (raw.isFinite()) {
+            raw.coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX)
+        } else {
+            fallback
+        }
+
+    fun validate(favorite: AssetFavorite): Result<AssetFavorite> = runCatching {
+        val cleanName = favorite.name.trim()
+        require(cleanName.isNotBlank()) { "Favorite name cannot be empty" }
+        when (favorite) {
+            is AssetFavorite.Lora -> {
+                require(favorite.modelId > 0L) { "Favorite LoRA must reference a valid model ID" }
+                require(isWeightValid(favorite.strengthModel)) {
+                    "Model weight must be between ${SliderMath.STRENGTH_SLIDER_MIN} and ${SliderMath.STRENGTH_SLIDER_MAX}"
+                }
+                require(isWeightValid(favorite.strengthClip)) {
+                    "CLIP weight must be between ${SliderMath.STRENGTH_SLIDER_MIN} and ${SliderMath.STRENGTH_SLIDER_MAX}"
+                }
+                favorite.copy(name = cleanName)
+            }
+            is AssetFavorite.TextualInversion -> {
+                require(favorite.modelId > 0L) { "Favorite embedding must reference a valid model ID" }
+                require(isWeightValid(favorite.strength)) {
+                    "Embedding strength must be between ${SliderMath.STRENGTH_SLIDER_MIN} and ${SliderMath.STRENGTH_SLIDER_MAX}"
+                }
+                favorite.copy(
+                    name = cleanName,
+                    triggerText = favorite.triggerText.trim(),
+                )
+            }
+        }
+    }
+
+    fun identityKey(type: AssetFavoriteType, modelId: Long, modelVersionId: Long): String =
+        "${type.name}:$modelId:$modelVersionId"
+
+    fun deduplicate(favorites: List<AssetFavorite>): List<AssetFavorite> {
+        val seen = HashSet<String>(favorites.size)
+        return favorites.filter { fav ->
+            seen.add(identityKey(fav.type, fav.modelId, fav.modelVersionId))
+        }
+    }
+
+    fun isAvailableInCatalog(
+        favorite: AssetFavorite,
+        catalogLoras: List<AttachedLora>,
+        catalogTis: List<AttachedTi> = emptyList(),
+    ): Boolean {
+        if (!favorite.isAvailable || favorite.modelId <= 0L) return false
+        return when (favorite) {
+            is AssetFavorite.Lora -> {
+                val matched = catalogLoras.firstOrNull { it.modelId == favorite.modelId }
+                if (matched != null && matched.versions.isNotEmpty()) {
+                    matched.versions.any { it.id == favorite.modelVersionId }
+                } else {
+                    true
+                }
+            }
+            is AssetFavorite.TextualInversion -> {
+                val matched = catalogTis.firstOrNull { it.modelId == favorite.modelId }
+                if (matched != null && favorite.modelVersionId > 0L && matched.modelVersionId > 0L) {
+                    // Only flag unavailable if explicitly marked unavailable; TI catalogs only list one active version
+                    favorite.isAvailable
+                } else {
+                    true
+                }
+            }
+        }
+    }
+}
+
 data class CivitaiBaseModelGroup(
     val id: String,
     val label: String,

@@ -130,6 +130,7 @@ class AppContainer(context: Application) {
         downloadOkHttpClient = rawOkHttp,
         json = json,
         styleCacheManager = styleCacheManager,
+        assetFavoriteDao = database.assetFavoriteDao(),
     )
 }
 

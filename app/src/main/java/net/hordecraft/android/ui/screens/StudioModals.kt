@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,11 +30,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -71,7 +77,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import java.util.Locale
 import net.hordeslop.studio.domain.AspectRatioPreset
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.AssetFavoritePolicy
+import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.HordeConstants
@@ -93,7 +103,7 @@ import net.hordeslop.studio.ui.theme.HordeColors
 private fun HordeModalDialog(
     onDismiss: () -> Unit,
     header: @Composable () -> Unit,
-    footer: @Composable () -> Unit,
+    footer: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.90f).dp
@@ -963,34 +973,81 @@ fun CivitaiSearchDialog(
     tab: String,
     loras: List<AttachedLora>,
     tis: List<AttachedTi>,
+    favorites: List<AssetFavorite> = emptyList(),
+    attachedLoraIds: Set<Long> = emptySet(),
+    attachedTiIds: Set<Long> = emptySet(),
     loading: Boolean,
     onSearchLoras: (String, Boolean, Set<String>) -> Unit,
     onSearchTis: (String, Boolean, Set<String>) -> Unit,
     onSelectLora: (AttachedLora) -> Unit,
     onSelectTi: (AttachedTi) -> Unit,
+    onToggleFavoriteLora: (AttachedLora) -> Unit = {},
+    onToggleFavoriteTi: (AttachedTi) -> Unit = {},
+    onApplyFavorite: (AssetFavorite) -> Unit = {},
+    onEditFavorite: (AssetFavorite) -> Unit = {},
+    onRemoveFavorite: (AssetFavorite) -> Unit = {},
+    onMoveFavorite: (String, Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
+    var activeTab by remember(tab) { mutableStateOf(tab) }
     var query by remember { mutableStateOf("") }
+    var favFilterType by remember { mutableStateOf<AssetFavoriteType?>(null) }
     var allModels by remember { mutableStateOf(true) }
     var selectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var dropdownOpen by remember { mutableStateOf(false) }
 
-    val groups = if (tab == "lora") HordeConstants.CIVITAI_LORA_GROUPS else HordeConstants.CIVITAI_TI_GROUPS
+    val groups = if (activeTab == "lora") HordeConstants.CIVITAI_LORA_GROUPS else HordeConstants.CIVITAI_TI_GROUPS
 
-    LaunchedEffect(tab) {
-        if (tab == "lora") onSearchLoras(query, allModels, selectedGroupIds)
-        else onSearchTis(query, allModels, selectedGroupIds)
+    LaunchedEffect(activeTab) {
+        if (activeTab == "lora") onSearchLoras(query, allModels, selectedGroupIds)
+        else if (activeTab == "ti") onSearchTis(query, allModels, selectedGroupIds)
+    }
+
+    val filteredFavorites = remember(favorites, query, favFilterType) {
+        val q = query.trim()
+        favorites.filter { fav ->
+            val typeOk = favFilterType == null || fav.type == favFilterType
+            val queryOk = q.isEmpty() ||
+                fav.name.contains(q, ignoreCase = true) ||
+                fav.assetName.contains(q, ignoreCase = true) ||
+                fav.modelId.toString().contains(q) ||
+                (fav is AssetFavorite.TextualInversion && fav.triggerText.contains(q, ignoreCase = true))
+            typeOk && queryOk
+        }
     }
 
     HordeModalDialog(
         onDismiss = onDismiss,
         header = {
-            Text(
-                text = if (tab == "lora") "Find LoRA" else "Find Embedding",
-                color = HordeColors.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = when (activeTab) {
+                        "lora" -> "Find LoRA"
+                        "ti" -> "Find Embedding"
+                        else -> "Favorite LoRAs & Embeddings"
+                    },
+                    color = HordeColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToggleChipButton(
+                        text = "LoRAs",
+                        selected = activeTab == "lora",
+                        onClick = { activeTab = "lora" },
+                    )
+                    ToggleChipButton(
+                        text = "Embeddings",
+                        selected = activeTab == "ti",
+                        onClick = { activeTab = "ti" },
+                    )
+                    ToggleChipButton(
+                        text = "Favorites (${favorites.size})",
+                        selected = activeTab == "favorites",
+                        onClick = { activeTab = "favorites" },
+                    )
+                }
+            }
         },
         footer = {
             TextButton(onClick = onDismiss) { Text("Close") }
@@ -1001,90 +1058,114 @@ fun CivitaiSearchDialog(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                placeholder = { Text("Name or ID...") },
+                placeholder = {
+                    Text(if (activeTab == "favorites") "Filter favorites..." else "Name or ID...")
+                },
                 modifier = Modifier.weight(1f),
             )
-            Button(
-                onClick = {
-                    if (tab == "lora") onSearchLoras(query, allModels, selectedGroupIds)
-                    else onSearchTis(query, allModels, selectedGroupIds)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-            ) {
-                Text("Go", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        // Multi-select base model filter dropdown with "All models" bypass checkbox
-        Box {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(HordeColors.SubCardSurface)
-                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                    .clickable { dropdownOpen = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (allModels) "All models" else "${selectedGroupIds.size} model filter(s)",
-                    fontSize = 12.sp,
-                    color = HordeColors.TextSecondary,
-                )
-                Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted)
-            }
-            DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = allModels,
-                                onCheckedChange = { checked ->
-                                    allModels = checked
-                                    if (checked) selectedGroupIds = emptySet()
-                                },
-                            )
-                            Text("All models (disable filter)")
-                        }
-                    },
+            if (activeTab != "favorites") {
+                Button(
                     onClick = {
-                        val next = !allModels
-                        allModels = next
-                        if (next) selectedGroupIds = emptySet()
+                        if (activeTab == "lora") onSearchLoras(query, allModels, selectedGroupIds)
+                        else onSearchTis(query, allModels, selectedGroupIds)
                     },
-                )
-                HorizontalDivider()
-                groups.forEach { g ->
-                    val checked = g.id in selectedGroupIds
-                    DropdownMenuItem(
-                        enabled = !allModels,
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = checked && !allModels,
-                                    enabled = !allModels,
-                                    onCheckedChange = {
-                                        if (!allModels) {
-                                            selectedGroupIds = if (checked) selectedGroupIds - g.id else selectedGroupIds + g.id
-                                        }
-                                    },
-                                )
-                                Text(g.label, fontSize = 12.sp)
-                            }
-                        },
-                        onClick = {
-                            if (!allModels) {
-                                selectedGroupIds = if (checked) selectedGroupIds - g.id else selectedGroupIds + g.id
-                            }
-                        },
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                ) {
+                    Text("Go", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        if (loading) {
+        if (activeTab == "favorites") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ToggleChipButton(
+                    text = "All",
+                    selected = favFilterType == null,
+                    onClick = { favFilterType = null },
+                )
+                ToggleChipButton(
+                    text = "LoRAs",
+                    selected = favFilterType == AssetFavoriteType.LORA,
+                    onClick = { favFilterType = AssetFavoriteType.LORA },
+                )
+                ToggleChipButton(
+                    text = "Embeddings",
+                    selected = favFilterType == AssetFavoriteType.TEXTUAL_INVERSION,
+                    onClick = { favFilterType = AssetFavoriteType.TEXTUAL_INVERSION },
+                )
+            }
+        } else {
+            // Multi-select base model filter dropdown with "All models" bypass checkbox
+            Box {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(HordeColors.SubCardSurface)
+                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                        .clickable { dropdownOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (allModels) "All models" else "${selectedGroupIds.size} model filter(s)",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextSecondary,
+                    )
+                    Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted)
+                }
+                DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = allModels,
+                                    onCheckedChange = { checked ->
+                                        allModels = checked
+                                        if (checked) selectedGroupIds = emptySet()
+                                    },
+                                )
+                                Text("All models (disable filter)")
+                            }
+                        },
+                        onClick = {
+                            val next = !allModels
+                            allModels = next
+                            if (next) selectedGroupIds = emptySet()
+                        },
+                    )
+                    HorizontalDivider()
+                    groups.forEach { g ->
+                        val checked = g.id in selectedGroupIds
+                        DropdownMenuItem(
+                            enabled = !allModels,
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = checked && !allModels,
+                                        enabled = !allModels,
+                                        onCheckedChange = {
+                                            if (!allModels) {
+                                                selectedGroupIds = if (checked) selectedGroupIds - g.id else selectedGroupIds + g.id
+                                            }
+                                        },
+                                    )
+                                    Text(g.label, fontSize = 12.sp)
+                                }
+                            },
+                            onClick = {
+                                if (!allModels) {
+                                    selectedGroupIds = if (checked) selectedGroupIds - g.id else selectedGroupIds + g.id
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeTab != "favorites" && loading) {
             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -1095,45 +1176,240 @@ fun CivitaiSearchDialog(
                     .weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (tab == "lora") {
-                    items(loras, key = { it.modelId }) { item ->
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                .clickable { onSelectLora(item) },
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                                Text(
-                                    "${item.baseModel} · #${item.modelId} · v${item.modelVersionId}",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = HordeColors.TextMuted,
-                                )
+                when (activeTab) {
+                    "favorites" -> {
+                        if (filteredFavorites.isEmpty()) {
+                            item(key = "empty_favs") {
+                                Surface(
+                                    color = HordeColors.SubCardSurface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                                ) {
+                                    Text(
+                                        text = if (favorites.isEmpty()) {
+                                            "No favorite LoRAs or embeddings yet. Tap the star icon on any asset to save it here."
+                                        } else {
+                                            "No favorites match the current filter."
+                                        },
+                                        fontSize = 12.sp,
+                                        color = HordeColors.TextMuted,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            val canReorder = favFilterType == null && query.isBlank()
+                            items(filteredFavorites.size, key = { idx -> filteredFavorites[idx].id }) { idx ->
+                                val fav = filteredFavorites[idx]
+                                val available = AssetFavoritePolicy.isAvailableInCatalog(fav, loras, tis)
+                                val isSelected = when (fav) {
+                                    is AssetFavorite.Lora -> fav.modelId in attachedLoraIds
+                                    is AssetFavorite.TextualInversion -> fav.modelId in attachedTiIds
+                                }
+                                Surface(
+                                    color = HordeColors.SubCardSurface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            when {
+                                                !available -> HordeColors.RoseText.copy(alpha = 0.6f)
+                                                isSelected -> HordeColors.TealPrimary
+                                                else -> HordeColors.BorderSubtle
+                                            },
+                                            RoundedCornerShape(10.dp),
+                                        ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = fav.name,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = HordeColors.TextPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                val typeLabel = if (fav.type == AssetFavoriteType.LORA) "LoRA" else "Embedding"
+                                                val statusBits = buildList {
+                                                    add(typeLabel)
+                                                    if (fav.assetName.isNotBlank() && fav.assetName != fav.name) {
+                                                        add(fav.assetName)
+                                                    }
+                                                    if (isSelected) add("Selected")
+                                                    if (!available) add("Unavailable")
+                                                }
+                                                Text(
+                                                    text = statusBits.joinToString(" · "),
+                                                    fontSize = 11.sp,
+                                                    color = if (!available) HordeColors.RoseText else HordeColors.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                val metaText = when (fav) {
+                                                    is AssetFavorite.Lora ->
+                                                        "M ${String.format(Locale.US, "%.2f", fav.strengthModel)} · C ${String.format(Locale.US, "%.2f", fav.strengthClip)} · #${fav.modelId} · v${fav.modelVersionId}"
+                                                    is AssetFavorite.TextualInversion ->
+                                                        "W ${String.format(Locale.US, "%.2f", fav.strength)} · #${fav.modelId}${if (fav.triggerText.isNotBlank()) " · ${fav.triggerText}" else ""}"
+                                                }
+                                                Text(
+                                                    text = metaText,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = HordeColors.TextSecondary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            if (canReorder) {
+                                                Column {
+                                                    IconButton(
+                                                        onClick = { onMoveFavorite(fav.id, -1) },
+                                                        enabled = idx > 0,
+                                                        modifier = Modifier.size(28.dp),
+                                                    ) {
+                                                        Icon(Icons.Outlined.ArrowUpward, "Move favorite up", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onMoveFavorite(fav.id, 1) },
+                                                        enabled = idx < filteredFavorites.lastIndex,
+                                                        modifier = Modifier.size(28.dp),
+                                                    ) {
+                                                        Icon(Icons.Outlined.ArrowDownward, "Move favorite down", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Button(
+                                                onClick = { onApplyFavorite(fav) },
+                                                enabled = available,
+                                                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    text = if (available) "Apply favorite" else "Unavailable",
+                                                    color = Color(0xFF020617),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                            IconButton(onClick = { onEditFavorite(fav) }) {
+                                                Icon(Icons.Outlined.Edit, "Edit favorite", tint = HordeColors.TealSoft)
+                                            }
+                                            IconButton(onClick = { onRemoveFavorite(fav) }) {
+                                                Icon(Icons.Outlined.Delete, "Remove favorite", tint = HordeColors.RoseText)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                } else {
-                    items(tis, key = { it.modelId }) { item ->
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                .clickable { onSelectTi(item) },
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                                Text(
-                                    "${item.baseModel} · #${item.modelId}",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = HordeColors.TextMuted,
-                                )
+                    "lora" -> {
+                        items(loras, key = { it.modelId }) { item ->
+                            val isFav = favorites.any {
+                                it.type == AssetFavoriteType.LORA &&
+                                    it.modelId == item.modelId &&
+                                    it.modelVersionId == item.modelVersionId
+                            }
+                            Surface(
+                                color = HordeColors.SubCardSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable { onSelectLora(item) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = HordeColors.TextPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${item.baseModel} · #${item.modelId} · v${item.modelVersionId}",
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = HordeColors.TextMuted,
+                                        )
+                                    }
+                                    IconButton(onClick = { onToggleFavoriteLora(item) }) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
+                                            tint = if (isFav) HordeColors.TealPrimary else HordeColors.TextMuted,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        items(tis, key = { it.modelId }) { item ->
+                            val isFav = favorites.any {
+                                it.type == AssetFavoriteType.TEXTUAL_INVERSION &&
+                                    it.modelId == item.modelId &&
+                                    it.modelVersionId == item.modelVersionId
+                            }
+                            Surface(
+                                color = HordeColors.SubCardSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                    .clickable { onSelectTi(item) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = HordeColors.TextPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${item.baseModel} · #${item.modelId}",
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = HordeColors.TextMuted,
+                                        )
+                                    }
+                                    IconButton(onClick = { onToggleFavoriteTi(item) }) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
+                                            tint = if (isFav) HordeColors.TealPrimary else HordeColors.TextMuted,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1144,9 +1420,183 @@ fun CivitaiSearchDialog(
 }
 
 @Composable
+fun EditAssetFavoriteDialog(
+    favorite: AssetFavorite,
+    isAvailable: Boolean = favorite.isAvailable,
+    onSave: (AssetFavorite) -> Unit,
+    onRemove: (AssetFavorite) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var displayName by remember(favorite) { mutableStateOf(favorite.name) }
+    var strengthModel by remember(favorite) {
+        mutableStateOf(
+            when (favorite) {
+                is AssetFavorite.Lora -> favorite.strengthModel
+                is AssetFavorite.TextualInversion -> favorite.strength
+            },
+        )
+    }
+    var strengthClip by remember(favorite) {
+        mutableStateOf(
+            when (favorite) {
+                is AssetFavorite.Lora -> favorite.strengthClip
+                is AssetFavorite.TextualInversion -> 1.0f
+            },
+        )
+    }
+    var triggerText by remember(favorite) {
+        mutableStateOf(
+            when (favorite) {
+                is AssetFavorite.TextualInversion -> favorite.triggerText
+                is AssetFavorite.Lora -> ""
+            },
+        )
+    }
+
+    val nameError = if (displayName.trim().isEmpty()) "Display name cannot be empty or whitespace" else null
+    val weightError = when {
+        !AssetFavoritePolicy.isWeightValid(strengthModel) ->
+            "Weight must be between ${SliderMath.STRENGTH_SLIDER_MIN} and ${SliderMath.STRENGTH_SLIDER_MAX}"
+        favorite is AssetFavorite.Lora && !AssetFavoritePolicy.isWeightValid(strengthClip) ->
+            "CLIP weight must be between ${SliderMath.STRENGTH_SLIDER_MIN} and ${SliderMath.STRENGTH_SLIDER_MAX}"
+        else -> null
+    }
+    val canSave = nameError == null && weightError == null
+
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        header = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Edit favorite",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+            }
+        },
+        footer = {
+            TextButton(onClick = { onRemove(favorite) }) {
+                Text("Remove favorite", color = HordeColors.RoseText)
+            }
+            Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                enabled = canSave,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                onClick = {
+                    val updated = when (favorite) {
+                        is AssetFavorite.Lora -> favorite.copy(
+                            name = displayName.trim(),
+                            strengthModel = strengthModel,
+                            strengthClip = strengthClip,
+                        )
+                        is AssetFavorite.TextualInversion -> favorite.copy(
+                            name = displayName.trim(),
+                            strength = strengthModel,
+                            triggerText = triggerText.trim(),
+                        )
+                    }
+                    onSave(updated)
+                },
+            ) {
+                Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Asset: ${favorite.assetName.ifBlank { favorite.name }} (#${favorite.modelId}${if (favorite.modelVersionId > 0) " · v${favorite.modelVersionId}" else ""})",
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TextMuted,
+            )
+            if (!isAvailable) {
+                Surface(
+                    color = HordeColors.RoseText.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "This saved asset or version is currently unavailable. Saved settings are preserved and will not be replaced automatically.",
+                        fontSize = 11.sp,
+                        color = HordeColors.RoseText,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = { Text("Favorite display name") },
+                isError = nameError != null,
+                supportingText = nameError?.let { err -> { Text(err, color = HordeColors.RoseText) } },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            LogFloatSliderRow(
+                label = if (favorite is AssetFavorite.Lora) "Preferred model weight" else "Preferred weight",
+                value = strengthModel,
+                sliderPosition = SliderMath.strengthToSlider(strengthModel),
+                onSliderChange = { pos -> strengthModel = SliderMath.sliderToStrength(pos) },
+                onManualChange = { v -> strengthModel = v },
+                decimals = 2,
+                zone = SliderMath.strengthZone(strengthModel),
+                enabled = true,
+            )
+
+            if (favorite is AssetFavorite.Lora) {
+                LogFloatSliderRow(
+                    label = "Preferred CLIP weight",
+                    value = strengthClip,
+                    sliderPosition = SliderMath.strengthToSlider(strengthClip),
+                    onSliderChange = { pos -> strengthClip = SliderMath.sliderToStrength(pos) },
+                    onManualChange = { v -> strengthClip = v },
+                    decimals = 2,
+                    zone = SliderMath.strengthZone(strengthClip),
+                    enabled = true,
+                )
+            } else if (favorite is AssetFavorite.TextualInversion) {
+                OutlinedTextField(
+                    value = triggerText,
+                    onValueChange = { triggerText = it },
+                    label = { Text("Trigger / invocation text") },
+                    placeholder = { Text("(embedding:${favorite.modelId}:1.00)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (weightError != null) {
+                Text(
+                    text = weightError,
+                    fontSize = 11.sp,
+                    color = HordeColors.RoseText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun LoraDetailDialog(
     lora: AttachedLora,
     selectedModels: List<String>,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (AttachedLora) -> Unit = {},
     onAttachOrSave: (AttachedLora) -> Unit,
     onInsertPrompt: (List<String>) -> Unit,
     onInsertNegative: (List<String>) -> Unit,
@@ -1175,7 +1625,14 @@ fun LoraDetailDialog(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, null) }
+                IconButton(onClick = { onToggleFavorite(draft) }) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
+                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
+                    )
+                }
+                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
             }
         },
         footer = {
