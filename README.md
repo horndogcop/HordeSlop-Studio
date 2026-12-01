@@ -1,3 +1,5 @@
+[![Release APK & AAB](https://github.com/horndogcop/HordeSlop-Studio/actions/workflows/release.yml/badge.svg)](https://github.com/horndogcop/HordeSlop-Studio/actions/workflows/release.yml)
+
 # HordeSlop Studio
 
 > **AI Notice ("Vibeslopped")**: All code and writing in this app are 100% **vibeslopped** by AI (`models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest`).
