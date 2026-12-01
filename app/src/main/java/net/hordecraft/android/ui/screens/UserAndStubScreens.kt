@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlinx.coroutines.delay
+import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
@@ -139,7 +140,12 @@ fun MainHubScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         StudioCard {
-            Text("HordeSlop Studio", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+            Text(
+                text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
             Text(
                 "Choose a workspace to open. Each screen can run in its own window or inside Home.",
                 fontSize = 12.sp,

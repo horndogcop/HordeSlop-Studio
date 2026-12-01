@@ -235,7 +235,11 @@ internal fun OssLicensesDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Licensed under AGPL-3.0-or-later.", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                Text(
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} · Licensed under AGPL-3.0-or-later.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                )
                 HordeConstants.OSS_CREDITS.forEach { lib ->
                     Row(
                         modifier = Modifier
