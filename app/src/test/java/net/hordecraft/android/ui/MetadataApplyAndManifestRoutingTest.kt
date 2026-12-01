@@ -218,6 +218,8 @@ class MetadataApplyAndManifestRoutingTest {
             "https://efreak.github.io/stable-ui/?share=abc",
             "https://tinybots.net/artbot/create#share=abc",
             "https://www.tinybots.net/artbot/about",
+            "https://artbot.site/create#share=abc",
+            "https://www.artbot.site/",
             "https://aihorde.net/studio?r=abc",
             "https://www.aihorde.net/news",
         )
