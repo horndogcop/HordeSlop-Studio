@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fullscreen
@@ -45,8 +46,10 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -66,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +96,9 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.AssetFavoritePolicy
+import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
@@ -144,10 +151,14 @@ fun StudioScreen(
     var showModelModal by remember { mutableStateOf(false) }
     var showStylesModal by remember { mutableStateOf(false) }
     var showSizeModal by remember { mutableStateOf(false) }
-    var civitaiSearchTab by remember { mutableStateOf<String?>(null) } // "lora" | "ti" | null
+    var civitaiSearchTab by remember { mutableStateOf<String?>(null) } // "lora" | "ti" | "favorites" | null
     var loraDetailTarget by remember { mutableStateOf<AttachedLora?>(null) }
+    var editingFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
+    var pendingRemoveFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
     var pendingRawReviewPayloads by remember { mutableStateOf<List<String>?>(null) }
     var viewOnlyRawJsonPayloads by remember { mutableStateOf<List<String>?>(null) }
+
+    val assetFavorites by vm.assetFavorites.collectAsState()
 
     val primaryModel = studio.primaryModel
     val activeStyle = studio.activeStyle
@@ -601,6 +612,20 @@ fun StudioScreen(
                     title = "LoRAs & Embeddings (${studio.loras.size}/${HordeConstants.MAX_ATTACHED_LORAS} · ${studio.tis.size}/${HordeConstants.MAX_ATTACHED_TIS})",
                     collapsed = loraSectionCollapsed,
                     onToggle = { loraSectionCollapsed = !loraSectionCollapsed },
+                    trailing = {
+                        SmallHeaderChip(
+                            label = "Favorites (${assetFavorites.size})",
+                            icon = {
+                                Icon(
+                                    Icons.Outlined.Star,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = HordeColors.AmberText,
+                                )
+                            },
+                            onClick = { civitaiSearchTab = "favorites" },
+                        )
+                    },
                 )
                 if (!loraSectionCollapsed) {
                     if (isPseudoLocked) {
@@ -634,9 +659,89 @@ fun StudioScreen(
                         }
                     }
 
+                    if (assetFavorites.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Favorites",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = HordeColors.TextSecondary,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else 1f),
+                            ) {
+                                assetFavorites.forEach { fav ->
+                                    val available = AssetFavoritePolicy.isAvailableInCatalog(
+                                        favorite = fav,
+                                        catalogLoras = studio.civitaiResultsLoras,
+                                        catalogTis = studio.civitaiResultsTis,
+                                    )
+                                    val isSelected = when (fav) {
+                                        is AssetFavorite.Lora -> studio.loras.any {
+                                            it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
+                                        }
+                                        is AssetFavorite.TextualInversion -> studio.tis.any {
+                                            it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) HordeColors.TealContainer else HordeColors.SubCardSurface)
+                                            .border(
+                                                1.dp,
+                                                when {
+                                                    !available -> HordeColors.RoseText.copy(alpha = 0.6f)
+                                                    isSelected -> HordeColors.TealPrimary
+                                                    else -> HordeColors.BorderSubtle
+                                                },
+                                                RoundedCornerShape(8.dp),
+                                            )
+                                            .clickable(enabled = !isPseudoLocked && available) {
+                                                vm.applyAssetFavorite(fav)
+                                            }
+                                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (available) fav.name else "${fav.name} (Unavailable)",
+                                            fontSize = 11.sp,
+                                            color = when {
+                                                !available -> HordeColors.RoseText
+                                                isSelected -> HordeColors.TealSoft
+                                                else -> HordeColors.TextPrimary
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        IconButton(
+                                            onClick = { editingFavorite = fav },
+                                            modifier = Modifier.size(20.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = "Edit favorite",
+                                                tint = HordeColors.TextMuted,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Ordered LoRAs
                     studio.loras.forEachIndexed { idx, lora ->
                         val collapsed = lora.id in collapsedLoraIds
+                        val isLoraFavorite = assetFavorites.any {
+                            it.type == AssetFavoriteType.LORA &&
+                                it.modelId == lora.modelId &&
+                                it.modelVersionId == lora.modelVersionId
+                        }
                         Surface(
                             color = HordeColors.SubCardSurface,
                             shape = RoundedCornerShape(12.dp),
@@ -667,6 +772,14 @@ fun StudioScreen(
                                             },
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { vm.toggleLoraFavorite(lora) }, modifier = Modifier.size(28.dp)) {
+                                            Icon(
+                                                imageVector = if (isLoraFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                                contentDescription = if (isLoraFavorite) "Remove favorite" else "Add to favorites",
+                                                tint = if (isLoraFavorite) HordeColors.AmberZone else HordeColors.TextMuted,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
                                         IconButton(onClick = { vm.moveLora(idx, -1) }, enabled = !isPseudoLocked && idx > 0, modifier = Modifier.size(28.dp)) {
                                             Icon(Icons.Outlined.ArrowUpward, "Up", modifier = Modifier.size(15.dp))
                                         }
@@ -767,6 +880,11 @@ fun StudioScreen(
                     // Selected Embeddings / TIs
                     studio.tis.forEach { ti ->
                         val collapsed = ti.id in collapsedTiIds
+                        val isTiFavorite = assetFavorites.any {
+                            it.type == AssetFavoriteType.TEXTUAL_INVERSION &&
+                                it.modelId == ti.modelId &&
+                                it.modelVersionId == ti.modelVersionId
+                        }
                         val snippet = TemplatePrompts.formatEmbeddingSnippet(ti.modelId, ti.strength)
                         Surface(
                             color = HordeColors.SubCardSurface,
@@ -798,6 +916,14 @@ fun StudioScreen(
                                             },
                                     )
                                     Row {
+                                        IconButton(onClick = { vm.toggleTiFavorite(ti) }, modifier = Modifier.size(28.dp)) {
+                                            Icon(
+                                                imageVector = if (isTiFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                                contentDescription = if (isTiFavorite) "Remove favorite" else "Add to favorites",
+                                                tint = if (isTiFavorite) HordeColors.AmberZone else HordeColors.TextMuted,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
                                         IconButton(
                                             onClick = {
                                                 collapsedTiIds = if (collapsed) collapsedTiIds - ti.id else collapsedTiIds + ti.id
@@ -1117,6 +1243,9 @@ fun StudioScreen(
             tab = tab,
             loras = studio.civitaiResultsLoras,
             tis = studio.civitaiResultsTis,
+            favorites = assetFavorites,
+            attachedLoraIds = studio.loras.map { it.modelId }.toSet(),
+            attachedTiIds = studio.tis.map { it.modelId }.toSet(),
             loading = studio.civitaiLoading,
             onSearchLoras = vm::searchCivitaiLoras,
             onSearchTis = vm::searchCivitaiTis,
@@ -1128,14 +1257,34 @@ fun StudioScreen(
                 vm.attachTi(item)
                 civitaiSearchTab = null
             },
+            onToggleFavoriteLora = vm::toggleLoraFavorite,
+            onToggleFavoriteTi = vm::toggleTiFavorite,
+            onApplyFavorite = { fav ->
+                if (isPseudoLocked) {
+                    vm.showToast("LoRAs & Embeddings are disabled while pseudo-model defaults are active")
+                } else {
+                    vm.applyAssetFavorite(fav)
+                    civitaiSearchTab = null
+                }
+            },
+            onEditFavorite = { fav -> editingFavorite = fav },
+            onRemoveFavorite = { fav -> pendingRemoveFavorite = fav },
+            onMoveFavorite = vm::moveAssetFavorite,
             onDismiss = { civitaiSearchTab = null },
         )
     }
 
     loraDetailTarget?.let { target ->
+        val isDetailFavorite = assetFavorites.any {
+            it.type == AssetFavoriteType.LORA &&
+                it.modelId == target.modelId &&
+                it.modelVersionId == target.modelVersionId
+        }
         LoraDetailDialog(
             lora = target,
             selectedModels = studio.selectedModels,
+            isFavorite = isDetailFavorite,
+            onToggleFavorite = vm::toggleLoraFavorite,
             onAttachOrSave = { updated ->
                 vm.upsertLora(updated)
                 loraDetailTarget = null
@@ -1149,6 +1298,56 @@ fun StudioScreen(
                 vm.showToast("Added triggers to negative")
             },
             onDismiss = { loraDetailTarget = null },
+        )
+    }
+
+    editingFavorite?.let { fav ->
+        val available = AssetFavoritePolicy.isAvailableInCatalog(
+            favorite = fav,
+            catalogLoras = studio.civitaiResultsLoras,
+            catalogTis = studio.civitaiResultsTis,
+        )
+        EditAssetFavoriteDialog(
+            favorite = fav,
+            isAvailable = available,
+            onSave = { updated ->
+                vm.updateAssetFavorite(updated)
+                editingFavorite = null
+            },
+            onRemove = { target ->
+                editingFavorite = null
+                pendingRemoveFavorite = target
+            },
+            onDismiss = { editingFavorite = null },
+        )
+    }
+
+    pendingRemoveFavorite?.let { fav ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveFavorite = null },
+            containerColor = HordeColors.CardSurface,
+            title = { Text("Remove favorite?", color = HordeColors.TextPrimary) },
+            text = {
+                Text(
+                    "Remove '${fav.name}' from saved LoRA and embedding favorites? The asset won't be removed from any currently attached items.",
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveFavorite = null }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseText),
+                    onClick = {
+                        vm.removeAssetFavorite(fav.id)
+                        pendingRemoveFavorite = null
+                    },
+                ) {
+                    Text("Remove", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                }
+            },
         )
     }
 

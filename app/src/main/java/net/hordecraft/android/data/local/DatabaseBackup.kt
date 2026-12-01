@@ -92,6 +92,25 @@ data class ActiveJobBackupDto(
     val warningsJson: String = "[]",
 )
 
+@Serializable
+data class AssetFavoriteBackupDto(
+    val id: String,
+    val type: String,
+    val modelId: Long,
+    val modelVersionId: Long = 0L,
+    val name: String,
+    val assetName: String = "",
+    val versionLabel: String = "",
+    val baseModel: String = "",
+    val strengthModel: Float = 0.75f,
+    val strengthClip: Float = 0.75f,
+    val triggerText: String = "",
+    val sourceUrl: String = "",
+    val createdAtMillis: Long = 0L,
+    val sortOrder: Int = 0,
+    val isAvailable: Boolean = true,
+)
+
 /**
  * Portable app settings included in a backup.
  *
@@ -135,6 +154,7 @@ data class DatabaseBackupBundle(
     val modelDefaults: List<ModelDefaultsBackupDto> = emptyList(),
     val savedImages: List<SavedImageBackupDto> = emptyList(),
     val activeJobs: List<ActiveJobBackupDto> = emptyList(),
+    val assetFavorites: List<AssetFavoriteBackupDto> = emptyList(),
 )
 
 data class DatabaseSyncCounts(
@@ -142,11 +162,12 @@ data class DatabaseSyncCounts(
     val modelDefaultsCount: Int,
     val savedImagesCount: Int,
     val activeJobsCount: Int,
+    val assetFavoritesCount: Int = 0,
     /** True if a portable settings section was present in the backup and applied successfully. */
     val settingsApplied: Boolean = false,
 ) {
     val totalCount: Int
-        get() = promptHistoryCount + modelDefaultsCount + savedImagesCount + activeJobsCount
+        get() = promptHistoryCount + modelDefaultsCount + savedImagesCount + activeJobsCount + assetFavoritesCount
 }
 
 object DatabaseBackupCodec {
@@ -162,6 +183,7 @@ object DatabaseBackupCodec {
         modelDefaults: List<ModelDefaultsEntity>,
         savedImages: List<SavedImageEntity>,
         activeJobs: List<ActiveJobEntity>,
+        assetFavorites: List<AssetFavoriteEntity> = emptyList(),
         settings: AppSettings? = null,
         exportedAtMillis: Long = System.currentTimeMillis(),
     ): DatabaseBackupBundle = DatabaseBackupBundle(
@@ -264,6 +286,25 @@ object DatabaseBackupCodec {
                 warningsJson = it.warningsJson,
             )
         },
+        assetFavorites = assetFavorites.map {
+            AssetFavoriteBackupDto(
+                id = it.id,
+                type = it.type,
+                modelId = it.modelId,
+                modelVersionId = it.modelVersionId,
+                name = it.name,
+                assetName = it.assetName,
+                versionLabel = it.versionLabel,
+                baseModel = it.baseModel,
+                strengthModel = it.strengthModel,
+                strengthClip = it.strengthClip,
+                triggerText = it.triggerText,
+                sourceUrl = it.sourceUrl,
+                createdAtMillis = it.createdAtMillis,
+                sortOrder = it.sortOrder,
+                isAvailable = it.isAvailable,
+            )
+        },
     )
 
     fun encodeJson(bundle: DatabaseBackupBundle): String = backupJson.encodeToString(bundle)
@@ -345,6 +386,10 @@ object DatabaseBackupCodec {
         bundle.activeJobs.forEachIndexed { i, e ->
             require(e.id.isNotBlank()) { "activeJobs[$i] has a blank id" }
         }
+        bundle.assetFavorites.forEachIndexed { i, e ->
+            require(e.id.isNotBlank()) { "assetFavorites[$i] has a blank id" }
+            require(e.name.isNotBlank()) { "assetFavorites[$i] has a blank name" }
+        }
     }
 
     fun isSqliteDatabaseBytes(bytes: ByteArray): Boolean {
@@ -364,7 +409,7 @@ object DatabaseBackupCodec {
                     tables += c.getString(0)
                 }
             }
-            val expectedAny = listOf("prompt_history", "model_defaults", "saved_images", "active_jobs")
+            val expectedAny = listOf("prompt_history", "model_defaults", "saved_images", "active_jobs", "asset_favorites")
             require(expectedAny.any { it in tables }) { "SQLite file is not a HordeSlop Studio database" }
 
             val promptHistory = if ("prompt_history" in tables) {
@@ -490,11 +535,42 @@ object DatabaseBackupCodec {
                 emptyList()
             }
 
+            val assetFavorites = if ("asset_favorites" in tables) {
+                buildList {
+                    sqlite.rawQuery("SELECT * FROM asset_favorites", null).use { c ->
+                        while (c.moveToNext()) {
+                            add(
+                                AssetFavoriteBackupDto(
+                                    id = c.str("id"),
+                                    type = c.str("type", "LORA"),
+                                    modelId = c.lng("modelId", 0L),
+                                    modelVersionId = c.lng("modelVersionId", 0L),
+                                    name = c.str("name"),
+                                    assetName = c.str("assetName"),
+                                    versionLabel = c.str("versionLabel"),
+                                    baseModel = c.str("baseModel"),
+                                    strengthModel = c.flt("strengthModel", 0.75f),
+                                    strengthClip = c.flt("strengthClip", 0.75f),
+                                    triggerText = c.str("triggerText"),
+                                    sourceUrl = c.str("sourceUrl"),
+                                    createdAtMillis = c.lng("createdAtMillis", 0L),
+                                    sortOrder = c.int("sortOrder", 0),
+                                    isAvailable = c.bool("isAvailable", true),
+                                ),
+                            )
+                        }
+                    }
+                }
+            } else {
+                emptyList()
+            }
+
             return DatabaseBackupBundle(
                 promptHistory = promptHistory,
                 modelDefaults = modelDefaults,
                 savedImages = savedImages,
                 activeJobs = activeJobs,
+                assetFavorites = assetFavorites,
             )
         }
     }
@@ -572,6 +648,24 @@ object DatabaseBackupCodec {
         dismissed = dismissed,
         dismissedAtFinishedCount = dismissedAtFinishedCount,
         warningsJson = warningsJson,
+    )
+
+    fun AssetFavoriteBackupDto.toEntity() = AssetFavoriteEntity(
+        id = id,
+        type = type,
+        modelId = modelId,
+        modelVersionId = modelVersionId,
+        name = name,
+        assetName = assetName,
+        versionLabel = versionLabel,
+        baseModel = baseModel,
+        strengthModel = strengthModel,
+        strengthClip = strengthClip,
+        triggerText = triggerText,
+        sourceUrl = sourceUrl,
+        createdAtMillis = createdAtMillis,
+        sortOrder = sortOrder,
+        isAvailable = isAvailable,
     )
 
     private fun Cursor.str(col: String, fallback: String = ""): String {

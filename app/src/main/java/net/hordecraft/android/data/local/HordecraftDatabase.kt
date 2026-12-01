@@ -13,6 +13,9 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.AssetFavoritePolicy
+import net.hordeslop.studio.domain.AssetFavoriteType
 
 @Entity(tableName = "prompt_history")
 data class PromptHistoryEntity(
@@ -92,6 +95,125 @@ data class ActiveJobEntity(
     val dismissedAtFinishedCount: Int = 0,
     val warningsJson: String = "[]",
 )
+
+@Entity(tableName = "asset_favorites")
+data class AssetFavoriteEntity(
+    @PrimaryKey val id: String,
+    val type: String,
+    val modelId: Long,
+    val modelVersionId: Long = 0L,
+    val name: String,
+    val assetName: String = "",
+    val versionLabel: String = "",
+    val baseModel: String = "",
+    val strengthModel: Float = 0.75f,
+    val strengthClip: Float = 0.75f,
+    val triggerText: String = "",
+    val sourceUrl: String = "",
+    val createdAtMillis: Long = 0L,
+    val sortOrder: Int = 0,
+    val isAvailable: Boolean = true,
+)
+
+fun AssetFavoriteEntity.toDomain(): AssetFavorite {
+    val safeName = name.trim().ifEmpty { assetName.trim().ifEmpty { "Favorite #$modelId" } }
+    return when (AssetFavoriteType.fromStorage(type)) {
+        AssetFavoriteType.LORA -> AssetFavorite.Lora(
+            id = id,
+            modelId = modelId,
+            modelVersionId = modelVersionId,
+            name = safeName,
+            assetName = assetName,
+            versionLabel = versionLabel,
+            baseModel = baseModel,
+            strengthModel = AssetFavoritePolicy.sanitizeStrength(strengthModel, 0.75f),
+            strengthClip = AssetFavoritePolicy.sanitizeStrength(strengthClip, 0.75f),
+            sourceUrl = sourceUrl,
+            createdAtMillis = createdAtMillis,
+            sortOrder = sortOrder,
+            isAvailable = isAvailable && modelId > 0L,
+        )
+        AssetFavoriteType.TEXTUAL_INVERSION -> AssetFavorite.TextualInversion(
+            id = id,
+            modelId = modelId,
+            modelVersionId = modelVersionId,
+            name = safeName,
+            assetName = assetName,
+            versionLabel = versionLabel,
+            baseModel = baseModel,
+            triggerText = triggerText,
+            strength = AssetFavoritePolicy.sanitizeStrength(strengthModel, 1.0f),
+            sourceUrl = sourceUrl,
+            createdAtMillis = createdAtMillis,
+            sortOrder = sortOrder,
+            isAvailable = isAvailable && modelId > 0L,
+        )
+    }
+}
+
+fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
+    is AssetFavorite.Lora -> AssetFavoriteEntity(
+        id = id,
+        type = AssetFavoriteType.LORA.name,
+        modelId = modelId,
+        modelVersionId = modelVersionId,
+        name = name,
+        assetName = assetName,
+        versionLabel = versionLabel,
+        baseModel = baseModel,
+        strengthModel = strengthModel,
+        strengthClip = strengthClip,
+        triggerText = "",
+        sourceUrl = sourceUrl,
+        createdAtMillis = createdAtMillis,
+        sortOrder = sortOrder,
+        isAvailable = isAvailable,
+    )
+    is AssetFavorite.TextualInversion -> AssetFavoriteEntity(
+        id = id,
+        type = AssetFavoriteType.TEXTUAL_INVERSION.name,
+        modelId = modelId,
+        modelVersionId = modelVersionId,
+        name = name,
+        assetName = assetName,
+        versionLabel = versionLabel,
+        baseModel = baseModel,
+        strengthModel = strength,
+        strengthClip = 1.0f,
+        triggerText = triggerText,
+        sourceUrl = sourceUrl,
+        createdAtMillis = createdAtMillis,
+        sortOrder = sortOrder,
+        isAvailable = isAvailable,
+    )
+}
+
+@Dao
+interface AssetFavoriteDao {
+    @Query("SELECT * FROM asset_favorites ORDER BY sortOrder ASC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<AssetFavoriteEntity>>
+
+    @Query("SELECT * FROM asset_favorites ORDER BY sortOrder ASC, createdAtMillis DESC")
+    suspend fun getAll(): List<AssetFavoriteEntity>
+
+    @Query("SELECT * FROM asset_favorites WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): AssetFavoriteEntity?
+
+    @Query("SELECT * FROM asset_favorites WHERE type = :type AND modelId = :modelId AND modelVersionId = :modelVersionId LIMIT 1")
+    suspend fun findExisting(type: String, modelId: Long, modelVersionId: Long): AssetFavoriteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AssetFavoriteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<AssetFavoriteEntity>)
+
+    @Query("DELETE FROM asset_favorites WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM asset_favorites")
+    suspend fun deleteAll()
+}
 
 @Dao
 interface PromptHistoryDao {
@@ -236,8 +358,9 @@ interface ActiveJobDao {
         ModelDefaultsEntity::class,
         SavedImageEntity::class,
         ActiveJobEntity::class,
+        AssetFavoriteEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -245,6 +368,7 @@ abstract class HordecraftDatabase : RoomDatabase() {
     abstract fun modelDefaultsDao(): ModelDefaultsDao
     abstract fun savedImageDao(): SavedImageDao
     abstract fun activeJobDao(): ActiveJobDao
+    abstract fun assetFavoriteDao(): AssetFavoriteDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -260,12 +384,38 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS asset_favorites (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        type TEXT NOT NULL,
+                        modelId INTEGER NOT NULL,
+                        modelVersionId INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        assetName TEXT NOT NULL,
+                        versionLabel TEXT NOT NULL,
+                        baseModel TEXT NOT NULL,
+                        strengthModel REAL NOT NULL,
+                        strengthClip REAL NOT NULL,
+                        triggerText TEXT NOT NULL,
+                        sourceUrl TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL DEFAULT 0,
+                        isAvailable INTEGER NOT NULL DEFAULT 1
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build()
     }
