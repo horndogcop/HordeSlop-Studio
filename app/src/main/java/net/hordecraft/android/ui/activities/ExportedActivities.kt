@@ -58,16 +58,10 @@ abstract class BaseHordeActivity : ComponentActivity() {
         }
     }
 
-    @androidx.annotation.VisibleForTesting
-    internal fun handleIncomingIntentForTest(incoming: Intent?) {
-        handleIncomingIntent(incoming)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySingleActivityIntent(intent)
         handleIncomingIntent(intent)
-        if (isFinishing) return
         if (intent?.action == Intent.ACTION_SET_WALLPAPER) {
             vm.showToast("Open an image → More → Set as wallpaper")
         }

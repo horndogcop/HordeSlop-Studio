@@ -185,7 +185,6 @@ class MetadataApplyAndManifestRoutingTest {
         assertEquals(768, appliedStable.height)
         assertEquals("31415", appliedStable.seed)
         assertEquals(2, appliedStable.clipSkip)
-        app.container.sharedStudioState.value = net.hordeslop.studio.ui.StudioUiState()
     }
 
     @Test
@@ -286,16 +285,15 @@ class MetadataApplyAndManifestRoutingTest {
             ordinaryController.destroy()
         }
 
-        // Dispatching an actual metadata link on ImageGenActivity keeps the activity open and populates sharedStudioState
+        // Driving ImageGenActivity with an actual metadata link stays open and populates sharedStudioState
         val metaIntent = Intent(
             Intent.ACTION_VIEW,
             Uri.parse("https://aihorde.net/studio?r=PZBPb8IwDMW_SmQumxRNULHR9bZpR24choRQFFqvzZp_c1IQQv3uc2HsZsvPv_fsCxyhWkgg_BkwZaguECm4yBWkwVuTxSFk7U2trWgJ0XdhSChOJneitTol0QSHYjabiYMdiM5SnHRGcpp6kOBCgzZBtYM3e8AmvGte3q7Fw-Zju36EvYSoSbs0GSftokVSXjtk-1410cWoCsec-qtViTPw4OXpWULKGHmpKLlEbFheLlfF64KlJ9Pkjo-aF0sJHZq2y_eutiaq1Jt4vbnXRJohmQaUYMO12V3gz3-xLG9Ak9QRKZng79rrVVDNn8obcypXLPTfWGeVybQtEiO0P8O4H8cp73nKDp_Tb-rAZgwOjCXTYNpM03X4TzP-Ag"),
         )
         val metaController = Robolectric.buildActivity(ImageGenActivity::class.java, metaIntent)
-        val metaActivity = metaController.get()
         try {
-            metaActivity.handleIncomingIntentForTest(metaIntent)
-            assertFalse("Metadata deep link should stay in Studio", metaActivity.isFinishing)
+            val activity = metaController.create().get()
+            assertFalse("Metadata deep link should stay in Studio", activity.isFinishing)
             val studioState = app.container.sharedStudioState.value
             assertEquals("sunlit botanical greenhouse with glass dome", studioState.prompt)
             assertEquals(listOf("AlbedoBase XL (SDXL)"), studioState.selectedModels)
@@ -303,7 +301,6 @@ class MetadataApplyAndManifestRoutingTest {
             assertEquals(148291L, studioState.loras[0].modelVersionId)
         } finally {
             metaController.destroy()
-            app.container.sharedStudioState.value = net.hordeslop.studio.ui.StudioUiState()
         }
     }
 }
