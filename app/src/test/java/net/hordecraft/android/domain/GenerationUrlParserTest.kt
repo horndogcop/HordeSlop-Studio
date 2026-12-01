@@ -668,6 +668,8 @@ class GenerationUrlParserTest {
             "https://www.tinybots.net/artbot/about",
             "https://tinybots.net/artbot/settings",
             "https://tinybots.net/artbot/privacy",
+            "https://artbot.site/",
+            "https://artbot.site/about",
             "https://stableui.org/",
             "https://www.stableui.org/workers",
             "https://stableui.net/",
@@ -797,6 +799,56 @@ class GenerationUrlParserTest {
         assertEquals("ArtBot", doubleFragRes.metadata.generatorSource)
         assertEquals("crimson+dawn", doubleFragRes.metadata.prompt)
         assertEquals("Deliberate", doubleFragRes.metadata.model)
+    }
+
+    @Test
+    fun parsesRealWorldArtBotStableUiAndAiHordeFixtures() {
+        val artBotFixture =
+            "https://artbot.site/create#share=eJx1U8tu2zAQ%2FBWBZyGw5PgR39r04qBIe2jQAEFAUNJK3ooiCT5sB4b%2FvUuZUeCgvciiZmc4uzs%2BMRxEBz8sgvLCo1Zsw4y23gr0vDzOWc4G3YD8Bl6gdGxzYpVwIFEBVTovKgm8wbYNjsj8KImwB%2BsuSlspg%2FMWdXBZcTNj55wp7YFkGNUZCw4827ycmBJD1MO6QmWyUYUgj6obrzRWD4Yq2cmcT8qcCT5g43dss56XOdsBdjuCi7JYEtGDIdZ8lrO67birhSTtec56Ya0gxNsAhEk03PVo2KZMTUbH91%2B3jz%2Bz5%2B%2FRgRiMBMuTuZ43ZjCGlwM7n1%2BvxBcXuUmt1spbLbl%2FM3DptQGl0VE%2FnOYBqoveZzcrIjb2jdtA02qFdOQLjjR87umHrKogZc5aUUOLR7LymTx1Pitv6YQ2zjYJjSdOPP7vy5fEH7fP0fHkeCKPwK%2FJ%2Fh9dpUM0VuLQsc%2FzlHo8vLymYcZ39qj3IvuicIA4UoIUdBSzfZJVYdjGi6i2oDwIMucfdLVtUkC085x2X4OL7i%2FiUxZ2ug9eZ0pnPag8Phy1rEOeiTomOSM6kIoFH6x675APwkxdpg2Py4UQdy3G5EE0UJTz28Vytb6bxW862BquzLw7mRJXUuI8yhFMF3hMI6GdKndp8AO02HX0X7lUBDOGqZnglPDVjDZ70LZvpT6k2uvs%2Fj%2BnORPWV9pzjA092eXTw324q34Xb8%2BExY9FsVif%2FwIVhVta"
+        val artBotRes = GenerationUrlParser.parseString(artBotFixture)!!
+        assertTrue(artBotRes.hasMetadata)
+        assertEquals("ArtBot", artBotRes.metadata.generatorSource)
+        assertEquals("hokuto no ken, kenshirou, action pose", artBotRes.metadata.prompt)
+        assertEquals("", artBotRes.metadata.negativePrompt)
+        assertEquals("Nova Anime XL", artBotRes.metadata.model)
+        assertEquals(20, artBotRes.metadata.steps)
+        assertEquals(5.0f, artBotRes.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("k_dpmpp_2m", artBotRes.metadata.sampler)
+        assertEquals("karras", artBotRes.metadata.scheduler)
+        assertEquals("1234567890", artBotRes.metadata.seed)
+        assertEquals(704, artBotRes.metadata.width)
+        assertEquals(1024, artBotRes.metadata.height)
+        assertEquals(2, artBotRes.metadata.clipSkip)
+
+        val stableUiFixture =
+            "https://efreak.github.io/stable-ui/?share=JcpLDsIwDADR23hNUEVh4VuwQyhKE6e1mo8Vu+L6FLF7I42MXsXwSWrw4WQb3ibYiNfNflIjUXQQ8+o1hkKnNVQpNHwLlXD3dJwB0tW8jB5JlduKrzfUnqj8L7WwFPKJcz6UewMlSjjN7uLuj+sMsbB43VnQfQE="
+        val stableUiRes = GenerationUrlParser.parseString(stableUiFixture)!!
+        assertTrue(stableUiRes.hasMetadata)
+        assertEquals("StableUI", stableUiRes.metadata.generatorSource)
+        assertEquals("Test", stableUiRes.metadata.prompt)
+        assertEquals("stable_diffusion", stableUiRes.metadata.model)
+        assertEquals(1, stableUiRes.metadata.steps)
+        assertEquals(1.0f, stableUiRes.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("k_euler", stableUiRes.metadata.sampler)
+        assertEquals("471018927", stableUiRes.metadata.seed)
+        assertEquals(64, stableUiRes.metadata.width)
+        assertEquals(64, stableUiRes.metadata.height)
+        assertEquals(1, stableUiRes.metadata.clipSkip)
+
+        val aiHordeFixture =
+            "https://aihorde.net/generate/image?r=VVFbbsNACLzLfluVW_Uh-Rz9q6oV8WIbeV-FdRwpyt3LOonT_iAYBg0DZ3M03XNjGH8WlGK6s8mcQtbMfFagMRkYgtSOFMyaKD1uURCdPQITFEoVatu2MRRgREti-xQLJ2-6Abxg1SgLxztsA-S9JRCyR7YRAqrybHHRUsX7YbTSg1dUBR3GREJRscIYxzKZrn36eGvMhDROuvT7a2NWcrVR05ykWDXUo9Qx0319N2YGZlAfd-1-QrfJdSYmDuBVt5Df-DfORIxiBzrtSO8pW5lJPehihSGKHgqj7rAxLnokGdYHH6MkNbhhhReFNOpFnV0Tz8h_FvJpfYBXLp5Uwv7v3Oh7Xb1dC3vw0M-e6kNvrJAc-krSL8LBo3U0DIvUv-kYv9yFZFIXbh9zJBv7AKWfHhe5XH4B"
+        val aiHordeRes = GenerationUrlParser.parseString(aiHordeFixture)!!
+        assertTrue(aiHordeRes.hasMetadata)
+        assertEquals("AI Horde", aiHordeRes.metadata.generatorSource)
+        assertEquals("Test", aiHordeRes.metadata.prompt)
+        assertEquals("stable_diffusion", aiHordeRes.metadata.model)
+        assertEquals(1, aiHordeRes.metadata.steps)
+        assertEquals(1.0f, aiHordeRes.metadata.cfg ?: 0f, 0.01f)
+        assertEquals("k_euler", aiHordeRes.metadata.sampler)
+        assertEquals("normal", aiHordeRes.metadata.scheduler)
+        assertEquals(64, aiHordeRes.metadata.width)
+        assertEquals(64, aiHordeRes.metadata.height)
+        assertEquals(1, aiHordeRes.metadata.clipSkip)
     }
 
     private fun compressBytes(input: ByteArray, nowrap: Boolean): ByteArray {
