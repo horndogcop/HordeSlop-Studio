@@ -145,6 +145,11 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
     }
 
+    private fun settleCompose() {
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+    }
+
     private fun nodeForTag(tag: String): SemanticsNode =
         composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
 
@@ -274,7 +279,7 @@ class SettingsScreenLayoutTest {
         val recorder = RecordingCallbacks()
         restorationTester.setContent {
             HordecraftTheme {
-                Box(modifier = Modifier.width(412.dp).height(900.dp)) {
+                Box(modifier = Modifier.width(412.dp).height(5000.dp)) {
                     SettingsScreen(
                         settings = recorder.currentSettings,
                         callbacks = recorder.callbacks,
@@ -282,18 +287,31 @@ class SettingsScreenLayoutTest {
                 }
             }
         }
-        composeTestRule.waitForIdle()
+        settleCompose()
 
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo().performClick()
-        composeTestRule.mainClock.advanceTimeBy(300)
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo().performClick()
-        composeTestRule.mainClock.advanceTimeBy(300)
-        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo().performClick()
-        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performScrollTo()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_AI_HORDE).performClick()
+        settleCompose()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performScrollTo()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_NOTIFICATIONS).performClick()
+        settleCompose()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performScrollTo()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HEADER_LEGAL).performClick()
+        settleCompose()
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.waitForIdle()
 
         restorationTester.emulateSavedInstanceStateRestore()
-        composeTestRule.mainClock.advanceTimeBy(500)
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(SettingsTestTags.BODY_AI_HORDE).assertDoesNotExist()
