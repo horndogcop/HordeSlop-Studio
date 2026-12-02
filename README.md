@@ -1,3 +1,5 @@
+this branch was an attempt to fix broken tests after updating deps by also updating gradle/jvm
+
 # HordeSlop Studio
 
 > **AI Notice ("Vibeslopped")**: All code and writing in this app are 100% **vibeslopped** by AI (`models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest`).
