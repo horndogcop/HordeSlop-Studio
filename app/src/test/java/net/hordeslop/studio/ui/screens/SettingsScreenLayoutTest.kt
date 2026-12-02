@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
@@ -506,5 +507,18 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Jetpack Compose & Material 3").assertIsDisplayed()
         composeTestRule.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun aiNoticeDisplaysUpdatedModelListWithProviders() {
+        val recorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
+        setSettingsContent(recorder, width = 412.dp, height = 1000.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.AI_NOTICE_CARD).assertIsDisplayed()
+        composeTestRule.onNodeWithText("via Google AI Studio", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Grok (via grok.com)", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Claude (via duck.ai)", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("models/gemini-4-hydrogen", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(BuildConfig.AI_ATTRIBUTION_MODEL, substring = true).assertIsDisplayed()
     }
 }

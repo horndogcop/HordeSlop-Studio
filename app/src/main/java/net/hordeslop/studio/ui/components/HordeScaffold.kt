@@ -419,7 +419,7 @@ private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                         .padding(10.dp),
                 ) {
                     Text(
-                        text = "All code in HordeSlop Studio is 100% vibeslopped by AI (${BuildConfig.AI_ATTRIBUTION_MODEL}).",
+                        text = "All code in HordeSlop Studio is 100% vibeslopped by AI.",
                         fontSize = 12.sp,
                         color = HordeColors.TextSecondary,
                     )

@@ -22,7 +22,7 @@ android {
         versionName = overrideVersionName ?: "0.4.0-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest\"")
+        buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)\"")
         buildConfigField("String", "REPO_URL", "\"https://github.com/horndogcop/hordeslop-studio\"")
 
         fun gitOutput(vararg args: String): String? = runCatching {

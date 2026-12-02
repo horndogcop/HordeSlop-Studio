@@ -242,7 +242,7 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    text = "All code in HordeSlop Studio is 100% vibeslopped by AI (${BuildConfig.AI_ATTRIBUTION_MODEL}).",
+                    text = "All code in HordeSlop Studio is 100% vibeslopped by AI: ${BuildConfig.AI_ATTRIBUTION_MODEL}.",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )
