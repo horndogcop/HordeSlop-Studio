@@ -27,16 +27,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+          cache: gradle
 
-      - name: Setup Gradle 9.9.2
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.9.2"
+          gradle-version: "9.9.3"
 
       - name: Cache Robolectric jars
         uses: actions/cache@v4
@@ -48,11 +49,13 @@ jobs:
 
       - name: Pre-fetch Robolectric Android-All
         run: |
-          mkdir -p ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
-          JAR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar"
+          mkdir -p ~/.m2/repository/org/robolectric/android-all-instrumented/17-robolectric-16653203-i7
+          JAR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/17-robolectric-16653203-i7/android-all-instrumented-17-robolectric-16653203-i7.jar"
           if [ ! -s "$JAR" ]; then
-            echo "Fetching Robolectric Android-All jar from Google Maven mirror..."
-            curl -sSL --retry 3 --user-agent "Mozilla/5.0" "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar" -o "$JAR"
+            echo "Fetching Robolectric Android-All jar..."
+            curl -sSL --retry 3 \
+              "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/17-robolectric-16653203-i7/android-all-instrumented-17-robolectric-16653203-i7.jar" \
+              -o "$JAR"
           fi
 
       - name: Run unit tests & build Debug APK
