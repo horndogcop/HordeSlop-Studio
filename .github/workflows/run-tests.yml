@@ -1,0 +1,118 @@
+name: Run Targeted Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch, tag, or commit ref to test"
+        required: true
+        default: "main"
+        type: string
+      tests:
+        description: "Test filter(s) for --tests (comma, space, or newline separated; blank runs all tests)"
+        required: false
+        default: ""
+        type: string
+      gradle_task:
+        description: "Gradle test task to run"
+        required: false
+        default: "testDebugUnitTest"
+        type: string
+      rerun_tasks:
+        description: "Force re-running tests without Gradle task cache (--rerun-tasks)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  test:
+    name: Run Tests on ${{ inputs.branch }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 9.9.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.2"
+
+      - name: Cache Robolectric jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
+      - name: Pre-fetch Robolectric Android-All
+        run: |
+          mkdir -p ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
+          JAR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar"
+          if [ ! -s "$JAR" ]; then
+            echo "Fetching Robolectric Android-All jar from Google Maven mirror..."
+            curl -sSL --retry 3 --user-agent "Mozilla/5.0" "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7/android-all-instrumented-15-robolectric-13954326-i7.jar" -o "$JAR"
+          fi
+
+      - name: Run Gradle tests
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
+          TESTS_INPUT: ${{ inputs.tests }}
+          GRADLE_TASK: ${{ inputs.gradle_task }}
+          RERUN_TASKS: ${{ inputs.rerun_tasks }}
+        run: |
+          task="${GRADLE_TASK:-testDebugUnitTest}"
+          if [[ ! "$task" =~ ^[a-zA-Z0-9:_-]+$ ]]; then
+            echo "Invalid gradle_task: $task" >&2
+            exit 1
+          fi
+
+          args=("$task" "--no-daemon" "--stacktrace")
+          if [ "$RERUN_TASKS" = "true" ]; then
+            args+=("--rerun-tasks")
+          fi
+
+          filters=()
+          while IFS= read -r token; do
+            token="$(printf '%s' "$token" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if [ -n "$token" ]; then
+              filters+=("$token")
+              args+=("--tests" "$token")
+            fi
+          done < <(printf '%s\n' "$TESTS_INPUT" | tr ',;' '\n\n' | tr -s '[:space:]' '\n')
+
+          {
+            echo "### Targeted Test Run"
+            echo "- Branch/Ref: \`${TARGET_BRANCH}\`"
+            echo "- Task: \`${task}\`"
+            if [ "${#filters[@]}" -gt 0 ]; then
+              echo "- Filters:"
+              for f in "${filters[@]}"; do
+                echo "  - \`${f}\`"
+              done
+            else
+              echo "- Filters: _all tests_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Running: gradle ${args[*]}"
+          gradle "${args[@]}"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: targeted-test-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
