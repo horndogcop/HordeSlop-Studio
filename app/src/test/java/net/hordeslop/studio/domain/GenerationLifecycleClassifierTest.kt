@@ -382,4 +382,108 @@ class GenerationLifecycleClassifierTest {
         assertEquals("Expired", expiredUi.badgeLabel)
         assertEquals("Request Expired", expiredUi.dialogTitle)
     }
+
+    @Test
+    fun noAvailableWorkerWarningKeptOnlyOnWaitingOrWorkerlessTimeout() {
+        val noWorker = RequestWarning(code = "NoAvailableWorker", message = "No available workers")
+        val otherWarning = RequestWarning(code = "SlowWorker", message = "Slow queue")
+        val mixed = listOf(noWorker, otherWarning)
+
+        // Kept while waiting without workers or when timed out (EXPIRED with 0 finished)
+        assertEquals(
+            mixed,
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.QUEUED,
+                previousProcessing = 0,
+                nextStatus = JobStatus.WAITING_IMPOSSIBLE,
+                finished = 0,
+                warnings = mixed,
+            ),
+        )
+        assertEquals(
+            mixed,
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.WAITING_IMPOSSIBLE,
+                previousProcessing = 0,
+                nextStatus = JobStatus.EXPIRED,
+                finished = 0,
+                warnings = mixed,
+            ),
+        )
+        assertEquals(
+            mixed,
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.UNOBSERVABLE,
+                previousProcessing = 0,
+                nextStatus = JobStatus.EXPIRED,
+                finished = 0,
+                warnings = mixed,
+            ),
+        )
+
+        // Omitted on success, censorship/other failure, partial completion, active processing, or post-processing expiry
+        for (terminalStatus in listOf(JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED_PARTIAL)) {
+            assertEquals(
+                listOf(otherWarning),
+                GenerationLifecycleClassifier.resolveWarningsForTransition(
+                    previousStatus = JobStatus.WAITING_IMPOSSIBLE,
+                    previousProcessing = 0,
+                    nextStatus = terminalStatus,
+                    finished = if (terminalStatus == JobStatus.FAILED) 0 else 1,
+                    warnings = mixed,
+                ),
+            )
+        }
+        assertEquals(
+            listOf(otherWarning),
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.WAITING_IMPOSSIBLE,
+                previousProcessing = 0,
+                nextStatus = JobStatus.PROCESSING,
+                finished = 0,
+                warnings = mixed,
+            ),
+        )
+        assertEquals(
+            listOf(otherWarning),
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.PROCESSING,
+                previousProcessing = 1,
+                nextStatus = JobStatus.EXPIRED,
+                finished = 0,
+                warnings = mixed,
+            ),
+        )
+        assertEquals(
+            listOf(otherWarning),
+            GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.WAITING_IMPOSSIBLE,
+                previousProcessing = 0,
+                nextStatus = JobStatus.EXPIRED,
+                finished = 1,
+                warnings = mixed,
+            ),
+        )
+
+        // visibleWarnings protects UI even on pre-existing persisted jobs
+        assertEquals(
+            listOf(otherWarning),
+            GenerationLifecycleClassifier.visibleWarnings(
+                job(JobStatus.FAILED, errorMessage = "Censored NSFW").copy(warnings = mixed),
+            ),
+        )
+        assertEquals(
+            listOf(otherWarning),
+            GenerationLifecycleClassifier.visibleWarnings(
+                job(JobStatus.COMPLETED, finished = 1).copy(warnings = mixed),
+            ),
+        )
+        assertEquals(
+            mixed,
+            GenerationLifecycleClassifier.visibleWarnings(
+                job(JobStatus.EXPIRED, finished = 0, errorMessage = "Request expired or was removed from API")
+                    .copy(warnings = mixed),
+            ),
+        )
+    }
 }
