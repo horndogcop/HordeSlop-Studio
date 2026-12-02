@@ -7,24 +7,40 @@ on:
   pull_request:
     branches:
       - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
   workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch, tag, or commit ref to build (leave blank to use the selected ref)"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build:
     name: Test & Build Debug APK
     runs-on: ubuntu-latest
     if: >-
-      !contains(github.event.head_commit.message, '[skip ci]') &&
-      !contains(github.event.head_commit.message, '[ci skip]') &&
-      !contains(github.event.head_commit.message, '[no ci]') &&
-      !contains(github.event.head_commit.message, '[skip actions]') &&
-      !contains(github.event.pull_request.title, '[skip ci]') &&
-      !contains(github.event.pull_request.title, '[ci skip]')
+      github.event_name == 'workflow_dispatch' ||
+      (
+        (github.event_name != 'pull_request' || github.event.pull_request.draft != true) &&
+        !contains(github.event.head_commit.message, '[skip ci]') &&
+        !contains(github.event.head_commit.message, '[ci skip]') &&
+        !contains(github.event.head_commit.message, '[no ci]') &&
+        !contains(github.event.head_commit.message, '[skip actions]') &&
+        !contains(github.event.pull_request.title, '[skip ci]') &&
+        !contains(github.event.pull_request.title, '[ci skip]')
+      )
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch != '' && inputs.branch || '' }}
           fetch-depth: 0
 
       - name: Set up JDK 17
