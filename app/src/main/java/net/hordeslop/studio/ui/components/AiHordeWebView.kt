@@ -65,10 +65,12 @@ fun AiHordeWebViewPane(
     onApplyParsedMetadata: (ParsedImageMetadata, String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    initialUrl: String = AI_HORDE_HOME_URL,
+    homeContentDescription: String = "aihorde.net Home",
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var currentUrl by remember { mutableStateOf(AI_HORDE_HOME_URL) }
+    var currentUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -157,12 +159,12 @@ fun AiHordeWebViewPane(
                 )
             }
             IconButton(
-                onClick = { webViewRef?.loadUrl(AI_HORDE_HOME_URL) },
+                onClick = { webViewRef?.loadUrl(initialUrl) },
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     Icons.Outlined.Home,
-                    contentDescription = "aihorde.net Home",
+                    contentDescription = homeContentDescription,
                     tint = HordeColors.TextSecondary,
                     modifier = Modifier.size(16.dp),
                 )
@@ -303,7 +305,7 @@ fun AiHordeWebViewPane(
                             canGoForward = view?.canGoForward() == true
                         }
                     }
-                    loadUrl(AI_HORDE_HOME_URL)
+                    loadUrl(initialUrl)
                     webViewRef = this
                 }
             },

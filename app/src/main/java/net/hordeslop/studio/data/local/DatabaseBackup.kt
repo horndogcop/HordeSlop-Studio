@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -103,13 +104,14 @@ data class AssetFavoriteBackupDto(
     val assetName: String = "",
     val versionLabel: String = "",
     val baseModel: String = "",
-    val strengthModel: Float = 0.75f,
-    val strengthClip: Float = 0.75f,
+    val strengthModel: Float = 1.0f,
+    val strengthClip: Float = 1.0f,
     val triggerText: String = "",
     val sourceUrl: String = "",
     val createdAtMillis: Long = 0L,
     val sortOrder: Int = 0,
     val isAvailable: Boolean = true,
+    val isNsfw: Boolean = false,
 )
 
 /**
@@ -145,6 +147,7 @@ data class AppSettingsBackupDto(
     val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
+    val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
 )
 
 @Serializable
@@ -210,6 +213,7 @@ object DatabaseBackupCodec {
                 backgroundCollectorAutoMode = it.backgroundCollectorAutoMode.storageKey,
                 embedMetadataOnSave = it.embedMetadataOnSave,
                 shareMetadataPreference = it.shareMetadataPreference.storageKey,
+                civitaiLinkPreference = it.civitaiLinkPreference.storageKey,
             )
         },
         promptHistory = promptHistory.map {
@@ -308,6 +312,7 @@ object DatabaseBackupCodec {
                 createdAtMillis = it.createdAtMillis,
                 sortOrder = it.sortOrder,
                 isAvailable = it.isAvailable,
+                isNsfw = it.isNsfw,
             )
         },
     )
@@ -344,6 +349,7 @@ object DatabaseBackupCodec {
         backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
         embedMetadataOnSave = dto.embedMetadataOnSave,
         shareMetadataPreference = ShareMetadataPreference.fromKey(dto.shareMetadataPreference),
+        civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(dto.civitaiLinkPreference),
     )
 
     /**
@@ -563,6 +569,7 @@ object DatabaseBackupCodec {
                                     createdAtMillis = c.lng("createdAtMillis", 0L),
                                     sortOrder = c.int("sortOrder", 0),
                                     isAvailable = c.bool("isAvailable", true),
+                                    isNsfw = c.bool("isNsfw", false),
                                 ),
                             )
                         }
@@ -673,6 +680,7 @@ object DatabaseBackupCodec {
         createdAtMillis = createdAtMillis,
         sortOrder = sortOrder,
         isAvailable = isAvailable,
+        isNsfw = isNsfw,
     )
 
     private fun Cursor.str(col: String, fallback: String = ""): String {

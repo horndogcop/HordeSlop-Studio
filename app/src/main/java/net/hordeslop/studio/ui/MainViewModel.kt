@@ -25,6 +25,8 @@ import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
@@ -52,6 +54,7 @@ import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.StyleSizeResolution
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
+import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.service.HordeJobService
 import net.hordeslop.studio.service.OutsideCollectorService
@@ -935,12 +938,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun attachTi(ti: AttachedTi) {
+        upsertTi(ti)
+    }
+
+    fun upsertTi(ti: AttachedTi) {
         _studio.update { state ->
-            if (state.tis.any { it.modelId == ti.modelId }) return@update state
-            if (state.tis.size >= HordeConstants.MAX_ATTACHED_TIS) {
-                return@update state.copy(toastMessage = "Max ${HordeConstants.MAX_ATTACHED_TIS} embeddings")
+            val existingIdx = state.tis.indexOfFirst { it.modelId == ti.modelId }
+            val nextList = if (existingIdx >= 0) {
+                state.tis.toMutableList().apply { set(existingIdx, ti) }
+            } else {
+                if (state.tis.size >= HordeConstants.MAX_ATTACHED_TIS) {
+                    return@update state.copy(toastMessage = "Max ${HordeConstants.MAX_ATTACHED_TIS} embeddings")
+                }
+                state.tis + ti
             }
-            state.copy(tis = state.tis + ti)
+            state.copy(tis = nextList)
         }
     }
 
@@ -954,20 +966,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun searchCivitaiLoras(query: String, allModels: Boolean, groupIds: Set<String>) {
+    fun searchCivitaiLoras(
+        query: String,
+        allModels: Boolean,
+        groupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
+    ) {
         viewModelScope.launch {
             _studio.update { it.copy(civitaiLoading = true) }
-            val results = repo.searchCivitaiLoras(query, allModels, groupIds)
+            val results = repo.searchCivitaiLoras(query, allModels, groupIds, nsfwFilter)
             _studio.update { it.copy(civitaiResultsLoras = results, civitaiLoading = false) }
         }
     }
 
-    fun searchCivitaiTis(query: String, allModels: Boolean, groupIds: Set<String>) {
+    fun searchCivitaiTis(
+        query: String,
+        allModels: Boolean,
+        groupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
+    ) {
         viewModelScope.launch {
             _studio.update { it.copy(civitaiLoading = true) }
-            val results = repo.searchCivitaiTis(query, allModels, groupIds)
+            val results = repo.searchCivitaiTis(query, allModels, groupIds, nsfwFilter)
             _studio.update { it.copy(civitaiResultsTis = results, civitaiLoading = false) }
         }
+    }
+
+    suspend fun resolveCivitaiPreviewMetadata(
+        preview: CivitaiPreview,
+        modelVersionId: Long,
+    ): CivitaiPreview {
+        if (preview.metadata != null || preview.metaUnavailable) return preview
+        val fetched = repo.fetchCivitaiImageMetadata(
+            imageId = preview.imageId,
+            modelVersionId = modelVersionId,
+            imageUrl = preview.url,
+        )
+        val resolved = if (fetched != null) {
+            preview.copy(
+                imageId = fetched.imageId ?: preview.imageId,
+                width = fetched.width ?: preview.width,
+                height = fetched.height ?: preview.height,
+                metadata = fetched.metadata,
+                metaUnavailable = fetched.metadata == null,
+            )
+        } else {
+            preview.copy(metaUnavailable = true)
+        }
+        fun updateList(list: List<CivitaiPreview>): List<CivitaiPreview> =
+            list.map { p -> if (p.url == preview.url) resolved else p }
+        _studio.update { st ->
+            st.copy(
+                civitaiResultsLoras = st.civitaiResultsLoras.map { lora ->
+                    lora.copy(
+                        previews = updateList(lora.previews),
+                        versions = lora.versions.map { v -> v.copy(previews = updateList(v.previews)) },
+                    )
+                },
+                loras = st.loras.map { lora ->
+                    lora.copy(
+                        previews = updateList(lora.previews),
+                        versions = lora.versions.map { v -> v.copy(previews = updateList(v.previews)) },
+                    )
+                },
+                civitaiResultsTis = st.civitaiResultsTis.map { ti ->
+                    ti.copy(
+                        previews = updateList(ti.previews),
+                        versions = ti.versions.map { v -> v.copy(previews = updateList(v.previews)) },
+                    )
+                },
+                tis = st.tis.map { ti ->
+                    ti.copy(
+                        previews = updateList(ti.previews),
+                        versions = ti.versions.map { v -> v.copy(previews = updateList(v.previews)) },
+                    )
+                },
+            )
+        }
+        return resolved
     }
 
     fun buildCurrentStudioSpec(st: StudioUiState = _studio.value): StudioSubmissionSpec {
@@ -1376,6 +1452,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
+        viewModelScope.launch {
+            repo.settingsStore.setCivitaiLinkPreference(preference)
+        }
+    }
+
     fun moveImageToExternalStorage(image: SavedImage) {
         viewModelScope.launch {
             val dest = runCatching { repo.moveImageToExternalStorage(image) }.getOrNull()
@@ -1558,6 +1640,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             strengthModel = validated.strengthModel,
                             strengthClip = validated.strengthClip,
                             baseModel = validated.baseModel.ifBlank { "SDXL 1.0" },
+                            isNsfw = validated.isNsfw,
                         )
                         state.loras + attachedLora
                     }
@@ -1573,6 +1656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     versionLabel = validated.versionLabel.ifBlank { t.versionLabel },
                                     baseModel = validated.baseModel.ifBlank { t.baseModel },
                                     strength = validated.strength,
+                                    isNsfw = validated.isNsfw,
                                 )
                             } else t
                         }
@@ -1589,6 +1673,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             strength = validated.strength,
                             injectTi = TiInjectMode.PROMPT,
                             baseModel = validated.baseModel.ifBlank { "SD 1.5" },
+                            isNsfw = validated.isNsfw,
                         )
                         state.tis + attachedTi
                     }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -50,6 +51,7 @@ data class AppSettings(
     val backgroundCollectorLastEnabled: Boolean = false,
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
+    val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -83,6 +85,7 @@ class SettingsDataStore(private val context: Context) {
         val BACKGROUND_COLLECTOR_LAST_ENABLED = booleanPreferencesKey("background_collector_last_enabled")
         val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
         val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
+        val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -131,6 +134,9 @@ class SettingsDataStore(private val context: Context) {
             embedMetadataOnSave = prefs[Keys.EMBED_METADATA_ON_SAVE] ?: true,
             shareMetadataPreference = ShareMetadataPreference.fromKey(
                 prefs[Keys.SHARE_METADATA_PREFERENCE],
+            ),
+            civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(
+                prefs[Keys.CIVITAI_LINK_PREFERENCE],
             ),
         )
     }
@@ -274,6 +280,12 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CIVITAI_LINK_PREFERENCE] = preference.storageKey
+        }
+    }
+
     /**
      * Apply all portable settings from [merged] in a single DataStore edit, keeping the write
      * atomic. Device-bound and secret fields (API keys, SAF URI, storage mode, launcher icon,
@@ -300,6 +312,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
             prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
             prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
+            prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
         }
     }
 }

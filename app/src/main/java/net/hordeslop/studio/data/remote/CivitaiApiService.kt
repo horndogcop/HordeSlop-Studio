@@ -1,6 +1,7 @@
 package net.hordeslop.studio.data.remote
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Path
@@ -15,6 +16,7 @@ data class CivitaiSearchResponseDto(
 data class CivitaiModelDto(
     val id: Long = 0,
     val name: String = "",
+    val description: String? = null,
     val type: String = "",
     val nsfw: Boolean = false,
     val modelVersions: List<CivitaiModelVersionDto> = emptyList(),
@@ -25,10 +27,19 @@ data class CivitaiModelVersionDto(
     val id: Long = 0,
     val modelId: Long? = null,
     val name: String = "",
+    val description: String? = null,
     val baseModel: String = "SDXL 1.0",
     val trainedWords: List<String> = emptyList(),
+    val files: List<CivitaiModelFileDto> = emptyList(),
     val images: List<CivitaiImageDto> = emptyList(),
     val model: CivitaiVersionParentModelDto? = null,
+)
+
+@Serializable
+data class CivitaiModelFileDto(
+    val sizeKB: Double? = null,
+    val type: String? = null,
+    val primary: Boolean? = null,
 )
 
 @Serializable
@@ -40,11 +51,29 @@ data class CivitaiVersionParentModelDto(
 
 @Serializable
 data class CivitaiImageDto(
+    val id: Long? = null,
     val url: String = "",
     val nsfwLevel: Int? = null,
     val nsfw: String? = null,
     val width: Int? = null,
     val height: Int? = null,
+    val meta: JsonElement? = null,
+)
+
+@Serializable
+data class CivitaiImagesResponseDto(
+    val items: List<CivitaiImageItemDto> = emptyList(),
+)
+
+@Serializable
+data class CivitaiImageItemDto(
+    val id: Long = 0L,
+    val url: String = "",
+    val nsfwLevel: Int? = null,
+    val nsfw: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val meta: JsonElement? = null,
 )
 
 interface CivitaiApiService {
@@ -70,4 +99,13 @@ interface CivitaiApiService {
         @Header("Authorization") authHeader: String?,
         @Path("id") id: Long,
     ): CivitaiModelVersionDto
+
+    @GET("api/v1/images")
+    suspend fun getImages(
+        @Header("Authorization") authHeader: String?,
+        @Query("imageId") imageId: Long? = null,
+        @Query("modelVersionId") modelVersionId: Long? = null,
+        @Query("limit") limit: Int = 20,
+        @Query("nsfw") nsfw: String? = "X",
+    ): CivitaiImagesResponseDto
 }

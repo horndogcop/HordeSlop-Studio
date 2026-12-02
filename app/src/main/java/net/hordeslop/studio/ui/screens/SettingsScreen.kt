@@ -73,6 +73,7 @@ import net.hordeslop.studio.R
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
@@ -626,6 +627,20 @@ fun SettingsScreen(
                         inputTestTag = SettingsTestTags.CIVITAI_KEY_INPUT,
                         buttonTestTag = SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON,
                     )
+                }
+
+                SettingsChipGroupCard(
+                    title = "Civitai Links",
+                    subtitle = "Choose how Civitai model and image links open from the LoRA & embedding browser",
+                    cardTestTag = SettingsTestTags.CIVITAI_LINK_PREF_CARD,
+                ) {
+                    CivitaiLinkOpenPreference.entries.forEach { pref ->
+                        ToggleChipButton(
+                            text = pref.label,
+                            selected = settings.civitaiLinkPreference == pref,
+                            onClick = { callbacks.setCivitaiLinkPreference(pref) },
+                        )
+                    }
                 }
             }
 

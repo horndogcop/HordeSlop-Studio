@@ -106,13 +106,14 @@ data class AssetFavoriteEntity(
     val assetName: String = "",
     val versionLabel: String = "",
     val baseModel: String = "",
-    val strengthModel: Float = 0.75f,
-    val strengthClip: Float = 0.75f,
+    val strengthModel: Float = 1.0f,
+    val strengthClip: Float = 1.0f,
     val triggerText: String = "",
     val sourceUrl: String = "",
     val createdAtMillis: Long = 0L,
     val sortOrder: Int = 0,
     val isAvailable: Boolean = true,
+    val isNsfw: Boolean = false,
 )
 
 fun AssetFavoriteEntity.toDomain(): AssetFavorite {
@@ -132,6 +133,7 @@ fun AssetFavoriteEntity.toDomain(): AssetFavorite {
             createdAtMillis = createdAtMillis,
             sortOrder = sortOrder,
             isAvailable = isAvailable && modelId > 0L,
+            isNsfw = isNsfw,
         )
         AssetFavoriteType.TEXTUAL_INVERSION -> AssetFavorite.TextualInversion(
             id = id,
@@ -147,6 +149,7 @@ fun AssetFavoriteEntity.toDomain(): AssetFavorite {
             createdAtMillis = createdAtMillis,
             sortOrder = sortOrder,
             isAvailable = isAvailable && modelId > 0L,
+            isNsfw = isNsfw,
         )
     }
 }
@@ -168,6 +171,7 @@ fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
         createdAtMillis = createdAtMillis,
         sortOrder = sortOrder,
         isAvailable = isAvailable,
+        isNsfw = isNsfw,
     )
     is AssetFavorite.TextualInversion -> AssetFavoriteEntity(
         id = id,
@@ -185,6 +189,7 @@ fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
         createdAtMillis = createdAtMillis,
         sortOrder = sortOrder,
         isAvailable = isAvailable,
+        isNsfw = isNsfw,
     )
 }
 
@@ -360,7 +365,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -410,12 +415,18 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE asset_favorites ADD COLUMN isNsfw INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build()
     }

@@ -15,6 +15,7 @@ import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.ActiveModelDto
 import net.hordeslop.studio.data.remote.AsyncRequestResponseDto
 import net.hordeslop.studio.data.remote.CivitaiApiService
+import net.hordeslop.studio.data.remote.CivitaiImagesResponseDto
 import net.hordeslop.studio.data.remote.CivitaiModelDto
 import net.hordeslop.studio.data.remote.CivitaiModelVersionDto
 import net.hordeslop.studio.data.remote.CivitaiSearchResponseDto
@@ -106,6 +107,14 @@ class ImpossibleRequestPollingTest {
 
         override suspend fun getModelVersionById(authHeader: String?, id: Long): CivitaiModelVersionDto =
             CivitaiModelVersionDto()
+
+        override suspend fun getImages(
+            authHeader: String?,
+            imageId: Long?,
+            modelVersionId: Long?,
+            limit: Int,
+            nsfw: String?,
+        ): CivitaiImagesResponseDto = CivitaiImagesResponseDto()
     }
 
     @Before

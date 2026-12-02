@@ -100,6 +100,9 @@ import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
+import net.hordeslop.studio.domain.AttachedTi
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CivitaiModelFilterDefaults
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationUrlParser
@@ -114,6 +117,7 @@ import net.hordeslop.studio.domain.SliderZone
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
+import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
@@ -153,12 +157,51 @@ fun StudioScreen(
     var showSizeModal by remember { mutableStateOf(false) }
     var civitaiSearchTab by remember { mutableStateOf<String?>(null) } // "lora" | "ti" | "favorites" | null
     var loraDetailTarget by remember { mutableStateOf<AttachedLora?>(null) }
+    var tiDetailTarget by remember { mutableStateOf<AttachedTi?>(null) }
+    var previewDetailTarget by remember { mutableStateOf<PreviewDetailTarget?>(null) }
+    var pendingCivitaiLinkUrl by remember { mutableStateOf<String?>(null) }
+    var activeCivitaiWebViewUrl by remember { mutableStateOf<String?>(null) }
+    var inlineFavoritesCollapsed by rememberSaveable { mutableStateOf(true) }
+    var sharedFavNsfwFilter by rememberSaveable { mutableStateOf(TriStateNsfwFilter.BOTH) }
+    var loraFilterState by remember { mutableStateOf(CivitaiTabFilterState()) }
+    var tiFilterState by remember { mutableStateOf(CivitaiTabFilterState()) }
+    var lastDefaultInitModelsKey by remember { mutableStateOf<String?>(null) }
     var editingFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
     var pendingRemoveFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
     var pendingRawReviewPayloads by remember { mutableStateOf<List<String>?>(null) }
     var viewOnlyRawJsonPayloads by remember { mutableStateOf<List<String>?>(null) }
 
     val assetFavorites by vm.assetFavorites.collectAsState()
+
+    fun openCivitaiBrowser(tab: String) {
+        val modelsKey = studio.selectedModels.joinToString("|")
+        if (modelsKey != lastDefaultInitModelsKey) {
+            val loraDefaults = CivitaiModelFilterDefaults.resolveDefaultFilters(studio.selectedModels, studio.models, "lora")
+            val tiDefaults = CivitaiModelFilterDefaults.resolveDefaultFilters(studio.selectedModels, studio.models, "ti")
+            loraFilterState = loraFilterState.copy(
+                allModels = loraDefaults.allModels,
+                groupIds = loraDefaults.selectedGroupIds,
+            )
+            tiFilterState = tiFilterState.copy(
+                allModels = tiDefaults.allModels,
+                groupIds = tiDefaults.selectedGroupIds,
+            )
+            lastDefaultInitModelsKey = modelsKey
+        }
+        civitaiSearchTab = tab
+    }
+
+    fun openCivitaiUrl(url: String) {
+        when (settings.civitaiLinkPreference) {
+            CivitaiLinkOpenPreference.ASK -> pendingCivitaiLinkUrl = url
+            CivitaiLinkOpenPreference.WEBVIEW -> activeCivitaiWebViewUrl = url
+            CivitaiLinkOpenPreference.BROWSER -> {
+                if (!GenerationUrlParser.forwardToBrowser(context, url)) {
+                    vm.showToast("No external browser available")
+                }
+            }
+        }
+    }
 
     val primaryModel = studio.primaryModel
     val activeStyle = studio.activeStyle
@@ -623,7 +666,7 @@ fun StudioScreen(
                                     tint = HordeColors.AmberText,
                                 )
                             },
-                            onClick = { civitaiSearchTab = "favorites" },
+                            onClick = { openCivitaiBrowser("favorites") },
                         )
                     },
                 )
@@ -640,7 +683,7 @@ fun StudioScreen(
                         modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else 1f),
                     ) {
                         OutlinedButton(
-                            onClick = { civitaiSearchTab = "lora" },
+                            onClick = { openCivitaiBrowser("lora") },
                             enabled = !isPseudoLocked,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -649,7 +692,7 @@ fun StudioScreen(
                             Text("Add LoRA", fontSize = 12.sp)
                         }
                         OutlinedButton(
-                            onClick = { civitaiSearchTab = "ti" },
+                            onClick = { openCivitaiBrowser("ti") },
                             enabled = !isPseudoLocked,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -660,73 +703,119 @@ fun StudioScreen(
                     }
 
                     if (assetFavorites.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Favorites",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = HordeColors.TextSecondary,
+                        val filteredInlineFavorites = remember(assetFavorites, sharedFavNsfwFilter) {
+                            AssetFavoritePolicy.filterFavorites(
+                                favorites = assetFavorites,
+                                nsfwFilter = sharedFavNsfwFilter,
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else 1f),
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { inlineFavoritesCollapsed = !inlineFavoritesCollapsed }
+                                    .padding(vertical = 2.dp)
+                                    .testTag("studio_inline_favorites_toggle"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                assetFavorites.forEach { fav ->
-                                    val available = AssetFavoritePolicy.isAvailableInCatalog(
-                                        favorite = fav,
-                                        catalogLoras = studio.civitaiResultsLoras,
-                                        catalogTis = studio.civitaiResultsTis,
-                                    )
-                                    val isSelected = when (fav) {
-                                        is AssetFavorite.Lora -> studio.loras.any {
-                                            it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
-                                        }
-                                        is AssetFavorite.TextualInversion -> studio.tis.any {
-                                            it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) HordeColors.TealContainer else HordeColors.SubCardSurface)
-                                            .border(
-                                                1.dp,
-                                                when {
-                                                    !available -> HordeColors.RoseText.copy(alpha = 0.6f)
-                                                    isSelected -> HordeColors.TealPrimary
-                                                    else -> HordeColors.BorderSubtle
-                                                },
-                                                RoundedCornerShape(8.dp),
-                                            )
-                                            .clickable(enabled = !isPseudoLocked && available) {
-                                                vm.applyAssetFavorite(fav)
-                                            }
-                                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = if (available) fav.name else "${fav.name} (Unavailable)",
-                                            fontSize = 11.sp,
-                                            color = when {
-                                                !available -> HordeColors.RoseText
-                                                isSelected -> HordeColors.TealSoft
-                                                else -> HordeColors.TextPrimary
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                Text(
+                                    text = "Favorites (${assetFavorites.size})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = HordeColors.TextSecondary,
+                                )
+                                Icon(
+                                    imageVector = if (inlineFavoritesCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                                    contentDescription = if (inlineFavoritesCollapsed) "Expand Favorites" else "Collapse Favorites",
+                                    tint = HordeColors.TextMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            if (!inlineFavoritesCollapsed) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TriStateNsfwFilter.entries.forEach { nsfwOpt ->
+                                        ToggleChipButton(
+                                            text = nsfwOpt.label,
+                                            selected = sharedFavNsfwFilter == nsfwOpt,
+                                            modifier = Modifier.testTag("studio_inline_fav_nsfw_${nsfwOpt.storageKey}"),
+                                            onClick = { sharedFavNsfwFilter = nsfwOpt },
                                         )
-                                        IconButton(
-                                            onClick = { editingFavorite = fav },
-                                            modifier = Modifier.size(20.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Edit,
-                                                contentDescription = "Edit favorite",
-                                                tint = HordeColors.TextMuted,
-                                                modifier = Modifier.size(13.dp),
+                                    }
+                                }
+                                if (filteredInlineFavorites.isEmpty()) {
+                                    Text(
+                                        text = "No favorites match the current safety filter.",
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TextMuted,
+                                    )
+                                } else {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.alpha(if (isPseudoLocked) 0.5f else 1f),
+                                    ) {
+                                        filteredInlineFavorites.forEach { fav ->
+                                            val available = AssetFavoritePolicy.isAvailableInCatalog(
+                                                favorite = fav,
+                                                catalogLoras = studio.civitaiResultsLoras,
+                                                catalogTis = studio.civitaiResultsTis,
                                             )
+                                            val isSelected = when (fav) {
+                                                is AssetFavorite.Lora -> studio.loras.any {
+                                                    it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
+                                                }
+                                                is AssetFavorite.TextualInversion -> studio.tis.any {
+                                                    it.modelId == fav.modelId && it.modelVersionId == fav.modelVersionId
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isSelected) HordeColors.TealContainer else HordeColors.SubCardSurface)
+                                                    .border(
+                                                        1.dp,
+                                                        when {
+                                                            !available -> HordeColors.RoseText.copy(alpha = 0.6f)
+                                                            isSelected -> HordeColors.TealPrimary
+                                                            else -> HordeColors.BorderSubtle
+                                                        },
+                                                        RoundedCornerShape(8.dp),
+                                                    )
+                                                    .clickable(enabled = !isPseudoLocked && available) {
+                                                        vm.applyAssetFavorite(fav)
+                                                    }
+                                                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (available) fav.name else "${fav.name} (Unavailable)",
+                                                    fontSize = 11.sp,
+                                                    color = when {
+                                                        !available -> HordeColors.RoseText
+                                                        isSelected -> HordeColors.TealSoft
+                                                        else -> HordeColors.TextPrimary
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                IconButton(
+                                                    onClick = { editingFavorite = fav },
+                                                    modifier = Modifier.size(20.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.Edit,
+                                                        contentDescription = "Edit favorite",
+                                                        tint = HordeColors.TextMuted,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -762,13 +851,14 @@ fun StudioScreen(
                                         text = lora.name,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = HordeColors.TextPrimary,
+                                        color = HordeColors.TealSoft,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable {
-                                                collapsedLoraIds = if (collapsed) collapsedLoraIds - lora.id else collapsedLoraIds + lora.id
+                                            .testTag("attached_lora_name_${lora.modelId}")
+                                            .clickable(enabled = !isPseudoLocked) {
+                                                openCivitaiBrowser("lora")
                                             },
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -836,6 +926,27 @@ fun StudioScreen(
                                                 )
                                             }
                                         }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val versionSuffix = if (lora.modelVersionId > 0L) "v${lora.modelVersionId}" else lora.versionName
+                                            Text(
+                                                text = "${lora.baseModel} · $versionSuffix",
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = HordeColors.TextMuted,
+                                            )
+                                            Text(
+                                                text = "Edit",
+                                                fontSize = 12.sp,
+                                                color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
+                                                modifier = Modifier
+                                                    .testTag("studio_edit_lora_${lora.modelId}")
+                                                    .clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
+                                            )
+                                        }
                                     } else {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -853,7 +964,9 @@ fun StudioScreen(
                                                 text = "Edit",
                                                 fontSize = 12.sp,
                                                 color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
-                                                modifier = Modifier.clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
+                                                modifier = Modifier
+                                                    .testTag("studio_edit_lora_${lora.modelId}")
+                                                    .clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
                                             )
                                         }
                                     }
@@ -907,13 +1020,14 @@ fun StudioScreen(
                                         text = ti.name,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = HordeColors.TextPrimary,
+                                        color = HordeColors.TealSoft,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable {
-                                                collapsedTiIds = if (collapsed) collapsedTiIds - ti.id else collapsedTiIds + ti.id
+                                            .testTag("attached_ti_name_${ti.modelId}")
+                                            .clickable(enabled = !isPseudoLocked) {
+                                                openCivitaiBrowser("ti")
                                             },
                                     )
                                     Row {
@@ -940,12 +1054,26 @@ fun StudioScreen(
                                 }
 
                                 if (!collapsed) {
-                                    Text(
-                                        text = snippet,
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = HordeColors.TealSoft,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = snippet,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = HordeColors.TealSoft,
+                                        )
+                                        Text(
+                                            text = "Edit",
+                                            fontSize = 12.sp,
+                                            color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
+                                            modifier = Modifier
+                                                .testTag("studio_edit_ti_${ti.modelId}")
+                                                .clickable(enabled = !isPseudoLocked) { tiDetailTarget = ti },
+                                        )
+                                    }
                                     LogFloatSliderRow(
                                         label = "Weight",
                                         value = ti.strength,
@@ -1248,15 +1376,19 @@ fun StudioScreen(
             attachedLoraIds = studio.loras.map { it.modelId }.toSet(),
             attachedTiIds = studio.tis.map { it.modelId }.toSet(),
             loading = studio.civitaiLoading,
+            loraFilterState = loraFilterState,
+            onLoraFilterStateChange = { loraFilterState = it },
+            tiFilterState = tiFilterState,
+            onTiFilterStateChange = { tiFilterState = it },
+            favNsfwFilter = sharedFavNsfwFilter,
+            onFavNsfwFilterChange = { sharedFavNsfwFilter = it },
             onSearchLoras = vm::searchCivitaiLoras,
             onSearchTis = vm::searchCivitaiTis,
             onSelectLora = { item ->
-                civitaiSearchTab = null
                 loraDetailTarget = item
             },
             onSelectTi = { item ->
-                vm.attachTi(item)
-                civitaiSearchTab = null
+                tiDetailTarget = item
             },
             onToggleFavoriteLora = vm::toggleLoraFavorite,
             onToggleFavoriteTi = vm::toggleTiFavorite,
@@ -1271,6 +1403,8 @@ fun StudioScreen(
             onEditFavorite = { fav -> editingFavorite = fav },
             onRemoveFavorite = { fav -> pendingRemoveFavorite = fav },
             onMoveFavorite = vm::moveAssetFavorite,
+            onOpenPreview = { previewDetailTarget = it },
+            onOpenCivitaiUrl = ::openCivitaiUrl,
             onDismiss = { civitaiSearchTab = null },
         )
     }
@@ -1281,10 +1415,13 @@ fun StudioScreen(
                 it.modelId == target.modelId &&
                 it.modelVersionId == target.modelVersionId
         }
+        val isAlreadyAttached = studio.loras.any { it.modelId == target.modelId }
         LoraDetailDialog(
             lora = target,
             selectedModels = studio.selectedModels,
             isFavorite = isDetailFavorite,
+            confirmLabel = if (isAlreadyAttached) "Save" else "Add LoRA",
+            defaultIncludeMaturePreviews = civitaiSearchTab == "lora" && loraFilterState.nsfwFilter == TriStateNsfwFilter.NSFW,
             onToggleFavorite = vm::toggleLoraFavorite,
             onAttachOrSave = { updated ->
                 vm.upsertLora(updated)
@@ -1298,7 +1435,81 @@ fun StudioScreen(
                 vm.updateNegativePrompt(TemplatePrompts.appendToken(studio.negativePrompt, tokens.joinToString(", ")))
                 vm.showToast("Added triggers to negative")
             },
+            onOpenPreview = { previewDetailTarget = it },
+            onOpenCivitaiUrl = ::openCivitaiUrl,
             onDismiss = { loraDetailTarget = null },
+        )
+    }
+
+    tiDetailTarget?.let { target ->
+        val isDetailFavorite = assetFavorites.any {
+            it.type == AssetFavoriteType.TEXTUAL_INVERSION &&
+                it.modelId == target.modelId &&
+                it.modelVersionId == target.modelVersionId
+        }
+        val isAlreadyAttached = studio.tis.any { it.modelId == target.modelId }
+        TiDetailDialog(
+            ti = target,
+            isFavorite = isDetailFavorite,
+            confirmLabel = if (isAlreadyAttached) "Save" else "Add Embedding",
+            defaultIncludeMaturePreviews = civitaiSearchTab == "ti" && tiFilterState.nsfwFilter == TriStateNsfwFilter.NSFW,
+            onToggleFavorite = vm::toggleTiFavorite,
+            onAttachOrSave = { updated ->
+                vm.upsertTi(updated)
+                tiDetailTarget = null
+            },
+            onInsertPrompt = { snippet ->
+                vm.updatePrompt(TemplatePrompts.appendToken(studio.prompt, snippet))
+                vm.showToast("Added embedding to prompt")
+            },
+            onInsertNegative = { snippet ->
+                vm.updateNegativePrompt(TemplatePrompts.appendToken(studio.negativePrompt, snippet))
+                vm.showToast("Added embedding to negative")
+            },
+            onOpenPreview = { previewDetailTarget = it },
+            onOpenCivitaiUrl = ::openCivitaiUrl,
+            onDismiss = { tiDetailTarget = null },
+        )
+    }
+
+    previewDetailTarget?.let { target ->
+        CivitaiPreviewDetailDialog(
+            target = target,
+            onResolveMetadata = vm::resolveCivitaiPreviewMetadata,
+            onCopyText = vm::copyText,
+            onOpenCivitaiUrl = ::openCivitaiUrl,
+            onDismiss = { previewDetailTarget = null },
+        )
+    }
+
+    pendingCivitaiLinkUrl?.let { url ->
+        CivitaiLinkChooserDialog(
+            url = url,
+            onChooseWebView = {
+                vm.setCivitaiLinkPreference(CivitaiLinkOpenPreference.WEBVIEW)
+                pendingCivitaiLinkUrl = null
+                activeCivitaiWebViewUrl = url
+            },
+            onChooseBrowser = {
+                vm.setCivitaiLinkPreference(CivitaiLinkOpenPreference.BROWSER)
+                pendingCivitaiLinkUrl = null
+                if (!GenerationUrlParser.forwardToBrowser(context, url)) {
+                    vm.showToast("No external browser available")
+                }
+            },
+            onDismiss = { pendingCivitaiLinkUrl = null },
+        )
+    }
+
+    activeCivitaiWebViewUrl?.let { url ->
+        CivitaiWebViewDialog(
+            url = url,
+            onApplyParsedMetadata = { meta, msg ->
+                vm.applyParsedImageMetadata(meta, toastOverride = msg)
+                activeCivitaiWebViewUrl = null
+            },
+            onShowMessage = vm::showToast,
+            onDismiss = { activeCivitaiWebViewUrl = null },
         )
     }
 
@@ -1499,69 +1710,68 @@ fun LoraTriggerControls(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Triggers", fontSize = 11.sp, color = HordeColors.TextMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ToggleChipButton(
-                    text = "API",
-                    selected = useApi,
-                    onClick = { onUpdateLora { it.copy(useApiTrigger = !useApi) } },
-                )
-                ToggleChipButton(
-                    text = if (useApi) "Prompt" else "+ Prompt",
-                    selected = useApi && lora.triggerTarget == PromptTarget.PROMPT,
-                    onClick = {
-                        if (useApi) {
-                            onUpdateLora { it.copy(triggerTarget = PromptTarget.PROMPT) }
-                        } else {
-                            val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
-                                lora.trainedWords,
-                                lora.triggerMode,
-                                picked,
-                                plain,
-                            )
-                            if (tokens.isNotEmpty()) onInsertPrompt(tokens)
-                        }
-                    },
-                )
-                ToggleChipButton(
-                    text = if (useApi) "Neg" else "+ Neg",
-                    selected = useApi && lora.triggerTarget == PromptTarget.NEGPROMPT,
-                    onClick = {
-                        if (useApi) {
-                            onUpdateLora { it.copy(triggerTarget = PromptTarget.NEGPROMPT) }
-                        } else {
-                            val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
-                                lora.trainedWords,
-                                lora.triggerMode,
-                                picked,
-                                plain,
-                            )
-                            if (tokens.isNotEmpty()) onInsertNegative(tokens)
-                        }
-                    },
-                )
-            }
+            ToggleChipButton(
+                text = "API",
+                selected = useApi,
+                onClick = { onUpdateLora { it.copy(useApiTrigger = !useApi) } },
+            )
+            ToggleChipButton(
+                text = if (useApi) "Prompt" else "+ Prompt",
+                selected = useApi && lora.triggerTarget == PromptTarget.PROMPT,
+                onClick = {
+                    if (useApi) {
+                        onUpdateLora { it.copy(triggerTarget = PromptTarget.PROMPT) }
+                    } else {
+                        val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
+                            lora.trainedWords,
+                            lora.triggerMode,
+                            picked,
+                            plain,
+                        )
+                        if (tokens.isNotEmpty()) onInsertPrompt(tokens)
+                    }
+                },
+            )
+            ToggleChipButton(
+                text = if (useApi) "Neg" else "+ Neg",
+                selected = useApi && lora.triggerTarget == PromptTarget.NEGPROMPT,
+                onClick = {
+                    if (useApi) {
+                        onUpdateLora { it.copy(triggerTarget = PromptTarget.NEGPROMPT) }
+                    } else {
+                        val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
+                            lora.trainedWords,
+                            lora.triggerMode,
+                            picked,
+                            plain,
+                        )
+                        if (tokens.isNotEmpty()) onInsertNegative(tokens)
+                    }
+                },
+            )
         }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ToggleChipButton(
-                text = "all",
-                italic = true,
-                selected = lora.triggerMode == LoraTriggerMode.ALL,
-                onClick = { onUpdateLora { it.copy(triggerMode = LoraTriggerMode.ALL) } },
-            )
-            ToggleChipButton(
-                text = "random",
-                italic = true,
-                selected = lora.triggerMode == LoraTriggerMode.RANDOM,
-                onClick = { onUpdateLora { it.copy(triggerMode = LoraTriggerMode.RANDOM) } },
-            )
+            if (lora.trainedWords.size > 1) {
+                ToggleChipButton(
+                    text = "All Triggers",
+                    italic = true,
+                    selected = lora.triggerMode == LoraTriggerMode.ALL,
+                    onClick = { onUpdateLora { it.copy(triggerMode = LoraTriggerMode.ALL) } },
+                )
+                ToggleChipButton(
+                    text = "random",
+                    italic = true,
+                    selected = lora.triggerMode == LoraTriggerMode.RANDOM,
+                    onClick = { onUpdateLora { it.copy(triggerMode = LoraTriggerMode.RANDOM) } },
+                )
+            }
             lora.trainedWords.forEach { kw ->
                 val selected = lora.triggerMode == LoraTriggerMode.CUSTOM && kw in picked
                 ToggleChipButton(
