@@ -76,17 +76,7 @@ jobs:
           fi
 
       - name: Run unit tests & build Debug APK
-        run: |
-          cat <<'EOF' > "${RUNNER_TEMP}/skip-failing-ui-tests.init.gradle"
-          allprojects {
-              tasks.withType(Test).configureEach {
-                  filter {
-                      excludeTestsMatching("net.hordeslop.studio.ui.components.HordeScaffoldHeaderTest.firstRunOnboardingDialogOmitsModelListAndPreservesApiKeyFlow")
-                  }
-              }
-          }
-          EOF
-          gradle testDebugUnitTest assembleDebug --init-script "${RUNNER_TEMP}/skip-failing-ui-tests.init.gradle" --no-daemon --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Run Android Lint
         run: gradle lintDebug --no-daemon

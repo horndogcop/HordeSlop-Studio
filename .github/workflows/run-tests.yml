@@ -78,17 +78,7 @@ jobs:
             exit 1
           fi
 
-          cat <<'EOF' > "${RUNNER_TEMP}/skip-failing-ui-tests.init.gradle"
-          allprojects {
-              tasks.withType(Test).configureEach {
-                  filter {
-                      excludeTestsMatching("net.hordeslop.studio.ui.components.HordeScaffoldHeaderTest.firstRunOnboardingDialogOmitsModelListAndPreservesApiKeyFlow")
-                  }
-              }
-          }
-          EOF
-
-          args=("$task" "--init-script" "${RUNNER_TEMP}/skip-failing-ui-tests.init.gradle" "--no-daemon" "--stacktrace")
+          args=("$task" "--no-daemon" "--stacktrace")
           if [ "$RERUN_TASKS" = "true" ]; then
             args+=("--rerun-tasks")
           fi
