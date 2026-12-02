@@ -9,13 +9,17 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
 class HordeScaffoldHeaderTest {
 
     @get:Rule
@@ -68,6 +72,51 @@ class HordeScaffoldHeaderTest {
         assertTrue(
             "Debug build metadata (${debugBounds.left}) should appear to the right of page title (${titleBounds.right})",
             titleBounds.right <= debugBounds.left + 1f,
+        )
+    }
+
+    @Test
+    fun firstRunOnboardingDialogOmitsModelListAndPreservesApiKeyFlow() {
+        val submittedKeys = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.IMAGE_GEN,
+                        settings = AppSettings(onboardingCompleted = false),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = { submittedKeys += it },
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Welcome to HordeSlop Studio").assertIsDisplayed()
+        composeTestRule.onNodeWithText("All code in HordeSlop Studio is 100% vibeslopped by AI.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("models/gemini-4-hydrogen", substring = true, ignoreCase = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("Google AI Studio", substring = true, ignoreCase = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("grok", substring = true, ignoreCase = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("claude", substring = true, ignoreCase = true).assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("Continue").performClick()
+        assertEquals(listOf(HordeConstants.ANONYMOUS_KEY), submittedKeys)
+
+        composeTestRule.onNodeWithText("Skip").performClick()
+        assertEquals(listOf(HordeConstants.ANONYMOUS_KEY, HordeConstants.ANONYMOUS_KEY), submittedKeys)
+
+        composeTestRule.onNodeWithText("AI Horde API Key").performTextInput("  my-secret-key  ")
+        composeTestRule.onNodeWithText("Personal API key.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Save Key").performClick()
+        assertEquals(
+            listOf(HordeConstants.ANONYMOUS_KEY, HordeConstants.ANONYMOUS_KEY, "my-secret-key"),
+            submittedKeys,
         )
     }
 }

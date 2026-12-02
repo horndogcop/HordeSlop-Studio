@@ -1,6 +1,9 @@
 # HordeSlop Studio
 
-> **AI Notice ("Vibeslopped")**: All code and writing in this app are 100% **vibeslopped** by AI (`models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest`).
+> **AI Notice ("Vibeslopped")**: All code and writing in this app are 100% **vibeslopped** by AI:
+> - `models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest` via Google AI Studio
+> - Grok (via grok.com)
+> - Claude (via duck.ai)
 
 HordeSlop Studio is an Android app for generating AI images on [AI Horde](https://aihorde.net), a free crowd-sourced network of Stable Diffusion and Flux workers. You do not need an account to start, or you can sign in with an AI Horde API key for faster queue priority and worker stats.
 
@@ -16,5 +19,6 @@ HordeSlop Studio is an Android app for generating AI images on [AI Horde](https:
 
 ## Notes
 
+- Issues were written with **GitHub Copilot (GPT-5.2)**.
 - Developer setup, technical details, and roadmap: see [DEVELOPMENT.md](DEVELOPMENT.md) and the [project roadmap](https://github.com/users/horndogcop/projects/1).
 - Dual-licensed under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) or [The Unlicense](https://unlicense.org) (see [LICENSE](LICENSE)).
