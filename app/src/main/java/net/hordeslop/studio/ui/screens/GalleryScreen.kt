@@ -2279,7 +2279,7 @@ private fun GalleryJobDetailDialog(
             appendLine(if (lifecycle.isError) "Error:" else "Notice:")
             appendLine(job.errorMessage)
         }
-        val extraWarnings = job.warnings.filter { w ->
+        val extraWarnings = GenerationLifecycleClassifier.visibleWarnings(job).filter { w ->
             w.message.isNotBlank() && w.message != job.errorMessage
         }
         if (extraWarnings.isNotEmpty()) {

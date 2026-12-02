@@ -941,12 +941,20 @@ class HordecraftRepository(
             )
         }.getOrElse { err ->
             val msg = err.message ?: "Invalid request payload"
+            val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.fromStorage(job.status),
+                previousProcessing = job.processing,
+                nextStatus = JobStatus.FAILED,
+                finished = job.finished,
+                warnings = decodeWarnings(job.warningsJson),
+            )
             activeJobDao.upsert(
                 job.copy(
                     status = JobStatus.FAILED.name,
                     processing = 0,
                     waitTimeSeconds = 0,
                     errorMessage = msg,
+                    warningsJson = encodeWarnings(failedWarnings),
                 ),
             )
             return JobPollNotification(title = "Generation request failed", body = msg)
@@ -992,6 +1000,13 @@ class HordecraftRepository(
 
         val err = submitResult.exceptionOrNull()
         val message = formatSubmissionError(err)
+        val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+            previousStatus = JobStatus.fromStorage(job.status),
+            previousProcessing = job.processing,
+            nextStatus = JobStatus.FAILED,
+            finished = job.finished,
+            warnings = decodeWarnings(job.warningsJson),
+        )
         activeJobDao.upsert(
             job.copy(
                 status = JobStatus.FAILED.name,
@@ -999,6 +1014,7 @@ class HordecraftRepository(
                 waitTimeSeconds = 0,
                 submittedPayloadJson = actualPayloadJson,
                 errorMessage = message,
+                warningsJson = encodeWarnings(failedWarnings),
             ),
         )
         return JobPollNotification(
@@ -1023,12 +1039,20 @@ class HordecraftRepository(
         return persistenceCoordinator.withRequestLock(lockKey) {
             val job = activeJobDao.findById(jobId) ?: return@withRequestLock 0
             if (job.status == JobStatus.LOCAL_QUEUED.name || job.requestId.isBlank()) {
+                val cancelledWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                    previousStatus = JobStatus.fromStorage(job.status),
+                    previousProcessing = job.processing,
+                    nextStatus = JobStatus.FAILED,
+                    finished = 0,
+                    warnings = decodeWarnings(job.warningsJson),
+                )
                 activeJobDao.upsert(
                     job.copy(
                         status = JobStatus.FAILED.name,
                         processing = 0,
                         waitTimeSeconds = 0,
                         errorMessage = "Cancelled",
+                        warningsJson = encodeWarnings(cancelledWarnings),
                     ),
                 )
                 return@withRequestLock 0
@@ -1052,18 +1076,27 @@ class HordecraftRepository(
             val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = true)
             val savedCount = persistResult.savedCount
             val finalFinished = maxOf(job.finished, savedCount)
+            val nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED
             val errorMessage = when {
                 persistResult.hasBlocks -> persistResult.errorMessage()
                 finalFinished > 0 -> null
                 else -> "Cancelled"
             }
+            val resolvedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.fromStorage(job.status),
+                previousProcessing = job.processing,
+                nextStatus = nextStatus,
+                finished = finalFinished,
+                warnings = decodeWarnings(job.warningsJson),
+            )
             activeJobDao.upsert(
                 job.copy(
-                    status = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL.name else JobStatus.FAILED.name,
+                    status = nextStatus.name,
                     finished = finalFinished,
                     processing = 0,
                     waitTimeSeconds = 0,
                     errorMessage = errorMessage,
+                    warningsJson = encodeWarnings(resolvedWarnings),
                 ),
             )
             savedCount
@@ -1974,6 +2007,13 @@ class HordecraftRepository(
             }.getOrDefault(emptyList())
         }
 
+    private fun encodeWarnings(warnings: List<RequestWarning>): String =
+        if (warnings.isEmpty()) {
+            "[]"
+        } else {
+            json.encodeToString(ListSerializer(RequestWarning.serializer()), warnings)
+        }
+
     private fun ActiveJobEntity.toProgressState(): JobProgressState = JobProgressState(
         status = JobStatus.fromStorage(status),
         total = total,
@@ -1990,16 +2030,26 @@ class HordecraftRepository(
         transition: ClassifiedJobTransition,
         dismissed: Boolean = this.dismissed,
         dismissedAtFinishedCount: Int = this.dismissedAtFinishedCount,
-    ): ActiveJobEntity = copy(
-        status = transition.nextStatus.name,
-        finished = transition.finished,
-        processing = transition.processing,
-        waitTimeSeconds = transition.waitTimeSeconds,
-        queuePosition = transition.queuePosition,
-        errorMessage = transition.errorMessage,
-        dismissed = dismissed,
-        dismissedAtFinishedCount = dismissedAtFinishedCount,
-    )
+    ): ActiveJobEntity {
+        val resolvedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+            previousStatus = JobStatus.fromStorage(status),
+            previousProcessing = processing,
+            nextStatus = transition.nextStatus,
+            finished = transition.finished,
+            warnings = decodeWarnings(warningsJson),
+        )
+        return copy(
+            status = transition.nextStatus.name,
+            finished = transition.finished,
+            processing = transition.processing,
+            waitTimeSeconds = transition.waitTimeSeconds,
+            queuePosition = transition.queuePosition,
+            errorMessage = transition.errorMessage,
+            warningsJson = encodeWarnings(resolvedWarnings),
+            dismissed = dismissed,
+            dismissedAtFinishedCount = dismissedAtFinishedCount,
+        )
+    }
 
     private fun httpStatusCode(t: Throwable): Int? =
         (t as? HttpException)?.code()

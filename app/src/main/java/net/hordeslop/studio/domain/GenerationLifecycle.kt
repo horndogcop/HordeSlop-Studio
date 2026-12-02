@@ -274,4 +274,63 @@ object GenerationLifecycleClassifier {
             dialogTitle = dialogTitle,
         )
     }
+
+    fun isNoAvailableWorkerWarning(warning: RequestWarning): Boolean =
+        warning.code.equals("NoAvailableWorker", ignoreCase = true)
+
+    /**
+     * Keeps `NoAvailableWorker` only while a job is still pending without an active worker
+     * or when it timed out (`EXPIRED` with 0 finished while waiting for an eligible worker).
+     * Omits it once a worker starts processing or if the job succeeds, is censored, faults,
+     * is cancelled, or expires after processing.
+     */
+    fun resolveWarningsForTransition(
+        previousStatus: JobStatus,
+        previousProcessing: Int,
+        nextStatus: JobStatus,
+        finished: Int,
+        warnings: List<RequestWarning>,
+    ): List<RequestWarning> {
+        if (warnings.none(::isNoAvailableWorkerWarning)) return warnings
+        val keepNoAvailableWorker = when (nextStatus) {
+            JobStatus.COMPLETED,
+            JobStatus.CANCELLED_PARTIAL,
+            JobStatus.FAILED,
+            JobStatus.PROCESSING -> false
+            JobStatus.EXPIRED -> finished == 0 && (
+                previousStatus == JobStatus.WAITING_IMPOSSIBLE ||
+                    (previousStatus == JobStatus.UNOBSERVABLE && previousProcessing == 0)
+                )
+            JobStatus.LOCAL_QUEUED,
+            JobStatus.QUEUED,
+            JobStatus.WAITING_IMPOSSIBLE,
+            JobStatus.UNOBSERVABLE,
+            JobStatus.PAUSED -> true
+        }
+        return if (keepNoAvailableWorker) {
+            warnings
+        } else {
+            warnings.filterNot(::isNoAvailableWorkerWarning)
+        }
+    }
+
+    fun visibleWarnings(job: HordeJob): List<RequestWarning> {
+        val keepNoAvailableWorker = when (job.status) {
+            JobStatus.WAITING_IMPOSSIBLE,
+            JobStatus.QUEUED,
+            JobStatus.LOCAL_QUEUED,
+            JobStatus.PAUSED -> true
+            JobStatus.UNOBSERVABLE -> job.processing == 0
+            JobStatus.EXPIRED -> job.finished == 0
+            JobStatus.PROCESSING,
+            JobStatus.COMPLETED,
+            JobStatus.CANCELLED_PARTIAL,
+            JobStatus.FAILED -> false
+        }
+        return if (keepNoAvailableWorker) {
+            job.warnings
+        } else {
+            job.warnings.filterNot(::isNoAvailableWorkerWarning)
+        }
+    }
 }
