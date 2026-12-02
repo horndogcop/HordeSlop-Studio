@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -130,6 +131,7 @@ object SettingsTestTags {
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
     const val CIVITAI_KEY_INPUT = "civitai_api_key_input"
     const val SAVE_CIVITAI_KEY_BUTTON = "save_civitai_api_key_button"
+    const val CIVITAI_LINK_PREF_CARD = "civitai_link_pref_card"
 
     const val STYLES_ADD_BUTTON = "styles_repos_add_button"
     const val STYLES_RESET_BUTTON = "styles_repos_reset_button"
@@ -171,6 +173,7 @@ data class SettingsCallbacks(
     val setLockStyleSize: (Boolean) -> Unit = {},
     val setLauncherIcon: (LauncherIconChoice) -> Unit,
     val saveCivitaiApiKey: (String) -> Unit,
+    val setCivitaiLinkPreference: (CivitaiLinkOpenPreference) -> Unit = {},
     val saveStylesRepoUrls: (List<String>) -> Unit,
     val resetStylesRepoUrls: () -> Unit,
     val clearStylesCache: () -> Unit = {},
@@ -205,6 +208,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setLockStyleSize = ::setLockStyleSize,
     setLauncherIcon = ::setLauncherIcon,
     saveCivitaiApiKey = ::saveCivitaiApiKey,
+    setCivitaiLinkPreference = ::setCivitaiLinkPreference,
     saveStylesRepoUrls = ::saveStylesRepoUrls,
     resetStylesRepoUrls = ::resetStylesRepoUrls,
     clearStylesCache = ::clearStylesCache,

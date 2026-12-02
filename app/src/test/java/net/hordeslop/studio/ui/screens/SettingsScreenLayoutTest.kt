@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -88,6 +89,9 @@ class SettingsScreenLayoutTest {
             saveCivitaiApiKey = {
                 savedCivitaiKeys += it
                 currentSettings = currentSettings.copy(civitaiApiKey = it)
+            },
+            setCivitaiLinkPreference = {
+                currentSettings = currentSettings.copy(civitaiLinkPreference = it)
             },
             saveStylesRepoUrls = { currentSettings = currentSettings.copy(stylesRepoUrls = it) },
             resetStylesRepoUrls = { resetStylesCalls++ },
@@ -461,6 +465,13 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT).performScrollTo().performTextReplacement("civ-123")
         composeTestRule.onNodeWithTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).performClick()
         assertEquals(listOf("civ-123"), recorder.savedCivitaiKeys)
+
+        // Civitai link opening preference
+        composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_LINK_PREF_CARD).performScrollTo()
+        composeTestRule.onNodeWithText(CivitaiLinkOpenPreference.WEBVIEW.label).performScrollTo().performClick()
+        assertEquals(CivitaiLinkOpenPreference.WEBVIEW, recorder.currentSettings.civitaiLinkPreference)
+        composeTestRule.onNodeWithText(CivitaiLinkOpenPreference.BROWSER.label).performScrollTo().performClick()
+        assertEquals(CivitaiLinkOpenPreference.BROWSER, recorder.currentSettings.civitaiLinkPreference)
 
         // Reset Styles Repos
         composeTestRule.onNodeWithTag(SettingsTestTags.STYLES_RESET_BUTTON).performScrollTo().performClick()

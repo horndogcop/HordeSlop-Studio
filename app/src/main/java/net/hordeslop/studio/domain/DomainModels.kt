@@ -212,6 +212,9 @@ data class CivitaiVersion(
     val name: String,
     val baseModel: String,
     val trainedWords: List<String> = emptyList(),
+    val sizeKb: Double? = null,
+    val description: String = "",
+    val previews: List<CivitaiPreview> = emptyList(),
 )
 
 @Serializable
@@ -220,6 +223,9 @@ data class CivitaiPreview(
     val isMature: Boolean,
     val width: Int? = null,
     val height: Int? = null,
+    val imageId: Long? = null,
+    val metadata: CivitaiImageMetadata? = null,
+    val metaUnavailable: Boolean = false,
 )
 
 @Serializable
@@ -229,8 +235,8 @@ data class AttachedLora(
     val name: String,
     val versionName: String,
     val modelVersionId: Long,
-    val strengthModel: Float = 0.75f,
-    val strengthClip: Float = 0.75f,
+    val strengthModel: Float = 1.0f,
+    val strengthClip: Float = 1.0f,
     val baseModel: String = "SDXL 1.0",
     val trainedWords: List<String> = emptyList(),
     val useApiTrigger: Boolean = false,
@@ -239,7 +245,15 @@ data class AttachedLora(
     val selectedTriggers: List<String> = emptyList(),
     val versions: List<CivitaiVersion> = emptyList(),
     val previews: List<CivitaiPreview> = emptyList(),
-)
+    val description: String = "",
+    val isNsfw: Boolean = false,
+) {
+    val selectedVersion: CivitaiVersion?
+        get() = versions.firstOrNull { it.id == modelVersionId }
+
+    fun previewsForSelectedVersion(): List<CivitaiPreview> =
+        selectedVersion?.previews?.ifEmpty { null } ?: previews
+}
 
 @Serializable
 data class AttachedTi(
@@ -252,7 +266,17 @@ data class AttachedTi(
     val injectTi: TiInjectMode = TiInjectMode.NEGPROMPT,
     val lastTarget: PromptTarget = PromptTarget.NEGPROMPT,
     val baseModel: String = "SD 1.5",
-)
+    val description: String = "",
+    val isNsfw: Boolean = false,
+    val versions: List<CivitaiVersion> = emptyList(),
+    val previews: List<CivitaiPreview> = emptyList(),
+) {
+    val selectedVersion: CivitaiVersion?
+        get() = versions.firstOrNull { it.id == modelVersionId }
+
+    fun previewsForDisplay(): List<CivitaiPreview> =
+        selectedVersion?.previews?.ifEmpty { null } ?: previews
+}
 
 enum class AssetFavoriteType {
     LORA,
@@ -277,6 +301,7 @@ sealed interface AssetFavorite {
     val createdAtMillis: Long
     val sortOrder: Int
     val isAvailable: Boolean
+    val isNsfw: Boolean
 
     @Serializable
     data class Lora(
@@ -287,12 +312,13 @@ sealed interface AssetFavorite {
         override val assetName: String,
         override val versionLabel: String,
         override val baseModel: String = "",
-        val strengthModel: Float = 0.75f,
-        val strengthClip: Float = 0.75f,
+        val strengthModel: Float = 1.0f,
+        val strengthClip: Float = 1.0f,
         override val sourceUrl: String = "",
         override val createdAtMillis: Long = 0L,
         override val sortOrder: Int = 0,
         override val isAvailable: Boolean = true,
+        override val isNsfw: Boolean = false,
     ) : AssetFavorite {
         override val type: AssetFavoriteType get() = AssetFavoriteType.LORA
     }
@@ -312,6 +338,7 @@ sealed interface AssetFavorite {
         override val createdAtMillis: Long = 0L,
         override val sortOrder: Int = 0,
         override val isAvailable: Boolean = true,
+        override val isNsfw: Boolean = false,
     ) : AssetFavorite {
         override val type: AssetFavoriteType get() = AssetFavoriteType.TEXTUAL_INVERSION
     }
@@ -362,6 +389,25 @@ object AssetFavoritePolicy {
         val seen = HashSet<String>(favorites.size)
         return favorites.filter { fav ->
             seen.add(identityKey(fav.type, fav.modelId, fav.modelVersionId))
+        }
+    }
+
+    fun filterFavorites(
+        favorites: List<AssetFavorite>,
+        typeFilter: AssetFavoriteType? = null,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
+        query: String = "",
+    ): List<AssetFavorite> {
+        val q = query.trim()
+        return favorites.filter { fav ->
+            val typeOk = typeFilter == null || fav.type == typeFilter
+            val nsfwOk = nsfwFilter.matches(fav.isNsfw)
+            val queryOk = q.isEmpty() ||
+                fav.name.contains(q, ignoreCase = true) ||
+                fav.assetName.contains(q, ignoreCase = true) ||
+                fav.modelId.toString().contains(q) ||
+                (fav is AssetFavorite.TextualInversion && fav.triggerText.contains(q, ignoreCase = true))
+            typeOk && nsfwOk && queryOk
         }
     }
 

@@ -58,6 +58,8 @@ import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
+import net.hordeslop.studio.domain.CivitaiImageMetadataParser
+import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.ClassifiedJobTransition
@@ -82,6 +84,7 @@ import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
+import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.domain.UserStatsSummary
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -536,6 +539,7 @@ class HordecraftRepository(
         query: String,
         allModels: Boolean,
         selectedGroupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
     ): List<AttachedLora> {
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
@@ -549,6 +553,8 @@ class HordecraftRepository(
                 .distinct()
                 .ifEmpty { null }
         }
+        val apiNsfw = nsfwFilter != TriStateNsfwFilter.SFW
+        val searchLimit = if (nsfwFilter == TriStateNsfwFilter.NSFW) 40 else 20
 
         val pinned = mutableListOf<AttachedLora>()
         val numericId = trimmed.toLongOrNull()
@@ -559,7 +565,7 @@ class HordecraftRepository(
                     dto.type.equals("LoCon", ignoreCase = true) ||
                     dto.type.equals("DoRA", ignoreCase = true)
                 ) {
-                    mapCivitaiLoraDto(dto)?.let(pinned::add)
+                    mapCivitaiLoraDto(dto, preferredBaseModels = baseModels)?.let(pinned::add)
                 }
             }
             if (pinned.isEmpty()) {
@@ -585,19 +591,22 @@ class HordecraftRepository(
                 query = trimmed.ifEmpty { null },
                 type = "LORA",
                 baseModels = baseModels,
-            ).items.mapNotNull(::mapCivitaiLoraDto)
+                limit = searchLimit,
+                nsfw = apiNsfw,
+            ).items.mapNotNull { mapCivitaiLoraDto(it, preferredBaseModels = baseModels) }
         }.getOrDefault(emptyList())
 
         val combined = LinkedHashMap<Long, AttachedLora>()
         pinned.forEach { combined[it.modelId] = it }
         searched.forEach { if (!combined.containsKey(it.modelId)) combined[it.modelId] = it }
-        return combined.values.toList()
+        return combined.values.filter { nsfwFilter.matches(it.isNsfw) }
     }
 
     suspend fun searchCivitaiTis(
         query: String,
         allModels: Boolean,
         selectedGroupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
     ): List<AttachedTi> {
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
@@ -612,6 +621,8 @@ class HordecraftRepository(
                 .distinct()
                 .ifEmpty { null }
         }
+        val apiNsfw = nsfwFilter != TriStateNsfwFilter.SFW
+        val searchLimit = if (nsfwFilter == TriStateNsfwFilter.NSFW) 40 else 20
 
         val pinned = mutableListOf<AttachedTi>()
         val numericId = trimmed.toLongOrNull()
@@ -619,7 +630,7 @@ class HordecraftRepository(
             runCatching {
                 val dto = civitaiApi.getModelById(auth, numericId)
                 if (dto.type.equals("TextualInversion", ignoreCase = true)) {
-                    mapCivitaiTiDto(dto, allowedTiBases)?.let(pinned::add)
+                    mapCivitaiTiDto(dto, baseModels ?: allowedTiBases)?.let(pinned::add)
                 }
             }
             if (pinned.isEmpty()) {
@@ -629,7 +640,7 @@ class HordecraftRepository(
                         val parentId = v.modelId ?: numericId
                         val parentDto = runCatching { civitaiApi.getModelById(auth, parentId) }.getOrNull()
                         if (parentDto != null) {
-                            mapCivitaiTiDto(parentDto, allowedTiBases, preferredVersionId = v.id)?.let(pinned::add)
+                            mapCivitaiTiDto(parentDto, baseModels ?: allowedTiBases, preferredVersionId = v.id)?.let(pinned::add)
                         }
                     }
                 }
@@ -642,54 +653,131 @@ class HordecraftRepository(
                 query = trimmed.ifEmpty { null },
                 type = "TextualInversion",
                 baseModels = baseModels ?: allowedTiBases,
-            ).items.mapNotNull { mapCivitaiTiDto(it, allowedTiBases) }
+                limit = searchLimit,
+                nsfw = apiNsfw,
+            ).items.mapNotNull { mapCivitaiTiDto(it, baseModels ?: allowedTiBases) }
         }.getOrDefault(emptyList())
 
         val combined = LinkedHashMap<Long, AttachedTi>()
         pinned.forEach { combined[it.modelId] = it }
         searched.forEach { if (!combined.containsKey(it.modelId)) combined[it.modelId] = it }
-        return combined.values.toList()
+        return combined.values.filter { nsfwFilter.matches(it.isNsfw) }
     }
 
-    private fun mapCivitaiLoraDto(dto: CivitaiModelDto, preferredVersionId: Long? = null): AttachedLora? {
-        val versions = dto.modelVersions.map {
-            CivitaiVersion(
-                id = it.id,
-                name = "${it.name} (${it.baseModel})",
-                baseModel = it.baseModel,
-                trainedWords = it.trainedWords.filter { w -> w.isNotBlank() },
-            )
-        }
-        val activeVersionDto = preferredVersionId?.let { vid ->
-            dto.modelVersions.firstOrNull { it.id == vid }
-        } ?: dto.modelVersions.firstOrNull() ?: return null
+    suspend fun fetchCivitaiImageMetadata(
+        imageId: Long?,
+        modelVersionId: Long?,
+        imageUrl: String?,
+    ): CivitaiPreview? {
+        val cleanImageId = CivitaiModelHelper.extractImageId(imageId, imageUrl)
+        val cleanVersionId = modelVersionId?.takeIf { it > 0L }
+        if (cleanImageId == null && cleanVersionId == null) return null
 
-        val previews = activeVersionDto.images.mapNotNull { img ->
+        val apiKey = settingsStore.settings.first().civitaiApiKey
+        val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+
+        val items = runCatching {
+            civitaiApi.getImages(
+                authHeader = auth,
+                imageId = cleanImageId,
+                modelVersionId = if (cleanImageId == null) cleanVersionId else null,
+                limit = if (cleanImageId != null) 1 else 20,
+                nsfw = "X",
+            ).items
+        }.getOrElse { return null }
+
+        val matched = when {
+            cleanImageId != null -> items.firstOrNull { it.id == cleanImageId } ?: items.firstOrNull()
+            !imageUrl.isNullOrBlank() -> items.firstOrNull { urlsMatch(it.url, imageUrl) }
+            else -> items.firstOrNull()
+        } ?: return null
+
+        val parsed = CivitaiImageMetadataParser.parse(matched.meta, matched.width, matched.height)
+        val mature = (matched.nsfwLevel ?: 0) > 2 ||
+            matched.nsfw.equals("Soft", true) ||
+            matched.nsfw.equals("Mature", true) ||
+            matched.nsfw.equals("X", true)
+        return CivitaiPreview(
+            url = matched.url.ifBlank { imageUrl.orEmpty() },
+            isMature = mature,
+            width = matched.width,
+            height = matched.height,
+            imageId = matched.id.takeIf { it > 0L } ?: cleanImageId,
+            metadata = parsed,
+            metaUnavailable = parsed == null,
+        )
+    }
+
+    private fun urlsMatch(a: String, b: String): Boolean {
+        if (a.equals(b, ignoreCase = true)) return true
+        val normA = a.substringBefore('?').substringAfterLast('/')
+        val normB = b.substringBefore('?').substringAfterLast('/')
+        return normA.isNotBlank() && normA.equals(normB, ignoreCase = true)
+    }
+
+    private fun mapVersionDto(
+        v: net.hordeslop.studio.data.remote.CivitaiModelVersionDto,
+        modelNsfw: Boolean,
+    ): CivitaiVersion {
+        val primaryFile = v.files.firstOrNull { it.primary == true && (it.sizeKB ?: 0.0) > 0.0 }
+            ?: v.files.firstOrNull { it.type.equals("Model", ignoreCase = true) && (it.sizeKB ?: 0.0) > 0.0 }
+            ?: v.files.firstOrNull { (it.sizeKB ?: 0.0) > 0.0 }
+        val previews = v.images.mapNotNull { img ->
             if (img.url.isBlank()) return@mapNotNull null
             val mature = (img.nsfwLevel ?: 0) > 2 ||
                 img.nsfw.equals("Soft", true) ||
                 img.nsfw.equals("Mature", true) ||
                 img.nsfw.equals("X", true) ||
-                dto.nsfw
+                modelNsfw
             CivitaiPreview(
                 url = img.url,
                 isMature = mature,
                 width = img.width,
                 height = img.height,
+                imageId = CivitaiModelHelper.extractImageId(img.id, img.url),
+                metadata = CivitaiImageMetadataParser.parse(img.meta, img.width, img.height),
+                metaUnavailable = false,
             )
         }
+        return CivitaiVersion(
+            id = v.id,
+            name = "${v.name} (${v.baseModel})",
+            baseModel = v.baseModel,
+            trainedWords = v.trainedWords.filter { w -> w.isNotBlank() },
+            sizeKb = primaryFile?.sizeKB,
+            description = CivitaiModelHelper.formatDescription(v.description),
+            previews = previews,
+        )
+    }
+
+    private fun mapCivitaiLoraDto(
+        dto: CivitaiModelDto,
+        preferredVersionId: Long? = null,
+        preferredBaseModels: List<String>? = null,
+    ): AttachedLora? {
+        val mappedVersions = dto.modelVersions.map { mapVersionDto(it, dto.nsfw) }
+        val activeVersionDto = preferredVersionId?.let { vid ->
+            dto.modelVersions.firstOrNull { it.id == vid }
+        } ?: preferredBaseModels?.let { bases ->
+            dto.modelVersions.firstOrNull { v -> bases.any { b -> b.equals(v.baseModel, ignoreCase = true) } }
+        } ?: dto.modelVersions.firstOrNull() ?: return null
+
+        val activeMappedVersion = mappedVersions.firstOrNull { it.id == activeVersionDto.id }
+        val modelNsfw = dto.nsfw || (activeVersionDto.model?.nsfw == true)
         return AttachedLora(
             id = "lora_${dto.id}_${activeVersionDto.id}",
             modelId = dto.id,
             name = dto.name,
             versionName = activeVersionDto.name,
             modelVersionId = activeVersionDto.id,
-            strengthModel = 0.75f,
-            strengthClip = 0.75f,
+            strengthModel = 1.0f,
+            strengthClip = 1.0f,
             baseModel = activeVersionDto.baseModel,
             trainedWords = activeVersionDto.trainedWords.filter { it.isNotBlank() },
-            versions = versions,
-            previews = previews,
+            versions = mappedVersions,
+            previews = activeMappedVersion?.previews.orEmpty(),
+            description = CivitaiModelHelper.formatDescription(dto.description),
+            isNsfw = modelNsfw,
         )
     }
 
@@ -698,12 +786,15 @@ class HordecraftRepository(
         allowedBases: List<String>,
         preferredVersionId: Long? = null,
     ): AttachedTi? {
+        val mappedVersions = dto.modelVersions.map { mapVersionDto(it, dto.nsfw) }
         val activeVersion = preferredVersionId?.let { vid ->
             dto.modelVersions.firstOrNull { it.id == vid }
         } ?: dto.modelVersions.firstOrNull { v ->
             allowedBases.any { b -> b.equals(v.baseModel, ignoreCase = true) }
         } ?: dto.modelVersions.firstOrNull() ?: return null
 
+        val activeMappedVersion = mappedVersions.firstOrNull { it.id == activeVersion.id }
+        val modelNsfw = dto.nsfw || (activeVersion.model?.nsfw == true)
         return AttachedTi(
             id = "ti_${dto.id}_${activeVersion.id}",
             modelId = dto.id,
@@ -713,6 +804,10 @@ class HordecraftRepository(
             strength = 1.0f,
             injectTi = TiInjectMode.NEGPROMPT,
             baseModel = activeVersion.baseModel,
+            description = CivitaiModelHelper.formatDescription(dto.description),
+            isNsfw = modelNsfw,
+            versions = mappedVersions,
+            previews = activeMappedVersion?.previews.orEmpty(),
         )
     }
 
@@ -1485,6 +1580,7 @@ class HordecraftRepository(
             createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
             sortOrder = nextSortOrder,
             isAvailable = existing?.isAvailable ?: (lora.modelId > 0L),
+            isNsfw = lora.isNsfw,
         )
         val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.Lora
         assetFavoriteDao.upsert(validated.toEntity())
@@ -1515,6 +1611,7 @@ class HordecraftRepository(
             createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
             sortOrder = nextSortOrder,
             isAvailable = existing?.isAvailable ?: (ti.modelId > 0L),
+            isNsfw = ti.isNsfw,
         )
         val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.TextualInversion
         assetFavoriteDao.upsert(validated.toEntity())
