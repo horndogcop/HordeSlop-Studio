@@ -47,14 +47,12 @@ import net.hordeslop.studio.ui.screens.TiDetailDialog
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@Ignore("UI tests skipped pending resolution of unknown Robolectric/Compose UI test failure")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class CivitaiBrowserAndMetadataUiTest {
