@@ -392,6 +392,7 @@ class WebpStorageManager(private val context: Context) {
         statusMetadataJson: String = "",
     ) {
         try {
+<<<<<<< HEAD
             val commentJson = buildEmbeddedMetadataJson(
                 generationId = generationId,
                 requestId = requestId,
@@ -410,6 +411,27 @@ class WebpStorageManager(private val context: Context) {
                 statusMetadataJson = statusMetadataJson,
             )
             val serializedComment = commentJson.toString()
+=======
+            val combinedPrompt = if (negativePrompt.isBlank()) {
+                prompt
+            } else {
+                "$prompt ### $negativePrompt"
+            }
+            val commentJson: JsonObject = buildJsonObject {
+                put("request_id", requestId)
+                put("generation_id", generationId)
+                put("prompt", combinedPrompt)
+                put("model", model)
+                put("seed", seed)
+                put("steps", steps)
+                put("cfg_scale", cfg)
+                put("clip_skip", clipSkip)
+                put("sampler", sampler)
+                put("scheduler", scheduler)
+                put("width", width)
+                put("height", height)
+            }
+>>>>>>> e0d781c (fix: remove invalid negative_prompt field and combine prompts with ###)
             val exif = ExifInterface(file.absolutePath)
             exif.setAttribute(ExifInterface.TAG_SOFTWARE, "HordeSlop Studio")
             exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, prompt)

@@ -131,7 +131,7 @@ object SubmissionQueueCoordinator {
         require(rawPayloadJsons.isNotEmpty()) { "No generation payloads provided" }
 
         val parsedPayloads = rawPayloadJsons.map { raw ->
-            StyleContractEngine.normalizeCensorNsfwPayload(json.parseToJsonElement(raw).jsonObject)
+            StyleContractEngine.normalizeSubmissionPayload(json.parseToJsonElement(raw).jsonObject)
         }
         val jobs = mutableListOf<ActiveJobEntity>()
         val historyEntries = mutableListOf<PromptHistoryEntity>()
