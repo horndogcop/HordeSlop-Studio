@@ -904,7 +904,7 @@ class HordecraftRepository(
                 put("params", cleanedParams)
             }
         }
-        val payload = StyleContractEngine.normalizeCensorNsfwPayload(rawPayload)
+        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
         val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
         val entity = ActiveJobEntity(
             id = "local_${UUID.randomUUID()}",
@@ -936,7 +936,7 @@ class HordecraftRepository(
 
     suspend fun dispatchLocalQueuedJob(job: ActiveJobEntity): JobPollNotification? {
         val payload = runCatching {
-            StyleContractEngine.normalizeCensorNsfwPayload(
+            StyleContractEngine.normalizeSubmissionPayload(
                 json.parseToJsonElement(job.submittedPayloadJson).jsonObject,
             )
         }.getOrElse { err ->

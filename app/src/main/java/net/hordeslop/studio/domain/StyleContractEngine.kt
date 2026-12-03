@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.HordeConstants
@@ -485,6 +486,55 @@ object StyleContractEngine {
         }
         if (currentNsfw == true) return payload
         return JsonObject(payload + ("nsfw" to JsonPrimitive(true)))
+    }
+
+    fun normalizeSubmissionPayload(payload: JsonObject): JsonObject =
+        stripInvalidNegativePromptField(normalizeCensorNsfwPayload(payload))
+
+    fun stripInvalidNegativePromptField(payload: JsonObject): JsonObject {
+        val existingParams = payload["params"] as? JsonObject
+        val hasTopNeg = payload.containsKey("negative_prompt")
+        val hasParamsNeg = existingParams?.containsKey("negative_prompt") == true
+        if (!hasTopNeg && !hasParamsNeg) return payload
+
+        val topNeg = payload["negative_prompt"]?.let { elem ->
+            runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
+        }?.trim().orEmpty()
+        val paramNeg = existingParams?.get("negative_prompt")?.let { elem ->
+            runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
+        }?.trim().orEmpty()
+        val extractedNeg = topNeg.ifBlank { paramNeg }
+
+        val currentPrompt = payload["prompt"]?.let { elem ->
+            runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
+        }.orEmpty()
+        val mergedPrompt = if (extractedNeg.isNotBlank() && !currentPrompt.contains("###")) {
+            val trimmedPos = currentPrompt.trim()
+            if (trimmedPos.isBlank()) "### $extractedNeg" else "$trimmedPos ### $extractedNeg"
+        } else {
+            currentPrompt
+        }
+
+        return buildJsonObject {
+            payload.forEach { (k, v) ->
+                when (k) {
+                    "negative_prompt" -> Unit
+                    "prompt" -> put("prompt", mergedPrompt)
+                    "params" -> if (existingParams != null) {
+                        put(
+                            "params",
+                            JsonObject(existingParams.filterKeys { it != "negative_prompt" }),
+                        )
+                    } else {
+                        put(k, v)
+                    }
+                    else -> put(k, v)
+                }
+            }
+            if (!payload.containsKey("prompt") && extractedNeg.isNotBlank()) {
+                put("prompt", mergedPrompt)
+            }
+        }
     }
 
     fun expandClientStylePrompt(style: HordeStyle, positive: String, negative: String): String {

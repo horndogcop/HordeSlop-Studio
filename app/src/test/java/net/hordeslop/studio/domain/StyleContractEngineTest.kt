@@ -2,6 +2,7 @@ package net.hordeslop.studio.domain
 
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -324,6 +325,35 @@ class StyleContractEngineTest {
         }
         val preservedCensored = StyleContractEngine.normalizeCensorNsfwPayload(rawCensored)
         assertEquals(false, preservedCensored["nsfw"]?.jsonPrimitive?.booleanOrNull)
+    }
+
+    @Test
+    fun normalizeSubmissionPayloadRemovesNegativePromptAndCombinesWithDelimiter() {
+        val rawWithTopNeg = buildJsonObject {
+            put("prompt", "sunlit meadow")
+            put("negative_prompt", "blurry, watermark")
+            put("censor_nsfw", false)
+            put(
+                "params",
+                buildJsonObject {
+                    put("steps", 25)
+                    put("negative_prompt", "ignored_nested")
+                },
+            )
+        }
+        val normalized = StyleContractEngine.normalizeSubmissionPayload(rawWithTopNeg)
+        assertEquals(null, normalized["negative_prompt"])
+        assertEquals(null, normalized["params"]?.jsonObject?.get("negative_prompt"))
+        assertEquals("sunlit meadow ### blurry, watermark", normalized["prompt"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(true, normalized["nsfw"]?.jsonPrimitive?.booleanOrNull)
+
+        val alreadyDelimited = buildJsonObject {
+            put("prompt", "sunlit meadow ### existing negative")
+            put("negative_prompt", "duplicate")
+        }
+        val normalizedDelimited = StyleContractEngine.normalizeSubmissionPayload(alreadyDelimited)
+        assertEquals(null, normalizedDelimited["negative_prompt"])
+        assertEquals("sunlit meadow ### existing negative", normalizedDelimited["prompt"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test

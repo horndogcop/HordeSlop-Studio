@@ -33,6 +33,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import net.hordeslop.studio.domain.ImageMetadataStripper
 import net.hordeslop.studio.domain.SavedImage
+import net.hordeslop.studio.domain.StyleContractEngine
 
 enum class ShareMetadataAction {
     AS_IS,
@@ -631,7 +632,8 @@ class WebpStorageManager(private val context: Context) {
             }
 
             if (parsedRequest != null) {
-                val existingParams = parsedRequest["params"] as? JsonObject
+                val normalizedRequest = StyleContractEngine.stripInvalidNegativePromptField(parsedRequest)
+                val existingParams = normalizedRequest["params"] as? JsonObject
                 val mergedParams = buildJsonObject {
                     existingParams?.forEach { (k, v) -> put(k, v) }
                     val existingSeed = existingParams?.get("seed")?.let { elem ->
@@ -642,27 +644,27 @@ class WebpStorageManager(private val context: Context) {
                     }
                 }
                 return buildJsonObject {
-                    parsedRequest.forEach { (k, v) ->
+                    normalizedRequest.forEach { (k, v) ->
                         if (k != "params") put(k, v)
                     }
-                    if (!parsedRequest.containsKey("generator")) {
+                    if (!normalizedRequest.containsKey("generator")) {
                         put("generator", "HordeSlop Studio")
                     }
-                    if (requestId.isNotBlank() && !parsedRequest.containsKey("request_id")) {
+                    if (requestId.isNotBlank() && !normalizedRequest.containsKey("request_id")) {
                         put("request_id", requestId)
                     }
-                    if (generationId.isNotBlank() && !parsedRequest.containsKey("generation_id")) {
+                    if (generationId.isNotBlank() && !normalizedRequest.containsKey("generation_id")) {
                         put("generation_id", generationId)
                     }
-                    if (model.isNotBlank() && !parsedRequest.containsKey("model")) {
+                    if (model.isNotBlank() && !normalizedRequest.containsKey("model")) {
                         put("model", model)
                     }
-                    val existingModels = parsedRequest["models"] as? JsonArray
+                    val existingModels = normalizedRequest["models"] as? JsonArray
                     if ((existingModels == null || existingModels.isEmpty()) && model.isNotBlank()) {
                         put("models", JsonArray(listOf(JsonPrimitive(model))))
                     }
                     put("params", mergedParams)
-                    if (parsedStatus != null && !parsedRequest.containsKey("generation_response")) {
+                    if (parsedStatus != null && !normalizedRequest.containsKey("generation_response")) {
                         put("generation_response", parsedStatus)
                     }
                 }
