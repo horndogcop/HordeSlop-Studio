@@ -19,8 +19,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -58,6 +63,8 @@ class WebpStorageManager(private val context: Context) {
         width: Int,
         height: Int,
         settings: AppSettings,
+        requestJson: String = "",
+        statusMetadataJson: String = "",
     ): StoredWebpResult = withContext(Dispatchers.IO) {
         val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
         try {
@@ -79,6 +86,8 @@ class WebpStorageManager(private val context: Context) {
                     scheduler = scheduler,
                     width = width,
                     height = height,
+                    requestJson = requestJson,
+                    statusMetadataJson = statusMetadataJson,
                 )
             } else {
                 tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
@@ -379,27 +388,32 @@ class WebpStorageManager(private val context: Context) {
         scheduler: String,
         width: Int,
         height: Int,
+        requestJson: String = "",
+        statusMetadataJson: String = "",
     ) {
         try {
-            val commentJson: JsonObject = buildJsonObject {
-                put("request_id", requestId)
-                put("generation_id", generationId)
-                put("prompt", prompt)
-                put("negative_prompt", negativePrompt)
-                put("model", model)
-                put("seed", seed)
-                put("steps", steps)
-                put("cfg_scale", cfg)
-                put("clip_skip", clipSkip)
-                put("sampler", sampler)
-                put("scheduler", scheduler)
-                put("width", width)
-                put("height", height)
-            }
+            val commentJson = buildEmbeddedMetadataJson(
+                generationId = generationId,
+                requestId = requestId,
+                prompt = prompt,
+                negativePrompt = negativePrompt,
+                model = model,
+                seed = seed,
+                steps = steps,
+                cfg = cfg,
+                clipSkip = clipSkip,
+                sampler = sampler,
+                scheduler = scheduler,
+                width = width,
+                height = height,
+                requestJson = requestJson,
+                statusMetadataJson = statusMetadataJson,
+            )
+            val serializedComment = commentJson.toString()
             val exif = ExifInterface(file.absolutePath)
             exif.setAttribute(ExifInterface.TAG_SOFTWARE, "HordeSlop Studio")
             exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, prompt)
-            exif.setAttribute(ExifInterface.TAG_USER_COMMENT, commentJson.toString())
+            exif.setAttribute(ExifInterface.TAG_USER_COMMENT, serializedComment)
             exif.saveAttributes()
         } catch (_: Throwable) {
             // Non-fatal if ExifInterface cannot rewrite chunks on older WebP variants
@@ -484,6 +498,8 @@ class WebpStorageManager(private val context: Context) {
                         scheduler = image.scheduler,
                         width = image.width,
                         height = image.height,
+                        requestJson = image.requestJson,
+                        statusMetadataJson = image.statusMetadataJson,
                     )
                     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
                 }
@@ -576,5 +592,116 @@ class WebpStorageManager(private val context: Context) {
             sourceFile.inputStream().copyTo(out)
         }
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+    }
+
+    companion object {
+        private val parserJson = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
+        internal fun buildEmbeddedMetadataJson(
+            generationId: String,
+            requestId: String,
+            prompt: String,
+            negativePrompt: String,
+            model: String,
+            seed: String,
+            steps: Int,
+            cfg: Float,
+            clipSkip: Int,
+            sampler: String,
+            scheduler: String,
+            width: Int,
+            height: Int,
+            requestJson: String = "",
+            statusMetadataJson: String = "",
+        ): JsonObject {
+            val parsedRequest = requestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+                runCatching { parserJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+            }
+            val parsedStatus = statusMetadataJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+                runCatching { parserJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+            }?.let { statusObj ->
+                buildJsonObject {
+                    statusObj.forEach { (k, v) ->
+                        if (k != "img") put(k, v)
+                    }
+                }.takeIf { it.isNotEmpty() }
+            }
+
+            if (parsedRequest != null) {
+                val existingParams = parsedRequest["params"] as? JsonObject
+                val mergedParams = buildJsonObject {
+                    existingParams?.forEach { (k, v) -> put(k, v) }
+                    val existingSeed = existingParams?.get("seed")?.let { elem ->
+                        runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
+                    }
+                    if (existingSeed.isNullOrBlank() && seed.isNotBlank()) {
+                        put("seed", seed)
+                    }
+                }
+                return buildJsonObject {
+                    parsedRequest.forEach { (k, v) ->
+                        if (k != "params") put(k, v)
+                    }
+                    if (!parsedRequest.containsKey("generator")) {
+                        put("generator", "HordeSlop Studio")
+                    }
+                    if (requestId.isNotBlank() && !parsedRequest.containsKey("request_id")) {
+                        put("request_id", requestId)
+                    }
+                    if (generationId.isNotBlank() && !parsedRequest.containsKey("generation_id")) {
+                        put("generation_id", generationId)
+                    }
+                    if (model.isNotBlank() && !parsedRequest.containsKey("model")) {
+                        put("model", model)
+                    }
+                    val existingModels = parsedRequest["models"] as? JsonArray
+                    if ((existingModels == null || existingModels.isEmpty()) && model.isNotBlank()) {
+                        put("models", JsonArray(listOf(JsonPrimitive(model))))
+                    }
+                    put("params", mergedParams)
+                    if (parsedStatus != null && !parsedRequest.containsKey("generation_response")) {
+                        put("generation_response", parsedStatus)
+                    }
+                }
+            }
+
+            val combinedPrompt = if (negativePrompt.isBlank()) {
+                prompt
+            } else {
+                "$prompt ### $negativePrompt"
+            }
+            return buildJsonObject {
+                put("generator", "HordeSlop Studio")
+                if (requestId.isNotBlank()) put("request_id", requestId)
+                if (generationId.isNotBlank()) put("generation_id", generationId)
+                put("prompt", combinedPrompt)
+                if (model.isNotBlank()) {
+                    put("models", JsonArray(listOf(JsonPrimitive(model))))
+                    put("model", model)
+                }
+                put(
+                    "params",
+                    buildJsonObject {
+                        put("steps", steps)
+                        put("cfg_scale", cfg)
+                        put("clip_skip", clipSkip)
+                        put("sampler_name", sampler)
+                        put("scheduler", scheduler)
+                        put("width", width)
+                        put("height", height)
+                        if (seed.isNotBlank()) put("seed", seed)
+                    },
+                )
+                if (requestJson.isNotBlank()) {
+                    put("raw_request_metadata", requestJson)
+                }
+                if (parsedStatus != null) {
+                    put("generation_response", parsedStatus)
+                }
+            }
+        }
     }
 }

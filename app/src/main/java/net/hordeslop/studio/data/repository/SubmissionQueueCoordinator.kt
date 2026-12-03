@@ -113,6 +113,7 @@ object SubmissionQueueCoordinator {
                     scheduler = resolvedScheduler,
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
+                    requestJson = chunk.payloadJsonString,
                 )
             }
         }
@@ -211,6 +212,7 @@ object SubmissionQueueCoordinator {
                     scheduler = resolvedScheduler,
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
+                    requestJson = json.encodeToString(JsonObject.serializer(), payload),
                 )
             }
         }

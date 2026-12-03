@@ -118,7 +118,16 @@ class ImageMetadataExtractorTest {
                 "seed": "11223344",
                 "width": 512,
                 "height": 768,
-                "clip_skip": 1
+                "clip_skip": 1,
+                "loras": [
+                  {
+                    "name": "4242",
+                    "is_version": true,
+                    "model": 0.7,
+                    "clip": 0.6,
+                    "inject_trigger": "flying_car"
+                  }
+                ]
               }
             }
         """.trimIndent()
@@ -138,6 +147,14 @@ class ImageMetadataExtractorTest {
         assertEquals("11223344", meta.seed)
         assertEquals(512, meta.width)
         assertEquals(768, meta.height)
+        assertEquals(1, meta.loraSpecs.size)
+        assertEquals("4242", meta.loraSpecs[0].name)
+        assertEquals(0.7f, meta.loraSpecs[0].strengthModel, 0.01f)
+        assertEquals(0.6f, meta.loraSpecs[0].strengthClip, 0.01f)
+        assertEquals(true, meta.loraSpecs[0].isVersion)
+        assertEquals("flying_car", meta.loraSpecs[0].injectTrigger)
+        assertEquals(listOf("4242 (0.7)"), meta.loras)
+        assertEquals(hordeJson, meta.rawPayloadJson)
     }
 
     @Test

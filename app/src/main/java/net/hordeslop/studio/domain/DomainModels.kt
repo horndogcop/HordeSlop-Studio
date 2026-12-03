@@ -553,6 +553,7 @@ data class PromptRecord(
     val scheduler: String,
     val timestampMillis: Long,
     val isFavorite: Boolean,
+    val requestJson: String = "{}",
 )
 
 data class UserStatsSummary(

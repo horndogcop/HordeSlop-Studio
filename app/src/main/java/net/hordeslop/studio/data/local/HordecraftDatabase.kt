@@ -31,6 +31,7 @@ data class PromptHistoryEntity(
     val scheduler: String,
     val timestampMillis: Long,
     val isFavorite: Boolean,
+    val requestJson: String = "{}",
 )
 
 @Entity(tableName = "model_defaults")
@@ -365,7 +366,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -421,12 +422,18 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE prompt_history ADD COLUMN requestJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration()
                 .build()
     }
