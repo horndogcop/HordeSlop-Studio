@@ -602,6 +602,24 @@ class HordecraftRepository(
         return combined.values.filter { nsfwFilter.matches(it.isNsfw) }
     }
 
+    suspend fun fetchCivitaiLoraById(
+        modelId: Long,
+        preferredVersionId: Long? = null,
+    ): AttachedLora? {
+        if (modelId <= 0L) return null
+        val apiKey = settingsStore.settings.first().civitaiApiKey
+        val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+        val dto = runCatching { civitaiApi.getModelById(auth, modelId) }.getOrNull()
+        if (dto != null) {
+            return mapCivitaiLoraDto(dto, preferredVersionId = preferredVersionId)
+        }
+        val verId = preferredVersionId?.takeIf { it > 0L } ?: return null
+        val v = runCatching { civitaiApi.getModelVersionById(auth, verId) }.getOrNull() ?: return null
+        val parentId = v.modelId ?: modelId
+        val parentDto = runCatching { civitaiApi.getModelById(auth, parentId) }.getOrNull() ?: return null
+        return mapCivitaiLoraDto(parentDto, preferredVersionId = v.id)
+    }
+
     suspend fun searchCivitaiTis(
         query: String,
         allModels: Boolean,

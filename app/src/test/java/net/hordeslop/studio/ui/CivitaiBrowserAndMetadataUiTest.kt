@@ -361,7 +361,7 @@ class CivitaiBrowserAndMetadataUiTest {
     }
 
     @Test
-    fun studioScreenInlineFavoritesAreCollapsedByDefaultAndNameTapReopensBrowser() {
+    fun studioScreenInlineFavoritesAreCollapsedByDefaultAndAppliedLoraNameOpensDetailDialog() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
         val attachedLora = AttachedLora(
@@ -370,6 +370,10 @@ class CivitaiBrowserAndMetadataUiTest {
             name = "AttachedFluxLora",
             versionName = "v1",
             modelVersionId = 9901L,
+            versions = listOf(
+                CivitaiVersion(id = 9901L, name = "v1", baseModel = "Flux.1 D"),
+                CivitaiVersion(id = 9902L, name = "v2", baseModel = "Flux.1 D"),
+            ),
         )
         val attachedTi = AttachedTi(
             id = "attached_ti_77",
@@ -444,9 +448,13 @@ class CivitaiBrowserAndMetadataUiTest {
 
         composeTestRule.onNodeWithTag("attached_lora_name_99").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Find LoRA").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("civitai_model_filter_button").assertTextContains("Flux", substring = true)
-        composeTestRule.onNodeWithText("Close").performClick()
+        composeTestRule.onAllNodesWithText("Find LoRA").assertCountEquals(0)
+        composeTestRule.onNodeWithTag("lora_detail_confirm_button").assertIsDisplayed().assertTextContains("Save")
+        composeTestRule.onNodeWithTag("lora_version_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("v2 · v9902", substring = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("lora_detail_confirm_button").performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("attached_ti_name_77").performScrollTo().performClick()

@@ -992,6 +992,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun hydrateLoraDetails(lora: AttachedLora): AttachedLora {
+        if (lora.versions.size > 1 || lora.modelId <= 0L) return lora
+        val fetched = repo.fetchCivitaiLoraById(
+            modelId = lora.modelId,
+            preferredVersionId = lora.modelVersionId.takeIf { it > 0L },
+        ) ?: return lora
+        val activeVersion = fetched.versions.firstOrNull { it.id == lora.modelVersionId }
+            ?: fetched.selectedVersion
+        return lora.copy(
+            versionName = activeVersion?.name ?: lora.versionName.ifBlank { fetched.versionName },
+            baseModel = activeVersion?.baseModel ?: lora.baseModel.ifBlank { fetched.baseModel },
+            trainedWords = lora.trainedWords.ifEmpty { activeVersion?.trainedWords ?: fetched.trainedWords },
+            versions = fetched.versions.ifEmpty { lora.versions },
+            previews = activeVersion?.previews?.ifEmpty { fetched.previews } ?: lora.previews,
+            description = lora.description.ifBlank { fetched.description },
+            isNsfw = lora.isNsfw || fetched.isNsfw,
+        )
+    }
+
     suspend fun resolveCivitaiPreviewMetadata(
         preview: CivitaiPreview,
         modelVersionId: Long,
