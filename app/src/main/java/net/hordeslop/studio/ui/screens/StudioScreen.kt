@@ -858,7 +858,7 @@ fun StudioScreen(
                                             .weight(1f)
                                             .testTag("attached_lora_name_${lora.modelId}")
                                             .clickable(enabled = !isPseudoLocked) {
-                                                openCivitaiBrowser("lora")
+                                                loraDetailTarget = lora
                                             },
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1410,6 +1410,14 @@ fun StudioScreen(
     }
 
     loraDetailTarget?.let { target ->
+        LaunchedEffect(target.id, target.modelId, target.modelVersionId) {
+            if (target.versions.size <= 1 && target.modelId > 0L) {
+                val hydrated = vm.hydrateLoraDetails(target)
+                if (hydrated != target && loraDetailTarget?.id == target.id) {
+                    loraDetailTarget = hydrated
+                }
+            }
+        }
         val isDetailFavorite = assetFavorites.any {
             it.type == AssetFavoriteType.LORA &&
                 it.modelId == target.modelId &&

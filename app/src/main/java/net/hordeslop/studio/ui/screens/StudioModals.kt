@@ -1955,12 +1955,28 @@ fun LoraDetailDialog(
     onOpenCivitaiUrl: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(lora) { mutableStateOf(lora) }
-    var includeMaturePreviews by remember(lora, defaultIncludeMaturePreviews) {
+    var draft by remember(lora.id, lora.modelId) { mutableStateOf(lora) }
+    LaunchedEffect(lora.versions, lora.previews, lora.description, lora.trainedWords) {
+        if (lora.versions.size > draft.versions.size ||
+            (draft.previews.isEmpty() && lora.previews.isNotEmpty()) ||
+            (draft.description.isBlank() && lora.description.isNotBlank()) ||
+            (draft.trainedWords.isEmpty() && lora.trainedWords.isNotEmpty()) ||
+            (draft.baseModel.isBlank() && lora.baseModel.isNotBlank())
+        ) {
+            draft = draft.copy(
+                versions = lora.versions.ifEmpty { draft.versions },
+                previews = lora.previews.ifEmpty { draft.previews },
+                description = draft.description.ifBlank { lora.description },
+                trainedWords = draft.trainedWords.ifEmpty { lora.trainedWords },
+                baseModel = draft.baseModel.ifBlank { lora.baseModel },
+            )
+        }
+    }
+    var includeMaturePreviews by remember(lora.id, lora.modelId, defaultIncludeMaturePreviews) {
         mutableStateOf(defaultIncludeMaturePreviews || lora.isNsfw)
     }
     var versionMenuOpen by remember { mutableStateOf(false) }
-    var acknowledgedOversizedVersionId by remember(lora) { mutableStateOf<Long?>(null) }
+    var acknowledgedOversizedVersionId by remember(lora.id, lora.modelId) { mutableStateOf<Long?>(null) }
     var pendingOversizedVersion by remember { mutableStateOf<CivitaiVersion?>(null) }
     var confirmSubmitOversized by remember { mutableStateOf(false) }
 
