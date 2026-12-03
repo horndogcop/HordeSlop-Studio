@@ -523,4 +523,81 @@ class CivitaiBrowserAndMetadataTest {
         rawHelper.close()
         context.deleteDatabase(dbName)
     }
+
+    @Test
+    fun databaseMigration5To6AddsPromptHistoryRequestJsonAndBackupRoundTripsIt() {
+        val dbName = "migration_5_6_test_${System.nanoTime()}.db"
+        val factory = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+        val config = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(5) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS prompt_history (
+                            id TEXT NOT NULL PRIMARY KEY,
+                            title TEXT,
+                            prompt TEXT NOT NULL,
+                            negativePrompt TEXT NOT NULL,
+                            model TEXT NOT NULL,
+                            steps INTEGER NOT NULL,
+                            cfg REAL NOT NULL,
+                            clipSkip INTEGER NOT NULL,
+                            sampler TEXT NOT NULL,
+                            scheduler TEXT NOT NULL,
+                            timestampMillis INTEGER NOT NULL,
+                            isFavorite INTEGER NOT NULL
+                        )
+                        """.trimIndent(),
+                    )
+                    db.execSQL(
+                        """
+                        INSERT INTO prompt_history VALUES (
+                            'hist_1', 'TestStyle', 'sunlit valley', 'blurry', 'Flux.1-dev fp8',
+                            28, 7.0, 1, 'k_euler', 'normal', 1000, 0
+                        )
+                        """.trimIndent(),
+                    )
+                }
+
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+
+        val rawHelper = factory.create(config)
+        val rawDb = rawHelper.writableDatabase
+        HordecraftDatabase.MIGRATION_5_6.migrate(rawDb)
+        rawDb.query("SELECT requestJson FROM prompt_history WHERE id = 'hist_1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("{}", c.getString(0))
+        }
+        rawHelper.close()
+        context.deleteDatabase(dbName)
+
+        val payloadJson = "{\"prompt\":\"sunlit valley\",\"style\":\"style-1\",\"params\":{\"loras\":[{\"name\":\"42\",\"is_version\":true}]}}"
+        val bundle = DatabaseBackupCodec.buildBundle(
+            promptHistory = listOf(
+                net.hordeslop.studio.data.local.PromptHistoryEntity(
+                    id = "hist_2",
+                    title = "Style",
+                    prompt = "sunlit valley",
+                    negativePrompt = "",
+                    model = "Flux.1-dev fp8",
+                    steps = 28,
+                    cfg = 7.0f,
+                    clipSkip = 1,
+                    sampler = "k_euler",
+                    scheduler = "normal",
+                    timestampMillis = 2000L,
+                    isFavorite = true,
+                    requestJson = payloadJson,
+                ),
+            ),
+            modelDefaults = emptyList(),
+            savedImages = emptyList(),
+            activeJobs = emptyList(),
+        )
+        val decoded = DatabaseBackupCodec.decodeJson(DatabaseBackupCodec.encodeJson(bundle))
+        assertEquals(payloadJson, decoded.promptHistory.single().requestJson)
+    }
 }

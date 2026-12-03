@@ -29,6 +29,7 @@ data class PromptHistoryBackupDto(
     val scheduler: String = "normal",
     val timestampMillis: Long = 0L,
     val isFavorite: Boolean = false,
+    val requestJson: String = "{}",
 )
 
 @Serializable
@@ -230,6 +231,7 @@ object DatabaseBackupCodec {
                 scheduler = it.scheduler,
                 timestampMillis = it.timestampMillis,
                 isFavorite = it.isFavorite,
+                requestJson = it.requestJson,
             )
         },
         modelDefaults = modelDefaults.map {
@@ -443,6 +445,7 @@ object DatabaseBackupCodec {
                                     scheduler = c.str("scheduler", "normal"),
                                     timestampMillis = c.lng("timestampMillis", 0L),
                                     isFavorite = c.bool("isFavorite", false),
+                                    requestJson = c.str("requestJson", "{}"),
                                 ),
                             )
                         }
@@ -602,6 +605,7 @@ object DatabaseBackupCodec {
         scheduler = scheduler,
         timestampMillis = timestampMillis,
         isFavorite = isFavorite,
+        requestJson = requestJson,
     )
 
     fun ModelDefaultsBackupDto.toEntity() = ModelDefaultsEntity(

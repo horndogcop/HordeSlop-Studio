@@ -134,6 +134,7 @@ class HordecraftRepository(
                 scheduler = e.scheduler,
                 timestampMillis = e.timestampMillis,
                 isFavorite = e.isFavorite,
+                requestJson = e.requestJson,
             )
         }
     }
@@ -933,6 +934,7 @@ class HordecraftRepository(
             return JobPollNotification(title = "Generation request failed", body = msg)
         }
 
+        val actualPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), payload)
         val submitResult = runCatching { hordeApi.submitAsync(payload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
@@ -961,6 +963,7 @@ class HordecraftRepository(
                         status = nextStatus,
                         waitTimeSeconds = 15,
                         queuePosition = 0,
+                        submittedPayloadJson = actualPayloadJson,
                         errorMessage = warningNotice,
                         warningsJson = warningsJson,
                     ),
@@ -976,6 +979,7 @@ class HordecraftRepository(
                 status = JobStatus.FAILED.name,
                 processing = 0,
                 waitTimeSeconds = 0,
+                submittedPayloadJson = actualPayloadJson,
                 errorMessage = message,
             ),
         )
@@ -1372,6 +1376,7 @@ class HordecraftRepository(
                 continue
             }
             if (gen.img.isBlank()) continue
+            val statusMeta = json.encodeToString(GeneratedImageDto.serializer(), gen)
             val outcome = persistenceCoordinator.persistGenerationIdempotently(
                 generationId = gen.id,
                 existsInDb = { id -> savedImageDao.findByGenerationId(id) != null },
@@ -1393,10 +1398,11 @@ class HordecraftRepository(
                         width = job.width,
                         height = job.height,
                         settings = settings,
+                        requestJson = job.submittedPayloadJson,
+                        statusMetadataJson = statusMeta,
                     )
                 },
                 insertInDbTransaction = { stored ->
-                    val statusMeta = json.encodeToString(GeneratedImageDto.serializer(), gen)
                     database.withTransaction {
                         val existing = savedImageDao.findByGenerationId(gen.id)
                         if (existing != null) return@withTransaction false
@@ -1840,6 +1846,8 @@ class HordecraftRepository(
             ?: error("Unable to open image stream")
         val genId = UUID.randomUUID().toString().replace("-", "").take(16)
         val modelLabel = meta.model?.ifBlank { null } ?: "Imported (${meta.generatorSource})"
+        val cleanRequestJson = meta.rawPayloadJson?.takeIf { it.isNotBlank() } ?: meta.rawMetadataText
+        val importStatusJson = "{\"imported\":true,\"generator\":\"${meta.generatorSource}\",\"format\":\"${meta.format}\"}"
         val stored = storageManager.saveGeneratedWebp(
             rawBytes = rawBytes,
             generationId = genId,
@@ -1856,6 +1864,8 @@ class HordecraftRepository(
             width = meta.width ?: 512,
             height = meta.height ?: 512,
             settings = settings,
+            requestJson = cleanRequestJson,
+            statusMetadataJson = importStatusJson,
         )
         val entity = SavedImageEntity(
             id = "img_$genId",
@@ -1876,8 +1886,8 @@ class HordecraftRepository(
             destinationLabel = stored.destinationLabel,
             isFavorite = false,
             partialFromCancel = false,
-            requestJson = meta.rawMetadataText,
-            statusMetadataJson = "{\"imported\":true,\"generator\":\"${meta.generatorSource}\",\"format\":\"${meta.format}\"}",
+            requestJson = cleanRequestJson,
+            statusMetadataJson = importStatusJson,
             createdAtMillis = System.currentTimeMillis(),
         )
         try {

@@ -236,6 +236,90 @@ class MetadataEmbeddingShareTest {
     }
 
     @Test
+    fun saveGeneratedWebpEmbedsFullServerPayloadIncludingLorasTisStyleAndResponse() = runBlocking {
+        val rawWebp = createValidWebpBytes()
+        val fullRequestJson = """
+            {
+              "prompt": "sunlit temple ### ugly, blurry",
+              "style": "cinematic-v2",
+              "models": ["Flux.1-dev fp8"],
+              "nsfw": true,
+              "censor_nsfw": false,
+              "params": {
+                "n": 1,
+                "steps": 30,
+                "cfg_scale": 5.5,
+                "clip_skip": 2,
+                "sampler_name": "k_dpmpp_2m",
+                "scheduler": "karras",
+                "width": 832,
+                "height": 1216,
+                "hires_fix": true,
+                "loras": [
+                  {
+                    "name": "9901",
+                    "is_version": true,
+                    "model": 0.85,
+                    "clip": 0.75,
+                    "inject_trigger": "temple_glow"
+                  }
+                ],
+                "tis": [
+                  {
+                    "name": "7701",
+                    "strength": 1.0,
+                    "inject_ti": "negprompt"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val statusMeta = """{"id":"gen_full_1","img":"https://r2.example.com/huge-signed","seed":"555444","model":"Flux.1-dev fp8","worker_name":"fast-gpu"}"""
+
+        val stored = storageManager.saveGeneratedWebp(
+            rawBytes = rawWebp,
+            generationId = "gen_full_1",
+            requestId = "req_full_1",
+            prompt = "sunlit temple",
+            negativePrompt = "ugly, blurry",
+            model = "Flux.1-dev fp8",
+            seed = "555444",
+            steps = 30,
+            cfg = 5.5f,
+            clipSkip = 2,
+            sampler = "k_dpmpp_2m",
+            scheduler = "karras",
+            width = 832,
+            height = 1216,
+            settings = AppSettings(keepImagesInInternalStorage = true, embedMetadataOnSave = true),
+            requestJson = fullRequestJson,
+            statusMetadataJson = statusMeta,
+        )
+
+        val savedBytes = File(Uri.parse(stored.uriString).path!!).readBytes()
+        val extracted = ImageMetadataExtractor.extractFromBytes(savedBytes)
+        assertEquals("sunlit temple", extracted.prompt)
+        assertEquals("ugly, blurry", extracted.negativePrompt)
+        assertEquals("Flux.1-dev fp8", extracted.model)
+        assertEquals("555444", extracted.seed)
+        assertEquals(30, extracted.steps)
+        assertEquals(832, extracted.width)
+        assertEquals(1216, extracted.height)
+        assertEquals(1, extracted.loraSpecs.size)
+        assertEquals("9901", extracted.loraSpecs[0].name)
+        assertEquals(0.85f, extracted.loraSpecs[0].strengthModel, 0.001f)
+        assertEquals(0.75f, extracted.loraSpecs[0].strengthClip, 0.001f)
+        assertEquals("temple_glow", extracted.loraSpecs[0].injectTrigger)
+        assertNotNull(extracted.rawPayloadJson)
+        val rawComment = extracted.rawFields["UserComment"].orEmpty()
+        assertTrue(rawComment.contains("\"style\": \"cinematic-v2\"") || rawComment.contains("\"style\":\"cinematic-v2\""))
+        assertTrue(rawComment.contains("\"hires_fix\": true") || rawComment.contains("\"hires_fix\":true"))
+        assertTrue(rawComment.contains("\"tis\""))
+        assertTrue(rawComment.contains("\"worker_name\""))
+        assertFalse(rawComment.contains("https://r2.example.com/huge-signed"))
+    }
+
+    @Test
     fun settingsDataStorePersistsAndClearsSharePreferenceWhenAutoEmbedChanges() = runBlocking {
         val store = SettingsDataStore(context)
         store.setEmbedMetadataOnSave(true)

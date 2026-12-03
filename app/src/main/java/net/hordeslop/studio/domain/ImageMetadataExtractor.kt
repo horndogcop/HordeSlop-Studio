@@ -8,12 +8,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.Locale
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -48,6 +50,7 @@ data class ParsedImageMetadata(
     val rawMetadataText: String = "",
     val loras: List<String> = emptyList(),
     val loraSpecs: List<ParsedLoraSpec> = emptyList(),
+    val rawPayloadJson: String? = null,
 ) {
     val hasMeaningfulMetadata: Boolean
         get() = prompt.isNotBlank() ||
@@ -746,20 +749,57 @@ object ImageMetadataExtractor {
         val root = json.parseToJsonElement(jsonStr).jsonObject
         val rawPrompt = root["prompt"]?.jsonPrimitive?.contentOrNull ?: ""
         val positivePrompt = rawPrompt.substringBefore("###").trim()
-        val negativePrompt = if (rawPrompt.contains("###")) rawPrompt.substringAfter("###").trim() else ""
+        val negativePrompt = if (rawPrompt.contains("###")) {
+            rawPrompt.substringAfter("###").trim()
+        } else {
+            root["negative_prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        }
 
-        val models = root["models"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
-        val model = models?.firstOrNull()
+        val models = (root["models"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+        val model = models?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: root["model"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 
-        val params = root["params"]?.jsonObject
+        val params = root["params"] as? JsonObject
         val steps = params?.get("steps")?.jsonPrimitive?.intOrNull
+            ?: root["steps"]?.jsonPrimitive?.intOrNull
         val cfg = params?.get("cfg_scale")?.jsonPrimitive?.floatOrNull
+            ?: root["cfg_scale"]?.jsonPrimitive?.floatOrNull
         val sampler = params?.get("sampler_name")?.jsonPrimitive?.contentOrNull
+            ?: root["sampler"]?.jsonPrimitive?.contentOrNull
         val scheduler = params?.get("scheduler")?.jsonPrimitive?.contentOrNull
-        val seed = params?.get("seed")?.jsonPrimitive?.contentOrNull
+            ?: root["scheduler"]?.jsonPrimitive?.contentOrNull
+        val seed = params?.get("seed")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: root["seed"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val clipSkip = params?.get("clip_skip")?.jsonPrimitive?.intOrNull
-        val width = params?.get("width")?.jsonPrimitive?.intOrNull ?: fallbackWidth
-        val height = params?.get("height")?.jsonPrimitive?.intOrNull ?: fallbackHeight
+            ?: root["clip_skip"]?.jsonPrimitive?.intOrNull
+        val width = params?.get("width")?.jsonPrimitive?.intOrNull
+            ?: root["width"]?.jsonPrimitive?.intOrNull
+            ?: fallbackWidth
+        val height = params?.get("height")?.jsonPrimitive?.intOrNull
+            ?: root["height"]?.jsonPrimitive?.intOrNull
+            ?: fallbackHeight
+
+        val loraArray = params?.get("loras") as? JsonArray
+        val loraSpecs = loraArray?.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val strengthModel = obj["model"]?.jsonPrimitive?.floatOrNull ?: 1.0f
+            val strengthClip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strengthModel
+            val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
+            val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull
+            ParsedLoraSpec(
+                name = name,
+                strengthModel = strengthModel,
+                strengthClip = strengthClip,
+                isVersion = isVersion,
+                injectTrigger = injectTrigger,
+            )
+        }.orEmpty()
+        val loras = loraSpecs.map { spec ->
+            val w = String.format(Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
+            "${spec.name} ($w)"
+        }
 
         val generatorSource = root["generator"]?.jsonPrimitive?.contentOrNull
             ?: if (format == "WebP") "HordeSlop Studio (WebP Exif)" else "AI Horde"
@@ -780,6 +820,9 @@ object ImageMetadataExtractor {
             height = height,
             clipSkip = clipSkip,
             rawMetadataText = allRawText,
+            loras = loras,
+            loraSpecs = loraSpecs,
+            rawPayloadJson = jsonStr,
         )
     }
 
