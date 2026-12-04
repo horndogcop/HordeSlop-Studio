@@ -1,0 +1,6 @@
+{
+  "name": "HordeSlop Studio",
+  "description": "Native Android client for generating AI images on AI Horde.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

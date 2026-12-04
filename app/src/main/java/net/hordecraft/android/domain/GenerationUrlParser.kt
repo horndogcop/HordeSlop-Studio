@@ -1,0 +1,348 @@
+package net.hordeslop.studio.domain
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import java.net.URI
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+data class ParsedGenerationUrlResult(
+    val hasMetadata: Boolean,
+    val metadata: ParsedImageMetadata,
+    val originalUrl: String,
+)
+
+object GenerationUrlParser {
+    private val urlExtractRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+
+    fun parse(uri: Uri): ParsedGenerationUrlResult =
+        parseString(uri.toString()) ?: emptyResult(uri.toString())
+
+    fun parseString(text: String): ParsedGenerationUrlResult? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val candidateUrl = when {
+            trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            else -> urlExtractRegex.find(trimmed)?.value ?: return null
+        }
+
+        val sanitizedUrl = StudioLinkDecoder.sanitizeUrlForUriCreate(candidateUrl)
+        val parsedUri = runCatching { URI.create(sanitizedUrl) }.getOrNull() ?: return null
+        val scheme = parsedUri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return null
+
+        val host = parsedUri.host?.lowercase().orEmpty()
+        val path = parsedUri.path?.lowercase().orEmpty()
+        var generatorSource = when {
+            host.contains("tinybots") || host.contains("artbot") -> "ArtBot"
+            host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
+            host.contains("stableui") || host.contains("stable-ui") ||
+                ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"
+            else -> "Web Link"
+        }
+
+        val params = LinkedHashMap<String, String>()
+
+        // 1. Collect standard query parameters from rawQuery
+        StudioLinkDecoder.collectQueryPairs(parsedUri.rawQuery, params)
+
+        // 2. Collect query-like parameters from rawFragment (e.g. #create?prompt=..., #share=..., or #prompt=...&steps=25)
+        val rawFragment = parsedUri.rawFragment
+        if (!rawFragment.isNullOrBlank()) {
+            StudioLinkDecoder.parseFragmentParameters(rawFragment, params)
+        }
+
+        // 3. Expand 'share' parameter (StableUI deflated query string, ArtBot deflated JSON, or plain/Base64 JSON)
+        val shareJson = params["share"]?.takeIf { it.isNotBlank() }?.let { shareVal ->
+            when (val decoded = StudioLinkDecoder.decodeSharePayload(shareVal)) {
+                is StudioLinkDecoder.DecodedSharePayload.QueryPayload -> {
+                    StudioLinkDecoder.collectQueryPairs(decoded.queryString, params)
+                    if (generatorSource == "Web Link") {
+                        generatorSource = "StableUI"
+                    }
+                    null
+                }
+                is StudioLinkDecoder.DecodedSharePayload.JsonPayload -> decoded.json
+                null -> null
+            }
+        }
+
+        // 4. Inspect AI Horde studio link parameters (readLink) or nested JSON payloads
+        var jsonPrompt = ""
+        var jsonNegPrompt = ""
+        var jsonModel: String? = null
+        var jsonSteps: Int? = null
+        var jsonCfg: Float? = null
+        var jsonSampler: String? = null
+        var jsonScheduler: String? = null
+        var jsonSeed: String? = null
+        var jsonWidth: Int? = null
+        var jsonHeight: Int? = null
+        var jsonClipSkip: Int? = null
+        val jsonLoras = mutableListOf<String>()
+
+        val studioPayload = StudioLinkDecoder.readLink { key -> params[key] }
+        if (studioPayload != null) {
+            studioPayload.styleKey?.let {
+                params["styleKey"] = it
+                params["style"] = it.substringAfter(':')
+            }
+            studioPayload.title?.let {
+                params["title"] = it
+            }
+            if (studioPayload.overridesStyleLoras) {
+                params["overridesStyleLoras"] = "true"
+            }
+        }
+
+        val rootJson = when {
+            studioPayload != null && studioPayload.kind == "full" -> studioPayload.request
+            shareJson != null -> shareJson
+            else -> {
+                val jsonCandidate = listOfNotNull(
+                    params["request"],
+                    params["params"],
+                    params["create"],
+                    params["data"],
+                    params["json"],
+                ).firstOrNull()
+                jsonCandidate?.let(StudioLinkDecoder::decodeJsonObject) ?: studioPayload?.request
+            }
+        }
+
+        if (rootJson != null) {
+            val rawPrompt = rootJson["prompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (rawPrompt.contains("###")) {
+                jsonPrompt = rawPrompt.substringBefore("###").trim()
+                jsonNegPrompt = rawPrompt.substringAfter("###").trim()
+            } else {
+                jsonPrompt = rawPrompt
+                jsonNegPrompt = rootJson["negative_prompt"]?.jsonPrimitive?.contentOrNull
+                    ?: rootJson["negative"]?.jsonPrimitive?.contentOrNull
+                    ?: rootJson["uc"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+
+            jsonModel = runCatching {
+                rootJson["models"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+                ?: rootJson["model"]?.jsonPrimitive?.contentOrNull
+                ?: rootJson["model_name"]?.jsonPrimitive?.contentOrNull
+                ?: rootJson["modelName"]?.jsonPrimitive?.contentOrNull
+
+            val pObj = runCatching { rootJson["params"]?.jsonObject }.getOrNull() ?: rootJson
+            jsonSteps = pObj["steps"]?.jsonPrimitive?.intOrNull
+            jsonCfg = pObj["cfg_scale"]?.jsonPrimitive?.floatOrNull ?: pObj["cfg"]?.jsonPrimitive?.floatOrNull
+            jsonSampler = pObj["sampler_name"]?.jsonPrimitive?.contentOrNull ?: pObj["sampler"]?.jsonPrimitive?.contentOrNull
+            jsonScheduler = pObj["scheduler"]?.jsonPrimitive?.contentOrNull
+            val karrasPrim = pObj["karras"]?.jsonPrimitive
+            if (jsonScheduler == null && (karrasPrim?.booleanOrNull == true || karrasPrim?.contentOrNull == "true")) {
+                jsonScheduler = "karras"
+            }
+            jsonSeed = pObj["seed"]?.jsonPrimitive?.contentOrNull
+            jsonWidth = pObj["width"]?.jsonPrimitive?.intOrNull
+            jsonHeight = pObj["height"]?.jsonPrimitive?.intOrNull
+            jsonClipSkip = pObj["clip_skip"]?.jsonPrimitive?.intOrNull
+                ?: pObj["clipskip"]?.jsonPrimitive?.intOrNull
+                ?: pObj["clip"]?.jsonPrimitive?.intOrNull
+
+            val loraArray = runCatching { pObj["loras"]?.jsonArray ?: rootJson["loras"]?.jsonArray }.getOrNull()
+            loraArray?.forEach { elem ->
+                runCatching {
+                    val obj = elem.jsonObject
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull
+                    val strength = obj["model"]?.jsonPrimitive?.floatOrNull
+                        ?: obj["strength"]?.jsonPrimitive?.floatOrNull
+                        ?: 1.0f
+                    if (!name.isNullOrBlank()) jsonLoras += "$name ($strength)"
+                }.onFailure {
+                    elem.jsonPrimitive.contentOrNull?.takeIf { s -> s.isNotBlank() }?.let { s ->
+                        jsonLoras += s
+                    }
+                }
+            }
+        }
+
+        // 5. Extract parameters from direct query/fragment keys
+        val rawPrompt = params["prompt"] ?: params["p"] ?: params["prompt_text"] ?: jsonPrompt
+        var prompt = rawPrompt.trim()
+        var negativePrompt = (
+            params["negative_prompt"]
+                ?: params["negative"]
+                ?: params["np"]
+                ?: params["neg_prompt"]
+                ?: jsonNegPrompt
+            ).trim()
+
+        if (prompt.contains("###")) {
+            val parts = prompt.split("###", limit = 2)
+            prompt = parts[0].trim()
+            if (negativePrompt.isBlank()) {
+                negativePrompt = parts[1].trim()
+            }
+        }
+
+        val rawModel = params["model"]
+            ?: params["model_name"]
+            ?: params["modelname"]
+            ?: params["models"]
+            ?: params["m"]
+            ?: jsonModel
+        val model = StudioLinkDecoder.normalizeModelParam(rawModel)
+        val steps = params["steps"]?.toIntOrNull() ?: params["step"]?.toIntOrNull() ?: jsonSteps
+        val cfg = params["cfg_scale"]?.toFloatOrNull()
+            ?: params["cfg"]?.toFloatOrNull()
+            ?: params["scale"]?.toFloatOrNull()
+            ?: jsonCfg
+        val sampler = params["sampler"] ?: params["sampler_name"] ?: jsonSampler
+        var scheduler = params["scheduler"] ?: params["schedule"] ?: jsonScheduler
+        if (scheduler == null && (params["karras"] == "true" || params["karras"] == "1")) {
+            scheduler = "karras"
+        }
+
+        val seed = params["seed"]?.ifBlank { null } ?: jsonSeed?.ifBlank { null }
+
+        var width = params["width"]?.toIntOrNull() ?: jsonWidth
+        var height = params["height"]?.toIntOrNull() ?: jsonHeight
+        val sizeParam = params["size"] ?: params["resolution"]
+        if (sizeParam != null && sizeParam.contains('x', ignoreCase = true)) {
+            val parts = sizeParam.lowercase().split('x', limit = 2)
+            val w = parts.getOrNull(0)?.trim()?.toIntOrNull()
+            val h = parts.getOrNull(1)?.trim()?.toIntOrNull()
+            if (w != null && h != null) {
+                width = w
+                height = h
+            }
+        }
+
+        val clipSkip = params["clip_skip"]?.toIntOrNull()
+            ?: params["clipskip"]?.toIntOrNull()
+            ?: params["clip"]?.toIntOrNull()
+            ?: jsonClipSkip
+
+        val hasMetadata = prompt.isNotBlank() ||
+            negativePrompt.isNotBlank() ||
+            !model.isNullOrBlank() ||
+            steps != null ||
+            cfg != null ||
+            !sampler.isNullOrBlank() ||
+            !scheduler.isNullOrBlank() ||
+            seed != null ||
+            (width != null && height != null) ||
+            clipSkip != null ||
+            jsonLoras.isNotEmpty() ||
+            studioPayload != null
+
+        val meta = ParsedImageMetadata(
+            format = "URL",
+            generatorSource = generatorSource,
+            rawFields = params,
+            prompt = prompt,
+            negativePrompt = negativePrompt,
+            model = model,
+            steps = steps,
+            cfg = cfg,
+            sampler = sampler,
+            scheduler = scheduler,
+            seed = seed,
+            width = width,
+            height = height,
+            clipSkip = clipSkip,
+            rawMetadataText = candidateUrl,
+            loras = jsonLoras,
+        )
+
+        return ParsedGenerationUrlResult(
+            hasMetadata = hasMetadata,
+            metadata = meta,
+            originalUrl = candidateUrl,
+        )
+    }
+
+    private fun emptyResult(url: String) = ParsedGenerationUrlResult(
+        hasMetadata = false,
+        metadata = ParsedImageMetadata(
+            format = "URL",
+            generatorSource = "Web Link",
+            rawMetadataText = url,
+        ),
+        originalUrl = url,
+    )
+
+    fun forwardToBrowser(context: Context, url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+
+        val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PackageManager.MATCH_ALL.toLong()
+        } else {
+            PackageManager.MATCH_DEFAULT_ONLY.toLong()
+        }
+        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(browserIntent, PackageManager.ResolveInfoFlags.of(flags))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(browserIntent, flags.toInt())
+        }
+
+        val externalHandlers = resolveList.filter { it.activityInfo.packageName != context.packageName }
+        if (externalHandlers.isEmpty()) return false
+
+        val ownComponents = resolveList
+            .filter { it.activityInfo.packageName == context.packageName }
+            .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            .toTypedArray()
+
+        val chooser = Intent.createChooser(browserIntent, "Open with").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ownComponents.isNotEmpty()) {
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents)
+            }
+        }
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openByDefaultSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        } else {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+    }
+}

@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
+    id("com.google.devtools.ksp")
 }
 
 android {
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "net.hordeslop.studio"
-        minSdk = 24
+        minSdk = 23
         targetSdk = 35
         versionCode = overrideVersionCode ?: 1
         versionName = overrideVersionName ?: "0.4.0-beta.2"
@@ -24,34 +24,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest\"")
         buildConfigField("String", "REPO_URL", "\"https://github.com/horndogcop/hordeslop-studio\"")
-
-        fun gitOutput(vararg args: String): String? = runCatching {
-            val exec = providers.exec {
-                isIgnoreExitValue = true
-                commandLine(*args)
-            }
-            if (exec.result.get().exitValue == 0) {
-                exec.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
-        }.getOrNull()
-
-        fun escapeBuildConfigString(value: String): String =
-            value.replace("\\", "\\\\").replace("\"", "\\\"")
-
-        val gitBranch = System.getenv("GITHUB_HEAD_REF")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: System.getenv("GITHUB_REF_NAME")?.trim()?.takeIf { it.isNotEmpty() && !it.endsWith("/merge") }
-            ?: gitOutput("git", "rev-parse", "--abbrev-ref", "HEAD")?.takeIf { it != "HEAD" }
-            ?: "detached"
-        val gitCommit = gitOutput("git", "rev-parse", "--short", "HEAD") ?: "unknown"
-        val gitTag = gitOutput("git", "describe", "--tags", "--abbrev=0")
-            ?: gitOutput("git", "describe", "--tags", "--always")
-            ?: "untagged"
-
-        buildConfigField("String", "GIT_BRANCH", "\"${escapeBuildConfigString(gitBranch)}\"")
-        buildConfigField("String", "GIT_COMMIT", "\"${escapeBuildConfigString(gitCommit)}\"")
-        buildConfigField("String", "GIT_TAG", "\"${escapeBuildConfigString(gitTag)}\"")
     }
 
     signingConfigs {
@@ -79,7 +51,6 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
         }
     }
 
@@ -97,22 +68,6 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
-    }
-
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
-}
-
-tasks.withType<Test>().configureEach {
-    maxHeapSize = "1536m"
-    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
-    systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -151,10 +106,7 @@ dependencies {
     implementation(libs.coil.compose)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.compose.ui.test.junit4)
 }

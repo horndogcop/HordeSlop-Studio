@@ -1,0 +1,472 @@
+package net.hordeslop.studio.data.remote
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import net.hordeslop.studio.data.local.ModelDefaultsEntity
+import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.StyleFieldLock
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+private const val MODEL_REF_URL =
+    "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-image-model-reference/main/stable_diffusion.json"
+
+data class ModelRefEntry(
+    val baseline: String = "SD 1.5",
+    val description: String = "",
+    val showcases: List<String> = emptyList(),
+    val defaultSteps: Int = 28,
+    val defaultSampler: String = "k_euler",
+    val defaultScheduler: String = "normal",
+    val defaultClipSkip: Int = 1,
+    val suggestedMinSteps: Int = 15,
+    val suggestedMaxSteps: Int = 45,
+    val suggestedMinCfg: Float = 3.5f,
+    val suggestedMaxCfg: Float = 9.5f,
+    val suggestedWidth: Int = 512,
+    val suggestedHeight: Int = 512,
+)
+
+class ModelReferenceRepository(
+    private val rawOkHttpClient: OkHttpClient,
+    private val json: Json,
+) {
+    private var cachedRef: Map<String, ModelRefEntry>? = null
+
+    suspend fun loadModelReference(): Map<String, ModelRefEntry> = withContext(Dispatchers.IO) {
+        cachedRef?.let { return@withContext it }
+        val result = mutableMapOf<String, ModelRefEntry>()
+        runCatching {
+            val req = Request.Builder().url(MODEL_REF_URL).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body).jsonObject
+                for ((modelName, elem) in root) {
+                    val obj = elem.jsonObject
+                    val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
+                    val isXlLike = baseline.contains("xl", ignoreCase = true) ||
+                        baseline.contains("flux", ignoreCase = true) ||
+                        baseline.contains("pony", ignoreCase = true) ||
+                        baseline.contains("illustrious", ignoreCase = true)
+                    val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
+                        modelName.contains("turbo", ignoreCase = true) ||
+                        modelName.contains("lightning", ignoreCase = true)
+
+                    val showcases = (obj["showcases"] as? JsonArray)
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        ?: emptyList()
+                    val configObj = obj["config"] as? JsonObject
+                    val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                        ?: if (isSchnell) 1f else 3.5f
+                    val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                        ?: if (isSchnell) 4f else 9.5f
+                    val defDim = if (isXlLike) 1024 else 512
+                    val defSteps = when {
+                        isSchnell -> 6
+                        isXlLike -> 30
+                        else -> 28
+                    }
+                    result[modelName] = ModelRefEntry(
+                        baseline = baseline,
+                        description = obj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        showcases = showcases,
+                        defaultSteps = defSteps,
+                        defaultSampler = configObj?.get("sampler")?.jsonPrimitive?.contentOrNull
+                            ?: "k_euler",
+                        defaultScheduler = configObj?.get("scheduler")?.jsonPrimitive?.contentOrNull
+                            ?: "normal",
+                        defaultClipSkip = 1,
+                        suggestedMinSteps = if (isSchnell) 4 else 18,
+                        suggestedMaxSteps = if (isSchnell) 10 else 45,
+                        suggestedMinCfg = minSize,
+                        suggestedMaxCfg = maxSize,
+                        suggestedWidth = defDim,
+                        suggestedHeight = defDim,
+                    )
+                }
+            }
+        }
+        cachedRef = result
+        result
+    }
+
+    fun mergeModels(
+        activeModels: List<ActiveModelDto>,
+        referenceMap: Map<String, ModelRefEntry>,
+        savedDefaults: Map<String, ModelDefaultsEntity>,
+    ): List<HordeModel> {
+        val list = if (activeModels.isEmpty()) {
+            HordeConstants.FALLBACK_SEED_MODELS
+        } else {
+            activeModels.filter { it.type == "image" && it.name.isNotBlank() }.map { dto ->
+                val ref = referenceMap[dto.name]
+                val isXl = dto.name.contains("XL", ignoreCase = true) ||
+                    (ref?.baseline?.contains("XL", ignoreCase = true) == true)
+                val isFlux = dto.name.contains("Flux", ignoreCase = true) ||
+                    (ref?.baseline?.contains("Flux", ignoreCase = true) == true)
+                val defWidth = ref?.suggestedWidth ?: if (isXl || isFlux) 1024 else 512
+                val defHeight = ref?.suggestedHeight ?: if (isXl || isFlux) 1024 else 512
+                HordeModel(
+                    name = dto.name,
+                    baseline = ref?.baseline ?: when {
+                        isFlux -> "Flux.1"
+                        isXl -> "SDXL"
+                        else -> "SD 1.5"
+                    },
+                    workers = dto.count,
+                    queued = dto.queued.toInt(),
+                    etaSeconds = dto.eta,
+                    defaultSteps = ref?.defaultSteps ?: if (isXl) 30 else 26,
+                    defaultSampler = ref?.defaultSampler ?: "k_euler",
+                    defaultScheduler = ref?.defaultScheduler ?: "normal",
+                    defaultClipSkip = ref?.defaultClipSkip ?: 1,
+                    suggestedMinSteps = ref?.suggestedMinSteps ?: 18,
+                    suggestedMaxSteps = ref?.suggestedMaxSteps ?: 45,
+                    suggestedMinCfg = ref?.suggestedMinCfg ?: 3.5f,
+                    suggestedMaxCfg = ref?.suggestedMaxCfg ?: 9.5f,
+                    suggestedWidth = defWidth,
+                    suggestedHeight = defHeight,
+                    previewImageUrls = ref?.showcases.orEmpty(),
+                    showcaseText = ref?.description?.take(120).orEmpty(),
+                )
+            }
+        }
+
+        return list.map { model ->
+            val saved = savedDefaults[model.name] ?: return@map model
+            model.copy(
+                defaultSteps = saved.steps,
+                defaultSampler = saved.sampler,
+                defaultScheduler = saved.scheduler,
+                defaultClipSkip = saved.clipSkip,
+            )
+        }.sortedByDescending { it.workers }
+    }
+
+    private var cachedStylePreviews: Map<String, List<String>>? = null
+
+    suspend fun loadStylePreviews(
+        previewsUrl: String = HordeConstants.DEFAULT_STYLES_PREVIEWS_URL,
+    ): Map<String, List<String>> = withContext(Dispatchers.IO) {
+        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL) {
+            cachedStylePreviews?.let { return@withContext it }
+        }
+        val result = fetchPreviewsMapFromUrl(previewsUrl)
+        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL && result.isNotEmpty()) {
+            cachedStylePreviews = result
+        }
+        result
+    }
+
+    private fun fetchPreviewsMapFromUrl(url: String): Map<String, List<String>> {
+        val result = mutableMapOf<String, List<String>>()
+        runCatching {
+            val req = Request.Builder().url(url).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body).jsonObject
+                for ((styleName, elem) in root) {
+                    val obj = elem as? JsonObject ?: continue
+                    val urls = listOfNotNull(
+                        obj["place"]?.jsonPrimitiveOrNull()?.contentOrNull,
+                        obj["person"]?.jsonPrimitiveOrNull()?.contentOrNull,
+                        obj["thing"]?.jsonPrimitiveOrNull()?.contentOrNull,
+                    ).filter { it.isNotBlank() }
+                    if (urls.isNotEmpty()) {
+                        result[styleName.trim().lowercase()] = urls
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
+        val result = mutableMapOf<String, MutableList<String>>()
+        runCatching {
+            val req = Request.Builder().url(categoriesUrl).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body).jsonObject
+                for ((categoryName, elem) in root) {
+                    val cleanCat = categoryName.trim()
+                    if (cleanCat.isEmpty()) continue
+                    val styleNames = elem as? JsonArray ?: continue
+                    for (entry in styleNames) {
+                        val nameKey = entry.jsonPrimitiveOrNull()?.contentOrNull?.trim()?.lowercase()
+                            ?: continue
+                        if (nameKey.isEmpty()) continue
+                        val list = result.getOrPut(nameKey) { mutableListOf() }
+                        if (cleanCat !in list) list += cleanCat
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun loadRepoStylesFromUrls(
+        repoUrls: List<String>,
+        previewsMap: Map<String, List<String>>,
+    ): Pair<List<HordeStyle>, Map<String, List<String>>> = withContext(Dispatchers.IO) {
+        val stylesByKey = LinkedHashMap<String, HordeStyle>()
+        val categoriesByStyleKey = mutableMapOf<String, MutableList<String>>()
+
+        for (rawUrl in repoUrls) {
+            val stylesUrl = normalizeStylesRepoUrl(rawUrl)
+            if (stylesUrl.isBlank()) continue
+            val isOfficialRepo = isOfficialStylesRepoUrl(stylesUrl)
+
+            val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
+            val repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
+            repoCategories.forEach { (styleKey, cats) ->
+                val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                cats.forEach { c -> if (c !in target) target += c }
+            }
+
+            runCatching {
+                val req = Request.Builder().url(stylesUrl).build()
+                rawOkHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    val root = json.parseToJsonElement(body).jsonObject
+                    for ((styleName, elem) in root) {
+                        val obj = elem as? JsonObject ?: continue
+                        val key = styleName.trim().lowercase()
+                        val rawPrompt = obj["prompt"]?.jsonPrimitiveOrNull()?.contentOrNull ?: "{p}###{np}"
+                        val parts = rawPrompt.split("###", limit = 2)
+                        val modelName = obj["model"]?.jsonPrimitiveOrNull()?.contentOrNull
+                            ?: (obj["models"] as? JsonArray)?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
+
+                        val steps = obj["steps"]?.jsonPrimitiveOrNull()?.intOrNull
+                        val cfg = obj["cfg_scale"]?.jsonPrimitiveOrNull()?.floatOrNull
+                        val sampler = obj["sampler_name"]?.jsonPrimitiveOrNull()?.contentOrNull
+                        val karras = obj["karras"]?.jsonPrimitiveOrNull()?.booleanOrNull
+                        val scheduler = obj["scheduler"]?.jsonPrimitiveOrNull()?.contentOrNull
+                            ?: karras?.let { if (it) "karras" else "normal" }
+                        val clipSkip = obj["clip_skip"]?.jsonPrimitiveOrNull()?.intOrNull
+                        val w = obj["width"]?.jsonPrimitiveOrNull()?.intOrNull
+                        val h = obj["height"]?.jsonPrimitiveOrNull()?.intOrNull
+
+                        // Styles preview repo applies only to the official AI Horde styles repo.
+                        val stylePreviews = if (isOfficialRepo) previewsMap[key].orEmpty().distinct() else emptyList()
+                        val cats = categoriesByStyleKey[key]?.toList().orEmpty()
+
+                        val mapped = HordeStyle(
+                            id = styleName,
+                            name = styleName,
+                            source = "Styles repo",
+                            model = modelName,
+                            promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
+                            negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
+                            steps = steps,
+                            cfg = cfg,
+                            sampler = sampler,
+                            scheduler = scheduler,
+                            clipSkip = clipSkip,
+                            width = w,
+                            height = h,
+                            lockedFields = emptySet(),
+                            previewImageUrl = stylePreviews.firstOrNull(),
+                            previewImageUrls = stylePreviews,
+                            rawPromptTemplate = rawPrompt,
+                            categories = cats,
+                            inApi = false,
+                            inRepo = true,
+                        )
+                        val existing = stylesByKey[key]
+                        stylesByKey[key] = if (existing == null) {
+                            mapped
+                        } else {
+                            mapped.copy(
+                                categories = (existing.categories + mapped.categories).distinct(),
+                                previewImageUrls = if (isOfficialRepo) {
+                                    (mapped.previewImageUrls + existing.previewImageUrls).distinct()
+                                } else {
+                                    emptyList()
+                                },
+                                previewImageUrl = if (isOfficialRepo) {
+                                    mapped.previewImageUrl ?: existing.previewImageUrl
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        stylesByKey.values.toList() to categoriesByStyleKey.mapValues { it.value.toList() }
+    }
+
+    fun mapApiStyle(
+        dto: HordeStyleDto,
+        repoCategories: Map<String, List<String>> = emptyMap(),
+        currentUsername: String? = null,
+    ): HordeStyle {
+        val parts = dto.prompt.split("###", limit = 2)
+        val params = dto.params
+        val locks = resolveLockedFields(dto.parameterPolicy, hasModels = dto.models.isNotEmpty())
+        val modelName = dto.models.firstOrNull()
+
+        val steps = params?.get("steps")?.jsonPrimitiveOrNull()?.intOrNull
+        val cfg = params?.get("cfg_scale")?.jsonPrimitiveOrNull()?.floatOrNull
+        val sampler = params?.get("sampler_name")?.jsonPrimitiveOrNull()?.contentOrNull
+        val karras = params?.get("karras")?.jsonPrimitiveOrNull()?.booleanOrNull
+        val scheduler = params?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
+            ?: karras?.let { if (it) "karras" else "normal" }
+        val clipSkip = params?.get("clip_skip")?.jsonPrimitiveOrNull()?.intOrNull
+        val w = params?.get("width")?.jsonPrimitiveOrNull()?.intOrNull
+        val h = params?.get("height")?.jsonPrimitiveOrNull()?.intOrNull
+
+        val key = dto.name.trim().lowercase()
+        // Styles API uses only its own built-in examples (never the styles preview repo).
+        val exampleUrls = dto.examples
+            .sortedByDescending { it.primary }
+            .mapNotNull { it.url?.trim()?.takeIf { u -> u.isNotBlank() } }
+            .distinct()
+        val combinedCategories = (dto.tags.map { it.trim() }.filter { it.isNotEmpty() } +
+            repoCategories[key].orEmpty()).distinct()
+
+        return HordeStyle(
+            id = dto.id.ifBlank { dto.name },
+            name = dto.name,
+            source = "Styles API",
+            model = modelName,
+            promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
+            negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
+            steps = steps,
+            cfg = cfg,
+            sampler = sampler,
+            scheduler = scheduler,
+            clipSkip = clipSkip,
+            width = w,
+            height = h,
+            lockedFields = locks,
+            previewImageUrl = exampleUrls.firstOrNull(),
+            previewImageUrls = exampleUrls,
+            rawPromptTemplate = dto.prompt,
+            categories = combinedCategories,
+            creator = dto.creator?.trim()?.takeIf { it.isNotEmpty() },
+            isUserCreated = matchesCurrentUserCreator(dto.creator, currentUsername),
+            inApi = true,
+            inRepo = false,
+        )
+    }
+
+    companion object {
+        fun resolveLockedFields(
+            parameterPolicy: JsonObject?,
+            hasModels: Boolean,
+        ): Set<StyleFieldLock> {
+            val policy = parameterPolicy ?: return emptySet()
+            val override = policy["override"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                ?: return emptySet()
+            if (override == "all") return emptySet()
+            if (override != "listed") return emptySet()
+
+            val overridable = (policy["overridable"] as? JsonArray)
+                ?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull?.trim()?.lowercase() }.getOrNull() }
+                ?.toSet()
+                ?: emptySet()
+
+            val locks = mutableSetOf<StyleFieldLock>()
+            if (hasModels && "models" !in overridable && "model" !in overridable) {
+                locks += StyleFieldLock.MODEL
+            }
+            if ("steps" !in overridable) locks += StyleFieldLock.STEPS
+            if ("cfg_scale" !in overridable) locks += StyleFieldLock.CFG
+            if ("sampler_name" !in overridable) locks += StyleFieldLock.SAMPLER
+            if ("scheduler" !in overridable && "karras" !in overridable) {
+                locks += StyleFieldLock.SCHEDULER
+            }
+            if ("clip_skip" !in overridable) locks += StyleFieldLock.CLIP_SKIP
+            if ("width" !in overridable && "height" !in overridable) {
+                locks += StyleFieldLock.SIZE
+            }
+            return locks
+        }
+
+        fun matchesCurrentUserCreator(creator: String?, currentUsername: String?): Boolean {
+            val c = creator?.trim()?.lowercase().orEmpty()
+            val u = currentUsername?.trim()?.lowercase().orEmpty()
+            if (c.isEmpty() || u.isEmpty()) return false
+            if (c == u) return true
+            if (c.contains('#') && u.contains('#')) return false
+            val cBase = c.substringBefore('#')
+            val uBase = u.substringBefore('#')
+            return cBase.isNotEmpty() && cBase == uBase
+        }
+
+        fun normalizeStylesRepoUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return ""
+            val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                trimmed
+            } else {
+                "https://$trimmed"
+            }
+            val githubBlob = Regex("^https?://github\\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$")
+                .matchEntire(withScheme)
+            if (githubBlob != null) {
+                val (owner, repo, branch, path) = githubBlob.destructured
+                return "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
+            }
+            val githubTree = Regex("^https?://github\\.com/([^/]+)/([^/]+)/tree/([^/]+)(?:/(.*))?$")
+                .matchEntire(withScheme)
+            if (githubTree != null) {
+                val (owner, repo, branch, subPath) = githubTree.destructured
+                val base = "https://raw.githubusercontent.com/$owner/$repo/$branch"
+                return if (subPath.isBlank()) "$base/styles.json" else "$base/${subPath.trimEnd('/')}/styles.json"
+            }
+            val githubRoot = Regex("^https?://github\\.com/([^/]+)/([^/]+)$")
+                .matchEntire(withScheme)
+            if (githubRoot != null) {
+                val (owner, repo) = githubRoot.destructured
+                return "https://raw.githubusercontent.com/$owner/$repo/main/styles.json"
+            }
+            return if (withScheme.endsWith(".json", ignoreCase = true)) {
+                withScheme
+            } else {
+                "$withScheme/styles.json"
+            }
+        }
+
+        fun isOfficialStylesRepoUrl(rawOrNormalizedUrl: String): Boolean {
+            val normalized = normalizeStylesRepoUrl(rawOrNormalizedUrl)
+            if (normalized.isBlank()) return false
+            return normalized.equals(HordeConstants.DEFAULT_STYLES_REPO_URL, ignoreCase = true) ||
+                normalized.equals(
+                    "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/refs/heads/main/styles.json",
+                    ignoreCase = true,
+                )
+        }
+
+        fun siblingJsonUrl(stylesJsonUrl: String, fileName: String): String {
+            val idx = stylesJsonUrl.lastIndexOf('/')
+            return if (idx >= 0) {
+                "${stylesJsonUrl.substring(0, idx + 1)}$fileName"
+            } else {
+                "$stylesJsonUrl/$fileName"
+            }
+        }
+    }
+
+    private fun JsonElement.jsonPrimitiveOrNull() = runCatching { this.jsonPrimitive }.getOrNull()
+}

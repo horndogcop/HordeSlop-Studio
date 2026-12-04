@@ -63,6 +63,8 @@
                 <data android:scheme="https" />
                 <data android:host="aihorde.net" />
                 <data android:host="www.aihorde.net" />
+                <data android:host="stableui.org" />
+                <data android:host="www.stableui.org" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -80,37 +82,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" />
                 <data android:scheme="https" />
-                <data android:host="artbot.site" />
-                <data android:host="www.artbot.site" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
                 <data android:host="aqualxx.github.io" />
                 <data android:pathPrefix="/stable-ui" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="efreak.github.io" />
-                <data android:pathPrefix="/stable-ui" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="stableui.org" />
-                <data android:host="www.stableui.org" />
-                <data android:host="stableui.net" />
-                <data android:host="www.stableui.net" />
             </intent-filter>
         </activity>
 
@@ -207,13 +180,6 @@
 
         <service
             android:name=".service.HordeJobService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync"
-            tools:ignore="ForegroundServicePermission" />
-
-        <service
-            android:name=".service.OutsideCollectorService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync"
