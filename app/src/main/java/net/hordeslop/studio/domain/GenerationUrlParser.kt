@@ -10,6 +10,7 @@ import android.provider.Settings
 import java.net.URI
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
@@ -145,47 +146,96 @@ object GenerationUrlParser {
                 ?: rootJson["model_name"]?.jsonPrimitive?.contentOrNull
                 ?: rootJson["modelName"]?.jsonPrimitive?.contentOrNull
 
-            val pObj = runCatching { rootJson["params"]?.jsonObject }.getOrNull() ?: rootJson
-            jsonSteps = pObj["steps"]?.jsonPrimitive?.intOrNull
-            jsonCfg = pObj["cfg_scale"]?.jsonPrimitive?.floatOrNull ?: pObj["cfg"]?.jsonPrimitive?.floatOrNull
-            jsonSampler = pObj["sampler_name"]?.jsonPrimitive?.contentOrNull ?: pObj["sampler"]?.jsonPrimitive?.contentOrNull
-            jsonScheduler = pObj["scheduler"]?.jsonPrimitive?.contentOrNull
-            val karrasPrim = pObj["karras"]?.jsonPrimitive
-            if (jsonScheduler == null && (karrasPrim?.booleanOrNull == true || karrasPrim?.contentOrNull == "true")) {
-                jsonScheduler = "karras"
+            val artBotParamsArray = (rootJson["params"] as? JsonArray)?.takeIf { arr ->
+                (arr.firstOrNull() as? JsonPrimitive)?.contentOrNull == "v1"
             }
-            jsonSeed = pObj["seed"]?.jsonPrimitive?.contentOrNull
-            jsonWidth = pObj["width"]?.jsonPrimitive?.intOrNull
-            jsonHeight = pObj["height"]?.jsonPrimitive?.intOrNull
-            jsonClipSkip = pObj["clip_skip"]?.jsonPrimitive?.intOrNull
-                ?: pObj["clipskip"]?.jsonPrimitive?.intOrNull
-                ?: pObj["clip"]?.jsonPrimitive?.intOrNull
 
-            val loraArray = runCatching { pObj["loras"]?.jsonArray ?: rootJson["loras"]?.jsonArray }.getOrNull()
-            loraArray?.forEach { elem ->
-                runCatching {
-                    val obj = elem.jsonObject
-                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
-                    val strength = obj["model"]?.jsonPrimitive?.floatOrNull
-                        ?: obj["strength"]?.jsonPrimitive?.floatOrNull
-                        ?: 1.0f
-                    val clip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strength
-                    val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
-                    val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
-                    if (!name.isNullOrBlank()) {
-                        jsonLoras += "$name ($strength)"
-                        jsonLoraSpecs += ParsedLoraSpec(
-                            name = name,
-                            strengthModel = strength,
-                            strengthClip = clip,
-                            isVersion = isVersion,
-                            injectTrigger = injectTrigger,
-                        )
+            if (artBotParamsArray != null) {
+                jsonHeight = (artBotParamsArray.getOrNull(1) as? JsonPrimitive)?.intOrNull
+                jsonWidth = (artBotParamsArray.getOrNull(2) as? JsonPrimitive)?.intOrNull
+                jsonSampler = (artBotParamsArray.getOrNull(3) as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                jsonSteps = (artBotParamsArray.getOrNull(4) as? JsonPrimitive)?.intOrNull
+                jsonCfg = (artBotParamsArray.getOrNull(5) as? JsonPrimitive)?.floatOrNull
+                jsonSeed = (artBotParamsArray.getOrNull(6) as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val arrayModel = (artBotParamsArray.getOrNull(7) as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                if (arrayModel != null) {
+                    jsonModel = arrayModel
+                }
+                if ((artBotParamsArray.getOrNull(8) as? JsonPrimitive)?.booleanOrNull == true) {
+                    jsonScheduler = "karras"
+                }
+                val postProc = artBotParamsArray.getOrNull(9) as? JsonArray
+                if (postProc != null && postProc.isNotEmpty() && !params.containsKey("post_processing")) {
+                    params["post_processing"] = postProc.toString()
+                }
+                val stylePreset = (artBotParamsArray.getOrNull(11) as? JsonPrimitive)
+                    ?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+                if (stylePreset != null) {
+                    if (!params.containsKey("style")) params["style"] = stylePreset
+                    if (!params.containsKey("styleKey")) params["styleKey"] = "curated:$stylePreset"
+                }
+                if ((artBotParamsArray.getOrNull(13) as? JsonPrimitive)?.booleanOrNull == true &&
+                    !params.containsKey("hires_fix")
+                ) {
+                    params["hires_fix"] = "true"
+                }
+                jsonClipSkip = (artBotParamsArray.getOrNull(14) as? JsonPrimitive)?.intOrNull
+            } else {
+                val pObj = runCatching { rootJson["params"]?.jsonObject }.getOrNull() ?: rootJson
+                jsonSteps = pObj["steps"]?.jsonPrimitive?.intOrNull
+                jsonCfg = pObj["cfg_scale"]?.jsonPrimitive?.floatOrNull ?: pObj["cfg"]?.jsonPrimitive?.floatOrNull
+                jsonSampler = pObj["sampler_name"]?.jsonPrimitive?.contentOrNull ?: pObj["sampler"]?.jsonPrimitive?.contentOrNull
+                jsonScheduler = pObj["scheduler"]?.jsonPrimitive?.contentOrNull
+                val karrasPrim = pObj["karras"]?.jsonPrimitive
+                if (jsonScheduler == null && (karrasPrim?.booleanOrNull == true || karrasPrim?.contentOrNull == "true")) {
+                    jsonScheduler = "karras"
+                }
+                jsonSeed = pObj["seed"]?.jsonPrimitive?.contentOrNull
+                jsonWidth = pObj["width"]?.jsonPrimitive?.intOrNull
+                jsonHeight = pObj["height"]?.jsonPrimitive?.intOrNull
+                jsonClipSkip = pObj["clip_skip"]?.jsonPrimitive?.intOrNull
+                    ?: pObj["clipskip"]?.jsonPrimitive?.intOrNull
+                    ?: pObj["clip"]?.jsonPrimitive?.intOrNull
+
+                if ((pObj["hires_fix"] as? JsonPrimitive)?.booleanOrNull == true && !params.containsKey("hires_fix")) {
+                    params["hires_fix"] = "true"
+                }
+                if ((pObj["tiling"] as? JsonPrimitive)?.booleanOrNull == true && !params.containsKey("tiling")) {
+                    params["tiling"] = "true"
+                }
+                (pObj["post_processing"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { postProc ->
+                    if (!params.containsKey("post_processing")) {
+                        params["post_processing"] = postProc.toString()
                     }
-                }.onFailure {
-                    elem.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() }?.let { s ->
-                        jsonLoras += s
-                        ParsedImageMetadata.parseDisplayLora(s)?.let(jsonLoraSpecs::add)
+                }
+
+                val loraArray = runCatching { pObj["loras"]?.jsonArray ?: rootJson["loras"]?.jsonArray }.getOrNull()
+                loraArray?.forEach { elem ->
+                    runCatching {
+                        val obj = elem.jsonObject
+                        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+                        val strength = obj["model"]?.jsonPrimitive?.floatOrNull
+                            ?: obj["strength"]?.jsonPrimitive?.floatOrNull
+                            ?: 1.0f
+                        val clip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strength
+                        val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
+                        val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                        if (!name.isNullOrBlank()) {
+                            jsonLoras += "$name ($strength)"
+                            jsonLoraSpecs += ParsedLoraSpec(
+                                name = name,
+                                strengthModel = strength,
+                                strengthClip = clip,
+                                isVersion = isVersion,
+                                injectTrigger = injectTrigger,
+                            )
+                        }
+                    }.onFailure {
+                        elem.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() }?.let { s ->
+                            jsonLoras += s
+                            ParsedImageMetadata.parseDisplayLora(s)?.let(jsonLoraSpecs::add)
+                        }
                     }
                 }
             }
@@ -307,6 +357,8 @@ object GenerationUrlParser {
     }
 
     private fun looksLikeArtBotPayload(obj: JsonObject): Boolean {
+        val paramsArray = obj["params"] as? JsonArray
+        if ((paramsArray?.firstOrNull() as? JsonPrimitive)?.contentOrNull == "v1") return true
         if ("clipskip" in obj || "negative" in obj) return true
         if ("sampler" in obj && "cfg_scale" in obj) return true
         val loras = obj["loras"] as? JsonArray ?: return false
