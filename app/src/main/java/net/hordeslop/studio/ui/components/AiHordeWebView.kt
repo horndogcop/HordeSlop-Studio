@@ -30,10 +30,8 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,7 +119,8 @@ fun AiHordeWebViewPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(
+            HordeIconButton(
+                tooltip = "Go back",
                 onClick = { webViewRef?.goBack() },
                 enabled = canGoBack,
                 modifier = Modifier.size(32.dp),
@@ -133,7 +132,8 @@ fun AiHordeWebViewPane(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = "Go forward",
                 onClick = { webViewRef?.goForward() },
                 enabled = canGoForward,
                 modifier = Modifier.size(32.dp),
@@ -145,7 +145,8 @@ fun AiHordeWebViewPane(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = if (isLoading) "Stop loading" else "Reload page",
                 onClick = {
                     if (isLoading) webViewRef?.stopLoading() else webViewRef?.reload()
                 },
@@ -158,7 +159,8 @@ fun AiHordeWebViewPane(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = homeContentDescription,
                 onClick = { webViewRef?.loadUrl(initialUrl) },
                 modifier = Modifier.size(32.dp),
             ) {
@@ -188,7 +190,8 @@ fun AiHordeWebViewPane(
             }
 
             if (hasStudioParams && parsedUrl != null) {
-                Button(
+                HordeButton(
+                    tooltip = "Apply generation parameters from link to Studio",
                     onClick = {
                         onApplyParsedMetadata(
                             parsedUrl.metadata,
@@ -215,7 +218,8 @@ fun AiHordeWebViewPane(
                 }
             }
 
-            IconButton(
+            HordeIconButton(
+                tooltip = "Open page in external browser",
                 onClick = {
                     if (!GenerationUrlParser.forwardToBrowser(context, currentUrl)) {
                         onShowMessage("No external browser available")
