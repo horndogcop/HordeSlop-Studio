@@ -159,12 +159,12 @@ object GenerationShareEncoder {
         val rawPos = jsonPos.ifBlank { image.prompt.trim() }
         val (splitPos, splitNegFromImage) = splitPrompt(rawPos)
         val positivePrompt = splitPos
-        val negativePrompt = image.negativePrompt.trim()
-            .ifBlank { splitNegFromImage }
-            .ifBlank { jsonNeg }
+        val negativePrompt = jsonNeg
             .ifBlank {
-                rawParsed?.get("negative")?.jsonPrimitiveContentOrNull().orEmpty().trim()
+                rawParsed?.get("negative")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
             }
+            .ifBlank { splitNegFromImage }
+            .ifBlank { image.negativePrompt.trim() }
 
         val jsonModels = (rawParsed?.get("models") as? JsonArray)
             ?.mapNotNull { it.jsonPrimitiveContentOrNull()?.trim()?.ifBlank { null } }
@@ -175,45 +175,31 @@ object GenerationShareEncoder {
             else -> emptyList()
         }
 
-        val seed = image.seed.trim()
-            .ifBlank { paramsObj?.get("seed")?.jsonPrimitiveContentOrNull()?.trim().orEmpty() }
-        val steps = paramsObj?.get("steps")?.jsonPrimitiveIntOrNull()
+        val seed = paramsObj?.get("seed")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
+            .ifBlank { image.seed.trim() }
+        val steps = paramsObj?.get("steps")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
             ?: if (image.steps > 0) image.steps else 0
-        val cfg = if (image.cfg.isFinite() && image.cfg > 0f) {
-            image.cfg
-        } else {
-            paramsObj?.get("cfg_scale")?.jsonPrimitiveFloatOrNull()
-                ?: paramsObj?.get("cfg")?.jsonPrimitiveFloatOrNull()
-                ?: 0f
-        }
-        val clipSkip = if (image.clipSkip > 0) {
-            image.clipSkip
-        } else {
-            paramsObj?.get("clip_skip")?.jsonPrimitiveIntOrNull()
-                ?: paramsObj?.get("clipskip")?.jsonPrimitiveIntOrNull()
-                ?: 0
-        }
-        val sampler = image.sampler.trim()
-            .ifBlank {
-                paramsObj?.get("sampler_name")?.jsonPrimitiveContentOrNull()?.trim()
-                    ?: paramsObj?.get("sampler")?.jsonPrimitiveContentOrNull()?.trim()
-                    ?: ""
-            }
-        val scheduler = image.scheduler.trim()
-            .ifBlank { paramsObj?.get("scheduler")?.jsonPrimitiveContentOrNull()?.trim().orEmpty() }
-        val karras = scheduler.equals("karras", ignoreCase = true) ||
-            paramsObj?.get("karras")?.jsonPrimitiveBooleanOrNull() == true
+        val cfg = (paramsObj?.get("cfg_scale")?.jsonPrimitiveFloatOrNull()
+            ?: paramsObj?.get("cfg")?.jsonPrimitiveFloatOrNull())
+            ?.takeIf { it.isFinite() && it > 0f }
+            ?: if (image.cfg.isFinite() && image.cfg > 0f) image.cfg else 0f
+        val clipSkip = (paramsObj?.get("clip_skip")?.jsonPrimitiveIntOrNull()
+            ?: paramsObj?.get("clipskip")?.jsonPrimitiveIntOrNull())
+            ?.takeIf { it > 0 }
+            ?: if (image.clipSkip > 0) image.clipSkip else 0
+        val sampler = (paramsObj?.get("sampler_name")?.jsonPrimitiveContentOrNull()?.trim()
+            ?: paramsObj?.get("sampler")?.jsonPrimitiveContentOrNull()?.trim())
+            .orEmpty()
+            .ifBlank { image.sampler.trim() }
+        val scheduler = paramsObj?.get("scheduler")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
+            .ifBlank { image.scheduler.trim() }
+        val karras = paramsObj?.get("karras")?.jsonPrimitiveBooleanOrNull()
+            ?: scheduler.equals("karras", ignoreCase = true)
 
-        val width = if (image.width > 0) {
-            image.width
-        } else {
-            paramsObj?.get("width")?.jsonPrimitiveIntOrNull() ?: 0
-        }
-        val height = if (image.height > 0) {
-            image.height
-        } else {
-            paramsObj?.get("height")?.jsonPrimitiveIntOrNull() ?: 0
-        }
+        val width = paramsObj?.get("width")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
+            ?: if (image.width > 0) image.width else 0
+        val height = paramsObj?.get("height")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
+            ?: if (image.height > 0) image.height else 0
         val hiresFix = paramsObj?.get("hires_fix")?.jsonPrimitiveBooleanOrNull() == true
         val tiling = paramsObj?.get("tiling")?.jsonPrimitiveBooleanOrNull() == true
         val postProcessing = (paramsObj?.get("post_processing") as? JsonArray)

@@ -1987,7 +1987,7 @@ private fun OverlayPill(
 ) {
     HordeTooltipBox(tooltip = tooltip) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isDanger) HordeColors.RoseZone.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.16f))
                 .clickable(onClick = onClick)
