@@ -136,7 +136,7 @@ fun launchActivityForDestination(context: Context, destination: ActivityDestinat
     val container = (context.applicationContext as? HordecraftApp)?.container
     val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: true
     if (!useSeparate) {
-        container?.singleActivityDestination?.value = destination
+        container?.pushSingleActivityDestination(destination)
         if (context is MainActivity) {
             return
         }

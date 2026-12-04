@@ -108,10 +108,12 @@ abstract class BaseHordeActivity : ComponentActivity() {
 
             BackHandler(
                 enabled = this@BaseHordeActivity is MainActivity &&
-                    !settings.useSeparateActivities &&
-                    activeDestination != ActivityDestination.MAIN,
+                    !settings.useSeparateActivities,
             ) {
-                vm.setSingleActivityDestination(ActivityDestination.MAIN)
+                val prior = vm.popSingleActivityDestination()
+                if (prior == null) {
+                    finish()
+                }
             }
 
             HordecraftTheme {

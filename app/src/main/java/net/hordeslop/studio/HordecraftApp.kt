@@ -112,6 +112,36 @@ class AppContainer(context: Application) {
     val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
     val singleActivityDestination = MutableStateFlow(ActivityDestination.MAIN)
+    val singleActivityHistory = MutableStateFlow(listOf(ActivityDestination.MAIN))
+
+    fun pushSingleActivityDestination(destination: ActivityDestination) {
+        val current = singleActivityDestination.value
+        if (current != destination) {
+            val history = singleActivityHistory.value.toMutableList()
+            val existingIndex = history.lastIndexOf(destination)
+            if (existingIndex >= 0) {
+                while (history.size > existingIndex + 1) {
+                    history.removeAt(history.lastIndex)
+                }
+            } else {
+                history.add(destination)
+            }
+            singleActivityHistory.value = history
+            singleActivityDestination.value = destination
+        }
+    }
+
+    fun popSingleActivityDestination(): ActivityDestination? {
+        val history = singleActivityHistory.value.toMutableList()
+        if (history.size > 1) {
+            history.removeAt(history.lastIndex)
+            val prior = history.last()
+            singleActivityHistory.value = history
+            singleActivityDestination.value = prior
+            return prior
+        }
+        return null
+    }
     @Volatile
     var catalogsLoadedOnce: Boolean = false
 
