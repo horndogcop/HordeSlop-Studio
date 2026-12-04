@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.CopyImageResult
+import net.hordeslop.studio.data.local.OpenInAppResult
 import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AssetFavorite
@@ -28,6 +30,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.GenerateButtonPlacement
+import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeModel
@@ -39,6 +42,7 @@ import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.ParameterShareEncodeResult
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.ParsedLoraSpec
 import net.hordeslop.studio.domain.PromptRecord
@@ -47,6 +51,7 @@ import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.ShareMetadataPreference
+import net.hordeslop.studio.domain.ShareParameterFormat
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.StudioSubmissionSpec
@@ -1274,8 +1279,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun copyImage(uriString: String) {
         viewModelScope.launch {
-            repo.storageManager.copyImageToClipboard(uriString)
-            showToast("Copied image")
+            when (val res = repo.storageManager.copyImageToClipboard(uriString)) {
+                is CopyImageResult.Success -> showToast("Copied image to clipboard")
+                is CopyImageResult.Failure -> showToast(res.message)
+            }
         }
     }
 
@@ -1286,6 +1293,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun buildShareIntent(image: SavedImage, action: ShareMetadataAction): Intent? =
         repo.storageManager.createShareIntent(image, action)
     suspend fun buildOpenInIntent(uriString: String): Intent? = repo.storageManager.createOpenInIntent(uriString)
+    suspend fun prepareOpenInExternalApp(uriString: String): OpenInAppResult =
+        repo.storageManager.prepareOpenInExternalApp(uriString)
+
+    fun encodeParameterShareUrl(
+        image: SavedImage,
+        format: ShareParameterFormat,
+    ): ParameterShareEncodeResult = GenerationShareEncoder.encode(image, format)
+
+    fun buildShareParametersIntent(url: String): Intent {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        return Intent.createChooser(sendIntent, "Share generation parameters")
+    }
+
+    fun reportShareFeedback(message: String) {
+        showToast(message)
+    }
 
     fun setImageAsWallpaper(uriString: String, whichFlags: Int) {
         viewModelScope.launch {

@@ -42,6 +42,8 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Favorite
@@ -83,6 +86,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -113,6 +117,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +133,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.OpenInAppResult
 import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.GalleryFilterState
@@ -134,12 +144,15 @@ import net.hordeslop.studio.domain.GallerySearchFilter
 import net.hordeslop.studio.domain.GalleryStatusCategory
 import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
+import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.ImageMetadataExtractor
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.ParameterShareEncodeResult
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.ShareMetadataPreference
+import net.hordeslop.studio.domain.ShareParameterFormat
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
@@ -178,6 +191,7 @@ fun GalleryScreen(
     var showPasteUrlDialog by remember { mutableStateOf(false) }
     var sharePromptImage by remember { mutableStateOf<SavedImage?>(null) }
     var sharePromptHasMetadata by remember { mutableStateOf(false) }
+    var parameterShareImage by remember { mutableStateOf<SavedImage?>(null) }
 
     val inspectPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -806,13 +820,21 @@ fun GalleryScreen(
                     scope.launch {
                         when (settings.shareMetadataPreference) {
                             ShareMetadataPreference.ALWAYS_INCLUDE -> {
-                                vm.buildShareIntent(img, ShareMetadataAction.INCLUDE_METADATA)?.let { intent ->
-                                    context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                                val intent = vm.buildShareIntent(img, ShareMetadataAction.INCLUDE_METADATA)
+                                if (intent != null) {
+                                    runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
+                                        .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
+                                } else {
+                                    vm.reportShareFeedback("Image file is missing or unavailable.")
                                 }
                             }
                             ShareMetadataPreference.ALWAYS_STRIP -> {
-                                vm.buildShareIntent(img, ShareMetadataAction.STRIP_METADATA)?.let { intent ->
-                                    context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                                val intent = vm.buildShareIntent(img, ShareMetadataAction.STRIP_METADATA)
+                                if (intent != null) {
+                                    runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
+                                        .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
+                                } else {
+                                    vm.reportShareFeedback("Image file is missing or unavailable.")
                                 }
                             }
                             ShareMetadataPreference.ASK -> {
@@ -824,11 +846,24 @@ fun GalleryScreen(
                 },
                 onOpenIn = { img ->
                     scope.launch {
-                        vm.buildOpenInIntent(img.fileUri)?.let { intent ->
-                            context.startActivity(Intent.createChooser(intent, "Open in..."))
+                        when (val res = vm.prepareOpenInExternalApp(img.fileUri)) {
+                            is OpenInAppResult.Ready -> {
+                                runCatching { context.startActivity(res.chooserIntent) }
+                                    .onFailure {
+                                        vm.reportShareFeedback("No compatible external app found to open this image.")
+                                    }
+                            }
+                            is OpenInAppResult.Failure -> {
+                                vm.reportShareFeedback(res.message)
+                            }
                         }
                     }
                 },
+                onShareParameters = { img ->
+                    parameterShareImage = img
+                },
+                toastMessage = toastMessage,
+                onClearToast = vm::clearToast,
                 onSetWallpaper = { img, flags ->
                     vm.setImageAsWallpaper(img.fileUri, flags)
                 },
@@ -926,14 +961,54 @@ fun GalleryScreen(
                     vm.setShareMetadataPreference(persistedPref)
                 }
                 scope.launch {
-                    vm.buildShareIntent(targetImage, action)?.let { intent ->
-                        context.startActivity(Intent.createChooser(intent, "Share WebP"))
+                    val intent = vm.buildShareIntent(targetImage, action)
+                    if (intent != null) {
+                        runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
+                            .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
+                    } else {
+                        vm.reportShareFeedback("Image file is missing or unavailable.")
                     }
                 }
             },
             onDismiss = { sharePromptImage = null },
         )
     }
+
+    parameterShareImage?.let { targetImage ->
+        ShareParametersFormatDialog(
+            image = targetImage,
+            encodeForFormat = { format -> vm.encodeParameterShareUrl(targetImage, format) },
+            onShareUrl = { url, format ->
+                parameterShareImage = null
+                val intent = vm.buildShareParametersIntent(url)
+                runCatching { context.startActivity(intent) }
+                    .onSuccess { vm.reportShareFeedback("Sharing ${format.displayName} link") }
+                    .onFailure { vm.reportShareFeedback("Unable to open share sheet.") }
+            },
+            onDismiss = { parameterShareImage = null },
+        )
+    }
+}
+
+internal object GalleryShareMenuTags {
+    const val SHARE_BUTTON = "gallery_share_button"
+    const val MENU = "gallery_share_menu"
+    const val OPTION_SHARE_IMAGE = "gallery_share_option_image"
+    const val OPTION_COPY_IMAGE = "gallery_share_option_copy"
+    const val OPTION_OPEN_IN_APP = "gallery_share_option_open_in"
+    const val OPTION_SHARE_PARAMETERS = "gallery_share_option_parameters"
+    const val VIEWER_FEEDBACK_BANNER = "gallery_viewer_feedback_banner"
+}
+
+internal object ShareParametersDialogTags {
+    const val DIALOG = "share_parameters_dialog"
+    const val FORMAT_ARTBOT_V2 = "share_parameters_format_artbot_v2"
+    const val FORMAT_STABLE_UI = "share_parameters_format_stable_ui"
+    const val FORMAT_AI_HORDE = "share_parameters_format_ai_horde"
+    const val WARNINGS_BOX = "share_parameters_warnings_box"
+    const val ERROR_TEXT = "share_parameters_error_text"
+    const val SHARE_BUTTON = "share_parameters_confirm_button"
+    const val CANCEL_BUTTON = "share_parameters_cancel_button"
 }
 
 internal object ShareMetadataDialogTags {
@@ -942,6 +1017,168 @@ internal object ShareMetadataDialogTags {
     const val SECONDARY_BUTTON = "share_metadata_secondary_button"
     const val NEVER_ASK_CHECKBOX = "share_metadata_never_ask_checkbox"
     const val CANCEL_BUTTON = "share_metadata_cancel_button"
+}
+
+@Composable
+internal fun ShareParametersFormatDialog(
+    image: SavedImage,
+    encodeForFormat: (ShareParameterFormat) -> ParameterShareEncodeResult = { format ->
+        GenerationShareEncoder.encode(image, format)
+    },
+    onShareUrl: (url: String, format: ShareParameterFormat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedFormat by remember(image.id) { mutableStateOf(ShareParameterFormat.AI_HORDE) }
+    val encodeResult = remember(image, selectedFormat) { encodeForFormat(selectedFormat) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag(ShareParametersDialogTags.DIALOG),
+        title = {
+            Text(
+                text = "Share generation parameters",
+                color = HordeColors.TextPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Choose a generator link format:",
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ShareParameterFormat.entries.forEach { format ->
+                        val isSelected = selectedFormat == format
+                        val rowTag = when (format) {
+                            ShareParameterFormat.ARTBOT_V2 -> ShareParametersDialogTags.FORMAT_ARTBOT_V2
+                            ShareParameterFormat.STABLE_UI -> ShareParametersDialogTags.FORMAT_STABLE_UI
+                            ShareParameterFormat.AI_HORDE -> ShareParametersDialogTags.FORMAT_AI_HORDE
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) HordeColors.TealContainer else HordeColors.SubCardSurface,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) HordeColors.TealSoft else HordeColors.BorderSubtle,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    onClick = { selectedFormat = format },
+                                    role = Role.RadioButton,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag(rowTag),
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = format.displayName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                )
+                                Text(
+                                    text = format.subtitle,
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                when (encodeResult) {
+                    is ParameterShareEncodeResult.Success -> {
+                        if (encodeResult.warnings.isNotEmpty()) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(HordeColors.AmberZone.copy(alpha = 0.14f))
+                                    .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .padding(10.dp)
+                                    .testTag(ShareParametersDialogTags.WARNINGS_BOX),
+                            ) {
+                                Text(
+                                    text = "Format compatibility notes",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.AmberText,
+                                )
+                                encodeResult.warnings.forEach { warning ->
+                                    Text(
+                                        text = "• $warning",
+                                        fontSize = 11.sp,
+                                        color = HordeColors.AmberText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is ParameterShareEncodeResult.Failure -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(HordeColors.RoseZone.copy(alpha = 0.16f))
+                                .border(1.dp, HordeColors.RoseZone.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = encodeResult.message,
+                                fontSize = 12.sp,
+                                color = HordeColors.RoseText,
+                                modifier = Modifier.testTag(ShareParametersDialogTags.ERROR_TEXT),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = encodeResult is ParameterShareEncodeResult.Success,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                onClick = {
+                    if (encodeResult is ParameterShareEncodeResult.Success) {
+                        onShareUrl(encodeResult.url, selectedFormat)
+                    }
+                },
+                modifier = Modifier.testTag(ShareParametersDialogTags.SHARE_BUTTON),
+            ) {
+                Text(
+                    text = "Share link",
+                    color = Color(0xFF020617),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(ShareParametersDialogTags.CANCEL_BUTTON),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable
@@ -1049,7 +1286,7 @@ internal fun ShareMetadataDialog(
 }
 
 @Composable
-private fun GalleryViewerModal(
+internal fun GalleryViewerModal(
     images: List<SavedImage>,
     initialIndex: Int,
     isFullscreen: Boolean,
@@ -1066,6 +1303,9 @@ private fun GalleryViewerModal(
     onCopyCurl: (String) -> Unit,
     onShare: (SavedImage) -> Unit,
     onOpenIn: (SavedImage) -> Unit,
+    onShareParameters: (SavedImage) -> Unit = {},
+    toastMessage: String? = null,
+    onClearToast: () -> Unit = {},
     onSetWallpaper: (SavedImage, Int) -> Unit,
     onMoveToExternal: (SavedImage) -> Unit,
     onInspectMetadata: (SavedImage) -> Unit,
@@ -1079,6 +1319,7 @@ private fun GalleryViewerModal(
     val activeImage = images.getOrNull(pagerState.currentPage) ?: return
 
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showShareMenu by remember(activeImage.id) { mutableStateOf(false) }
     var wallpaperTargetImage by remember { mutableStateOf<SavedImage?>(null) }
     var metadataSubMode by remember { mutableStateOf<String?>(null) } // "details" | "request" | "response"
     var deleteConfirmTarget by remember { mutableStateOf<SavedImage?>(null) }
@@ -1269,7 +1510,58 @@ private fun GalleryViewerModal(
                 OverlayPill("Details") { metadataSubMode = "details" }
                 OverlayPill("Metadata") { onInspectMetadata(activeImage) }
                 OverlayPill("Copy") { onCopyImage(activeImage) }
-                OverlayPill("Share") { onShare(activeImage) }
+                Box {
+                    OverlayPill(
+                        label = "Share",
+                        modifier = Modifier
+                            .testTag(GalleryShareMenuTags.SHARE_BUTTON)
+                            .semantics { contentDescription = "Share options" },
+                    ) {
+                        showShareMenu = true
+                    }
+                    DropdownMenu(
+                        expanded = showShareMenu,
+                        onDismissRequest = { showShareMenu = false },
+                        modifier = Modifier.testTag(GalleryShareMenuTags.MENU),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Share image") },
+                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                            onClick = {
+                                showShareMenu = false
+                                onShare(activeImage)
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy image to clipboard") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                showShareMenu = false
+                                onCopyImage(activeImage)
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_IMAGE),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Open in another app") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+                            onClick = {
+                                showShareMenu = false
+                                onOpenIn(activeImage)
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Share generation parameters") },
+                            leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                            onClick = {
+                                showShareMenu = false
+                                onShareParameters(activeImage)
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS),
+                        )
+                    }
+                }
                 if (activeImage.destinationLabel == "App Storage/images") {
                     OverlayPill("Save to external") { onMoveToExternal(activeImage) }
                 }
@@ -1316,7 +1608,8 @@ private fun GalleryViewerModal(
             }
         }
 
-        if (isFullscreen) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isFullscreen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1503,6 +1796,31 @@ private fun GalleryViewerModal(
                 }
             }
         }
+
+        toastMessage?.let { msg ->
+            LaunchedEffect(msg) {
+                kotlinx.coroutines.delay(2_400L)
+                onClearToast()
+            }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = HordeColors.TealContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+                        .border(1.dp, HordeColors.TealSoft, RoundedCornerShape(10.dp))
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(GalleryShareMenuTags.VIEWER_FEEDBACK_BANNER),
+                ) {
+                    Text(
+                        text = msg,
+                        fontSize = 12.sp,
+                        color = HordeColors.TealSoft,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
     }
 
     metadataSubMode?.let { mode ->
@@ -1664,11 +1982,12 @@ private fun OverlayPill(
     label: String,
     tooltip: String = label,
     isDanger: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     HordeTooltipBox(tooltip = tooltip) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isDanger) HordeColors.RoseZone.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.16f))
                 .clickable(onClick = onClick)

@@ -1,5 +1,6 @@
 package net.hordeslop.studio.domain
 
+import com.hordeslop.lzstring4kotlin.LZString
 import java.io.ByteArrayOutputStream
 import java.util.zip.Inflater
 import kotlinx.serialization.json.Json
@@ -134,22 +135,32 @@ object StudioLinkDecoder {
             return DecodedSharePayload.JsonPayload(directJson)
         }
 
-        val bytes = decodeBase64Candidate(trimmed) ?: return null
-        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
-        val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
-        if (plainJson != null) {
-            return DecodedSharePayload.JsonPayload(plainJson)
+        val bytes = decodeBase64Candidate(trimmed)
+        if (bytes != null) {
+            val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
+            val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
+            if (plainJson != null) {
+                return DecodedSharePayload.JsonPayload(plainJson)
+            }
+
+            val inflated = inflateDeflateBytes(bytes)
+            if (inflated != null) {
+                val text = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull()
+                if (!text.isNullOrEmpty()) {
+                    val inflatedJson = parseJsonObjectIfValid(unescapeLeadingBrace(text))
+                    if (inflatedJson != null) {
+                        return DecodedSharePayload.JsonPayload(inflatedJson)
+                    }
+                    if (looksLikeQueryString(text)) {
+                        return DecodedSharePayload.QueryPayload(text)
+                    }
+                }
+            }
         }
 
-        val inflated = inflateDeflateBytes(bytes) ?: return null
-        val text = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-        if (text.isEmpty()) return null
-        val inflatedJson = parseJsonObjectIfValid(unescapeLeadingBrace(text))
-        if (inflatedJson != null) {
-            return DecodedSharePayload.JsonPayload(inflatedJson)
-        }
-        if (looksLikeQueryString(text)) {
-            return DecodedSharePayload.QueryPayload(text)
+        val lzJson = decodeLzStringJsonObject(trimmed)
+        if (lzJson != null) {
+            return DecodedSharePayload.JsonPayload(lzJson)
         }
         return null
     }
@@ -161,14 +172,55 @@ object StudioLinkDecoder {
         val direct = parseJsonObjectIfValid(unescapeLeadingBrace(trimmed))
         if (direct != null) return direct
 
-        val bytes = decodeBase64Candidate(trimmed) ?: return null
-        val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
-        val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
-        if (plainJson != null) return plainJson
+        val bytes = decodeBase64Candidate(trimmed)
+        if (bytes != null) {
+            val decodedString = runCatching { String(bytes, Charsets.UTF_8).trim() }.getOrNull()
+            val plainJson = decodedString?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
+            if (plainJson != null) return plainJson
 
-        val inflated = inflateDeflateBytes(bytes) ?: return null
-        val inflatedText = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull() ?: return null
-        return parseJsonObjectIfValid(unescapeLeadingBrace(inflatedText))
+            val inflated = inflateDeflateBytes(bytes)
+            if (inflated != null) {
+                val inflatedText = runCatching { String(inflated, Charsets.UTF_8).trim() }.getOrNull()
+                val inflatedJson = inflatedText?.let { parseJsonObjectIfValid(unescapeLeadingBrace(it)) }
+                if (inflatedJson != null) return inflatedJson
+            }
+        }
+
+        return decodeLzStringJsonObject(trimmed)
+    }
+
+    private fun decodeLzStringJsonObject(candidate: String): JsonObject? {
+        val normalizedCandidates = buildList {
+            add(candidate)
+            if (candidate.contains('%')) {
+                val decoded = percentDecode(candidate, decodePlusAsSpace = false).trim()
+                if (decoded != candidate) add(decoded)
+            }
+        }
+        for (token in normalizedCandidates) {
+            if (!isValidLzStringUriSafeToken(token)) continue
+            val decompressed = runCatching {
+                LZString.decompressFromEncodedURIComponent(token)
+            }.getOrNull() ?: continue
+            if (decompressed.length > MAX_UNPACKED_BYTES) continue
+            val parsed = parseJsonObjectIfValid(decompressed.trim()) ?: continue
+            if ("prompt" in parsed || "params" in parsed) {
+                return parsed
+            }
+        }
+        return null
+    }
+
+    private fun isValidLzStringUriSafeToken(text: String): Boolean {
+        if (text.isEmpty() || text.length > MAX_SHARE_PARAM_CHARS) return false
+        return text.all { ch ->
+            ch in 'A'..'Z' ||
+                ch in 'a'..'z' ||
+                ch in '0'..'9' ||
+                ch == '+' ||
+                ch == '-' ||
+                ch == '$'
+        }
     }
 
     private fun decodeBase64Candidate(trimmed: String): ByteArray? {

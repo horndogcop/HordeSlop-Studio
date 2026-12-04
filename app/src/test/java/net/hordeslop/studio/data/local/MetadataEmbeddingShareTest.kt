@@ -1,5 +1,6 @@
 package net.hordeslop.studio.data.local
 
+import androidx.core.content.FileProvider
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -47,7 +48,18 @@ class MetadataEmbeddingShareTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        clearFileProviderCache()
         storageManager = WebpStorageManager(context)
+    }
+
+    private fun clearFileProviderCache() {
+        val cacheField = FileProvider::class.java.getDeclaredField("sCache")
+        cacheField.isAccessible = true
+
+        @Suppress("UNCHECKED_CAST")
+        val cache = cacheField.get(null) as MutableMap<String, Any>
+
+        cache.clear()
     }
 
     private fun createValidWebpBytes(): ByteArray = byteArrayOf(

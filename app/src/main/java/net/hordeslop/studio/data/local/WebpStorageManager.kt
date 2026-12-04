@@ -2,15 +2,19 @@ package net.hordeslop.studio.data.local
 
 import android.app.WallpaperManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
@@ -39,6 +43,21 @@ enum class ShareMetadataAction {
     AS_IS,
     INCLUDE_METADATA,
     STRIP_METADATA,
+}
+
+sealed interface CopyImageResult {
+    data class Success(val contentUri: Uri, val mimeType: String) : CopyImageResult
+    data class Failure(val message: String) : CopyImageResult
+}
+
+enum class OpenInAppFailureReason {
+    MISSING_IMAGE_DATA,
+    NO_COMPATIBLE_APP,
+}
+
+sealed interface OpenInAppResult {
+    data class Ready(val chooserIntent: Intent, val mimeType: String) : OpenInAppResult
+    data class Failure(val reason: OpenInAppFailureReason, val message: String) : OpenInAppResult
 }
 
 data class StoredWebpResult(
@@ -435,11 +454,33 @@ class WebpStorageManager(private val context: Context) {
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
-    suspend fun copyImageToClipboard(uriString: String) = withContext(Dispatchers.IO) {
-        val contentUri = toShareableContentUri(uriString) ?: return@withContext
-        withContext(Dispatchers.Main) {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newUri(context.contentResolver, "HordeSlop Studio Image", contentUri))
+    suspend fun copyImageToClipboard(uriString: String): CopyImageResult {
+        val prepared = withContext(Dispatchers.IO) {
+            prepareShareableContent(uriString)
+        } ?: return CopyImageResult.Failure("Image file is missing or unavailable.")
+
+        val (contentUri, mimeType) = prepared
+        val clip = ClipData(
+            ClipDescription("HordeSlop Studio Image", arrayOf(mimeType)),
+            ClipData.Item(contentUri),
+        )
+
+        return runCatching {
+            val applyClip = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(clip)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                applyClip()
+            } else {
+                withContext(Dispatchers.Main.immediate) {
+                    applyClip()
+                }
+            }
+            CopyImageResult.Success(contentUri = contentUri, mimeType = mimeType)
+        }.getOrElse { err ->
+            if (err is CancellationException) throw err
+            CopyImageResult.Failure(err.message ?: "Unable to copy image to clipboard.")
         }
     }
 
@@ -449,8 +490,8 @@ class WebpStorageManager(private val context: Context) {
     }
 
     suspend fun createShareIntent(uriString: String): Intent? = withContext(Dispatchers.IO) {
-        val contentUri = toShareableContentUri(uriString) ?: return@withContext null
-        buildShareIntentForUri(contentUri)
+        val (contentUri, mimeType) = prepareShareableContent(uriString) ?: return@withContext null
+        buildShareIntentForUri(contentUri, mimeType)
     }
 
     suspend fun createShareIntent(
@@ -458,31 +499,34 @@ class WebpStorageManager(private val context: Context) {
         action: ShareMetadataAction,
     ): Intent? = withContext(Dispatchers.IO) {
         if (action == ShareMetadataAction.AS_IS) {
-            val contentUri = toShareableContentUri(image.fileUri) ?: return@withContext null
-            return@withContext buildShareIntentForUri(contentUri)
+            val (contentUri, mimeType) = prepareShareableContent(image.fileUri) ?: return@withContext null
+            return@withContext buildShareIntentForUri(contentUri, mimeType)
         }
 
-        val bytes = readBytesForUri(image.fileUri) ?: return@withContext null
+        val bytes = readBytesForUri(image.fileUri)?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        val detectedMime = detectImageMimeType(image.fileUri, bytes)
+        val ext = extensionForMimeType(detectedMime)
         val currentlyHasMetadata = ImageMetadataStripper.hasEmbeddedMetadata(bytes)
 
-        val contentUri = when (action) {
-            ShareMetadataAction.AS_IS -> toShareableContentUri(image.fileUri)
+        val (contentUri, mimeType) = when (action) {
+            ShareMetadataAction.AS_IS -> prepareShareableContent(image.fileUri)
             ShareMetadataAction.STRIP_METADATA -> {
                 if (!currentlyHasMetadata) {
-                    toShareableContentUri(image.fileUri)
+                    prepareShareableContent(image.fileUri)
                 } else {
                     val strippedBytes = ImageMetadataStripper.stripMetadata(bytes)
-                    writeTempShareFile(
-                        fileName = shareTempFileName(image.generationId, "clean"),
+                    val uri = writeTempShareFile(
+                        fileName = shareTempFileName(image.generationId, "clean", ext),
                         bytes = strippedBytes,
                     )
+                    uri to detectedMime
                 }
             }
             ShareMetadataAction.INCLUDE_METADATA -> {
                 if (currentlyHasMetadata) {
-                    toShareableContentUri(image.fileUri)
+                    prepareShareableContent(image.fileUri)
                 } else {
-                    val shareFile = createTempShareFile(shareTempFileName(image.generationId, "meta"))
+                    val shareFile = createTempShareFile(shareTempFileName(image.generationId, "meta", "webp"))
                     shareFile.writeBytes(ensureWebpBytes(bytes))
                     embedExifMetadata(
                         file = shareFile,
@@ -502,27 +546,82 @@ class WebpStorageManager(private val context: Context) {
                         requestJson = image.requestJson,
                         statusMetadataJson = image.statusMetadataJson,
                     )
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile) to "image/webp"
                 }
             }
         } ?: return@withContext null
 
-        buildShareIntentForUri(contentUri)
+        buildShareIntentForUri(contentUri, mimeType)
     }
 
-    private fun buildShareIntentForUri(contentUri: Uri): Intent =
+    private fun buildShareIntentForUri(
+        contentUri: Uri,
+        mimeType: String = "image/webp",
+    ): Intent =
         Intent(Intent.ACTION_SEND).apply {
-            type = "image/webp"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, contentUri)
+            clipData = ClipData.newUri(context.contentResolver, "HordeSlop Studio Image", contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
     suspend fun createOpenInIntent(uriString: String): Intent? = withContext(Dispatchers.IO) {
-        val contentUri = toShareableContentUri(uriString) ?: return@withContext null
+        val (contentUri, mimeType) = prepareShareableContent(uriString) ?: return@withContext null
         Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(contentUri, "image/webp")
+            setDataAndType(contentUri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+    }
+
+    suspend fun prepareOpenInExternalApp(uriString: String): OpenInAppResult {
+        val prepared = withContext(Dispatchers.IO) {
+            prepareShareableContent(uriString)
+        } ?: return OpenInAppResult.Failure(
+            reason = OpenInAppFailureReason.MISSING_IMAGE_DATA,
+            message = "Image file is missing or unavailable.",
+        )
+
+        val (contentUri, mimeType) = prepared
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PackageManager.MATCH_ALL.toLong()
+        } else {
+            PackageManager.MATCH_DEFAULT_ONLY.toLong()
+        }
+        val resolveList = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(viewIntent, PackageManager.ResolveInfoFlags.of(flags))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(viewIntent, flags.toInt())
+            }
+        }.getOrDefault(emptyList())
+
+        val externalHandlers = resolveList.filter { it.activityInfo?.packageName != context.packageName }
+        if (externalHandlers.isEmpty()) {
+            return OpenInAppResult.Failure(
+                reason = OpenInAppFailureReason.NO_COMPATIBLE_APP,
+                message = "No compatible external app found to open this image.",
+            )
+        }
+
+        val ownComponents = resolveList
+            .filter { it.activityInfo?.packageName == context.packageName }
+            .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            .toTypedArray()
+
+        val chooser = Intent.createChooser(viewIntent, "Open in...").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ownComponents.isNotEmpty()) {
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents)
+            }
+        }
+        return OpenInAppResult.Ready(chooserIntent = chooser, mimeType = mimeType)
     }
 
     suspend fun setAsWallpaper(uriString: String, whichFlags: Int): Boolean = withContext(Dispatchers.IO) {
@@ -558,9 +657,82 @@ class WebpStorageManager(private val context: Context) {
         }.getOrNull()
     }
 
-    private fun shareTempFileName(generationId: String, suffix: String): String {
+    internal fun detectImageMimeType(uriString: String? = null, bytes: ByteArray? = null): String {
+        if (bytes != null) {
+            if (bytes.size >= 12 &&
+                bytes[0] == 'R'.code.toByte() &&
+                bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte() &&
+                bytes[8] == 'W'.code.toByte() &&
+                bytes[9] == 'E'.code.toByte() &&
+                bytes[10] == 'B'.code.toByte() &&
+                bytes[11] == 'P'.code.toByte()
+            ) {
+                return "image/webp"
+            }
+            if (bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() &&
+                bytes[1] == 'P'.code.toByte() &&
+                bytes[2] == 'N'.code.toByte() &&
+                bytes[3] == 'G'.code.toByte() &&
+                bytes[4] == 0x0D.toByte() &&
+                bytes[5] == 0x0A.toByte() &&
+                bytes[6] == 0x1A.toByte() &&
+                bytes[7] == 0x0A.toByte()
+            ) {
+                return "image/png"
+            }
+            if (bytes.size >= 3 &&
+                bytes[0] == 0xFF.toByte() &&
+                bytes[1] == 0xD8.toByte() &&
+                bytes[2] == 0xFF.toByte()
+            ) {
+                return "image/jpeg"
+            }
+            if (bytes.size >= 6 &&
+                bytes[0] == 'G'.code.toByte() &&
+                bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() &&
+                bytes[3] == '8'.code.toByte() &&
+                (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
+                bytes[5] == 'a'.code.toByte()
+            ) {
+                return "image/gif"
+            }
+        }
+
+        if (!uriString.isNullOrBlank()) {
+            val uri = runCatching { Uri.parse(uriString) }.getOrNull()
+            if (uri?.scheme == "content") {
+                val resolved = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                if (!resolved.isNullOrBlank() && resolved.startsWith("image/") && resolved != "image/*") {
+                    return resolved
+                }
+            }
+            val pathLower = (uri?.lastPathSegment ?: uri?.path ?: uriString).lowercase()
+            when {
+                pathLower.endsWith(".png") -> return "image/png"
+                pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") -> return "image/jpeg"
+                pathLower.endsWith(".gif") -> return "image/gif"
+                pathLower.endsWith(".webp") -> return "image/webp"
+            }
+        }
+
+        return "image/webp"
+    }
+
+    private fun extensionForMimeType(mimeType: String): String = when (mimeType.lowercase()) {
+        "image/png" -> "png"
+        "image/jpeg", "image/jpg" -> "jpg"
+        "image/gif" -> "gif"
+        else -> "webp"
+    }
+
+    private fun shareTempFileName(generationId: String, suffix: String, extension: String = "webp"): String {
         val safeId = generationId.ifBlank { "image" }.take(12).replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return "hordeslop_share_${safeId}_${suffix}_${System.currentTimeMillis()}.webp"
+        val safeExt = extension.lowercase().ifBlank { "webp" }
+        return "hordeslop_share_${safeId}_${suffix}_${System.currentTimeMillis()}.$safeExt"
     }
 
     private fun createTempShareFile(fileName: String): File {
@@ -584,16 +756,65 @@ class WebpStorageManager(private val context: Context) {
         }
     }
 
-    private fun toShareableContentUri(uriString: String): Uri? {
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
-        if (uri.scheme == "content") return uri
-        val sourceFile = uri.path?.let(::File)?.takeIf { it.exists() } ?: return null
-        val shareFile = createTempShareFile(sourceFile.name)
-        FileOutputStream(shareFile).use { out ->
-            sourceFile.inputStream().copyTo(out)
+    private fun prepareShareableContent(uriString: String): Pair<Uri, String>? {
+        val trimmed = uriString.trim()
+        if (trimmed.isEmpty()) return null
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+        val fileProviderAuthority = "${context.packageName}.fileprovider"
+
+        if (uri.scheme == "content") {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+            val mimeType = detectImageMimeType(trimmed, bytes)
+            if (uri.authority == fileProviderAuthority) {
+                return uri to mimeType
+            }
+            val ext = extensionForMimeType(mimeType)
+            val shareUri = writeTempShareFile(
+                fileName = shareTempFileName("content", "raw", ext),
+                bytes = bytes,
+            )
+            return shareUri to mimeType
         }
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+
+        if (uri.scheme != null && uri.scheme != "file") return null
+        val sourceFile = uri.path?.let(::File)?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+            ?: return null
+        val header = runCatching {
+            sourceFile.inputStream().use { input ->
+                val buf = ByteArray(32)
+                val read = input.read(buf)
+                if (read > 0) buf.copyOf(read) else ByteArray(0)
+            }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+
+        val mimeType = detectImageMimeType(trimmed, header)
+        val expectedExt = extensionForMimeType(mimeType)
+        val fileName = if (sourceFile.name.endsWith(".$expectedExt", ignoreCase = true)) {
+            sourceFile.name
+        } else {
+            "${sourceFile.nameWithoutExtension.ifBlank { "hordeslop_share" }}.$expectedExt"
+        }
+        val shareFile = createTempShareFile(fileName)
+        runCatching {
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(shareFile).use { output ->
+                    val copied = input.copyTo(output)
+                    if (copied <= 0L) throw IOException("Copied 0 bytes from ${sourceFile.name}")
+                    output.flush()
+                }
+            }
+        }.onFailure {
+            runCatching { shareFile.delete() }
+            return null
+        }
+        val shareUri = FileProvider.getUriForFile(context, fileProviderAuthority, shareFile)
+        return shareUri to mimeType
     }
+
+    private fun toShareableContentUri(uriString: String): Uri? =
+        prepareShareableContent(uriString)?.first
 
     companion object {
         private val parserJson = Json {
