@@ -303,4 +303,140 @@ class MetadataApplyAndManifestRoutingTest {
             metaController.destroy()
         }
     }
+
+    @Test
+    fun applyingJobParametersRestoresFailedAndFilteredJobSettingsToStudioIncludingLorasTisAndSeed() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val vm = MainViewModel(app)
+
+        val censoredJob = net.hordeslop.studio.domain.HordeJob(
+            id = "req-censored-job",
+            requestId = "req-censored-job",
+            prompt = "ancient clockwork conservatory",
+            negativePrompt = "lowres, artifacts",
+            models = listOf("AlbedoBase XL (SDXL)", "Juggernaut XL"),
+            status = net.hordeslop.studio.domain.JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 3,
+            seed = "5551234",
+            errorMessage = "Censored NSFW",
+            submittedPayloadJson = """
+                {
+                  "prompt": "ancient clockwork conservatory ### lowres, artifacts",
+                  "models": ["AlbedoBase XL (SDXL)", "Juggernaut XL"],
+                  "params": {
+                    "width": 832,
+                    "height": 1216,
+                    "steps": 28,
+                    "cfg_scale": 6.5,
+                    "clip_skip": 2,
+                    "n": 3,
+                    "sampler_name": "k_dpmpp_2m",
+                    "scheduler": "karras",
+                    "hires_fix": true,
+                    "loras": [
+                      {
+                        "name": "148291",
+                        "model": 0.85,
+                        "clip": 0.65,
+                        "is_version": true,
+                        "inject_trigger": "any",
+                        "inject_trigger_target": "negprompt"
+                      }
+                    ],
+                    "tis": [
+                      {
+                        "name": "998877",
+                        "strength": 0.9,
+                        "inject_ti": "negprompt"
+                      }
+                    ]
+                  },
+                  "nsfw": true,
+                  "censor_nsfw": false
+                }
+            """.trimIndent(),
+        )
+
+        vm.applyJobParametersToStudio(censoredJob)
+        val restored = vm.studio.value
+        assertEquals("ancient clockwork conservatory", restored.prompt)
+        assertEquals("lowres, artifacts", restored.negativePrompt)
+        assertEquals(listOf("AlbedoBase XL (SDXL)", "Juggernaut XL"), restored.selectedModels)
+        assertTrue(restored.multiModelEnabled)
+        assertEquals("5551234", restored.seed)
+        assertEquals(28, restored.steps)
+        assertEquals(6.5f, restored.cfg, 0.01f)
+        assertEquals(2, restored.clipSkip)
+        assertEquals(832, restored.width)
+        assertEquals(1216, restored.height)
+        assertEquals(3, restored.imageCount)
+        assertEquals("k_dpmpp_2m", restored.sampler)
+        assertEquals("karras", restored.scheduler)
+        assertTrue(restored.hiresFix)
+        assertTrue(restored.nsfw)
+        assertFalse(restored.censorNsfw)
+        assertEquals("Sent settings to Studio", restored.toastMessage)
+
+        assertEquals(1, restored.loras.size)
+        assertEquals(148291L, restored.loras[0].modelVersionId)
+        assertEquals(0.85f, restored.loras[0].strengthModel, 0.01f)
+        assertEquals(0.65f, restored.loras[0].strengthClip, 0.01f)
+        assertEquals(LoraTriggerMode.RANDOM, restored.loras[0].triggerMode)
+        assertEquals(net.hordeslop.studio.domain.PromptTarget.NEGPROMPT, restored.loras[0].triggerTarget)
+
+        assertEquals(1, restored.tis.size)
+        assertEquals(998877L, restored.tis[0].modelId)
+        assertEquals(0.9f, restored.tis[0].strength, 0.01f)
+        assertEquals(net.hordeslop.studio.domain.TiInjectMode.NEGPROMPT, restored.tis[0].injectTi)
+
+        // Applying a simpler job without LoRAs/TIs/models restores LET_HORDE_DECIDE and clears old attachments
+        val hordeDecideFaultJob = net.hordeslop.studio.domain.HordeJob(
+            id = "req-fault",
+            requestId = "req-fault",
+            prompt = "minimal geometric lighthouse",
+            negativePrompt = "",
+            models = emptyList(),
+            status = net.hordeslop.studio.domain.JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            seed = "",
+            errorMessage = "Request faulted on AI Horde",
+            submittedPayloadJson = """
+                {
+                  "prompt": "minimal geometric lighthouse",
+                  "params": {
+                    "width": 512,
+                    "height": 512,
+                    "steps": 20,
+                    "cfg_scale": 7.0,
+                    "n": 1,
+                    "sampler_name": "k_euler",
+                    "scheduler": "normal"
+                  },
+                  "nsfw": false,
+                  "censor_nsfw": true
+                }
+            """.trimIndent(),
+        )
+        vm.applyJobParametersToStudio(hordeDecideFaultJob)
+        val afterSecond = vm.studio.value
+        assertEquals(
+            listOf(net.hordeslop.studio.domain.PseudoModel.LET_HORDE_DECIDE.displayName),
+            afterSecond.selectedModels,
+        )
+        assertFalse(afterSecond.multiModelEnabled)
+        assertEquals("", afterSecond.seed)
+        assertTrue(afterSecond.loras.isEmpty())
+        assertTrue(afterSecond.tis.isEmpty())
+        assertFalse(afterSecond.hiresFix)
+        assertFalse(afterSecond.nsfw)
+        assertTrue(afterSecond.censorNsfw)
+    }
 }

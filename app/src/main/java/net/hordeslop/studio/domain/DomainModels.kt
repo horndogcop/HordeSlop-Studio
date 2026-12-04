@@ -467,6 +467,7 @@ data class HordeJob(
     val errorMessage: String? = null,
     val createdAtMillis: Long = 0L,
     val warnings: List<RequestWarning> = emptyList(),
+    val seed: String = "",
 ) {
     val hasNoAvailableWorkerWarning: Boolean
         get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }

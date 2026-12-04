@@ -188,6 +188,7 @@ class HordecraftRepository(
                 errorMessage = e.errorMessage,
                 createdAtMillis = e.createdAtMillis,
                 warnings = decodeWarnings(e.warningsJson),
+                seed = e.seed.trim().ifBlank { StyleContractEngine.extractSeedFromPayload(e.submittedPayloadJson) },
             )
         }
     }
@@ -934,6 +935,148 @@ class HordecraftRepository(
         return entity
     }
 
+    suspend fun resubmitJob(job: HordeJob, keepSameSeed: Boolean): ActiveJobEntity {
+        val existingEntity = activeJobDao.findById(job.id)
+        val parsedReq = runCatching {
+            json.parseToJsonElement(job.submittedPayloadJson).jsonObject
+        }.getOrNull()
+        val existingParams = parsedReq?.get("params") as? JsonObject
+        val payloadSeed = (existingParams?.get("seed") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+        val resolvedSeed = job.seed.trim()
+            .ifBlank { existingEntity?.seed?.trim().orEmpty() }
+            .ifBlank { payloadSeed }
+
+        if (keepSameSeed && resolvedSeed.isBlank()) {
+            throw IllegalStateException("No seed is available to resubmit with the same seed")
+        }
+
+        val fallbackN = (existingParams?.get("n")?.jsonPrimitive?.intOrNull ?: job.total)
+            .coerceIn(1, HordeConstants.MAX_IMAGES_PER_REQUEST)
+
+        val steps = existingParams?.get("steps")?.jsonPrimitive?.intOrNull
+            ?: existingEntity?.steps
+            ?: 30
+        val cfg = existingParams?.get("cfg_scale")?.jsonPrimitive?.floatOrNull
+            ?: existingEntity?.cfg
+            ?: 7.0f
+        val clipSkip = existingParams?.get("clip_skip")?.jsonPrimitive?.intOrNull
+            ?: existingEntity?.clipSkip
+            ?: 1
+        val sampler = existingParams?.get("sampler_name")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+            ?: existingEntity?.sampler?.ifBlank { null }
+            ?: "k_euler"
+        val scheduler = existingParams?.get("scheduler")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+            ?: existingEntity?.scheduler?.ifBlank { null }
+            ?: "normal"
+        val width = existingParams?.get("width")?.jsonPrimitive?.intOrNull
+            ?: existingEntity?.width
+            ?: 512
+        val height = existingParams?.get("height")?.jsonPrimitive?.intOrNull
+            ?: existingEntity?.height
+            ?: 512
+
+        val cleanedParams = buildJsonObject {
+            if (existingParams != null && existingParams.isNotEmpty()) {
+                existingParams.forEach { (k, v) ->
+                    if (k != "seed") put(k, v)
+                }
+                if (!existingParams.containsKey("n")) {
+                    put("n", fallbackN)
+                }
+            } else {
+                put("n", fallbackN)
+                put("steps", steps)
+                put("cfg_scale", cfg)
+                put("clip_skip", clipSkip)
+                put("sampler_name", sampler)
+                put("scheduler", scheduler)
+                put("width", width)
+                put("height", height)
+            }
+            if (keepSameSeed) {
+                put("seed", resolvedSeed)
+            }
+        }
+
+        val hasPromptInParsed = parsedReq?.get("prompt")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
+        val rawPayload = buildJsonObject {
+            if (parsedReq != null && hasPromptInParsed) {
+                parsedReq.forEach { (k, v) ->
+                    if (k == "params") put("params", cleanedParams) else put(k, v)
+                }
+                if (!parsedReq.containsKey("params")) {
+                    put("params", cleanedParams)
+                }
+            } else {
+                val combined = if (job.negativePrompt.isBlank()) {
+                    job.prompt
+                } else {
+                    "${job.prompt} ### ${job.negativePrompt}"
+                }
+                put("prompt", combined)
+                if (job.models.isNotEmpty()) {
+                    put(
+                        "models",
+                        kotlinx.serialization.json.JsonArray(
+                            job.models.map { kotlinx.serialization.json.JsonPrimitive(it) },
+                        ),
+                    )
+                }
+                put("params", cleanedParams)
+            }
+        }
+
+        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
+        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
+        val rawPrompt = payload["prompt"]?.jsonPrimitive?.contentOrNull
+        val (resolvedPrompt, resolvedNegPrompt) = if (rawPrompt != null) {
+            val idx = rawPrompt.indexOf("###")
+            if (idx >= 0) {
+                rawPrompt.substring(0, idx).trim() to rawPrompt.substring(idx + 3).trim()
+            } else {
+                rawPrompt.trim() to ""
+            }
+        } else {
+            job.prompt to job.negativePrompt
+        }
+        val modelsList = payload["models"]?.let { elem ->
+            runCatching { elem.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull()
+        }?.filter { it.isNotBlank() } ?: job.models
+
+        val entity = ActiveJobEntity(
+            id = "local_${UUID.randomUUID()}",
+            requestId = "",
+            prompt = resolvedPrompt,
+            negativePrompt = resolvedNegPrompt,
+            modelsJoined = modelsList.joinToString("||"),
+            status = JobStatus.LOCAL_QUEUED.name,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = fallbackN,
+            seed = if (keepSameSeed) resolvedSeed else "",
+            steps = steps,
+            cfg = cfg,
+            clipSkip = clipSkip,
+            sampler = sampler,
+            scheduler = scheduler,
+            width = width,
+            height = height,
+            submittedPayloadJson = payloadStr,
+            errorMessage = null,
+            createdAtMillis = System.currentTimeMillis(),
+            dismissed = false,
+            dismissedAtFinishedCount = 0,
+            warningsJson = "[]",
+        )
+        activeJobDao.upsert(entity)
+        return entity
+    }
+
     suspend fun dispatchLocalQueuedJob(job: ActiveJobEntity): JobPollNotification? {
         val payload = runCatching {
             StyleContractEngine.normalizeSubmissionPayload(
@@ -941,12 +1084,20 @@ class HordecraftRepository(
             )
         }.getOrElse { err ->
             val msg = err.message ?: "Invalid request payload"
+            val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.fromStorage(job.status),
+                previousProcessing = job.processing,
+                nextStatus = JobStatus.FAILED,
+                finished = job.finished,
+                warnings = decodeWarnings(job.warningsJson),
+            )
             activeJobDao.upsert(
                 job.copy(
                     status = JobStatus.FAILED.name,
                     processing = 0,
                     waitTimeSeconds = 0,
                     errorMessage = msg,
+                    warningsJson = encodeWarnings(failedWarnings),
                 ),
             )
             return JobPollNotification(title = "Generation request failed", body = msg)
@@ -992,6 +1143,13 @@ class HordecraftRepository(
 
         val err = submitResult.exceptionOrNull()
         val message = formatSubmissionError(err)
+        val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+            previousStatus = JobStatus.fromStorage(job.status),
+            previousProcessing = job.processing,
+            nextStatus = JobStatus.FAILED,
+            finished = job.finished,
+            warnings = decodeWarnings(job.warningsJson),
+        )
         activeJobDao.upsert(
             job.copy(
                 status = JobStatus.FAILED.name,
@@ -999,6 +1157,7 @@ class HordecraftRepository(
                 waitTimeSeconds = 0,
                 submittedPayloadJson = actualPayloadJson,
                 errorMessage = message,
+                warningsJson = encodeWarnings(failedWarnings),
             ),
         )
         return JobPollNotification(
@@ -1023,12 +1182,20 @@ class HordecraftRepository(
         return persistenceCoordinator.withRequestLock(lockKey) {
             val job = activeJobDao.findById(jobId) ?: return@withRequestLock 0
             if (job.status == JobStatus.LOCAL_QUEUED.name || job.requestId.isBlank()) {
+                val cancelledWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                    previousStatus = JobStatus.fromStorage(job.status),
+                    previousProcessing = job.processing,
+                    nextStatus = JobStatus.FAILED,
+                    finished = 0,
+                    warnings = decodeWarnings(job.warningsJson),
+                )
                 activeJobDao.upsert(
                     job.copy(
                         status = JobStatus.FAILED.name,
                         processing = 0,
                         waitTimeSeconds = 0,
                         errorMessage = "Cancelled",
+                        warningsJson = encodeWarnings(cancelledWarnings),
                     ),
                 )
                 return@withRequestLock 0
@@ -1052,18 +1219,28 @@ class HordecraftRepository(
             val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = true)
             val savedCount = persistResult.savedCount
             val finalFinished = maxOf(job.finished, savedCount)
+            val nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED
             val errorMessage = when {
                 persistResult.hasBlocks -> persistResult.errorMessage()
                 finalFinished > 0 -> null
                 else -> "Cancelled"
             }
+            val resolvedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+                previousStatus = JobStatus.fromStorage(job.status),
+                previousProcessing = job.processing,
+                nextStatus = nextStatus,
+                finished = finalFinished,
+                warnings = decodeWarnings(job.warningsJson),
+            )
             activeJobDao.upsert(
                 job.copy(
-                    status = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL.name else JobStatus.FAILED.name,
+                    status = nextStatus.name,
                     finished = finalFinished,
                     processing = 0,
                     waitTimeSeconds = 0,
+                    seed = persistResult.resolvedSeed.ifBlank { job.seed },
                     errorMessage = errorMessage,
+                    warningsJson = encodeWarnings(resolvedWarnings),
                 ),
             )
             savedCount
@@ -1137,10 +1314,15 @@ class HordecraftRepository(
                         maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
                     }
 
+                    val resolvedSeed = persistResult.resolvedSeed.ifBlank { currentJob.seed }
+
                     if (!statusTransition.isTerminal) {
                         // Contradictory check vs status: keep non-terminal classified state and preserve progress.
                         activeJobDao.upsert(
-                            currentJob.applying(statusTransition.copy(finished = finalFinished)),
+                            currentJob.applying(
+                                transition = statusTransition.copy(finished = finalFinished),
+                                seed = resolvedSeed,
+                            ),
                         )
                         return@withRequestLock null
                     }
@@ -1155,6 +1337,7 @@ class HordecraftRepository(
                                         ?: "Censored NSFW",
                                 ),
                                 dismissed = false,
+                                seed = resolvedSeed,
                             ),
                         )
                         return@withRequestLock JobPollNotification(
@@ -1182,6 +1365,7 @@ class HordecraftRepository(
                                     errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
                                 ),
                                 dismissed = false,
+                                seed = resolvedSeed,
                             ),
                         )
                         return@withRequestLock JobPollNotification(
@@ -1199,6 +1383,7 @@ class HordecraftRepository(
                             ),
                             dismissed = autoClear,
                             dismissedAtFinishedCount = if (autoClear) finalFinished else 0,
+                            seed = resolvedSeed,
                         ),
                     )
                     val blockNotice = persistResult.errorMessage()
@@ -1303,6 +1488,7 @@ class HordecraftRepository(
                         transition = resolvedTransition,
                         dismissed = false,
                         dismissedAtFinishedCount = 0,
+                        seed = persistResult.resolvedSeed.ifBlank { currentJob.seed },
                     ),
                 )
                 if (resolvedTransition.nextStatus == JobStatus.FAILED) {
@@ -1351,6 +1537,7 @@ class HordecraftRepository(
         val savedCount: Int,
         val censoredCount: Int = 0,
         val csamCount: Int = 0,
+        val resolvedSeed: String = "",
     ) {
         val blockedCount: Int get() = censoredCount + csamCount
 
@@ -1386,7 +1573,11 @@ class HordecraftRepository(
         var newlySaved = 0
         var censoredCount = 0
         var csamCount = 0
+        var capturedSeed = job.seed.trim().ifBlank { StyleContractEngine.extractSeedFromPayload(job.submittedPayloadJson) }
         for (gen: GeneratedImageDto in statusDto.generations) {
+            if (capturedSeed.isBlank() && gen.seed.isNotBlank()) {
+                capturedSeed = gen.seed.trim()
+            }
             val blockReason = gen.galleryBlockReason()
             if (blockReason != null) {
                 // Discard the white-on-black placeholder entirely — do not download or store.
@@ -1465,6 +1656,7 @@ class HordecraftRepository(
             savedCount = newlySaved,
             censoredCount = censoredCount,
             csamCount = csamCount,
+            resolvedSeed = capturedSeed,
         )
     }
 
@@ -1974,6 +2166,13 @@ class HordecraftRepository(
             }.getOrDefault(emptyList())
         }
 
+    private fun encodeWarnings(warnings: List<RequestWarning>): String =
+        if (warnings.isEmpty()) {
+            "[]"
+        } else {
+            json.encodeToString(ListSerializer(RequestWarning.serializer()), warnings)
+        }
+
     private fun ActiveJobEntity.toProgressState(): JobProgressState = JobProgressState(
         status = JobStatus.fromStorage(status),
         total = total,
@@ -1990,16 +2189,28 @@ class HordecraftRepository(
         transition: ClassifiedJobTransition,
         dismissed: Boolean = this.dismissed,
         dismissedAtFinishedCount: Int = this.dismissedAtFinishedCount,
-    ): ActiveJobEntity = copy(
-        status = transition.nextStatus.name,
-        finished = transition.finished,
-        processing = transition.processing,
-        waitTimeSeconds = transition.waitTimeSeconds,
-        queuePosition = transition.queuePosition,
-        errorMessage = transition.errorMessage,
-        dismissed = dismissed,
-        dismissedAtFinishedCount = dismissedAtFinishedCount,
-    )
+        seed: String = this.seed,
+    ): ActiveJobEntity {
+        val resolvedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
+            previousStatus = JobStatus.fromStorage(status),
+            previousProcessing = processing,
+            nextStatus = transition.nextStatus,
+            finished = transition.finished,
+            warnings = decodeWarnings(warningsJson),
+        )
+        return copy(
+            status = transition.nextStatus.name,
+            finished = transition.finished,
+            processing = transition.processing,
+            waitTimeSeconds = transition.waitTimeSeconds,
+            queuePosition = transition.queuePosition,
+            seed = seed,
+            errorMessage = transition.errorMessage,
+            warningsJson = encodeWarnings(resolvedWarnings),
+            dismissed = dismissed,
+            dismissedAtFinishedCount = dismissedAtFinishedCount,
+        )
+    }
 
     private fun httpStatusCode(t: Throwable): Int? =
         (t as? HttpException)?.code()
