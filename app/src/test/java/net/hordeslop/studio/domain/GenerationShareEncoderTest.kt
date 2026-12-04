@@ -219,6 +219,8 @@ class GenerationShareEncoderTest {
     @Test
     fun encodesAiHordeAngularUrlTreeWithSeparateStyleAndLorasAndRoundTrips() {
         val image = sampleImage(
+            prompt = "sunlit observatory",
+            negativePrompt = "cartoon, blurry",
             requestJson = """
                 {
                   "prompt": "sunlit observatory ### cartoon, blurry",
@@ -352,7 +354,8 @@ class GenerationShareEncoderTest {
         }
 
         // Oversized random prompt exceeding aihorde.net 4096 char packed limit fails cleanly
-        val randomBytes = CharArray(12_000) { idx -> ('!' + ((idx * 31 + idx / 7) % 90)) }.concatToString()
+        val random = java.util.Random(0)
+        val randomBytes = CharArray(12_000) { '!' + random.nextInt(90) }.concatToString()
         val hugeImage = sampleImage(prompt = randomBytes)
         val hugeResult = GenerationShareEncoder.encode(hugeImage, ShareParameterFormat.AI_HORDE)
         assertTrue(hugeResult is ParameterShareEncodeResult.Failure)

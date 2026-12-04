@@ -156,7 +156,7 @@ object GenerationShareEncoder {
 
         val jsonPromptRaw = rawParsed?.get("prompt")?.jsonPrimitiveContentOrNull().orEmpty()
         val (jsonPos, jsonNeg) = splitPrompt(jsonPromptRaw)
-        val rawPos = image.prompt.trim().ifBlank { jsonPos }
+        val rawPos = jsonPos.ifBlank { image.prompt.trim() }
         val (splitPos, splitNegFromImage) = splitPrompt(rawPos)
         val positivePrompt = splitPos
         val negativePrompt = image.negativePrompt.trim()
@@ -177,11 +177,8 @@ object GenerationShareEncoder {
 
         val seed = image.seed.trim()
             .ifBlank { paramsObj?.get("seed")?.jsonPrimitiveContentOrNull()?.trim().orEmpty() }
-        val steps = if (image.steps > 0) {
-            image.steps
-        } else {
-            paramsObj?.get("steps")?.jsonPrimitiveIntOrNull() ?: 0
-        }
+        val steps = paramsObj?.get("steps")?.jsonPrimitiveIntOrNull()
+            ?: if (image.steps > 0) image.steps else 0
         val cfg = if (image.cfg.isFinite() && image.cfg > 0f) {
             image.cfg
         } else {
