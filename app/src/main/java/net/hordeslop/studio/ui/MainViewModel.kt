@@ -344,6 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val pendingGallerySearchQuery: StateFlow<String?> = app.container.pendingGallerySearchQuery.asStateFlow()
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
+    val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
 
     init {
@@ -1334,7 +1335,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSingleActivityDestination(destination: ActivityDestination) {
-        app.container.singleActivityDestination.value = destination
+        app.container.pushSingleActivityDestination(destination)
+    }
+
+    fun popSingleActivityDestination(): ActivityDestination? {
+        return app.container.popSingleActivityDestination()
     }
 
     fun setUseSeparateActivities(enabled: Boolean) {
@@ -1344,7 +1349,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.container.currentSettings.get().copy(useSeparateActivities = enabled),
             )
             if (!enabled) {
-                app.container.singleActivityDestination.value = ActivityDestination.SETTINGS
+                app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
             }
         }
     }
