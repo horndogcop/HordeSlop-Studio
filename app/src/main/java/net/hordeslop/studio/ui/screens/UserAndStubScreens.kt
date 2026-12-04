@@ -50,6 +50,11 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -207,34 +212,36 @@ private fun HubDestinationButton(
     accent: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        color = if (accent) HordeColors.TealContainer else HordeColors.SubCardSurface,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                1.dp,
-                if (accent) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                RoundedCornerShape(12.dp),
-            )
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    HordeTooltipBox(tooltip = "Open $title") {
+        Surface(
+            color = if (accent) HordeColors.TealContainer else HordeColors.SubCardSurface,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    1.dp,
+                    if (accent) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                    RoundedCornerShape(12.dp),
+                )
+                .clickable(onClick = onClick),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = if (accent) HordeColors.TealSoft else HordeColors.TextSecondary,
-                modifier = Modifier.size(24.dp),
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                Text(subtitle, fontSize = 11.sp, color = HordeColors.TextMuted)
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (accent) HordeColors.TealSoft else HordeColors.TextSecondary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                    Text(subtitle, fontSize = 11.sp, color = HordeColors.TextMuted)
+                }
+                Icon(Icons.Outlined.ChevronRight, null, tint = HordeColors.TextMuted, modifier = Modifier.size(18.dp))
             }
-            Icon(Icons.Outlined.ChevronRight, null, tint = HordeColors.TextMuted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -276,12 +283,14 @@ fun UserScreen(
                     selected = selectedTab == index,
                     onClick = { selectedTab = index },
                     text = {
-                        Text(
-                            text = title,
-                            fontSize = 13.sp,
-                            fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selectedTab == index) HordeColors.TealSoft else HordeColors.TextMuted,
-                        )
+                        HordeTooltipBox(tooltip = "Switch to $title tab") {
+                            Text(
+                                text = title,
+                                fontSize = 13.sp,
+                                fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selectedTab == index) HordeColors.TealSoft else HordeColors.TextMuted,
+                            )
+                        }
                     },
                 )
             }
@@ -323,7 +332,11 @@ fun UserScreen(
                             Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
                             Text("Horde Status", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                         }
-                        IconButton(onClick = vm::refreshUserStats, modifier = Modifier.size(30.dp)) {
+                        HordeIconButton(
+                            tooltip = "Refresh user stats",
+                            onClick = vm::refreshUserStats,
+                            modifier = Modifier.size(30.dp),
+                        ) {
                             Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -494,7 +507,8 @@ fun UserScreen(
                                 color = HordeColors.TextPrimary,
                             )
                         }
-                        IconButton(
+                        HordeIconButton(
+                            tooltip = "Refresh live generations",
                             onClick = vm::refreshLiveRemoteGenerations,
                             enabled = !studio.liveRemoteLoading,
                             modifier = Modifier.size(30.dp),
@@ -545,7 +559,7 @@ fun UserScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = HordeColors.TextPrimary,
-                                )
+                                    )
                                 Text(
                                     text = when {
                                         collectorEnabled && authMode != AuthMode.USER_KEY ->
@@ -596,7 +610,8 @@ fun UserScreen(
                                         fontSize = 12.sp,
                                         color = HordeColors.TextMuted,
                                     )
-                                    OutlinedButton(
+                                    HordeOutlinedButton(
+                                        tooltip = "Configure personal API key in Settings",
                                         onClick = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
                                         shape = RoundedCornerShape(8.dp),
                                     ) {
@@ -623,7 +638,8 @@ fun UserScreen(
                                         fontSize = 12.sp,
                                         color = HordeColors.RoseText,
                                     )
-                                    OutlinedButton(
+                                    HordeOutlinedButton(
+                                        tooltip = "Retry fetching live generations",
                                         onClick = vm::refreshLiveRemoteGenerations,
                                         shape = RoundedCornerShape(8.dp),
                                     ) {
@@ -787,14 +803,16 @@ private fun LiveRemoteGenerationCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OutlinedButton(
+                HordeOutlinedButton(
+                    tooltip = "Inspect live generation details",
                     onClick = onInspect,
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text("Inspect", fontSize = 11.sp)
                 }
-                OutlinedButton(
+                HordeOutlinedButton(
+                    tooltip = "Apply live generation parameters to Studio",
                     onClick = onApply,
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -802,7 +820,8 @@ private fun LiveRemoteGenerationCard(
                     Text("Apply to Studio", fontSize = 11.sp)
                 }
                 if (item.isTrackedLocally) {
-                    TextButton(
+                    HordeTextButton(
+                        tooltip = "Already tracked in local queue",
                         onClick = {},
                         enabled = false,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -810,7 +829,8 @@ private fun LiveRemoteGenerationCard(
                         Text("Tracked in Queue", fontSize = 11.sp, color = HordeColors.TealSoft)
                     }
                 } else {
-                    Button(
+                    HordeButton(
+                        tooltip = "Track generation in local queue",
                         onClick = onTrack,
                         colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                         shape = RoundedCornerShape(8.dp),
@@ -948,17 +968,30 @@ private fun LiveGenerationInspectDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    OutlinedButton(onClick = onCopyJson, shape = RoundedCornerShape(8.dp)) {
+                    HordeOutlinedButton(
+                        tooltip = "Copy raw request JSON to clipboard",
+                        onClick = onCopyJson,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
                         Text("Copy JSON", fontSize = 11.sp)
                     }
-                    OutlinedButton(onClick = onCopyCurl, shape = RoundedCornerShape(8.dp)) {
+                    HordeOutlinedButton(
+                        tooltip = "Copy request as curl command",
+                        onClick = onCopyCurl,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
                         Text("Copy cURL", fontSize = 11.sp)
                     }
-                    OutlinedButton(onClick = onApply, shape = RoundedCornerShape(8.dp)) {
+                    HordeOutlinedButton(
+                        tooltip = "Apply request parameters to Studio",
+                        onClick = onApply,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
                         Text("Apply to Studio", fontSize = 11.sp)
                     }
                     if (!item.isTrackedLocally) {
-                        Button(
+                        HordeButton(
+                            tooltip = "Track generation in local queue",
                             onClick = onTrack,
                             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                             shape = RoundedCornerShape(8.dp),
@@ -967,7 +1000,10 @@ private fun LiveGenerationInspectDialog(
                         }
                     }
                     if (!item.done && !item.faulted) {
-                        TextButton(onClick = onCancelRequest) {
+                        HordeTextButton(
+                            tooltip = "Cancel remote generation on AI Horde",
+                            onClick = onCancelRequest,
+                        ) {
                             Text("Cancel Request", fontSize = 11.sp, color = HordeColors.RoseText)
                         }
                     }
@@ -975,7 +1011,10 @@ private fun LiveGenerationInspectDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            HordeTextButton(
+                tooltip = "Close inspect dialog",
+                onClick = onDismiss,
+            ) {
                 Text("Close", color = HordeColors.TealSoft)
             }
         },
@@ -1025,7 +1064,8 @@ fun FutureStubScreen(
             Text("Coming later", fontSize = 12.sp, color = HordeColors.AmberText)
             Text(description, fontSize = 13.sp, color = HordeColors.TextMuted, textAlign = TextAlign.Center)
             Spacer(Modifier.size(4.dp))
-            Button(
+            HordeButton(
+                tooltip = "Return to Image Generation screen",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = { launchActivityForDestination(context, ActivityDestination.IMAGE_GEN) },
             ) {

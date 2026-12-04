@@ -30,11 +30,9 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -60,6 +58,9 @@ import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.MainViewModel
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.theme.HordeColors
 
 internal object SettingsLayoutSpec {
@@ -279,40 +280,42 @@ internal fun CollapsiblePrefHeader(
     headerTestTag: String,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
-            .testTag(headerTestTag),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    HordeTooltipBox(tooltip = if (collapsed) "Expand $title" else "Collapse $title") {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .testTag(headerTestTag),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HordeColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                contentDescription = if (collapsed) "Expand $title" else "Collapse $title",
-                tint = HordeColors.TextMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            trailing()
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                    contentDescription = if (collapsed) "Expand $title" else "Collapse $title",
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing()
+            }
         }
     }
 }
@@ -346,6 +349,7 @@ internal fun SettingsFieldActionRow(
     actionLabel: String,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
+    actionTooltip: String = actionLabel,
     placeholder: String = "",
     isSecret: Boolean = false,
     secretVisible: Boolean = false,
@@ -383,7 +387,10 @@ internal fun SettingsFieldActionRow(
             },
             trailingIcon = if (isSecret && onToggleSecretVisibility != null) {
                 {
-                    IconButton(onClick = onToggleSecretVisibility) {
+                    HordeIconButton(
+                        tooltip = secretToggleContentDescription ?: if (secretVisible) "Hide value" else "Show value",
+                        onClick = onToggleSecretVisibility,
+                    ) {
                         Icon(
                             imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                             contentDescription = secretToggleContentDescription,
@@ -397,7 +404,8 @@ internal fun SettingsFieldActionRow(
                 .weight(1f)
                 .let { if (inputTestTag != null) it.testTag(inputTestTag) else it },
         )
-        Button(
+        HordeButton(
+            tooltip = actionTooltip,
             onClick = onAction,
             shape = SettingsLayoutSpec.InputShape,
             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
@@ -562,55 +570,61 @@ internal fun SettingsActionRowCard(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tooltip: String = title,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingText: String? = null,
     cardTestTag: String? = null,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
-            .clip(SettingsLayoutSpec.SubCardShape)
-            .background(HordeColors.SubCardSurface)
-            .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
-            .clickable(onClick = onClick)
-            .padding(SettingsLayoutSpec.SubCardPadding)
-            .let { if (cardTestTag != null) it.testTag(cardTestTag) else it },
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    HordeTooltipBox(
+        tooltip = tooltip,
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 10.dp),
+                .fillMaxWidth()
+                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                .clip(SettingsLayoutSpec.SubCardShape)
+                .background(HordeColors.SubCardSurface)
+                .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
+                .clickable(onClick = onClick)
+                .padding(SettingsLayoutSpec.SubCardPadding)
+                .let { if (cardTestTag != null) it.testTag(cardTestTag) else it },
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            leadingContent?.invoke()
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                leadingContent?.invoke()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+            }
+            if (trailingText != null) {
                 Text(
-                    text = title,
-                    fontSize = 13.sp,
+                    text = trailingText,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = HordeColors.TextPrimary,
+                    color = HordeColors.TealSoft,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = HordeColors.TextMuted,
                 )
             }
-        }
-        if (trailingText != null) {
-            Text(
-                text = trailingText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = HordeColors.TealSoft,
-                maxLines = 1,
-            )
         }
     }
 }

@@ -18,16 +18,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +39,10 @@ import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.theme.HordeColors
 
 @Composable
@@ -72,9 +73,12 @@ internal fun AddEditStylesRepoDialog(
                 )
             }
         },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            HordeOutlinedButton(tooltip = "Discard changes", onClick = onDismiss) { Text("Cancel") }
+        },
         confirmButton = {
-            Button(
+            HordeButton(
+                tooltip = "Save styles repository URL",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = onSave,
             ) {
@@ -123,9 +127,12 @@ internal fun ImportDatabaseDialog(
                 }
             }
         },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            HordeOutlinedButton(tooltip = "Cancel database import", onClick = onDismiss) { Text("Cancel") }
+        },
         confirmButton = {
-            Button(
+            HordeButton(
+                tooltip = "Restore database from selected backup",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = onConfirmImport,
             ) {
@@ -162,60 +169,72 @@ internal fun LauncherIconDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(
-                                1.dp,
-                                if (selectedChoice == LauncherIconChoice.ROBOT_PLACEHOLDER) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable { onSelectChoice(LauncherIconChoice.ROBOT_PLACEHOLDER) },
+                    HordeTooltipBox(
+                        tooltip = "Use the default Robot launcher icon",
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Surface(
+                            color = HordeColors.SubCardSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    if (selectedChoice == LauncherIconChoice.ROBOT_PLACEHOLDER) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable { onSelectChoice(LauncherIconChoice.ROBOT_PLACEHOLDER) },
                         ) {
-                            Icon(Icons.Outlined.Android, null, tint = HordeColors.TealSoft, modifier = Modifier.size(32.dp))
-                            Text("Robot", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                            Text("Default", fontSize = 10.sp, color = HordeColors.TextMuted)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Outlined.Android, null, tint = HordeColors.TealSoft, modifier = Modifier.size(32.dp))
+                                Text("Robot", fontSize = 12.sp, color = HordeColors.TextPrimary)
+                                Text("Default", fontSize = 10.sp, color = HordeColors.TextMuted)
+                            }
                         }
                     }
 
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .border(
-                                1.dp,
-                                if (selectedChoice == LauncherIconChoice.HORDE_HAIDRA) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable { onSelectChoice(LauncherIconChoice.HORDE_HAIDRA) },
+                    HordeTooltipBox(
+                        tooltip = "Use the Haidra logo launcher icon",
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Surface(
+                            color = HordeColors.SubCardSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    if (selectedChoice == LauncherIconChoice.HORDE_HAIDRA) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable { onSelectChoice(LauncherIconChoice.HORDE_HAIDRA) },
                         ) {
-                            AsyncImage(
-                                model = R.drawable.ic_haidra_logo,
-                                contentDescription = "Haidra Logo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(32.dp),
-                            )
-                            Text("Haidra", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                            Text("Logo", fontSize = 10.sp, color = HordeColors.TextMuted)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AsyncImage(
+                                    model = R.drawable.ic_haidra_logo,
+                                    contentDescription = "Haidra Logo",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                                Text("Haidra", fontSize = 12.sp, color = HordeColors.TextPrimary)
+                                Text("Logo", fontSize = 10.sp, color = HordeColors.TextMuted)
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = {
+            HordeTextButton(tooltip = "Close app icon picker", onClick = onDismiss) { Text("Close") }
+        },
     )
 }
 
@@ -241,25 +260,29 @@ internal fun OssLicensesDialog(
                     color = HordeColors.TextSecondary,
                 )
                 HordeConstants.OSS_CREDITS.forEach { lib ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenUrl(lib.url) }
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(lib.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                            Text(lib.license, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextMuted)
+                    HordeTooltipBox(tooltip = "Open ${lib.name} license page") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenUrl(lib.url) }
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(lib.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
+                                Text(lib.license, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextMuted)
+                            }
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
                         }
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = {
+            HordeTextButton(tooltip = "Close open source licenses", onClick = onDismiss) { Text("Close") }
+        },
     )
 }
 
@@ -305,12 +328,14 @@ internal fun PrivacyLegalDialog(
                             fontSize = 11.sp,
                             color = HordeColors.TextMuted,
                         )
-                        Text(
-                            "aihorde.net/privacy",
-                            fontSize = 11.sp,
-                            color = HordeColors.TealSoft,
-                            modifier = Modifier.clickable { onOpenUrl("https://aihorde.net/privacy") },
-                        )
+                        HordeTooltipBox(tooltip = "Open AI Horde privacy policy in browser") {
+                            Text(
+                                "aihorde.net/privacy",
+                                fontSize = 11.sp,
+                                color = HordeColors.TealSoft,
+                                modifier = Modifier.clickable { onOpenUrl("https://aihorde.net/privacy") },
+                            )
+                        }
                     }
                 }
 
@@ -326,12 +351,14 @@ internal fun PrivacyLegalDialog(
                             fontSize = 11.sp,
                             color = HordeColors.TextMuted,
                         )
-                        Text(
-                            "aihorde.net/terms",
-                            fontSize = 11.sp,
-                            color = HordeColors.TealSoft,
-                            modifier = Modifier.clickable { onOpenUrl("https://aihorde.net/terms") },
-                        )
+                        HordeTooltipBox(tooltip = "Open AI Horde terms and conditions in browser") {
+                            Text(
+                                "aihorde.net/terms",
+                                fontSize = 11.sp,
+                                color = HordeColors.TealSoft,
+                                modifier = Modifier.clickable { onOpenUrl("https://aihorde.net/terms") },
+                            )
+                        }
                     }
                 }
 
@@ -339,12 +366,23 @@ internal fun PrivacyLegalDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = { onOpenUrl("https://aihorde.net") }) { Text("aihorde.net", fontSize = 11.sp) }
-                    OutlinedButton(onClick = { onOpenUrl("https://haidra.net") }) { Text("haidra.net", fontSize = 11.sp) }
-                    OutlinedButton(onClick = { onOpenUrl(BuildConfig.REPO_URL) }) { Text("Source Code", fontSize = 11.sp) }
+                    HordeOutlinedButton(
+                        tooltip = "Open aihorde.net in browser",
+                        onClick = { onOpenUrl("https://aihorde.net") },
+                    ) { Text("aihorde.net", fontSize = 11.sp) }
+                    HordeOutlinedButton(
+                        tooltip = "Open haidra.net in browser",
+                        onClick = { onOpenUrl("https://haidra.net") },
+                    ) { Text("haidra.net", fontSize = 11.sp) }
+                    HordeOutlinedButton(
+                        tooltip = "Open HordeSlop Studio repository in browser",
+                        onClick = { onOpenUrl(BuildConfig.REPO_URL) },
+                    ) { Text("Source Code", fontSize = 11.sp) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = {
+            HordeTextButton(tooltip = "Close privacy & legal info", onClick = onDismiss) { Text("Close") }
+        },
     )
 }

@@ -46,6 +46,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -222,7 +225,8 @@ fun SettingsScreen(
                         )
                     }
                     if (!settings.aiNoticeDismissed) {
-                        IconButton(
+                        HordeIconButton(
+                            tooltip = "Dismiss AI Notice",
                             onClick = { callbacks.setAiNoticeDismissed(true) },
                             modifier = Modifier
                                 .size(SettingsLayoutSpec.MinTouchTarget)
@@ -663,10 +667,13 @@ fun SettingsScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
                     val resetButton: @Composable (Modifier) -> Unit = { mod ->
-                        OutlinedButton(
+                        HordeOutlinedButton(
+                            tooltip = "Reset styles repositories to default",
                             onClick = { callbacks.resetStylesRepoUrls() },
                             shape = SettingsLayoutSpec.InputShape,
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.STYLES_RESET_BUTTON),
                         ) {
@@ -676,14 +683,17 @@ fun SettingsScreen(
                         }
                     }
                     val addButton: @Composable (Modifier) -> Unit = { mod ->
-                        Button(
+                        HordeButton(
+                            tooltip = "Add a new styles repository",
                             onClick = {
                                 draftRepoUrl = ""
                                 editingRepoIndex = -1
                             },
                             shape = SettingsLayoutSpec.InputShape,
                             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.STYLES_ADD_BUTTON),
                         ) {
@@ -716,7 +726,8 @@ fun SettingsScreen(
 
                 var isClearingStylesCache by remember { mutableStateOf(false) }
 
-                OutlinedButton(
+                HordeOutlinedButton(
+                    tooltip = "Clear cached styles from all repositories",
                     onClick = {
                         if (!isClearingStylesCache) {
                             isClearingStylesCache = true
@@ -772,7 +783,8 @@ fun SettingsScreen(
                                         .weight(1f)
                                         .padding(end = 4.dp),
                                 )
-                                IconButton(
+                                HordeIconButton(
+                                    tooltip = "Edit repository URL",
                                     onClick = {
                                         draftRepoUrl = repoUrl
                                         editingRepoIndex = idx
@@ -785,7 +797,8 @@ fun SettingsScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
-                                IconButton(
+                                HordeIconButton(
+                                    tooltip = "Remove repository",
                                     onClick = {
                                         val updated = settings.stylesRepoUrls.toMutableList().apply { removeAt(idx) }
                                         callbacks.saveStylesRepoUrls(updated)
@@ -850,10 +863,13 @@ fun SettingsScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackChoices = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
                     val downloadsBtn: @Composable (Modifier) -> Unit = { mod ->
-                        OutlinedButton(
+                        HordeOutlinedButton(
+                            tooltip = "Save generated images to Downloads/HordeSlop Studio",
                             onClick = { callbacks.setStorageDownloads() },
                             shape = SettingsLayoutSpec.InputShape,
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.STORAGE_DOWNLOADS_BUTTON),
                         ) {
@@ -866,13 +882,16 @@ fun SettingsScreen(
                         }
                     }
                     val internalBtn: @Composable (Modifier) -> Unit = { mod ->
-                        Button(
+                        HordeButton(
+                            tooltip = "Save generated images to private app storage",
                             onClick = { callbacks.setKeepImagesInInternalStorage(true) },
                             shape = SettingsLayoutSpec.InputShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (settings.keepImagesInInternalStorage) HordeColors.TealPrimary else HordeColors.ElevatedButton,
                             ),
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON),
                         ) {
@@ -903,7 +922,8 @@ fun SettingsScreen(
                 }
 
                 val moveExternalCard: @Composable () -> Unit = {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Move all internal images to external storage",
                         onClick = { callbacks.moveAllInternalImagesToExternal() },
                         shape = SettingsLayoutSpec.InputShape,
                         modifier = Modifier
@@ -979,7 +999,8 @@ fun SettingsScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackButtons = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
                     val exportBtn: @Composable (Modifier) -> Unit = { mod ->
-                        OutlinedButton(
+                        HordeOutlinedButton(
+                            tooltip = "Export database backup to a JSON file",
                             onClick = {
                                 if (onExportDatabase != null) {
                                     onExportDatabase()
@@ -988,7 +1009,9 @@ fun SettingsScreen(
                                 }
                             },
                             shape = SettingsLayoutSpec.InputShape,
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.DB_EXPORT_BUTTON),
                         ) {
@@ -996,7 +1019,8 @@ fun SettingsScreen(
                         }
                     }
                     val importBtn: @Composable (Modifier) -> Unit = { mod ->
-                        Button(
+                        HordeButton(
+                            tooltip = "Import and restore database from a JSON backup file",
                             onClick = {
                                 if (onImportDatabase != null) {
                                     onImportDatabase()
@@ -1006,7 +1030,9 @@ fun SettingsScreen(
                             },
                             shape = SettingsLayoutSpec.InputShape,
                             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.ElevatedButton),
-                            modifier = mod
+                            wrapperModifier = mod,
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
                                 .testTag(SettingsTestTags.DB_IMPORT_BUTTON),
                         ) {

@@ -86,6 +86,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -283,7 +288,10 @@ fun GalleryScreen(
                 placeholder = { Text("Search prompt (### negative), model, or ID...", fontSize = 12.sp) },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        HordeIconButton(
+                            tooltip = "Clear search query",
+                            onClick = { searchQuery = "" },
+                        ) {
                             Icon(Icons.Outlined.Clear, "Clear search", tint = HordeColors.TextSecondary)
                         }
                     }
@@ -292,7 +300,8 @@ fun GalleryScreen(
             )
             Box {
                 val filterActive = !filterState.isDefault
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Filter generations",
                     onClick = { filterMenuExpanded = true },
                     modifier = Modifier
                         .testTag("gallery_filter_button")
@@ -348,7 +357,8 @@ fun GalleryScreen(
                     )
                 }
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = if (favoritesOnly) "Show all generations" else "Show favorites only",
                 enabled = favoritesEnabled,
                 onClick = { favoritesOnly = !favoritesOnly },
                 modifier = Modifier
@@ -369,7 +379,8 @@ fun GalleryScreen(
                     tint = if (favoritesEnabled && favoritesOnly) HordeColors.RoseZone else HordeColors.TextSecondary,
                 )
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = "Inspect image metadata",
                 onClick = {
                     inspectPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -388,7 +399,8 @@ fun GalleryScreen(
                     tint = HordeColors.TealSoft,
                 )
             }
-            IconButton(
+            HordeIconButton(
+                tooltip = "Parse generation link",
                 onClick = { showPasteUrlDialog = true },
                 modifier = Modifier
                     .testTag("gallery_inspect_url_button")
@@ -410,39 +422,48 @@ fun GalleryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { inspectDocLauncher.launch(arrayOf("image/*")) },
+            HordeTooltipBox(
+                tooltip = "Open image file to inspect metadata",
+                modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Outlined.FolderOpen, null, tint = HordeColors.TealSoft, modifier = Modifier.size(14.dp))
-                Text(
-                    settings.safFolderLabel,
-                    fontSize = 11.sp,
-                    color = HordeColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { inspectDocLauncher.launch(arrayOf("image/*")) },
+                ) {
+                    Icon(Icons.Outlined.FolderOpen, null, tint = HordeColors.TealSoft, modifier = Modifier.size(14.dp))
+                    Text(
+                        settings.safFolderLabel,
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = if (settings.galleryPagedMode) "Paged" else "Scroll",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (settings.galleryPagedMode) HordeColors.AmberText else HordeColors.TealSoft,
-                    modifier = Modifier
-                        .testTag("gallery_paged_toggle")
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(HordeColors.CardSurface)
-                        .border(1.dp, if (settings.galleryPagedMode) HordeColors.AmberZone else HordeColors.BorderSubtle, RoundedCornerShape(6.dp))
-                        .clickable { vm.setGalleryPagedMode(!settings.galleryPagedMode) }
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
+                HordeTooltipBox(
+                    tooltip = if (settings.galleryPagedMode) "Switch to scrolling gallery" else "Switch to paged gallery",
+                ) {
+                    Text(
+                        text = if (settings.galleryPagedMode) "Paged" else "Scroll",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (settings.galleryPagedMode) HordeColors.AmberText else HordeColors.TealSoft,
+                        modifier = Modifier
+                            .testTag("gallery_paged_toggle")
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(HordeColors.CardSurface)
+                            .border(1.dp, if (settings.galleryPagedMode) HordeColors.AmberZone else HordeColors.BorderSubtle, RoundedCornerShape(6.dp))
+                            .clickable { vm.setGalleryPagedMode(!settings.galleryPagedMode) }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
                 Box {
                     Text(
                         text = "${columns} cols",
@@ -594,7 +615,8 @@ fun GalleryScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = "First page",
                                 onClick = {
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, 0)
                                 },
@@ -611,7 +633,8 @@ fun GalleryScreen(
                                 )
                             }
 
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = "Previous page",
                                 onClick = {
                                     val prevIndex = (pageResult.startIndex - itemsPerPage).coerceAtLeast(0)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, prevIndex)
@@ -654,7 +677,8 @@ fun GalleryScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = "Next page",
                                 onClick = {
                                     val nextIndex = pageResult.endIndex.coerceIn(0, gridEntries.lastIndex)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, nextIndex)
@@ -672,7 +696,8 @@ fun GalleryScreen(
                                 )
                             }
 
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = "Last page",
                                 onClick = {
                                     val lastPageStartIndex = ((pageResult.totalPages - 1) * itemsPerPage).coerceIn(0, gridEntries.lastIndex)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, lastPageStartIndex)
@@ -1084,7 +1109,8 @@ private fun GalleryViewerModal(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
+            HordeIconButton(
+                tooltip = "Close viewer",
                 onClick = onDismiss,
                 modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
             ) {
@@ -1092,7 +1118,8 @@ private fun GalleryViewerModal(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(
+                HordeIconButton(
+                    tooltip = if (activeImage.isFavorite) "Remove from favorites" else "Add to favorites",
                     onClick = { onToggleFavorite(activeImage) },
                     modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 ) {
@@ -1102,19 +1129,22 @@ private fun GalleryViewerModal(
                         tint = if (activeImage.isFavorite) HordeColors.RoseZone else Color.White,
                     )
                 }
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Reroll generation",
                     onClick = { onReroll(activeImage) },
                     modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 ) {
                     Icon(Icons.Outlined.Refresh, "Reroll", tint = HordeColors.TealSoft)
                 }
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Apply settings to Studio",
                     onClick = { onUseSettings(activeImage) },
                     modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Send, "Use settings", tint = Color.White)
                 }
-                IconButton(
+                HordeIconButton(
+                    tooltip = if (fullscreenMode) "Exit full screen" else "Enter full screen",
                     onClick = if (fullscreenMode) onExitFullscreen else onEnterFullscreen,
                     modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                 ) {
@@ -1125,7 +1155,8 @@ private fun GalleryViewerModal(
                     )
                 }
                 Box {
-                    IconButton(
+                    HordeIconButton(
+                        tooltip = "More actions",
                         onClick = { showMoreMenu = true },
                         modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                     ) {
@@ -1323,31 +1354,35 @@ private fun GalleryViewerModal(
                     )
 
                     if (images.size > 1) {
-                        IconButton(
+                        HordeIconButton(
+                            tooltip = "Previous image",
                             onClick = {
                                 scope.launch {
                                     val prev = if (pagerState.currentPage == 0) images.lastIndex else pagerState.currentPage - 1
                                     pagerState.animateScrollToPage(prev)
                                 }
                             },
-                            modifier = Modifier
+                            wrapperModifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(start = 8.dp)
+                                .padding(start = 8.dp),
+                            modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.55f)),
                         ) {
                             Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
                         }
-                        IconButton(
+                        HordeIconButton(
+                            tooltip = "Next image",
                             onClick = {
                                 scope.launch {
                                     val next = (pagerState.currentPage + 1) % images.size
                                     pagerState.animateScrollToPage(next)
                                 }
                             },
-                            modifier = Modifier
+                            wrapperModifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = 8.dp)
+                                .padding(end = 8.dp),
+                            modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.55f)),
                         ) {
@@ -1424,32 +1459,36 @@ private fun GalleryViewerModal(
                                 }
                             }
                             if (images.size > 1) {
-                                IconButton(
+                                HordeIconButton(
+                                    tooltip = "Previous image",
                                     onClick = {
                                         scope.launch {
                                             val prev = if (pagerState.currentPage == 0) images.lastIndex else pagerState.currentPage - 1
                                             pagerState.animateScrollToPage(prev)
                                         }
                                     },
-                                    modifier = Modifier
+                                    wrapperModifier = Modifier
                                         .align(Alignment.CenterStart)
-                                        .padding(start = 6.dp)
+                                        .padding(start = 6.dp),
+                                    modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.55f)),
                                 ) {
                                     Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
                                 }
-                                IconButton(
+                                HordeIconButton(
+                                    tooltip = "Next image",
                                     onClick = {
                                         scope.launch {
                                             val next = (pagerState.currentPage + 1) % images.size
                                             pagerState.animateScrollToPage(next)
                                         }
                                     },
-                                    modifier = Modifier
+                                    wrapperModifier = Modifier
                                         .align(Alignment.CenterEnd)
-                                        .padding(end = 6.dp)
+                                        .padding(end = 6.dp),
+                                    modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.55f)),
@@ -1516,15 +1555,16 @@ private fun GalleryViewerModal(
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onCopyText(mode, jsonContent) }) { Text("Copy") }
+                    HordeOutlinedButton(tooltip = "Copy details", onClick = { onCopyText(mode, jsonContent) }) { Text("Copy") }
                     if (mode == "request") {
-                        OutlinedButton(onClick = { onCopyCurl(jsonContent) }) { Text("curl") }
+                        HordeOutlinedButton(tooltip = "Copy as curl command", onClick = { onCopyCurl(jsonContent) }) { Text("curl") }
                     }
                 }
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Save to file",
                         onClick = {
                             jsonToSave = jsonContent
                             saveJsonLauncher.launch("hordeslop_${activeImage.generationId.take(8)}_$mode.json")
@@ -1532,7 +1572,7 @@ private fun GalleryViewerModal(
                     ) {
                         Text("Save")
                     }
-                    TextButton(onClick = { metadataSubMode = null }) { Text("Close") }
+                    HordeTextButton(tooltip = "Close", onClick = { metadataSubMode = null }) { Text("Close") }
                 }
             },
         )
@@ -1552,9 +1592,10 @@ private fun GalleryViewerModal(
                     Text("Also delete file from ${target.destinationLabel}", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             },
-            dismissButton = { OutlinedButton(onClick = { deleteConfirmTarget = null }) { Text("Cancel") } },
+            dismissButton = { HordeOutlinedButton(tooltip = "Cancel", onClick = { deleteConfirmTarget = null }) { Text("Cancel") } },
             confirmButton = {
-                Button(
+                HordeButton(
+                    tooltip = "Delete image",
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
                     onClick = {
                         deleteConfirmTarget = null
@@ -1574,31 +1615,37 @@ private fun GalleryViewerModal(
             title = { Text("Set as wallpaper", color = HordeColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Set as home screen wallpaper",
                         onClick = {
                             wallpaperTargetImage = null
                             onSetWallpaper(target, WallpaperManager.FLAG_SYSTEM)
                         },
+                        wrapperModifier = Modifier.fillMaxWidth(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Home screen")
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        OutlinedButton(
+                        HordeOutlinedButton(
+                            tooltip = "Set as lock screen wallpaper",
                             onClick = {
                                 wallpaperTargetImage = null
                                 onSetWallpaper(target, WallpaperManager.FLAG_LOCK)
                             },
+                            wrapperModifier = Modifier.fillMaxWidth(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Lock screen")
                         }
-                        Button(
+                        HordeButton(
+                            tooltip = "Set as both home and lock screen wallpaper",
                             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                             onClick = {
                                 wallpaperTargetImage = null
                                 onSetWallpaper(target, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
                             },
+                            wrapperModifier = Modifier.fillMaxWidth(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Home & lock screens", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
@@ -1607,7 +1654,7 @@ private fun GalleryViewerModal(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { wallpaperTargetImage = null }) { Text("Cancel") } },
+            dismissButton = { HordeTextButton(tooltip = "Cancel", onClick = { wallpaperTargetImage = null }) { Text("Cancel") } },
         )
     }
 }
@@ -1615,17 +1662,20 @@ private fun GalleryViewerModal(
 @Composable
 private fun OverlayPill(
     label: String,
+    tooltip: String = label,
     isDanger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isDanger) HordeColors.RoseZone.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.16f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        Text(label, fontSize = 11.sp, color = if (isDanger) HordeColors.RoseText else Color.White)
+    HordeTooltipBox(tooltip = tooltip) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isDanger) HordeColors.RoseZone.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.16f))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(label, fontSize = 11.sp, color = if (isDanger) HordeColors.RoseText else Color.White)
+        }
     }
 }
 
@@ -1729,11 +1779,13 @@ private fun GalleryGridCard(
                         }
                     }
                 }
-                IconButton(
+                HordeIconButton(
+                    tooltip = if (img.isFavorite) "Remove favorite" else "Favorite",
                     onClick = { onToggleFavorite(img) },
-                    modifier = Modifier
+                    wrapperModifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(4.dp),
+                    modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.45f)),
@@ -1961,14 +2013,14 @@ private fun GalleryJobDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
-                    OutlinedButton(onClick = { onCopyText("request JSON", job.submittedPayloadJson) }) {
+                    HordeOutlinedButton(tooltip = "Copy payload JSON", onClick = { onCopyText("request JSON", job.submittedPayloadJson) }) {
                         Text("Copy JSON", fontSize = 11.sp)
                     }
-                    OutlinedButton(onClick = { onCopyCurl(job.submittedPayloadJson) }) {
+                    HordeOutlinedButton(tooltip = "Copy curl command", onClick = { onCopyCurl(job.submittedPayloadJson) }) {
                         Text("curl", fontSize = 11.sp)
                     }
                     if (job.finished > 0 && job.requestId.isNotBlank()) {
-                        OutlinedButton(onClick = { onViewCompleted(job.requestId) }) {
+                        HordeOutlinedButton(tooltip = "View saved images", onClick = { onViewCompleted(job.requestId) }) {
                             Text("View saved (${job.finished})", fontSize = 11.sp)
                         }
                     }
@@ -1977,20 +2029,21 @@ private fun GalleryJobDetailDialog(
         },
         dismissButton = {
             if (isActive) {
-                Button(
+                HordeButton(
+                    tooltip = "Cancel job",
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
                     onClick = onCancel,
                 ) {
                     Text("Cancel job", color = Color.White)
                 }
             } else {
-                OutlinedButton(onClick = onRemoveJob) {
+                HordeOutlinedButton(tooltip = "Dismiss job", onClick = onRemoveJob) {
                     Text("Dismiss")
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            HordeTextButton(tooltip = "Close", onClick = onDismiss) {
                 Text("Close")
             }
         },
@@ -2030,7 +2083,7 @@ fun ImageMetadataViewerModal(
                         }
                     }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                HordeIconButton(tooltip = "Close", onClick = onDismiss, modifier = Modifier.size(24.dp)) {
                     Icon(Icons.Outlined.Close, "Close", tint = HordeColors.TextMuted, modifier = Modifier.size(18.dp))
                 }
             }
@@ -2118,8 +2171,8 @@ fun ImageMetadataViewerModal(
                                 shape = RoundedCornerShape(10.dp),
                                 color = HordeColors.SubCardSurface,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                                .fillMaxWidth()
+                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("LoRAs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
@@ -2198,7 +2251,8 @@ fun ImageMetadataViewerModal(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (metadata != null) {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Copy metadata summary",
                         onClick = {
                             val summary = buildString {
                                 appendLine("Format: ${metadata.format} (${metadata.generatorSource})")
@@ -2225,7 +2279,8 @@ fun ImageMetadataViewerModal(
                     }
                 }
                 if (uri != null && metadata != null) {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Add to Gallery",
                         onClick = { onImportToGallery(uri, metadata) },
                     ) {
                         Text("Add to Gallery", fontSize = 11.sp)
@@ -2235,14 +2290,15 @@ fun ImageMetadataViewerModal(
         },
         confirmButton = {
             if (metadata != null && metadata.hasMeaningfulMetadata) {
-                Button(
+                HordeButton(
+                    tooltip = "Use in Studio",
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                     onClick = { onUseInStudio(metadata) },
                 ) {
                     Text("Use in Studio", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                 }
             } else {
-                TextButton(onClick = onDismiss) { Text("Close") }
+                HordeTextButton(tooltip = "Close", onClick = onDismiss) { Text("Close") }
             }
         },
     )
@@ -2265,12 +2321,14 @@ private fun MetadataFieldBox(label: String, text: String, onCopy: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
-                Text(
-                    text = "Copy",
-                    fontSize = 11.sp,
-                    color = HordeColors.TealSoft,
-                    modifier = Modifier.clickable { onCopy() },
-                )
+                HordeTooltipBox(tooltip = "Copy $label") {
+                    Text(
+                        text = "Copy",
+                        fontSize = 11.sp,
+                        color = HordeColors.TealSoft,
+                        modifier = Modifier.clickable { onCopy() },
+                    )
+                }
             }
             Text(
                 text = text,

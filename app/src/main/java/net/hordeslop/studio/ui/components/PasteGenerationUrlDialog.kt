@@ -19,15 +19,11 @@ import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +95,8 @@ fun PasteGenerationUrlDialog(
                     placeholder = { Text("https://aihorde.net/?prompt=...", fontSize = 12.sp) },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = "Paste generation link from clipboard",
                                 onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
@@ -117,7 +114,8 @@ fun PasteGenerationUrlDialog(
                                 )
                             }
                             if (urlInput.isNotBlank()) {
-                                IconButton(
+                                HordeIconButton(
+                                    tooltip = "Clear link field",
                                     onClick = { urlInput = "" },
                                     modifier = Modifier.size(36.dp),
                                 ) {
@@ -212,7 +210,8 @@ fun PasteGenerationUrlDialog(
                                 color = HordeColors.TextSecondary,
                             )
                             if (parsed != null) {
-                                OutlinedButton(
+                                HordeOutlinedButton(
+                                    tooltip = "Open this link in your external browser",
                                     onClick = { GenerationUrlParser.forwardToBrowser(context, parsed.originalUrl) },
                                     modifier = Modifier.testTag("open_url_in_browser_button"),
                                 ) {
@@ -227,21 +226,28 @@ fun PasteGenerationUrlDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (allowPasteAsRawText && onPasteAsRawText != null && urlInput.isNotBlank()) {
-                    OutlinedButton(onClick = { onPasteAsRawText(urlInput) }) {
+                    HordeOutlinedButton(
+                        tooltip = "Insert clipboard text directly into prompt",
+                        onClick = { onPasteAsRawText(urlInput) },
+                    ) {
                         Text("Paste as text", fontSize = 11.sp)
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                HordeTextButton(
+                    tooltip = "Close without applying link parameters",
+                    onClick = onDismiss,
+                ) {
                     Text("Cancel")
                 }
             }
         },
         confirmButton = {
-            Button(
+            HordeButton(
+                tooltip = "Load parsed parameters into Studio",
                 enabled = parsed?.hasMetadata == true,
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = {
-                    val meta = parsed?.metadata ?: return@Button
+                    val meta = parsed?.metadata ?: return@HordeButton
                     onApplyMetadata(meta)
                 },
                 modifier = Modifier.testTag("apply_url_metadata_button"),

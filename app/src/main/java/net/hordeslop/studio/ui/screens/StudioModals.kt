@@ -66,6 +66,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -208,7 +213,7 @@ fun HistoryFavoritesDialog(
             )
         },
         footer = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            HordeTextButton(tooltip = "Close", onClick = onDismiss) { Text("Close") }
         },
     ) {
         OutlinedTextField(
@@ -269,7 +274,8 @@ fun HistoryFavoritesDialog(
                                     color = HordeColors.TextMuted,
                                 )
                             }
-                            IconButton(
+                            HordeIconButton(
+                                tooltip = if (rec.isFavorite) "Remove from favorites" else "Add to favorites",
                                 onClick = { onToggleFavorite(rec.id, rec.isFavorite) },
                                 modifier = Modifier.size(30.dp),
                             ) {
@@ -330,16 +336,18 @@ fun FullscreenPromptDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    HordeTextButton(tooltip = "Cancel", onClick = onDismiss) {
                         Text("Cancel")
                     }
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Revert prompt to original",
                         onClick = { draftPrompt = initialPrompt },
                         enabled = draftPrompt != initialPrompt,
                     ) {
                         Text("Revert")
                     }
-                    Button(
+                    HordeButton(
+                        tooltip = "Apply prompt",
                         colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                         onClick = {
                             onChange(draftPrompt)
@@ -382,9 +390,10 @@ fun SizePickerDialog(
             )
         },
         footer = {
-            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
-            Button(
+            HordeButton(
+                tooltip = "Apply size",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = { onApply(parsedW, parsedH) },
             ) {
@@ -411,7 +420,8 @@ fun SizePickerDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Swap width and height",
                     onClick = {
                         val oldW = draftW
                         draftW = draftH
@@ -571,7 +581,7 @@ fun ModelPickerDialog(
             }
         },
         footer = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
         },
     ) {
         OutlinedTextField(
@@ -712,24 +722,30 @@ fun ModelPickerDialog(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Use defaults",
-                                fontSize = 11.sp,
-                                color = HordeColors.TealSoft,
-                                modifier = Modifier.clickable { onApplyModel(model) },
-                            )
-                            Text(
-                                text = "Save ($currentSteps / $currentSampler)",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextSecondary,
-                                modifier = Modifier.clickable { onSaveDefaults(model.name) },
-                            )
-                            Text(
-                                text = "Reset",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                modifier = Modifier.clickable { onResetDefaults(model.name) },
-                            )
+                            HordeTooltipBox(tooltip = "Apply model defaults") {
+                                Text(
+                                    text = "Use defaults",
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TealSoft,
+                                    modifier = Modifier.clickable { onApplyModel(model) },
+                                )
+                            }
+                            HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
+                                Text(
+                                    text = "Save ($currentSteps / $currentSampler)",
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextSecondary,
+                                    modifier = Modifier.clickable { onSaveDefaults(model.name) },
+                                )
+                            }
+                            HordeTooltipBox(tooltip = "Reset to original defaults") {
+                                Text(
+                                    text = "Reset",
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextMuted,
+                                    modifier = Modifier.clickable { onResetDefaults(model.name) },
+                                )
+                            }
                         }
                     }
                 }
@@ -813,7 +829,7 @@ fun StylesPickerDialog(
             }
         },
         footer = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
         },
     ) {
         OutlinedTextField(
@@ -853,25 +869,27 @@ fun StylesPickerDialog(
 
             if (availableCategories.isNotEmpty()) {
                 Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(HordeColors.SubCardSurface)
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                            .clickable { categoryMenuOpen = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = if (selectedCategory == "All") "Category: All" else selectedCategory,
-                            fontSize = 11.sp,
-                            color = if (selectedCategory == "All") HordeColors.TextSecondary else HordeColors.TealSoft,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 120.dp),
-                        )
-                        Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
+                    HordeTooltipBox(tooltip = "Filter styles by category") {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(HordeColors.SubCardSurface)
+                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+                                .clickable { categoryMenuOpen = true }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = if (selectedCategory == "All") "Category: All" else selectedCategory,
+                                fontSize = 11.sp,
+                                color = if (selectedCategory == "All") HordeColors.TextSecondary else HordeColors.TealSoft,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 120.dp),
+                            )
+                            Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
+                        }
                     }
                     DropdownMenu(
                         expanded = categoryMenuOpen,
@@ -1155,7 +1173,7 @@ fun CivitaiSearchDialog(
             }
         },
         footer = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            HordeTextButton(tooltip = "Close", onClick = onDismiss) { Text("Close") }
         },
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1197,7 +1215,8 @@ fun CivitaiSearchDialog(
                     },
             )
             if (activeTab != "favorites") {
-                Button(
+                HordeButton(
+                    tooltip = "Search Civitai",
                     onClick = { triggerSearchForTab(activeTab) },
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                     modifier = Modifier.testTag("civitai_search_go_button"),
@@ -1451,14 +1470,16 @@ fun CivitaiSearchDialog(
                                             }
                                             if (canReorder) {
                                                 Column {
-                                                    IconButton(
+                                                    HordeIconButton(
+                                                        tooltip = "Move favorite up",
                                                         onClick = { onMoveFavorite(fav.id, -1) },
                                                         enabled = idx > 0,
                                                         modifier = Modifier.size(28.dp),
                                                     ) {
                                                         Icon(Icons.Outlined.ArrowUpward, "Move favorite up", modifier = Modifier.size(16.dp))
                                                     }
-                                                    IconButton(
+                                                    HordeIconButton(
+                                                        tooltip = "Move favorite down",
                                                         onClick = { onMoveFavorite(fav.id, 1) },
                                                         enabled = idx < filteredFavorites.lastIndex,
                                                         modifier = Modifier.size(28.dp),
@@ -1473,11 +1494,13 @@ fun CivitaiSearchDialog(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Button(
+                                            HordeButton(
+                                                tooltip = if (available) "Apply favorite to current draft" else "Unavailable",
                                                 onClick = { onApplyFavorite(fav) },
                                                 enabled = available,
                                                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                                                modifier = Modifier.weight(1f),
+                                                wrapperModifier = Modifier.weight(1f),
+                                                modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Text(
                                                     text = if (available) "Apply favorite" else "Unavailable",
@@ -1486,7 +1509,8 @@ fun CivitaiSearchDialog(
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
                                             }
-                                            IconButton(
+                                            HordeIconButton(
+                                                tooltip = "Open ${fav.name} on Civitai",
                                                 onClick = {
                                                     val url = fav.sourceUrl.ifBlank {
                                                         CivitaiModelHelper.modelUrl(fav.modelId, fav.modelVersionId)
@@ -1500,10 +1524,10 @@ fun CivitaiSearchDialog(
                                                     tint = HordeColors.TextSecondary,
                                                 )
                                             }
-                                            IconButton(onClick = { onEditFavorite(fav) }) {
+                                            HordeIconButton(tooltip = "Edit favorite", onClick = { onEditFavorite(fav) }) {
                                                 Icon(Icons.Outlined.Edit, "Edit favorite", tint = HordeColors.TealSoft)
                                             }
-                                            IconButton(onClick = { onRemoveFavorite(fav) }) {
+                                            HordeIconButton(tooltip = "Remove favorite", onClick = { onRemoveFavorite(fav) }) {
                                                 Icon(Icons.Outlined.Delete, "Remove favorite", tint = HordeColors.RoseText)
                                             }
                                         }
@@ -1588,7 +1612,8 @@ fun CivitaiSearchDialog(
                                                 }
                                             }
                                         }
-                                        IconButton(
+                                        HordeIconButton(
+                                            tooltip = "Open ${item.name} on Civitai",
                                             onClick = {
                                                 onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId, item.modelVersionId))
                                             },
@@ -1601,7 +1626,10 @@ fun CivitaiSearchDialog(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                        IconButton(onClick = { onToggleFavoriteLora(item) }) {
+                                        HordeIconButton(
+                                            tooltip = if (isFav) "Remove favorite" else "Add to favorites",
+                                            onClick = { onToggleFavoriteLora(item) },
+                                        ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                                                 contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
@@ -1695,7 +1723,8 @@ fun CivitaiSearchDialog(
                                                 )
                                             }
                                         }
-                                        IconButton(
+                                        HordeIconButton(
+                                            tooltip = "Open ${item.name} on Civitai",
                                             onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId)) },
                                             modifier = Modifier.testTag("civitai_open_ti_${item.modelId}"),
                                         ) {
@@ -1706,7 +1735,10 @@ fun CivitaiSearchDialog(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                        IconButton(onClick = { onToggleFavoriteTi(item) }) {
+                                        HordeIconButton(
+                                            tooltip = if (isFav) "Remove favorite" else "Add to favorites",
+                                            onClick = { onToggleFavoriteTi(item) },
+                                        ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                                                 contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
@@ -1816,17 +1848,18 @@ fun EditAssetFavoriteDialog(
                     fontWeight = FontWeight.SemiBold,
                     color = HordeColors.TextPrimary,
                 )
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
             }
         },
         footer = {
-            TextButton(onClick = { onRemove(favorite) }) {
+            HordeTextButton(tooltip = "Remove favorite", onClick = { onRemove(favorite) }) {
                 Text("Remove favorite", color = HordeColors.RoseText)
             }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
-            Button(
+            HordeButton(
+                tooltip = "Save changes",
                 enabled = canSave,
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = {
@@ -2019,7 +2052,8 @@ fun LoraDetailDialog(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Open ${draft.name} on Civitai",
                     onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId, draft.modelVersionId)) },
                     modifier = Modifier.testTag("lora_detail_open_civitai"),
                 ) {
@@ -2029,20 +2063,24 @@ fun LoraDetailDialog(
                         tint = HordeColors.TextSecondary,
                     )
                 }
-                IconButton(onClick = { onToggleFavorite(draft) }) {
+                HordeIconButton(
+                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
+                    onClick = { onToggleFavorite(draft) },
+                ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                         contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
                         tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
                     )
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
             }
         },
         footer = {
-            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
-            Button(
+            HordeButton(
+                tooltip = "Confirm LoRA settings",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 modifier = Modifier.testTag("lora_detail_confirm_button"),
                 onClick = {
@@ -2158,7 +2196,8 @@ fun LoraDetailDialog(
             // Version selector: only shown when multiple versions exist
             if (draft.versions.size > 1) {
                 Box {
-                    OutlinedButton(
+                    HordeOutlinedButton(
+                        tooltip = "Switch LoRA version",
                         onClick = { versionMenuOpen = true },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2280,10 +2319,11 @@ fun LoraDetailDialog(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { pendingOversizedVersion = null }) { Text("Cancel") }
+                HordeTextButton(tooltip = "Cancel", onClick = { pendingOversizedVersion = null }) { Text("Cancel") }
             },
             confirmButton = {
-                Button(
+                HordeButton(
+                    tooltip = "Select version anyway",
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
                     modifier = Modifier.testTag("lora_oversized_confirm_button"),
                     onClick = {
@@ -2312,10 +2352,11 @@ fun LoraDetailDialog(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { confirmSubmitOversized = false }) { Text("Cancel") }
+                HordeTextButton(tooltip = "Cancel", onClick = { confirmSubmitOversized = false }) { Text("Cancel") }
             },
             confirmButton = {
-                Button(
+                HordeButton(
+                    tooltip = "Select version anyway",
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
                     modifier = Modifier.testTag("lora_oversized_confirm_button"),
                     onClick = {
@@ -2376,7 +2417,8 @@ fun TiDetailDialog(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(
+                HordeIconButton(
+                    tooltip = "Open ${draft.name} on Civitai",
                     onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId)) },
                     modifier = Modifier.testTag("ti_detail_open_civitai"),
                 ) {
@@ -2386,20 +2428,24 @@ fun TiDetailDialog(
                         tint = HordeColors.TextSecondary,
                     )
                 }
-                IconButton(onClick = { onToggleFavorite(draft) }) {
+                HordeIconButton(
+                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
+                    onClick = { onToggleFavorite(draft) },
+                ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                         contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
                         tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
                     )
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
             }
         },
         footer = {
-            OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
-            Button(
+            HordeButton(
+                tooltip = "Confirm embedding settings",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 modifier = Modifier.testTag("ti_detail_confirm_button"),
                 onClick = { onAttachOrSave(draft) },
