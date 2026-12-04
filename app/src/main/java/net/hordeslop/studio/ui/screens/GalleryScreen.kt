@@ -124,6 +124,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,6 +133,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.OpenInAppResult
 import net.hordeslop.studio.data.local.ShareMetadataAction
@@ -153,6 +158,7 @@ import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.ShareParameterFormat
+import net.hordeslop.studio.domain.StyleContractEngine
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
@@ -176,7 +182,7 @@ fun GalleryScreen(
     var filterMenuExpanded by remember { mutableStateOf(false) }
 
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
-    var viewerImagesSnapshot by remember { mutableStateOf<List<SavedImage>?>(null) }
+    var viewerItemsSnapshot by remember { mutableStateOf<List<GalleryViewerItem>?>(null) }
     var inspectedJobId by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var fullscreenHudVisible by remember { mutableStateOf(false) }
@@ -228,7 +234,7 @@ fun GalleryScreen(
                 filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
             }
             viewerStartIndex = null
-            viewerImagesSnapshot = null
+            viewerItemsSnapshot = null
             inspectedJobId = null
             isFullscreen = false
             pageAnchor = null
@@ -258,6 +264,16 @@ fun GalleryScreen(
         val completed = filteredImages.map { GalleryGridEntry.Completed(it) }
         val jobItems = filteredJobs.map { GalleryGridEntry.JobItem(it) }
         GalleryPaginationEngine.sortEntries(completed + jobItems)
+    }
+
+    val viewerEntries = remember(gridEntries) {
+        gridEntries.mapNotNull { entry ->
+            when (entry) {
+                is GalleryGridEntry.Completed -> GalleryViewerItem.ImageResult(entry.image)
+                is GalleryGridEntry.JobItem ->
+                    if (entry.job.status.isError) GalleryViewerItem.ErrorResult(entry.job) else null
+            }
+        }
     }
 
     LaunchedEffect(settings.galleryPagedMode, searchQuery, favoritesOnly, filterState, gridEntries.isNotEmpty()) {
@@ -547,14 +563,28 @@ fun GalleryScreen(
                         entry = entry,
                         settings = settings,
                         onImageClick = { img ->
-                            val imgIdx = filteredImages.indexOfFirst { it.id == img.id }.coerceAtLeast(0)
+                            val imgIdx = viewerEntries.indexOfFirst {
+                                it is GalleryViewerItem.ImageResult && it.image.id == img.id
+                            }.coerceAtLeast(0)
                             viewerStartIndex = imgIdx
-                            viewerImagesSnapshot = filteredImages
+                            viewerItemsSnapshot = viewerEntries
                             isFullscreen = settings.skipGalleryModalToFullscreen
                             fullscreenHudVisible = false
                         },
                         onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
-                        onJobClick = { job -> inspectedJobId = job.id },
+                        onJobClick = { job ->
+                            if (job.status.isError) {
+                                val jobIdx = viewerEntries.indexOfFirst {
+                                    it is GalleryViewerItem.ErrorResult && it.job.id == job.id
+                                }.coerceAtLeast(0)
+                                viewerStartIndex = jobIdx
+                                viewerItemsSnapshot = viewerEntries
+                                isFullscreen = false
+                                fullscreenHudVisible = false
+                            } else {
+                                inspectedJobId = job.id
+                            }
+                        },
                     )
                 }
             }
@@ -601,14 +631,28 @@ fun GalleryScreen(
                                 entry = entry,
                                 settings = settings,
                                 onImageClick = { img ->
-                                    val imgIdx = filteredImages.indexOfFirst { it.id == img.id }.coerceAtLeast(0)
+                                    val imgIdx = viewerEntries.indexOfFirst {
+                                        it is GalleryViewerItem.ImageResult && it.image.id == img.id
+                                    }.coerceAtLeast(0)
                                     viewerStartIndex = imgIdx
-                                    viewerImagesSnapshot = filteredImages
+                                    viewerItemsSnapshot = viewerEntries
                                     isFullscreen = settings.skipGalleryModalToFullscreen
                                     fullscreenHudVisible = false
                                 },
                                 onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
-                                onJobClick = { job -> inspectedJobId = job.id },
+                                onJobClick = { job ->
+                                    if (job.status.isError) {
+                                        val jobIdx = viewerEntries.indexOfFirst {
+                                            it is GalleryViewerItem.ErrorResult && it.job.id == job.id
+                                        }.coerceAtLeast(0)
+                                        viewerStartIndex = jobIdx
+                                        viewerItemsSnapshot = viewerEntries
+                                        isFullscreen = false
+                                        fullscreenHudVisible = false
+                                    } else {
+                                        inspectedJobId = job.id
+                                    }
+                                },
                             )
                         }
                     }
@@ -764,21 +808,27 @@ fun GalleryScreen(
         }
     }
 
-    val activeViewerImages = remember(viewerImagesSnapshot, images) {
-        viewerImagesSnapshot?.let { snapshot ->
-            val latestById = images.associateBy { it.id }
-            snapshot.mapNotNull { snapImg ->
-                latestById[snapImg.id] ?: snapImg
+    val activeViewerItems = remember(viewerItemsSnapshot, images, jobs) {
+        viewerItemsSnapshot?.let { snapshot ->
+            val latestImagesById = images.associateBy { it.id }
+            val latestJobsById = jobs.associateBy { it.id }
+            snapshot.map { item ->
+                when (item) {
+                    is GalleryViewerItem.ImageResult ->
+                        GalleryViewerItem.ImageResult(latestImagesById[item.image.id] ?: item.image)
+                    is GalleryViewerItem.ErrorResult ->
+                        GalleryViewerItem.ErrorResult(latestJobsById[item.job.id] ?: item.job)
+                }
             }
         }
     }
 
     viewerStartIndex?.let { startIndex ->
-        val currentViewerList = activeViewerImages ?: filteredImages
+        val currentViewerList = activeViewerItems ?: viewerEntries
         if (currentViewerList.isNotEmpty()) {
             val safeStart = startIndex.coerceIn(0, currentViewerList.lastIndex)
             GalleryViewerModal(
-                images = currentViewerList,
+                items = currentViewerList,
                 initialIndex = safeStart,
                 isFullscreen = isFullscreen,
                 fullscreenHudVisible = fullscreenHudVisible,
@@ -795,23 +845,40 @@ fun GalleryScreen(
                 },
                 onToggleFavorite = { img ->
                     vm.toggleImageFavorite(img.id, img.isFavorite)
-                    viewerImagesSnapshot = viewerImagesSnapshot?.map {
-                        if (it.id == img.id) it.copy(isFavorite = !img.isFavorite) else it
+                    viewerItemsSnapshot = viewerItemsSnapshot?.map { item ->
+                        if (item is GalleryViewerItem.ImageResult && item.image.id == img.id) {
+                            item.copy(image = item.image.copy(isFavorite = !img.isFavorite))
+                        } else {
+                            item
+                        }
                     }
                 },
                 onReroll = { vm.rerollImage(it) },
+                onResubmitError = { job, keepSameSeed ->
+                    vm.resubmitJob(job, keepSameSeed)
+                },
                 onUseSettings = { img ->
                     vm.applySavedImageParameters(img)
                     viewerStartIndex = null
-                    viewerImagesSnapshot = null
+                    viewerItemsSnapshot = null
+                    isFullscreen = false
+                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                },
+                onUseErrorSettings = { job ->
+                    vm.applyJobParametersToStudio(job)
+                    viewerStartIndex = null
+                    viewerItemsSnapshot = null
                     isFullscreen = false
                     launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
                 },
                 onSameRequest = { reqId ->
                     viewerStartIndex = null
-                    viewerImagesSnapshot = null
+                    viewerItemsSnapshot = null
                     isFullscreen = false
                     searchQuery = reqId
+                    if (!filterState.includesCompleteGenerations) {
+                        filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
+                    }
                 },
                 onCopyImage = { img -> vm.copyImage(img.fileUri) },
                 onCopyText = vm::copyText,
@@ -881,17 +948,31 @@ fun GalleryScreen(
                 },
                 onDelete = { img, deleteFile ->
                     vm.deleteImage(img, deleteFile)
-                    val remaining = viewerImagesSnapshot?.filter { it.id != img.id } ?: emptyList()
-                    viewerImagesSnapshot = remaining
+                    val remaining = viewerItemsSnapshot?.filterNot {
+                        it is GalleryViewerItem.ImageResult && it.image.id == img.id
+                    } ?: emptyList()
+                    viewerItemsSnapshot = remaining
                     if (remaining.isEmpty()) {
                         viewerStartIndex = null
-                        viewerImagesSnapshot = null
+                        viewerItemsSnapshot = null
+                        isFullscreen = false
+                    }
+                },
+                onDeleteError = { job ->
+                    vm.dismissJob(job.id)
+                    val remaining = viewerItemsSnapshot?.filterNot {
+                        it is GalleryViewerItem.ErrorResult && it.job.id == job.id
+                    } ?: emptyList()
+                    viewerItemsSnapshot = remaining
+                    if (remaining.isEmpty()) {
+                        viewerStartIndex = null
+                        viewerItemsSnapshot = null
                         isFullscreen = false
                     }
                 },
                 onDismiss = {
                     viewerStartIndex = null
-                    viewerImagesSnapshot = null
+                    viewerItemsSnapshot = null
                     isFullscreen = false
                     fullscreenHudVisible = false
                 },
@@ -909,7 +990,7 @@ fun GalleryScreen(
                 inspectedMetadata = null
                 inspectedImageUri = null
                 viewerStartIndex = null
-                viewerImagesSnapshot = null
+                viewerItemsSnapshot = null
                 isFullscreen = false
                 launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
             },
@@ -988,6 +1069,30 @@ fun GalleryScreen(
             onDismiss = { parameterShareImage = null },
         )
     }
+}
+
+internal sealed interface GalleryViewerItem {
+    val stableId: String
+
+    data class ImageResult(val image: SavedImage) : GalleryViewerItem {
+        override val stableId: String = "img:${image.id}"
+    }
+
+    data class ErrorResult(val job: HordeJob) : GalleryViewerItem {
+        override val stableId: String = "job:${job.id}"
+    }
+}
+
+internal object GalleryErrorViewerTags {
+    const val ERROR_PREVIEW_BOX = "gallery_viewer_error_preview"
+    const val RESUBMIT_BUTTON = "gallery_viewer_resubmit_button"
+    const val RESUBMIT_MENU = "gallery_viewer_resubmit_menu"
+    const val RESUBMIT_NEW_SEED = "gallery_viewer_resubmit_new_seed"
+    const val RESUBMIT_SAME_SEED = "gallery_viewer_resubmit_same_seed"
+    const val USE_SETTINGS_BUTTON = "gallery_viewer_use_settings_button"
+    const val DETAILS_PILL = "gallery_viewer_details_pill"
+    const val DELETE_PILL = "gallery_viewer_delete_pill"
+    const val DELETE_CONFIRM_BUTTON = "gallery_viewer_delete_confirm_button"
 }
 
 internal object GalleryShareMenuTags {
@@ -1312,17 +1417,83 @@ internal fun GalleryViewerModal(
     onDelete: (SavedImage, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    GalleryViewerModal(
+        items = images.map { GalleryViewerItem.ImageResult(it) },
+        initialIndex = initialIndex,
+        isFullscreen = isFullscreen,
+        fullscreenHudVisible = fullscreenHudVisible,
+        onEnterFullscreen = onEnterFullscreen,
+        onExitFullscreen = onExitFullscreen,
+        onToggleHudVisibility = onToggleHudVisibility,
+        onToggleFavorite = onToggleFavorite,
+        onReroll = onReroll,
+        onResubmitError = { _, _ -> },
+        onUseSettings = onUseSettings,
+        onUseErrorSettings = {},
+        onSameRequest = onSameRequest,
+        onCopyImage = onCopyImage,
+        onCopyText = onCopyText,
+        onCopyCurl = onCopyCurl,
+        onShare = onShare,
+        onOpenIn = onOpenIn,
+        onShareParameters = onShareParameters,
+        toastMessage = toastMessage,
+        onClearToast = onClearToast,
+        onSetWallpaper = onSetWallpaper,
+        onMoveToExternal = onMoveToExternal,
+        onInspectMetadata = onInspectMetadata,
+        onDelete = onDelete,
+        onDeleteError = {},
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+internal fun GalleryViewerModal(
+    items: List<GalleryViewerItem>,
+    initialIndex: Int,
+    isFullscreen: Boolean,
+    fullscreenHudVisible: Boolean,
+    onEnterFullscreen: () -> Unit,
+    onExitFullscreen: () -> Unit,
+    onToggleHudVisibility: () -> Unit,
+    onToggleFavorite: (SavedImage) -> Unit,
+    onReroll: (SavedImage) -> Unit,
+    onResubmitError: (HordeJob, Boolean) -> Unit = { _, _ -> },
+    onUseSettings: (SavedImage) -> Unit,
+    onUseErrorSettings: (HordeJob) -> Unit = {},
+    onSameRequest: (String) -> Unit,
+    onCopyImage: (SavedImage) -> Unit,
+    onCopyText: (String, String) -> Unit,
+    onCopyCurl: (String) -> Unit,
+    onShare: (SavedImage) -> Unit,
+    onOpenIn: (SavedImage) -> Unit,
+    onShareParameters: (SavedImage) -> Unit = {},
+    toastMessage: String? = null,
+    onClearToast: () -> Unit = {},
+    onSetWallpaper: (SavedImage, Int) -> Unit,
+    onMoveToExternal: (SavedImage) -> Unit,
+    onInspectMetadata: (SavedImage) -> Unit,
+    onDelete: (SavedImage, Boolean) -> Unit,
+    onDeleteError: (HordeJob) -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = initialIndex) { images.size }
-    val activeImage = images.getOrNull(pagerState.currentPage) ?: return
+    val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
+    val activeItem = items.getOrNull(pagerState.currentPage) ?: return
+    val activeImage = (activeItem as? GalleryViewerItem.ImageResult)?.image
+    val activeErrorJob = (activeItem as? GalleryViewerItem.ErrorResult)?.job
+    val effectiveFullscreen = isFullscreen && activeImage != null
 
     var showMoreMenu by remember { mutableStateOf(false) }
-    var showShareMenu by remember(activeImage.id) { mutableStateOf(false) }
+    var showRerollMenu by remember(activeItem.stableId) { mutableStateOf(false) }
+    var showShareMenu by remember(activeItem.stableId) { mutableStateOf(false) }
     var wallpaperTargetImage by remember { mutableStateOf<SavedImage?>(null) }
     var metadataSubMode by remember { mutableStateOf<String?>(null) } // "details" | "request" | "response"
     var deleteConfirmTarget by remember { mutableStateOf<SavedImage?>(null) }
+    var deleteErrorConfirmTarget by remember { mutableStateOf<HordeJob?>(null) }
     var deleteFileChecked by remember { mutableStateOf(true) }
     var jsonToSave by remember { mutableStateOf<String?>(null) }
 
@@ -1359,41 +1530,101 @@ internal fun GalleryViewerModal(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                HordeIconButton(
-                    tooltip = if (activeImage.isFavorite) "Remove from favorites" else "Add to favorites",
-                    onClick = { onToggleFavorite(activeImage) },
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-                ) {
-                    Icon(
-                        if (activeImage.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                        "Favorite",
-                        tint = if (activeImage.isFavorite) HordeColors.RoseZone else Color.White,
-                    )
-                }
-                HordeIconButton(
-                    tooltip = "Reroll generation",
-                    onClick = { onReroll(activeImage) },
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-                ) {
-                    Icon(Icons.Outlined.Refresh, "Reroll", tint = HordeColors.TealSoft)
+                if (activeImage != null) {
+                    HordeIconButton(
+                        tooltip = if (activeImage.isFavorite) "Remove from favorites" else "Add to favorites",
+                        onClick = { onToggleFavorite(activeImage) },
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                    ) {
+                        Icon(
+                            if (activeImage.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                            "Favorite",
+                            tint = if (activeImage.isFavorite) HordeColors.RoseZone else Color.White,
+                        )
+                    }
+                    HordeIconButton(
+                        tooltip = "Reroll generation",
+                        onClick = { onReroll(activeImage) },
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, "Reroll", tint = HordeColors.TealSoft)
+                    }
+                } else if (activeErrorJob != null) {
+                    val effectiveSeed = activeErrorJob.seed.trim().ifBlank {
+                        StyleContractEngine.extractSeedFromPayload(activeErrorJob.submittedPayloadJson)
+                    }
+                    Box {
+                        HordeIconButton(
+                            tooltip = "Resubmit generation",
+                            onClick = { showRerollMenu = true },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .testTag(GalleryErrorViewerTags.RESUBMIT_BUTTON),
+                        ) {
+                            Icon(Icons.Outlined.Refresh, "Resubmit generation", tint = HordeColors.TealSoft)
+                        }
+                        DropdownMenu(
+                            expanded = showRerollMenu,
+                            onDismissRequest = { showRerollMenu = false },
+                            modifier = Modifier.testTag(GalleryErrorViewerTags.RESUBMIT_MENU),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Resubmit (new seed)") },
+                                onClick = {
+                                    showRerollMenu = false
+                                    onResubmitError(activeErrorJob, false)
+                                },
+                                modifier = Modifier.testTag(GalleryErrorViewerTags.RESUBMIT_NEW_SEED),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (effectiveSeed.isNotBlank()) {
+                                            "Resubmit (same seed)"
+                                        } else {
+                                            "Same seed unavailable"
+                                        },
+                                    )
+                                },
+                                enabled = effectiveSeed.isNotBlank(),
+                                onClick = {
+                                    showRerollMenu = false
+                                    onResubmitError(activeErrorJob, true)
+                                },
+                                modifier = Modifier.testTag(GalleryErrorViewerTags.RESUBMIT_SAME_SEED),
+                            )
+                        }
+                    }
                 }
                 HordeIconButton(
                     tooltip = "Apply settings to Studio",
-                    onClick = { onUseSettings(activeImage) },
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                    onClick = {
+                        if (activeImage != null) {
+                            onUseSettings(activeImage)
+                        } else if (activeErrorJob != null) {
+                            onUseErrorSettings(activeErrorJob)
+                        }
+                    },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .testTag(GalleryErrorViewerTags.USE_SETTINGS_BUTTON),
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Send, "Use settings", tint = Color.White)
                 }
-                HordeIconButton(
-                    tooltip = if (fullscreenMode) "Exit full screen" else "Enter full screen",
-                    onClick = if (fullscreenMode) onExitFullscreen else onEnterFullscreen,
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
-                ) {
-                    Icon(
-                        if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                        if (fullscreenMode) "Exit full screen" else "Full screen",
-                        tint = Color.White,
-                    )
+                if (activeImage != null) {
+                    HordeIconButton(
+                        tooltip = if (fullscreenMode) "Exit full screen" else "Enter full screen",
+                        onClick = if (fullscreenMode) onExitFullscreen else onEnterFullscreen,
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                    ) {
+                        Icon(
+                            if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                            if (fullscreenMode) "Exit full screen" else "Full screen",
+                            tint = Color.White,
+                        )
+                    }
                 }
                 Box {
                     HordeIconButton(
@@ -1418,43 +1649,45 @@ internal fun GalleryViewerModal(
                                 metadataSubMode = "response"
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("Open in...") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                            onClick = {
-                                showMoreMenu = false
-                                onOpenIn(activeImage)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Set as wallpaper") },
-                            leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
-                            onClick = {
-                                showMoreMenu = false
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                                    wallpaperTargetImage = activeImage
-                                } else {
-                                    onSetWallpaper(activeImage, WallpaperManager.FLAG_SYSTEM)
-                                }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Inspect embedded metadata") },
-                            leadingIcon = { Icon(Icons.Outlined.ImageSearch, null) },
-                            onClick = {
-                                showMoreMenu = false
-                                onInspectMetadata(activeImage)
-                            },
-                        )
-                        if (activeImage.destinationLabel == "App Storage/images") {
+                        if (activeImage != null) {
                             DropdownMenuItem(
-                                text = { Text("Move to external storage") },
-                                leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                text = { Text("Open in...") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                                 onClick = {
                                     showMoreMenu = false
-                                    onMoveToExternal(activeImage)
+                                    onOpenIn(activeImage)
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Set as wallpaper") },
+                                leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                        wallpaperTargetImage = activeImage
+                                    } else {
+                                        onSetWallpaper(activeImage, WallpaperManager.FLAG_SYSTEM)
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Inspect embedded metadata") },
+                                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onInspectMetadata(activeImage)
+                                },
+                            )
+                            if (activeImage.destinationLabel == "App Storage/images") {
+                                DropdownMenuItem(
+                                    text = { Text("Move to external storage") },
+                                    leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onMoveToExternal(activeImage)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1468,106 +1701,164 @@ internal fun GalleryViewerModal(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            if (activeImage != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextSecondary,
+                    )
+                    Text(
+                        text = activeImage.model,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TealSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    text = "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}",
-                    fontSize = 11.sp,
+                    text = "Generated: ${GalleryTimestampFormatter.formatShort(activeImage.createdAtMillis)}",
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
-                )
-                Text(
-                    text = activeImage.model,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TealSoft,
+                    color = HordeColors.TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Text(
-                text = "Generated: ${GalleryTimestampFormatter.formatShort(activeImage.createdAtMillis)}",
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                color = HordeColors.TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = activeImage.prompt,
-                fontSize = 12.sp,
-                color = HordeColors.TextPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OverlayPill("Same request") { onSameRequest(activeImage.requestId) }
-                OverlayPill("Details") { metadataSubMode = "details" }
-                OverlayPill("Metadata") { onInspectMetadata(activeImage) }
-                OverlayPill("Copy") { onCopyImage(activeImage) }
-                Box {
+                Text(
+                    text = activeImage.prompt,
+                    fontSize = 12.sp,
+                    color = HordeColors.TextPrimary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OverlayPill("Same request") { onSameRequest(activeImage.requestId) }
+                    OverlayPill("Details") { metadataSubMode = "details" }
+                    OverlayPill("Metadata") { onInspectMetadata(activeImage) }
+                    OverlayPill("Copy") { onCopyImage(activeImage) }
+                    Box {
+                        OverlayPill(
+                            label = "Share",
+                            modifier = Modifier
+                                .testTag(GalleryShareMenuTags.SHARE_BUTTON)
+                                .semantics { contentDescription = "Share options" },
+                        ) {
+                            showShareMenu = true
+                        }
+                        DropdownMenu(
+                            expanded = showShareMenu,
+                            onDismissRequest = { showShareMenu = false },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.MENU),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Share image") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    onShare(activeImage)
+                                },
+                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Copy image to clipboard") },
+                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    onCopyImage(activeImage)
+                                },
+                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_IMAGE),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Open in another app") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    onOpenIn(activeImage)
+                                },
+                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share generation parameters") },
+                                leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                onClick = {
+                                    showShareMenu = false
+                                    onShareParameters(activeImage)
+                                },
+                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS),
+                            )
+                        }
+                    }
+                    if (activeImage.destinationLabel == "App Storage/images") {
+                        OverlayPill("Save to external") { onMoveToExternal(activeImage) }
+                    }
+                    OverlayPill("Delete", isDanger = true) {
+                        deleteFileChecked = true
+                        deleteConfirmTarget = activeImage
+                    }
+                }
+            } else if (activeErrorJob != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${activeErrorJob.requestId.ifBlank { activeErrorJob.id }.take(8)} · ${activeErrorJob.finished}/${activeErrorJob.total}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextSecondary,
+                    )
+                    Text(
+                        text = activeErrorJob.models.joinToString(", "),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TealSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "Queued: ${GalleryTimestampFormatter.formatShort(activeErrorJob.createdAtMillis)}",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = HordeColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = activeErrorJob.prompt.ifBlank { "(No prompt)" },
+                    fontSize = 12.sp,
+                    color = HordeColors.TextPrimary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (activeErrorJob.requestId.isNotBlank()) {
+                        OverlayPill("Same request") { onSameRequest(activeErrorJob.requestId) }
+                    }
                     OverlayPill(
-                        label = "Share",
-                        modifier = Modifier
-                            .testTag(GalleryShareMenuTags.SHARE_BUTTON)
-                            .semantics { contentDescription = "Share options" },
+                        label = "Details",
+                        modifier = Modifier.testTag(GalleryErrorViewerTags.DETAILS_PILL),
                     ) {
-                        showShareMenu = true
+                        metadataSubMode = "details"
                     }
-                    DropdownMenu(
-                        expanded = showShareMenu,
-                        onDismissRequest = { showShareMenu = false },
-                        modifier = Modifier.testTag(GalleryShareMenuTags.MENU),
+                    OverlayPill(
+                        label = "Delete",
+                        isDanger = true,
+                        modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("Share image") },
-                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-                            onClick = {
-                                showShareMenu = false
-                                onShare(activeImage)
-                            },
-                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE),
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy image to clipboard") },
-                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
-                            onClick = {
-                                showShareMenu = false
-                                onCopyImage(activeImage)
-                            },
-                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_IMAGE),
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Open in another app") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                            onClick = {
-                                showShareMenu = false
-                                onOpenIn(activeImage)
-                            },
-                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP),
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share generation parameters") },
-                            leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
-                            onClick = {
-                                showShareMenu = false
-                                onShareParameters(activeImage)
-                            },
-                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS),
-                        )
+                        deleteErrorConfirmTarget = activeErrorJob
                     }
-                }
-                if (activeImage.destinationLabel == "App Storage/images") {
-                    OverlayPill("Save to external") { onMoveToExternal(activeImage) }
-                }
-                OverlayPill("Delete", isDanger = true) {
-                    deleteFileChecked = true
-                    deleteConfirmTarget = activeImage
                 }
             }
         }
@@ -1582,7 +1873,7 @@ internal fun GalleryViewerModal(
     ) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow, view, isFullscreen) {
+        DisposableEffect(dialogWindow, view, effectiveFullscreen) {
             if (dialogWindow != null) {
                 WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1595,7 +1886,7 @@ internal fun GalleryViewerModal(
                 val controller = WindowInsetsControllerCompat(dialogWindow, view)
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (isFullscreen) {
+                if (effectiveFullscreen) {
                     controller.hide(WindowInsetsCompat.Type.systemBars())
                 } else {
                     controller.show(WindowInsetsCompat.Type.systemBars())
@@ -1609,199 +1900,233 @@ internal fun GalleryViewerModal(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            if (isFullscreen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    val item = images[page]
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(onClick = onToggleHudVisibility),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AsyncImage(
-                            model = Uri.parse(item.fileUri),
-                            contentDescription = item.prompt,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-
-                if (fullscreenHudVisible) {
-                    TopActionBar(
-                        fullscreenMode = true,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
-                            .statusBarsPadding()
-                            .displayCutoutPadding()
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                    )
-
-                    if (images.size > 1) {
-                        HordeIconButton(
-                            tooltip = "Previous image",
-                            onClick = {
-                                scope.launch {
-                                    val prev = if (pagerState.currentPage == 0) images.lastIndex else pagerState.currentPage - 1
-                                    pagerState.animateScrollToPage(prev)
-                                }
-                            },
-                            wrapperModifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = 8.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                        ) {
-                            Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
-                        }
-                        HordeIconButton(
-                            tooltip = "Next image",
-                            onClick = {
-                                scope.launch {
-                                    val next = (pagerState.currentPage + 1) % images.size
-                                    pagerState.animateScrollToPage(next)
-                                }
-                            },
-                            wrapperModifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 8.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                        ) {
-                            Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
-                        }
-                    }
-
-                    BottomMetadataSection(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                            .navigationBarsPadding()
-                            .displayCutoutPadding()
-                            .padding(12.dp),
-                    )
-                }
-            }
-        } else {
-            val maxModalHeight = (config.screenHeightDp * 0.88f).dp
-            val maxPagerHeight = (config.screenHeightDp * 0.56f).coerceAtLeast(180f).dp
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .systemBarsPadding()
-                    .clickable(onClick = onDismiss)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = HordeColors.CardSurface,
+            if (effectiveFullscreen) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .heightIn(max = maxModalHeight)
-                        .wrapContentHeight()
-                        .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
-                        .clickable(enabled = false) {},
+                        .fillMaxSize()
+                        .background(Color.Black),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TopActionBar(fullscreenMode = false)
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .heightIn(min = 160.dp, max = maxPagerHeight)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black),
-                        ) {
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                            ) { page ->
-                                val item = images[page]
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        when (val item = items[page]) {
+                            is GalleryViewerItem.ImageResult -> {
+                                val img = item.image
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clickable(onClick = onEnterFullscreen),
+                                        .clickable(onClick = onToggleHudVisibility),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AsyncImage(
-                                        model = Uri.parse(item.fileUri),
-                                        contentDescription = item.prompt,
+                                        model = Uri.parse(img.fileUri),
+                                        contentDescription = img.prompt,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
                             }
-                            if (images.size > 1) {
-                                HordeIconButton(
-                                    tooltip = "Previous image",
-                                    onClick = {
-                                        scope.launch {
-                                            val prev = if (pagerState.currentPage == 0) images.lastIndex else pagerState.currentPage - 1
-                                            pagerState.animateScrollToPage(prev)
-                                        }
-                                    },
-                                    wrapperModifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(start = 6.dp),
+                            is GalleryViewerItem.ErrorResult -> {
+                                Box(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.55f)),
+                                        .fillMaxSize()
+                                        .clickable(onClick = onToggleHudVisibility)
+                                        .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
-                                }
-                                HordeIconButton(
-                                    tooltip = "Next image",
-                                    onClick = {
-                                        scope.launch {
-                                            val next = (pagerState.currentPage + 1) % images.size
-                                            pagerState.animateScrollToPage(next)
-                                        }
-                                    },
-                                    wrapperModifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .padding(end = 6.dp),
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.55f)),
-                                ) {
-                                    Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
+                                    ErrorResultPreviewContent(job = item.job)
                                 }
                             }
                         }
+                    }
 
-                        BottomMetadataSection()
+                    if (fullscreenHudVisible) {
+                        TopActionBar(
+                            fullscreenMode = true,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                        )
+
+                        if (items.size > 1) {
+                            HordeIconButton(
+                                tooltip = "Previous image",
+                                onClick = {
+                                    scope.launch {
+                                        val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
+                                        pagerState.animateScrollToPage(prev)
+                                    }
+                                },
+                                wrapperModifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = 8.dp),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                            ) {
+                                Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
+                            }
+                            HordeIconButton(
+                                tooltip = "Next image",
+                                onClick = {
+                                    scope.launch {
+                                        val next = (pagerState.currentPage + 1) % items.size
+                                        pagerState.animateScrollToPage(next)
+                                    }
+                                },
+                                wrapperModifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 8.dp),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                            ) {
+                                Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
+                            }
+                        }
+
+                        BottomMetadataSection(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
+                                .navigationBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(12.dp),
+                        )
+                    }
+                }
+            } else {
+                val maxModalHeight = (config.screenHeightDp * 0.88f).dp
+                val maxPagerHeight = (config.screenHeightDp * 0.56f).coerceAtLeast(180f).dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .systemBarsPadding()
+                        .clickable(onClick = onDismiss)
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = HordeColors.CardSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 620.dp)
+                            .heightIn(max = maxModalHeight)
+                            .wrapContentHeight()
+                            .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
+                            .clickable(enabled = false) {},
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TopActionBar(fullscreenMode = false)
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .heightIn(min = 160.dp, max = maxPagerHeight)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (activeErrorJob != null) HordeColors.SubCardSurface else Color.Black),
+                            ) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { page ->
+                                    when (val item = items[page]) {
+                                        is GalleryViewerItem.ImageResult -> {
+                                            val img = item.image
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clickable(onClick = onEnterFullscreen),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                AsyncImage(
+                                                    model = Uri.parse(img.fileUri),
+                                                    contentDescription = img.prompt,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        }
+                                        is GalleryViewerItem.ErrorResult -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .border(
+                                                        1.dp,
+                                                        HordeColors.RoseZone.copy(alpha = 0.45f),
+                                                        RoundedCornerShape(12.dp),
+                                                    )
+                                                    .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                ErrorResultPreviewContent(job = item.job)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (items.size > 1) {
+                                    HordeIconButton(
+                                        tooltip = "Previous image",
+                                        onClick = {
+                                            scope.launch {
+                                                val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
+                                                pagerState.animateScrollToPage(prev)
+                                            }
+                                        },
+                                        wrapperModifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(start = 6.dp),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                    ) {
+                                        Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
+                                    }
+                                    HordeIconButton(
+                                        tooltip = "Next image",
+                                        onClick = {
+                                            scope.launch {
+                                                val next = (pagerState.currentPage + 1) % items.size
+                                                pagerState.animateScrollToPage(next)
+                                            }
+                                        },
+                                        wrapperModifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(end = 6.dp),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                    ) {
+                                        Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
+                                    }
+                                }
+                            }
+
+                            BottomMetadataSection()
+                        }
                     }
                 }
             }
-        }
 
-        toastMessage?.let { msg ->
-            LaunchedEffect(msg) {
-                kotlinx.coroutines.delay(2_400L)
-                onClearToast()
-            }
+            toastMessage?.let { msg ->
+                LaunchedEffect(msg) {
+                    kotlinx.coroutines.delay(2_400L)
+                    onClearToast()
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = HordeColors.TealContainer,
@@ -1824,29 +2149,40 @@ internal fun GalleryViewerModal(
     }
 
     metadataSubMode?.let { mode ->
-        val jsonContent = when (mode) {
-            "request" -> activeImage.requestJson
-            "response" -> activeImage.statusMetadataJson
-            else -> buildString {
-                appendLine("Request ID: ${activeImage.requestId}")
-                appendLine("Generation ID: ${activeImage.generationId}")
-                appendLine("Model: ${activeImage.model}")
-                appendLine("Seed: ${activeImage.seed}")
-                appendLine("Size: ${activeImage.width}x${activeImage.height}")
-                appendLine("Steps: ${activeImage.steps} · CFG: ${activeImage.cfg} · Clip Skip: ${activeImage.clipSkip}")
-                appendLine("Sampler: ${activeImage.sampler} · Scheduler: ${activeImage.scheduler}")
-                appendLine("Generated: ${GalleryTimestampFormatter.formatFull(activeImage.createdAtMillis)}")
-                appendLine("Saved: ${activeImage.destinationLabel}")
-                appendLine()
-                appendLine("Prompt:")
-                appendLine(activeImage.prompt)
-                if (activeImage.negativePrompt.isNotBlank()) {
+        val jsonContent = when {
+            activeImage != null -> when (mode) {
+                "request" -> activeImage.requestJson
+                "response" -> activeImage.statusMetadataJson
+                else -> buildString {
+                    appendLine("Request ID: ${activeImage.requestId}")
+                    appendLine("Generation ID: ${activeImage.generationId}")
+                    appendLine("Model: ${activeImage.model}")
+                    appendLine("Seed: ${activeImage.seed}")
+                    appendLine("Size: ${activeImage.width}x${activeImage.height}")
+                    appendLine("Steps: ${activeImage.steps} · CFG: ${activeImage.cfg} · Clip Skip: ${activeImage.clipSkip}")
+                    appendLine("Sampler: ${activeImage.sampler} · Scheduler: ${activeImage.scheduler}")
+                    appendLine("Generated: ${GalleryTimestampFormatter.formatFull(activeImage.createdAtMillis)}")
+                    appendLine("Saved: ${activeImage.destinationLabel}")
                     appendLine()
-                    appendLine("Negative:")
-                    appendLine(activeImage.negativePrompt)
+                    appendLine("Prompt:")
+                    appendLine(activeImage.prompt)
+                    if (activeImage.negativePrompt.isNotBlank()) {
+                        appendLine()
+                        appendLine("Negative:")
+                        appendLine(activeImage.negativePrompt)
+                    }
                 }
             }
+            activeErrorJob != null -> when (mode) {
+                "request" -> activeErrorJob.submittedPayloadJson
+                "response" -> buildErrorServerResponseJson(activeErrorJob)
+                else -> buildErrorDetailsText(activeErrorJob)
+            }
+            else -> ""
         }
+        val filePrefix = activeImage?.generationId?.take(8)
+            ?: activeErrorJob?.requestId?.ifBlank { activeErrorJob.id }?.take(8)
+            ?: "result"
         AlertDialog(
             onDismissRequest = { metadataSubMode = null },
             containerColor = HordeColors.CardSurface,
@@ -1868,7 +2204,13 @@ internal fun GalleryViewerModal(
                         .background(HordeColors.SubCardSurface, RoundedCornerShape(8.dp))
                         .padding(10.dp),
                 ) {
-                    Text(jsonContent, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextSecondary)
+                    Text(
+                        text = jsonContent,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextSecondary,
+                        modifier = Modifier.testTag("gallery_viewer_metadata_text"),
+                    )
                 }
             },
             dismissButton = {
@@ -1885,7 +2227,7 @@ internal fun GalleryViewerModal(
                         tooltip = "Save to file",
                         onClick = {
                             jsonToSave = jsonContent
-                            saveJsonLauncher.launch("hordeslop_${activeImage.generationId.take(8)}_$mode.json")
+                            saveJsonLauncher.launch("hordeslop_${filePrefix}_$mode.json")
                         },
                     ) {
                         Text("Save")
@@ -1919,6 +2261,35 @@ internal fun GalleryViewerModal(
                         deleteConfirmTarget = null
                         onDelete(target, deleteFileChecked)
                     },
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+        )
+    }
+
+    deleteErrorConfirmTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteErrorConfirmTarget = null },
+            containerColor = HordeColors.CardSurface,
+            title = { Text("Delete failed result?", color = HordeColors.TextPrimary) },
+            text = {
+                Text(
+                    "Remove this failed generation from the gallery.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                )
+            },
+            dismissButton = { HordeOutlinedButton(tooltip = "Cancel", onClick = { deleteErrorConfirmTarget = null }) { Text("Cancel") } },
+            confirmButton = {
+                HordeButton(
+                    tooltip = "Delete failed result",
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
+                    onClick = {
+                        deleteErrorConfirmTarget = null
+                        onDeleteError(target)
+                    },
+                    modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON),
                 ) {
                     Text("Delete", color = Color.White)
                 }
@@ -2256,23 +2627,80 @@ private fun GalleryJobGridCard(
 }
 
 @Composable
-private fun GalleryJobDetailDialog(
-    job: HordeJob,
-    onDismiss: () -> Unit,
-    onCancel: () -> Unit,
-    onRemoveJob: () -> Unit,
-    onCopyText: (String, String) -> Unit,
-    onCopyCurl: (String) -> Unit,
-    onViewCompleted: (String) -> Unit,
-) {
+private fun ErrorResultPreviewContent(job: HordeJob) {
     val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
-    val isActive = lifecycle.isActive
-    val statusLabel = lifecycle.detailStatusText
-    val detailsText = buildString {
-        appendLine("Status: $statusLabel")
+    val visibleWarnings = GenerationLifecycleClassifier.visibleWarnings(job).filter { w ->
+        w.message.isNotBlank() && w.message != job.errorMessage
+    }
+    val effectiveSeed = job.seed.trim().ifBlank {
+        StyleContractEngine.extractSeedFromPayload(job.submittedPayloadJson)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = HordeColors.RoseZone,
+            modifier = Modifier.size(34.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = lifecycle.dialogTitle,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HordeColors.TextPrimary,
+            textAlign = TextAlign.Center,
+        )
+        val errorText = job.errorMessage
+        if (!errorText.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = errorText,
+                fontSize = 12.sp,
+                color = HordeColors.RoseText,
+                textAlign = TextAlign.Center,
+            )
+        }
+        visibleWarnings.forEach { w ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "[${w.code.ifBlank { "Warning" }}] ${w.message}",
+                fontSize = 11.sp,
+                color = HordeColors.AmberText,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (effectiveSeed.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Seed: $effectiveSeed",
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TextMuted,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private fun buildErrorDetailsText(job: HordeJob): String {
+    val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
+    val effectiveSeed = job.seed.trim().ifBlank {
+        StyleContractEngine.extractSeedFromPayload(job.submittedPayloadJson)
+    }
+    return buildString {
+        appendLine("Status: ${lifecycle.detailStatusText}")
         appendLine("Request ID: ${job.requestId.ifBlank { "Pending local dispatch" }}")
         appendLine("Models: ${job.models.joinToString(", ")}")
         appendLine("Progress: ${job.finished}/${job.total} finished (${job.processing} processing)")
+        if (effectiveSeed.isNotBlank()) {
+            appendLine("Seed: $effectiveSeed")
+        }
         appendLine("Queued at: ${GalleryTimestampFormatter.formatFull(job.createdAtMillis)}")
         if (!job.errorMessage.isNullOrBlank()) {
             appendLine()
@@ -2298,6 +2726,57 @@ private fun GalleryJobDetailDialog(
             appendLine(job.negativePrompt)
         }
     }
+}
+
+private fun buildErrorServerResponseJson(job: HordeJob): String {
+    val visibleWarnings = GenerationLifecycleClassifier.visibleWarnings(job)
+    val effectiveSeed = job.seed.trim().ifBlank {
+        StyleContractEngine.extractSeedFromPayload(job.submittedPayloadJson)
+    }
+    val payload = buildJsonObject {
+        put("request_id", job.requestId.ifBlank { job.id })
+        put("status", job.status.name)
+        put("finished", job.finished)
+        put("total", job.total)
+        put("processing", job.processing)
+        if (effectiveSeed.isNotBlank()) {
+            put("seed", effectiveSeed)
+        }
+        if (!job.errorMessage.isNullOrBlank()) {
+            put("error_message", job.errorMessage)
+        }
+        if (visibleWarnings.isNotEmpty()) {
+            put(
+                "warnings",
+                buildJsonArray {
+                    visibleWarnings.forEach { w ->
+                        add(
+                            buildJsonObject {
+                                put("code", w.code)
+                                put("message", w.message)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+    return Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload)
+}
+
+@Composable
+private fun GalleryJobDetailDialog(
+    job: HordeJob,
+    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
+    onRemoveJob: () -> Unit,
+    onCopyText: (String, String) -> Unit,
+    onCopyCurl: (String) -> Unit,
+    onViewCompleted: (String) -> Unit,
+) {
+    val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
+    val isActive = lifecycle.isActive
+    val detailsText = buildErrorDetailsText(job)
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.HordeConstants
@@ -583,5 +584,14 @@ object StyleContractEngine {
             appendLine("  -H 'Client-Agent: ${escapeSingleQuotes(HordeConstants.CLIENT_AGENT)}' \\")
             append("  -d '${escapeSingleQuotes(bodyJson)}'")
         }
+    }
+
+    fun extractSeedFromPayload(payloadJson: String): String {
+        if (payloadJson.isBlank()) return ""
+        return runCatching {
+            val root = prettyJson.parseToJsonElement(payloadJson).jsonObject
+            val params = root["params"] as? JsonObject ?: return@runCatching ""
+            (params["seed"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        }.getOrDefault("")
     }
 }
