@@ -399,6 +399,7 @@ class ImpossibleRequestPollingTest {
         val censoredFailed = database.activeJobDao().findById(censoredReqId)!!
         assertEquals(JobStatus.FAILED.name, censoredFailed.status)
         assertEquals("Censored NSFW", censoredFailed.errorMessage)
+        assertEquals("987654321", censoredFailed.seed)
         assertFalse(censoredFailed.warningsJson.contains("NoAvailableWorker"))
 
         // Case 2: Faulted request after initial NoAvailableWorker warning
@@ -425,6 +426,108 @@ class ImpossibleRequestPollingTest {
         val faultedFailed = database.activeJobDao().findById(faultedReqId)!!
         assertEquals(JobStatus.FAILED.name, faultedFailed.status)
         assertFalse(faultedFailed.warningsJson.contains("NoAvailableWorker"))
+    }
+
+    @Test
+    fun resubmitJobSupportsSameSeedAndNewSeedForFailedAndFilteredJobs() = runBlocking {
+        val requestId = "req-csam-filtered"
+        val richPayload = """
+            {
+              "prompt": "dramatic lighthouse storm ### lowres, blurry",
+              "models": ["AlbedoBase XL (SDXL)"],
+              "style": "cinematic-style",
+              "params": {
+                "width": 832,
+                "height": 1216,
+                "steps": 26,
+                "cfg_scale": 6.5,
+                "clip_skip": 2,
+                "n": 2,
+                "sampler_name": "k_dpmpp_2m",
+                "scheduler": "karras",
+                "hires_fix": true,
+                "loras": [{"name": "148291", "model": 0.8, "clip": 0.7, "is_version": true}],
+                "tis": [{"name": "998877", "strength": 0.9, "inject_ti": "negprompt"}]
+              },
+              "nsfw": true,
+              "censor_nsfw": false
+            }
+        """.trimIndent()
+        val initial = localQueuedJob("local_filtered").copy(
+            prompt = "dramatic lighthouse storm",
+            negativePrompt = "lowres, blurry",
+            modelsJoined = "AlbedoBase XL (SDXL)",
+            total = 2,
+            steps = 26,
+            cfg = 6.5f,
+            clipSkip = 2,
+            sampler = "k_dpmpp_2m",
+            scheduler = "karras",
+            width = 832,
+            height = 1216,
+            submittedPayloadJson = richPayload,
+        )
+        database.activeJobDao().upsert(initial)
+        fakeHordeApi.submitResponse = AsyncRequestResponseDto(id = requestId)
+        repository.dispatchLocalQueuedJob(database.activeJobDao().findById("local_filtered")!!)
+
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 1, done = true, isPossible = true, eligibleWorkers = 1)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(
+                GenerationStatusDto(
+                    finished = 1,
+                    done = true,
+                    isPossible = true,
+                    generations = listOf(
+                        net.hordeslop.studio.data.remote.GeneratedImageDto(
+                            id = "gen-blocked-1",
+                            img = "placeholder",
+                            seed = "42424242",
+                            censored = true,
+                            state = "csam",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        repository.pollVisibleRunnableJob(database.activeJobDao().findById(requestId)!!)
+
+        val domainJob = repository.activeJobsFlow.first().first { it.id == requestId }
+        assertEquals(JobStatus.FAILED, domainJob.status)
+        assertEquals("CSAM blocked", domainJob.errorMessage)
+        assertEquals("42424242", domainJob.seed)
+
+        // Resubmit with the same worker-captured seed
+        val sameSeedEntity = repository.resubmitJob(domainJob, keepSameSeed = true)
+        assertEquals(JobStatus.LOCAL_QUEUED.name, sameSeedEntity.status)
+        assertEquals("42424242", sameSeedEntity.seed)
+        assertNull(sameSeedEntity.errorMessage)
+        assertEquals("[]", sameSeedEntity.warningsJson)
+        val sameSeedJson = json.parseToJsonElement(sameSeedEntity.submittedPayloadJson) as JsonObject
+        val sameSeedParams = sameSeedJson["params"] as JsonObject
+        assertEquals("42424242", (sameSeedParams["seed"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("cinematic-style", (sameSeedJson["style"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("true", (sameSeedJson["nsfw"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("false", (sameSeedJson["censor_nsfw"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(sameSeedParams.containsKey("loras"))
+        assertTrue(sameSeedParams.containsKey("tis"))
+
+        // Resubmit with a new seed strips params.seed and clears entity.seed
+        val newSeedEntity = repository.resubmitJob(domainJob, keepSameSeed = false)
+        assertEquals(JobStatus.LOCAL_QUEUED.name, newSeedEntity.status)
+        assertEquals("", newSeedEntity.seed)
+        val newSeedJson = json.parseToJsonElement(newSeedEntity.submittedPayloadJson) as JsonObject
+        val newSeedParams = newSeedJson["params"] as JsonObject
+        assertFalse(newSeedParams.containsKey("seed"))
+        assertEquals(26, (newSeedParams["steps"] as kotlinx.serialization.json.JsonPrimitive).content.toInt())
+
+        // Requesting same seed when no seed exists fails explicitly rather than queuing a random seed
+        val noSeedFailedJob = domainJob.copy(id = "missing-seed-id", seed = "")
+        val sameSeedError = runCatching { repository.resubmitJob(noSeedFailedJob, keepSameSeed = true) }
+        assertTrue(sameSeedError.isFailure)
+        assertTrue(sameSeedError.exceptionOrNull() is IllegalStateException)
     }
 
     @Test
