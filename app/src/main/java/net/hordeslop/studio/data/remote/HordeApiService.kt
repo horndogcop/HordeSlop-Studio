@@ -10,7 +10,9 @@ import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -195,20 +197,96 @@ data class UserActiveGenerationsDto(
 )
 
 @Serializable
+data class UserKudosDetailsDto(
+    val accumulated: Double = 0.0,
+    val gifted: Double = 0.0,
+    val donated: Double = 0.0,
+    val admin: Double = 0.0,
+    val received: Double = 0.0,
+    val recurring: Double = 0.0,
+    val awarded: Double = 0.0,
+    val styled: Double = 0.0,
+)
+
+@Serializable
+data class MonthlyKudosDto(
+    val amount: Int = 0,
+    @SerialName("last_received") val lastReceived: String? = null,
+)
+
+@Serializable
+data class UserStyleRefDto(
+    val id: String = "",
+    val name: String = "",
+    val type: String = "image",
+)
+
+@Serializable
 data class HordeUserDto(
     val id: Long = 0,
     val username: String = "",
     val kudos: Double = 0.0,
-    val trusted: Boolean = false,
+    val concurrency: Int = 0,
+    @SerialName("worker_invited") val workerInvited: Int = 0,
+    val moderator: Boolean = false,
+    @SerialName("kudos_details") val kudosDetails: UserKudosDetailsDto? = null,
     @SerialName("worker_count") val workerCount: Int = 0,
-    val records: UserRecordsDto? = null,
+    @SerialName("worker_ids") val workerIds: List<String> = emptyList(),
+    val styles: List<UserStyleRefDto> = emptyList(),
+    @SerialName("sharedkey_ids") val sharedkeyIds: List<String> = emptyList(),
     @SerialName("active_generations") val activeGenerations: UserActiveGenerationsDto? = null,
+    @SerialName("monthly_kudos") val monthlyKudos: MonthlyKudosDto? = null,
+    val trusted: Boolean = false,
+    val service: Boolean = false,
+    val education: Boolean = false,
+    val customizer: Boolean = false,
+    val deleted: Boolean = false,
+    val pseudonymous: Boolean = false,
+    val contact: String? = null,
+    @SerialName("account_age") val accountAge: Int = 0,
+    val usage: UserUsageDto? = null,
+    val contributions: UserContributionDto? = null,
+    val records: UserRecordsDto? = null,
+    // Admin/privileged fields (evaluating_kudos, flagged, vpn, special, suspicious,
+    // admin_comment, proxy_passkey) are intentionally excluded from user-facing DTOs/UI
+    // and reserved for potential future admin features.
+)
+
+@Serializable
+data class ModifyUserDto(
+    @SerialName("new_kudos") val newKudos: Double? = null,
+    val concurrency: Int? = null,
+    @SerialName("usage_multiplier") val usageMultiplier: Double? = null,
+    @SerialName("worker_invited") val workerInvited: Int? = null,
+    val moderator: Boolean? = null,
+    @SerialName("public_workers") val publicWorkers: Boolean? = null,
+    val username: String? = null,
+    @SerialName("monthly_kudos") val monthlyKudos: Int? = null,
+    val trusted: Boolean? = null,
+    val contact: String? = null,
 )
 
 @Serializable
 data class UserRecordsDto(
-    val usage: UserUsageDto? = null,
-    val contribution: UserContributionDto? = null,
+    val usage: UserThingRecordsDto? = null,
+    val contribution: UserThingRecordsDto? = null,
+    val fulfillment: UserAmountRecordsDto? = null,
+    val request: UserAmountRecordsDto? = null,
+    val style: UserAmountRecordsDto? = null,
+)
+
+@Serializable
+data class UserThingRecordsDto(
+    val megapixelsteps: Double = 0.0,
+    val tokens: Long = 0,
+    val requests: Long = 0,
+)
+
+@Serializable
+data class UserAmountRecordsDto(
+    val image: Long = 0,
+    val text: Long = 0,
+    val interrogation: Long = 0,
 )
 
 @Serializable
@@ -224,14 +302,185 @@ data class UserContributionDto(
 )
 
 @Serializable
+data class KudosTransferredDto(
+    val transferred: Double = 0.0,
+)
+
+@Serializable
+data class SharedKeyActiveUsageByTypeDto(
+    val requests: Int = 0,
+    val queued: Int = 0,
+    val processing: Int = 0,
+    val finished: Int = 0,
+    @SerialName("oldest_queued_age") val oldestQueuedAge: Int = 0,
+)
+
+@Serializable
+data class SharedKeyActiveUsageDto(
+    val image: SharedKeyActiveUsageByTypeDto? = null,
+    val text: SharedKeyActiveUsageByTypeDto? = null,
+)
+
+@Serializable
 data class SharedKeyDto(
     val id: String = "",
+    val username: String = "",
     val name: String = "",
     val kudos: Long = 0,
-    @SerialName("utilized") val utilized: Long = 0,
-    @SerialName("max_image_pixels") val maxImagePixels: Long = 0,
-    @SerialName("max_image_steps") val maxImageSteps: Int = 0,
     val expiry: String? = null,
+    val utilized: Long = 0,
+    @SerialName("max_image_pixels") val maxImagePixels: Long = -1,
+    @SerialName("max_image_steps") val maxImageSteps: Int = -1,
+    @SerialName("max_text_tokens") val maxTextTokens: Int = -1,
+    @SerialName("active_usage") val activeUsage: SharedKeyActiveUsageDto? = null,
+)
+
+@Serializable
+data class SimpleResponseDto(
+    val message: String = "OK",
+)
+
+@Serializable
+data class TeamDetailsLiteDto(
+    val id: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class ActiveModelLiteDto(
+    val name: String = "",
+    val count: Int = 0,
+)
+
+@Serializable
+data class WorkerDetailsLiteDto(
+    val id: String = "",
+    val name: String = "",
+    val type: String = "image",
+    val online: Boolean = false,
+)
+
+@Serializable
+data class TeamDetailsDto(
+    val id: String = "",
+    val name: String = "",
+    val info: String? = null,
+    @SerialName("requests_fulfilled") val requestsFulfilled: Long = 0,
+    val kudos: Double = 0.0,
+    val uptime: Long = 0,
+    val creator: String? = null,
+    @SerialName("worker_count") val workerCount: Int = 0,
+    val workers: List<WorkerDetailsLiteDto> = emptyList(),
+    val models: List<ActiveModelLiteDto> = emptyList(),
+)
+
+@Serializable
+data class ModifyTeamDto(
+    val id: String = "",
+    val name: String = "",
+    val info: String? = null,
+)
+
+@Serializable
+data class DeletedTeamDto(
+    @SerialName("deleted_id") val deletedId: String = "",
+    @SerialName("deleted_name") val deletedName: String = "",
+)
+
+@Serializable
+data class WorkerKudosDetailsDto(
+    val generated: Double = 0.0,
+    val uptime: Long = 0,
+)
+
+@Serializable
+data class WorkerChatLimitsDto(
+    @SerialName("max_context_length") val maxContextLength: Int? = null,
+    @SerialName("max_length") val maxLength: Int? = null,
+    @SerialName("tools_max_temperature") val toolsMaxTemperature: Double? = null,
+)
+
+@Serializable
+data class WorkerChatDetailsDto(
+    @SerialName("model_id") val modelId: String = "",
+    val features: List<String> = emptyList(),
+    val limits: WorkerChatLimitsDto? = null,
+    @SerialName("image_transports") val imageTransports: List<String> = emptyList(),
+)
+
+@Serializable
+data class WorkerMessageDto(
+    val id: String = "",
+    @SerialName("worker_id") val workerId: String? = null,
+    val message: String = "",
+    val origin: String? = null,
+    val expiry: Int = 12,
+)
+
+@Serializable
+data class WorkerDetailsDto(
+    val id: String = "",
+    val name: String = "",
+    val type: String = "image",
+    val online: Boolean = false,
+    @SerialName("requests_fulfilled") val requestsFulfilled: Long = 0,
+    @SerialName("kudos_rewards") val kudosRewards: Double = 0.0,
+    @SerialName("kudos_details") val kudosDetails: WorkerKudosDetailsDto? = null,
+    val performance: String = "",
+    val threads: Int = 0,
+    val uptime: Long = 0,
+    @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
+    val paused: Boolean = false,
+    val info: String? = null,
+    val nsfw: Boolean = false,
+    val owner: String? = null,
+    val trusted: Boolean = false,
+    @SerialName("uncompleted_jobs") val uncompletedJobs: Int = 0,
+    @SerialName("nonconformant_replies") val nonconformantReplies: Int = 0,
+    val models: List<String> = emptyList(),
+    val forms: List<String> = emptyList(),
+    @SerialName("annotation_types") val annotationTypes: List<String> = emptyList(),
+    val team: TeamDetailsLiteDto? = null,
+    @SerialName("bridge_agent") val bridgeAgent: String = "",
+    @SerialName("max_pixels") val maxPixels: Long? = null,
+    @SerialName("megapixelsteps_generated") val megapixelstepsGenerated: Double? = null,
+    val img2img: Boolean? = null,
+    val painting: Boolean? = null,
+    @SerialName("post-processing") val postProcessing: Boolean? = null,
+    val lora: Boolean? = null,
+    val controlnet: Boolean? = null,
+    @SerialName("extended_controlnet") val extendedControlnet: Boolean? = null,
+    @SerialName("sdxl_controlnet") val sdxlControlnet: Boolean? = null,
+    @SerialName("accepts_chat_jobs") val acceptsChatJobs: Boolean? = null,
+    @SerialName("accepts_prompt_jobs") val acceptsPromptJobs: Boolean? = null,
+    val chat: WorkerChatDetailsDto? = null,
+    @SerialName("max_length") val maxLength: Int? = null,
+    @SerialName("max_context_length") val maxContextLength: Int? = null,
+    @SerialName("tokens_generated") val tokensGenerated: Double? = null,
+    val messages: List<WorkerMessageDto> = emptyList(),
+    // Admin/privileged fields (ipaddr, flagged, suspicious, contact) omitted from normal UI.
+)
+
+@Serializable
+data class WorkerPageDto(
+    val workers: List<WorkerDetailsDto> = emptyList(),
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+@Serializable
+data class ModifyWorkerDto(
+    val maintenance: Boolean? = null,
+    val paused: Boolean? = null,
+    val info: String? = null,
+    val name: String? = null,
+    val team: String? = null,
+)
+
+@Serializable
+data class DeletedWorkerDto(
+    @SerialName("deleted_id") val deletedId: String = "",
+    @SerialName("deleted_name") val deletedName: String = "",
 )
 
 interface HordeApiService {
@@ -265,6 +514,77 @@ interface HordeApiService {
     @GET("find_user")
     suspend fun findUser(): HordeUserDto
 
+    @GET("users/{id}")
+    suspend fun getUser(@Path("id") id: Long): HordeUserDto
+
+    @PUT("users/{id}")
+    suspend fun updateUser(@Path("id") id: Long, @Body body: JsonObject): ModifyUserDto
+
+    @DELETE("users/{id}")
+    suspend fun deleteUser(@Path("id") id: Long): SimpleResponseDto
+
+    @POST("kudos/transfer")
+    suspend fun transferKudos(@Body body: JsonObject): KudosTransferredDto
+
+    @PUT("sharedkeys")
+    suspend fun createSharedKey(@Body body: JsonObject): SharedKeyDto
+
     @GET("sharedkeys/{id}")
     suspend fun getSharedKey(@Path("id") id: String): SharedKeyDto
+
+    @PATCH("sharedkeys/{id}")
+    suspend fun updateSharedKey(@Path("id") id: String, @Body body: JsonObject): SharedKeyDto
+
+    @DELETE("sharedkeys/{id}")
+    suspend fun deleteSharedKey(@Path("id") id: String): SimpleResponseDto
+
+    @GET("workers/mine")
+    suspend fun getMyWorkers(
+        @Query("limit") limit: Int? = 50,
+        @Query("cursor") cursor: String? = null,
+    ): WorkerPageDto
+
+    @GET("workers")
+    suspend fun getWorkers(
+        @Query("type") type: String? = null,
+        @Query("name") name: String? = null,
+    ): List<WorkerDetailsDto>
+
+    @GET("workers/{id}")
+    suspend fun getWorker(@Path("id") id: String): WorkerDetailsDto
+
+    @PUT("workers/{id}")
+    suspend fun updateWorker(@Path("id") id: String, @Body body: JsonObject): ModifyWorkerDto
+
+    @DELETE("workers/{id}")
+    suspend fun deleteWorker(@Path("id") id: String): DeletedWorkerDto
+
+    @GET("workers/messages")
+    suspend fun getWorkerMessages(
+        @Query("user_id") userId: Long? = null,
+        @Query("worker_id") workerId: String? = null,
+        @Query("validity") validity: String? = null,
+        @Query("page") page: Int? = null,
+    ): List<WorkerMessageDto>
+
+    @POST("workers/messages")
+    suspend fun postWorkerMessage(@Body body: JsonObject): WorkerMessageDto
+
+    @DELETE("workers/messages/{id}")
+    suspend fun deleteWorkerMessage(@Path("id") id: String): SimpleResponseDto
+
+    @GET("teams")
+    suspend fun getTeams(): List<TeamDetailsDto>
+
+    @GET("teams/{id}")
+    suspend fun getTeam(@Path("id") id: String): TeamDetailsDto
+
+    @POST("teams")
+    suspend fun createTeam(@Body body: JsonObject): ModifyTeamDto
+
+    @PATCH("teams/{id}")
+    suspend fun updateTeam(@Path("id") id: String, @Body body: JsonObject): ModifyTeamDto
+
+    @DELETE("teams/{id}")
+    suspend fun deleteTeam(@Path("id") id: String): DeletedTeamDto
 }
