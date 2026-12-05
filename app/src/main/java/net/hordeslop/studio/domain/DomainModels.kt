@@ -556,6 +556,43 @@ data class PromptRecord(
     val requestJson: String = "{}",
 )
 
+data class UserKudosBreakdown(
+    val accumulated: Double = 0.0,
+    val gifted: Double = 0.0,
+    val donated: Double = 0.0,
+    val admin: Double = 0.0,
+    val received: Double = 0.0,
+    val recurring: Double = 0.0,
+    val awarded: Double = 0.0,
+    val styled: Double = 0.0,
+)
+
+data class UserStyleRef(
+    val id: String,
+    val name: String,
+    val type: String = "image",
+)
+
+data class UserThingRecord(
+    val megapixelsteps: Double = 0.0,
+    val tokens: Long = 0,
+    val requests: Long = 0,
+)
+
+data class UserAmountRecord(
+    val image: Long = 0,
+    val text: Long = 0,
+    val interrogation: Long = 0,
+)
+
+data class UserAllRecords(
+    val usage: UserThingRecord = UserThingRecord(),
+    val contribution: UserThingRecord = UserThingRecord(),
+    val fulfillment: UserAmountRecord = UserAmountRecord(),
+    val request: UserAmountRecord = UserAmountRecord(),
+    val style: UserAmountRecord = UserAmountRecord(),
+)
+
 data class UserStatsSummary(
     val authMode: AuthMode,
     val username: String? = null,
@@ -570,7 +607,268 @@ data class UserStatsSummary(
     val sharedKeyMaxPixels: Long? = null,
     val sharedKeyMaxSteps: Int? = null,
     val sharedKeyExpiry: String? = null,
+    val sharedKeyMaxTextTokens: Int? = null,
+    val userId: Long = 0L,
+    val concurrency: Int = 0,
+    val workerInvited: Int = 0,
+    val moderator: Boolean = false,
+    val kudosDetails: UserKudosBreakdown? = null,
+    val workerIds: List<String> = emptyList(),
+    val userStyles: List<UserStyleRef> = emptyList(),
+    val sharedKeyIds: List<String> = emptyList(),
+    val activeGenerationsCount: Int = 0,
+    val monthlyKudosAmount: Int = 0,
+    val monthlyKudosLastReceived: String? = null,
+    val service: Boolean = false,
+    val education: Boolean = false,
+    val customizer: Boolean = false,
+    val deleted: Boolean = false,
+    val pseudonymous: Boolean = false,
+    val contact: String? = null,
+    val publicWorkers: Boolean = false,
+    val accountAgeSeconds: Int = 0,
+    val usageMegapixelsteps: Double = 0.0,
+    val usageRequests: Long = 0L,
+    val contributionsMegapixelsteps: Double = 0.0,
+    val contributionsFulfillments: Long = 0L,
+    val records: UserAllRecords? = null,
+    // Admin/privileged fields (evaluatingKudos, flagged, vpn, special, suspicious,
+    // adminComment, proxyPasskey) are intentionally omitted from normal UI and
+    // reserved for potential future admin features.
 )
+
+enum class WorkerFilterChip(val label: String) {
+    ALL("All"),
+    ONLINE("Online"),
+    OFFLINE("Offline"),
+    MAINTENANCE("Maintenance"),
+}
+
+data class WorkerChatConfig(
+    val modelId: String = "",
+    val features: List<String> = emptyList(),
+    val maxContextLength: Int? = null,
+    val maxLength: Int? = null,
+    val toolsMaxTemperature: Double? = null,
+    val imageTransports: List<String> = emptyList(),
+)
+
+data class WorkerMessageItem(
+    val id: String = "",
+    val workerId: String? = null,
+    val message: String = "",
+    val origin: String? = null,
+    val expiryHours: Int = 12,
+)
+
+data class HordeWorker(
+    val id: String,
+    val name: String,
+    val type: String = "image",
+    val online: Boolean = false,
+    val maintenanceMode: Boolean = false,
+    val paused: Boolean = false,
+    val info: String? = null,
+    val teamId: String? = null,
+    val teamName: String? = null,
+    val performance: String = "",
+    val threads: Int = 0,
+    val uptimeSeconds: Long = 0,
+    val requestsFulfilled: Long = 0,
+    val kudosRewards: Double = 0.0,
+    val kudosGenerated: Double = 0.0,
+    val kudosUptime: Long = 0,
+    val nsfw: Boolean = false,
+    val owner: String? = null,
+    val trusted: Boolean = false,
+    val uncompletedJobs: Int = 0,
+    val nonconformantReplies: Int = 0,
+    val models: List<String> = emptyList(),
+    val forms: List<String> = emptyList(),
+    val annotationTypes: List<String> = emptyList(),
+    val bridgeAgent: String = "",
+    val maxPixels: Long? = null,
+    val megapixelstepsGenerated: Double? = null,
+    val img2img: Boolean? = null,
+    val painting: Boolean? = null,
+    val postProcessing: Boolean? = null,
+    val lora: Boolean? = null,
+    val controlnet: Boolean? = null,
+    val extendedControlnet: Boolean? = null,
+    val sdxlControlnet: Boolean? = null,
+    val acceptsChatJobs: Boolean? = null,
+    val acceptsPromptJobs: Boolean? = null,
+    val chatConfig: WorkerChatConfig? = null,
+    val maxLength: Int? = null,
+    val maxContextLength: Int? = null,
+    val tokensGenerated: Double? = null,
+    val messages: List<WorkerMessageItem> = emptyList(),
+)
+
+data class SharedKeyActiveUsageSummary(
+    val imageRequests: Int = 0,
+    val imageQueued: Int = 0,
+    val imageProcessing: Int = 0,
+    val textRequests: Int = 0,
+    val textQueued: Int = 0,
+    val textProcessing: Int = 0,
+)
+
+data class HordeSharedKey(
+    val id: String,
+    val username: String = "",
+    val name: String = "",
+    val kudos: Long = 5000,
+    val expiry: String? = null,
+    val utilized: Long = 0,
+    val maxImagePixels: Long = -1,
+    val maxImageSteps: Int = -1,
+    val maxTextTokens: Int = -1,
+    val activeUsage: SharedKeyActiveUsageSummary? = null,
+)
+
+data class HordeTeamWorker(
+    val id: String,
+    val name: String,
+    val type: String = "image",
+    val online: Boolean = false,
+)
+
+data class TeamActiveModel(
+    val name: String,
+    val count: Int = 0,
+)
+
+data class HordeTeam(
+    val id: String,
+    val name: String,
+    val info: String? = null,
+    val requestsFulfilled: Long = 0,
+    val kudos: Double = 0.0,
+    val uptimeSeconds: Long = 0,
+    val creator: String? = null,
+    val workerCount: Int = 0,
+    val workers: List<HordeTeamWorker> = emptyList(),
+    val models: List<TeamActiveModel> = emptyList(),
+)
+
+data class SharedKeyExpiryStatus(
+    val displayLabel: String,
+    val isExpired: Boolean = false,
+    val isExpiringSoon: Boolean = false,
+)
+
+object HordeManagementPolicy {
+    private const val MILLIS_PER_DAY = 86_400_000L
+
+    fun parseKudosRecipient(rawInput: String): String {
+        val trimmed = rawInput.trim()
+        val hashIndex = trimmed.lastIndexOf('#')
+        return if (hashIndex >= 0) trimmed.substring(hashIndex + 1).trim() else trimmed
+    }
+
+    fun shouldConfirmLargeKudosTransfer(amount: Long, currentKudos: Double): Boolean {
+        if (amount <= 0L) return false
+        return amount > 1000L || (currentKudos > 0.0 && amount > currentKudos * 0.05)
+    }
+
+    fun computeExpiryDaysFromEpochMillis(
+        targetMillis: Long?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Int? {
+        if (targetMillis == null || targetMillis <= nowMillis) return null
+        val diff = targetMillis - nowMillis
+        return ((diff + MILLIS_PER_DAY - 1L) / MILLIS_PER_DAY).toInt().coerceAtLeast(1)
+    }
+
+    fun parseIsoDateTimeMillis(iso: String?): Long? {
+        val raw = iso?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val normalized = if (raw.endsWith("Z")) raw.dropLast(1) + "+0000" else raw
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+            "yyyy-MM-dd'T'HH:mm:ssZ",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd",
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(normalized)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    fun evaluateSharedKeyExpiry(
+        isoExpiry: String?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): SharedKeyExpiryStatus {
+        val raw = isoExpiry?.trim()?.takeIf { it.isNotBlank() }
+            ?: return SharedKeyExpiryStatus(displayLabel = "No expiration", isExpired = false, isExpiringSoon = false)
+        val parsedMillis = parseIsoDateTimeMillis(raw)
+            ?: return SharedKeyExpiryStatus(displayLabel = raw, isExpired = false, isExpiringSoon = false)
+        val diff = parsedMillis - nowMillis
+        val formatted = GalleryTimestampFormatter.formatShort(parsedMillis)
+        return when {
+            diff <= 0L -> SharedKeyExpiryStatus(
+                displayLabel = "Expired ($formatted)",
+                isExpired = true,
+                isExpiringSoon = false,
+            )
+            diff <= 7L * MILLIS_PER_DAY -> {
+                val daysLeft = ((diff + MILLIS_PER_DAY - 1L) / MILLIS_PER_DAY).coerceAtLeast(1L)
+                SharedKeyExpiryStatus(
+                    displayLabel = "Expires in ${daysLeft}d ($formatted)",
+                    isExpired = false,
+                    isExpiringSoon = true,
+                )
+            }
+            else -> SharedKeyExpiryStatus(
+                displayLabel = "Expires $formatted",
+                isExpired = false,
+                isExpiringSoon = false,
+            )
+        }
+    }
+
+    fun validateWorkerRename(newName: String, currentlyOnline: Boolean): String? {
+        if (currentlyOnline) {
+            return "Online workers cannot be renamed. Please stop the worker first (maintenance mode alone is not enough)."
+        }
+        val trimmed = newName.trim()
+        if (trimmed.length < 5) {
+            return "Worker name must be at least 5 characters."
+        }
+        if (trimmed.length > 100) {
+            return "Worker name cannot exceed 100 characters."
+        }
+        return null
+    }
+
+    fun filterWorkers(workers: List<HordeWorker>, chip: WorkerFilterChip): List<HordeWorker> =
+        when (chip) {
+            WorkerFilterChip.ALL -> workers
+            WorkerFilterChip.ONLINE -> workers.filter { it.online }
+            WorkerFilterChip.OFFLINE -> workers.filter { !it.online }
+            WorkerFilterChip.MAINTENANCE -> workers.filter { it.maintenanceMode }
+        }
+
+    fun formatDurationSeconds(seconds: Long): String {
+        if (seconds <= 0L) return "0m"
+        val days = seconds / 86_400L
+        val hours = (seconds % 86_400L) / 3_600L
+        val mins = (seconds % 3_600L) / 60L
+        return buildList {
+            if (days > 0) add("${days}d")
+            if (hours > 0) add("${hours}h")
+            if (days == 0L && mins >= 0) add("${mins}m")
+        }.joinToString(" ")
+    }
+}
 
 data class HordePerformanceSummary(
     val workerCount: Int = 0,
