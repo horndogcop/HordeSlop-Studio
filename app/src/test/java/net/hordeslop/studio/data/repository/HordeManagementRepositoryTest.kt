@@ -178,11 +178,11 @@ class HordeManagementRepositoryTest {
     @Test
     fun nonJsonResponseRetriesOnceAndThenSurfacesTryAgainLater() = runBlocking {
         var attempts = 0
-        val htmlBody = "<html><body>Bad Gateway</body></html>".toResponseBody("text/html".toMediaType())
         val repo = buildRepo(
             object : FakeHordeApi() {
                 override suspend fun createTeam(body: JsonObject): ModifyTeamDto {
                     attempts++
+                    val htmlBody = "<html><body>Bad Gateway</body></html>".toResponseBody("text/html".toMediaType())
                     throw HttpException(Response.error<ModifyTeamDto>(502, htmlBody))
                 }
             },
@@ -195,10 +195,10 @@ class HordeManagementRepositoryTest {
 
     @Test
     fun fetchMyWorkersFallsBackToFindUserIdsOn404() = runBlocking {
-        val notFoundBody = """{"message":"Not Found"}""".toResponseBody("application/json".toMediaType())
         val repo = buildRepo(
             object : FakeHordeApi() {
                 override suspend fun getMyWorkers(limit: Int?, cursor: String?): WorkerPageDto {
+                    val notFoundBody = """{"message":"Not Found"}""".toResponseBody("application/json".toMediaType())
                     throw HttpException(Response.error<WorkerPageDto>(404, notFoundBody))
                 }
 
