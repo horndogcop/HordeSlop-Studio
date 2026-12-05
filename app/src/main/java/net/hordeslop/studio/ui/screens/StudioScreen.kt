@@ -1348,6 +1348,10 @@ fun StudioScreen(
                 showModelModal = false
             },
             onDismiss = { showModelModal = false },
+            filterState = studio.modelsPickerFilters,
+            onFilterStateChange = vm::updateModelsPickerFilters,
+            twoColumns = studio.modelsPickerTwoColumns,
+            onToggleTwoColumns = vm::setModelsPickerTwoColumns,
         )
     }
 
@@ -1364,6 +1368,10 @@ fun StudioScreen(
                 }
             },
             onDismiss = { showStylesModal = false },
+            filterState = studio.stylesPickerFilters,
+            onFilterStateChange = vm::updateStylesPickerFilters,
+            twoColumns = studio.stylesPickerTwoColumns,
+            onToggleTwoColumns = vm::setStylesPickerTwoColumns,
         )
     }
 

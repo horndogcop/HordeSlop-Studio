@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.local.AppSettings
@@ -48,6 +49,14 @@ class AppContainer(context: Application) {
     val backgroundCollectorEnabled = MutableStateFlow(false)
     @Volatile
     private var collectorStartupResolved: Boolean = false
+    @Volatile
+    private var pickerPrefsHydrated: Boolean = false
+    @Volatile
+    private var pickerPrefsDirty: Boolean = false
+
+    fun markPickerPrefsDirty() {
+        pickerPrefsDirty = true
+    }
 
     init {
         appScope.launch {
@@ -55,6 +64,17 @@ class AppContainer(context: Application) {
                 currentSettings.set(s)
                 currentBaseUrl.set(s.apiBaseUrl)
                 currentApiKey.set(s.hordeApiKey)
+                if (!pickerPrefsHydrated && !pickerPrefsDirty) {
+                    pickerPrefsHydrated = true
+                    sharedStudioState.update { state ->
+                        state.copy(
+                            stylesPickerFilters = s.stylesPickerFilters,
+                            stylesPickerTwoColumns = s.stylesPickerTwoColumns,
+                            modelsPickerFilters = s.modelsPickerFilters,
+                            modelsPickerTwoColumns = s.modelsPickerTwoColumns,
+                        )
+                    }
+                }
                 if (!collectorStartupResolved) {
                     collectorStartupResolved = true
                     val shouldStart = BackgroundCollectorPolicy.resolveStartupEnabled(

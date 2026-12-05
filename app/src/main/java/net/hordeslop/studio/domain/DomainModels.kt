@@ -1287,3 +1287,97 @@ object GalleryTimestampFormatter {
         return fmt.format(Date(epochMillis))
     }
 }
+
+data class StylesPickerFilterState(
+    val query: String = "",
+    val showApiStyles: Boolean = false,
+    val showRepoStyles: Boolean = false,
+    val showPseudoStyles: Boolean = false,
+    val selectedCategory: String = ALL_CATEGORY,
+) {
+    val hasActiveFilters: Boolean
+        get() = query.isNotEmpty() ||
+            showApiStyles ||
+            showRepoStyles ||
+            showPseudoStyles ||
+            selectedCategory != ALL_CATEGORY
+
+    fun reset(): StylesPickerFilterState = StylesPickerFilterState()
+
+    companion object {
+        const val ALL_CATEGORY = "All"
+    }
+}
+
+data class ModelsPickerFilterState(
+    val query: String = "",
+) {
+    val hasActiveFilters: Boolean
+        get() = query.isNotEmpty()
+
+    fun reset(): ModelsPickerFilterState = ModelsPickerFilterState()
+}
+
+object StylePickerFilter {
+    fun availableCategories(styles: List<HordeStyle>): List<String> =
+        styles.flatMap { it.categories }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+
+    fun filter(
+        styles: List<HordeStyle>,
+        state: StylesPickerFilterState,
+    ): List<HordeStyle> {
+        val anySourceFilter = state.showApiStyles || state.showRepoStyles || state.showPseudoStyles
+        return styles.filter { st ->
+            if (st.id == "none") {
+                return@filter state.query.isBlank() || st.name.contains(state.query, ignoreCase = true)
+            }
+            val isPseudo = PseudoModels.isPseudoStyle(st)
+            val isApi = st.inApi || (!isPseudo && st.source.equals("Styles API", ignoreCase = true))
+            val isRepo = st.inRepo || (!isPseudo && st.source.equals("Styles repo", ignoreCase = true))
+            val matchesSource = if (!anySourceFilter) {
+                true
+            } else {
+                when {
+                    isPseudo -> state.showPseudoStyles
+                    isApi || isRepo -> (state.showApiStyles && isApi) || (state.showRepoStyles && isRepo)
+                    else -> false
+                }
+            }
+            if (!matchesSource) return@filter false
+
+            val matchesCategory = state.selectedCategory == StylesPickerFilterState.ALL_CATEGORY ||
+                st.categories.any { it.equals(state.selectedCategory, ignoreCase = true) }
+            if (!matchesCategory) return@filter false
+
+            if (state.query.isBlank()) return@filter true
+            st.name.contains(state.query, ignoreCase = true) ||
+                (st.model?.contains(state.query, ignoreCase = true) == true) ||
+                st.categories.any { it.contains(state.query, ignoreCase = true) }
+        }
+    }
+}
+
+object ModelPickerFilter {
+    fun filterPseudoModels(state: ModelsPickerFilterState): List<PseudoModel> =
+        PseudoModel.entries.filter { pseudo ->
+            state.query.isBlank() ||
+                pseudo.displayName.contains(state.query, ignoreCase = true) ||
+                pseudo.subtitle.contains(state.query, ignoreCase = true) ||
+                PseudoModels.STYLE_CATEGORY.contains(state.query, ignoreCase = true)
+        }
+
+    fun filterModels(
+        models: List<HordeModel>,
+        state: ModelsPickerFilterState,
+    ): List<HordeModel> =
+        models.filter { model ->
+            state.query.isBlank() ||
+                model.name.contains(state.query, ignoreCase = true) ||
+                model.baseline.contains(state.query, ignoreCase = true)
+        }
+}
+

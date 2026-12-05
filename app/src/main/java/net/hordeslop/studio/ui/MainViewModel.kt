@@ -98,6 +98,10 @@ data class StudioUiState(
     val teamsList: List<HordeTeam> = emptyList(),
     val teamsLoading: Boolean = false,
     val selectedTeamDetail: HordeTeam? = null,
+    val stylesPickerFilters: StylesPickerFilterState = StylesPickerFilterState(),
+    val stylesPickerTwoColumns: Boolean = false,
+    val modelsPickerFilters: ModelsPickerFilterState = ModelsPickerFilterState(),
+    val modelsPickerTwoColumns: Boolean = false,
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
@@ -1332,6 +1336,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setShowModelPreviews(enabled: Boolean) {
         viewModelScope.launch { repo.settingsStore.setShowModelPreviews(enabled) }
+    }
+
+    fun updateStylesPickerFilters(filters: StylesPickerFilterState) {
+        app.container.markPickerPrefsDirty()
+        _studio.update { it.copy(stylesPickerFilters = filters) }
+        viewModelScope.launch { repo.settingsStore.setStylesPickerFilters(filters) }
+    }
+
+    fun setStylesPickerTwoColumns(enabled: Boolean) {
+        app.container.markPickerPrefsDirty()
+        _studio.update { it.copy(stylesPickerTwoColumns = enabled) }
+        viewModelScope.launch { repo.settingsStore.setStylesPickerTwoColumns(enabled) }
+    }
+
+    fun updateModelsPickerFilters(filters: ModelsPickerFilterState) {
+        app.container.markPickerPrefsDirty()
+        _studio.update { it.copy(modelsPickerFilters = filters) }
+        viewModelScope.launch { repo.settingsStore.setModelsPickerFilters(filters) }
+    }
+
+    fun setModelsPickerTwoColumns(enabled: Boolean) {
+        app.container.markPickerPrefsDirty()
+        _studio.update { it.copy(modelsPickerTwoColumns = enabled) }
+        viewModelScope.launch { repo.settingsStore.setModelsPickerTwoColumns(enabled) }
     }
 
     fun setSkipGalleryModalToFullscreen(enabled: Boolean) {

@@ -15,9 +15,11 @@ import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
+import net.hordeslop.studio.domain.StylesPickerFilterState
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hordeslop_studio_prefs")
 
@@ -52,6 +54,10 @@ data class AppSettings(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
     val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
+    val stylesPickerFilters: StylesPickerFilterState = StylesPickerFilterState(),
+    val stylesPickerTwoColumns: Boolean = false,
+    val modelsPickerFilters: ModelsPickerFilterState = ModelsPickerFilterState(),
+    val modelsPickerTwoColumns: Boolean = false,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -86,6 +92,14 @@ class SettingsDataStore(private val context: Context) {
         val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
         val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
         val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
+        val STYLES_PICKER_QUERY = stringPreferencesKey("styles_picker_query")
+        val STYLES_PICKER_API = booleanPreferencesKey("styles_picker_api")
+        val STYLES_PICKER_REPO = booleanPreferencesKey("styles_picker_repo")
+        val STYLES_PICKER_PSEUDO = booleanPreferencesKey("styles_picker_pseudo")
+        val STYLES_PICKER_CATEGORY = stringPreferencesKey("styles_picker_category")
+        val STYLES_PICKER_TWO_COLUMNS = booleanPreferencesKey("styles_picker_two_columns")
+        val MODELS_PICKER_QUERY = stringPreferencesKey("models_picker_query")
+        val MODELS_PICKER_TWO_COLUMNS = booleanPreferencesKey("models_picker_two_columns")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -138,6 +152,19 @@ class SettingsDataStore(private val context: Context) {
             civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(
                 prefs[Keys.CIVITAI_LINK_PREFERENCE],
             ),
+            stylesPickerFilters = StylesPickerFilterState(
+                query = prefs[Keys.STYLES_PICKER_QUERY] ?: "",
+                showApiStyles = prefs[Keys.STYLES_PICKER_API] ?: false,
+                showRepoStyles = prefs[Keys.STYLES_PICKER_REPO] ?: false,
+                showPseudoStyles = prefs[Keys.STYLES_PICKER_PSEUDO] ?: false,
+                selectedCategory = prefs[Keys.STYLES_PICKER_CATEGORY]?.takeIf { it.isNotBlank() }
+                    ?: StylesPickerFilterState.ALL_CATEGORY,
+            ),
+            stylesPickerTwoColumns = prefs[Keys.STYLES_PICKER_TWO_COLUMNS] ?: false,
+            modelsPickerFilters = ModelsPickerFilterState(
+                query = prefs[Keys.MODELS_PICKER_QUERY] ?: "",
+            ),
+            modelsPickerTwoColumns = prefs[Keys.MODELS_PICKER_TWO_COLUMNS] ?: false,
         )
     }
 
@@ -286,6 +313,30 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setStylesPickerFilters(filters: StylesPickerFilterState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.STYLES_PICKER_QUERY] = filters.query
+            prefs[Keys.STYLES_PICKER_API] = filters.showApiStyles
+            prefs[Keys.STYLES_PICKER_REPO] = filters.showRepoStyles
+            prefs[Keys.STYLES_PICKER_PSEUDO] = filters.showPseudoStyles
+            prefs[Keys.STYLES_PICKER_CATEGORY] = filters.selectedCategory
+        }
+    }
+
+    suspend fun setStylesPickerTwoColumns(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STYLES_PICKER_TWO_COLUMNS] = enabled }
+    }
+
+    suspend fun setModelsPickerFilters(filters: ModelsPickerFilterState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MODELS_PICKER_QUERY] = filters.query
+        }
+    }
+
+    suspend fun setModelsPickerTwoColumns(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MODELS_PICKER_TWO_COLUMNS] = enabled }
+    }
+
     /**
      * Apply all portable settings from [merged] in a single DataStore edit, keeping the write
      * atomic. Device-bound and secret fields (API keys, SAF URI, storage mode, launcher icon,
@@ -313,6 +364,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
             prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
             prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
+            prefs[Keys.STYLES_PICKER_TWO_COLUMNS] = merged.stylesPickerTwoColumns
+            prefs[Keys.MODELS_PICKER_TWO_COLUMNS] = merged.modelsPickerTwoColumns
         }
     }
 }

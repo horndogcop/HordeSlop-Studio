@@ -149,6 +149,8 @@ data class AppSettingsBackupDto(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
+    val stylesPickerTwoColumns: Boolean = false,
+    val modelsPickerTwoColumns: Boolean = false,
 )
 
 @Serializable
@@ -215,6 +217,8 @@ object DatabaseBackupCodec {
                 embedMetadataOnSave = it.embedMetadataOnSave,
                 shareMetadataPreference = it.shareMetadataPreference.storageKey,
                 civitaiLinkPreference = it.civitaiLinkPreference.storageKey,
+                stylesPickerTwoColumns = it.stylesPickerTwoColumns,
+                modelsPickerTwoColumns = it.modelsPickerTwoColumns,
             )
         },
         promptHistory = promptHistory.map {
@@ -352,6 +356,8 @@ object DatabaseBackupCodec {
         embedMetadataOnSave = dto.embedMetadataOnSave,
         shareMetadataPreference = ShareMetadataPreference.fromKey(dto.shareMetadataPreference),
         civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(dto.civitaiLinkPreference),
+        stylesPickerTwoColumns = dto.stylesPickerTwoColumns,
+        modelsPickerTwoColumns = dto.modelsPickerTwoColumns,
     )
 
     /**
