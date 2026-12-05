@@ -11,7 +11,6 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.*
-import net.hordeslop.studio.domain.ModelReferenceRepository
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.toResponseBody

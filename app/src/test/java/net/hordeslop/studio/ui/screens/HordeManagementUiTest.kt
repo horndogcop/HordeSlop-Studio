@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.HordeTeam
@@ -144,7 +145,9 @@ class HordeManagementUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("worker_inspection_subview").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("worker_loaded_model_Juggernaut XL").performClick()
+        composeTestRule.onNodeWithTag("worker_loaded_model_Juggernaut XL")
+            .performScrollTo()
+            .performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("worker_model_stub_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("worker_model_stub_close_button").performClick()
