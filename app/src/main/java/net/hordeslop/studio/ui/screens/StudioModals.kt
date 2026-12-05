@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -131,58 +132,6 @@ import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.ui.components.AiHordeWebViewPane
 import net.hordeslop.studio.ui.theme.HordeColors
-
-/**
- * Dynamic-height modal wrapper: shrinks tightly to content height and only scrolls
- * inside [content] if the screen cannot fit everything.
- */
-@Composable
-private fun HordeModalDialog(
-    onDismiss: () -> Unit,
-    header: @Composable () -> Unit,
-    footer: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.90f).dp
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = HordeColors.CardSurface,
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 580.dp)
-                .heightIn(max = maxDialogHeight)
-                .wrapContentHeight()
-                .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp)),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .wrapContentHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                header()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = content,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    footer()
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun HistoryFavoritesDialog(
