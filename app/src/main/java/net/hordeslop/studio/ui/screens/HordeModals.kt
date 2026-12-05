@@ -1163,6 +1163,7 @@ private fun SharedKeyFormDialog(
     var pickedExpiryMillis by remember(existingKey) {
         mutableStateOf(HordeManagementPolicy.parseIsoDateTimeMillis(existingKey?.expiry))
     }
+    var expiryTouched by remember(existingKey) { mutableStateOf(false) }
 
     val computedExpiryDays = remember(pickedExpiryMillis) {
         HordeManagementPolicy.computeExpiryDaysFromEpochMillis(pickedExpiryMillis)
@@ -1191,10 +1192,16 @@ private fun SharedKeyFormDialog(
             HordeButton(
                 tooltip = if (existingKey == null) "Create shared key on AI Horde" else "Save shared key updates",
                 onClick = {
+                    val resolvedExpiryDays: Int? = when {
+                        existingKey == null -> computedExpiryDays
+                        !expiryTouched -> null
+                        pickedExpiryMillis == null -> -1
+                        else -> computedExpiryDays
+                    }
                     onSave(
                         nameInput,
                         kudosInput.trim().toLongOrNull(),
-                        computedExpiryDays,
+                        resolvedExpiryDays,
                         maxPixelsInput.trim().toLongOrNull(),
                         maxStepsInput.trim().toIntOrNull(),
                         maxTokensInput.trim().toIntOrNull(),
@@ -1231,7 +1238,6 @@ private fun SharedKeyFormDialog(
                     onValueChange = { kudosInput = it },
                     label = { Text("Kudos (-1 = ∞)") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("shared_key_kudos_input"),
                 )
                 OutlinedTextField(
@@ -1239,7 +1245,6 @@ private fun SharedKeyFormDialog(
                     onValueChange = { maxPixelsInput = it },
                     label = { Text("Max Pixels (-1 = ∞)") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("shared_key_pixels_input"),
                 )
             }
@@ -1249,7 +1254,6 @@ private fun SharedKeyFormDialog(
                     onValueChange = { maxStepsInput = it },
                     label = { Text("Max Steps (-1 = ∞)") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("shared_key_steps_input"),
                 )
                 OutlinedTextField(
@@ -1257,7 +1261,6 @@ private fun SharedKeyFormDialog(
                     onValueChange = { maxTokensInput = it },
                     label = { Text("Max Tokens (-1 = ∞)") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).testTag("shared_key_tokens_input"),
                 )
             }
@@ -1272,13 +1275,18 @@ private fun SharedKeyFormDialog(
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Expiration (Optional)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                     Text(
-                        text = if (pickedExpiryMillis != null && computedExpiryDays != null) {
-                            "${GalleryTimestampFormatter.formatShort(pickedExpiryMillis!!)} → sent as $computedExpiryDays day(s)"
-                        } else {
-                            "No expiration (expiry field omitted from request)"
+                        text = when {
+                            existingKey != null && !expiryTouched && existingKey.expiry != null ->
+                                "Current: ${HordeManagementPolicy.evaluateSharedKeyExpiry(existingKey.expiry).displayLabel} (unchanged)"
+                            pickedExpiryMillis != null && computedExpiryDays != null ->
+                                "${GalleryTimestampFormatter.formatShort(pickedExpiryMillis!!)} → sent as $computedExpiryDays day(s)"
+                            existingKey != null && expiryTouched && pickedExpiryMillis == null ->
+                                "Expiration cleared (expiry=-1)"
+                            else ->
+                                "No expiration (expiry field omitted from request)"
                         },
                         fontSize = 11.sp,
-                        color = if (computedExpiryDays != null) HordeColors.TealSoft else HordeColors.TextMuted,
+                        color = if (computedExpiryDays != null || (existingKey != null && expiryTouched)) HordeColors.TealSoft else HordeColors.TextMuted,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         HordeOutlinedButton(
@@ -1304,6 +1312,7 @@ private fun SharedKeyFormDialog(
                                                 pickedCal.set(Calendar.HOUR_OF_DAY, hourOfDay)
                                                 pickedCal.set(Calendar.MINUTE, minute)
                                                 pickedExpiryMillis = pickedCal.timeInMillis
+                                                expiryTouched = true
                                             },
                                             cal.get(Calendar.HOUR_OF_DAY),
                                             cal.get(Calendar.MINUTE),
@@ -1325,7 +1334,10 @@ private fun SharedKeyFormDialog(
                         if (pickedExpiryMillis != null) {
                             HordeTextButton(
                                 tooltip = "Clear expiration so the shared key never expires",
-                                onClick = { pickedExpiryMillis = null },
+                                onClick = {
+                                    pickedExpiryMillis = null
+                                    expiryTouched = true
+                                },
                                 modifier = Modifier.testTag("shared_key_clear_expiry_button"),
                             ) {
                                 Text("Clear", fontSize = 11.sp, color = HordeColors.AmberText)
