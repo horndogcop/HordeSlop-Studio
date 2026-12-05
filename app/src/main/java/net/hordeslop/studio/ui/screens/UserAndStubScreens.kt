@@ -91,6 +91,8 @@ import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.AiHordeWebViewPane
+import net.hordeslop.studio.ui.components.DetailRow
+import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -1019,28 +1021,6 @@ private fun LiveGenerationInspectDialog(
             }
         },
     )
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextMuted)
-        Text(value, fontSize = 12.sp, color = HordeColors.TextPrimary)
-    }
-}
-
-@Composable
-private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = HordeColors.SubCardSurface,
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier.border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(label, fontSize = 11.sp, color = HordeColors.TextMuted)
-            Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextPrimary)
-        }
-    }
 }
 
 @Composable
