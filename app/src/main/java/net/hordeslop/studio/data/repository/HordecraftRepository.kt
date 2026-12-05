@@ -1555,7 +1555,10 @@ class HordecraftRepository(
         }
     }
 
-    private fun formatSubmissionError(t: Throwable?): String {
+    private fun formatSubmissionError(t: Throwable?): String =
+        formatApiError(t, "submission error")
+
+    internal fun formatApiError(t: Throwable?, fallbackLabel: String = "API error"): String {
         if (t is HttpException) {
             val body = runCatching { t.response()?.errorBody()?.string() }.getOrNull()
             if (!body.isNullOrBlank()) {
@@ -1564,7 +1567,7 @@ class HordecraftRepository(
                 }.getOrNull()
                 if (!parsedMsg.isNullOrBlank()) return "HTTP ${t.code()}: $parsedMsg"
             }
-            return "HTTP ${t.code()} submission error"
+            return "HTTP ${t.code()} $fallbackLabel"
         }
         return t?.message ?: "Network error"
     }
