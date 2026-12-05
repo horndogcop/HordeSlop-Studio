@@ -19,45 +19,7 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.CopyImageResult
 import net.hordeslop.studio.data.local.OpenInAppResult
 import net.hordeslop.studio.data.local.ShareMetadataAction
-import net.hordeslop.studio.domain.ActivityDestination
-import net.hordeslop.studio.domain.AssetFavorite
-import net.hordeslop.studio.domain.AssetFavoritePolicy
-import net.hordeslop.studio.domain.AssetFavoriteType
-import net.hordeslop.studio.domain.AttachedLora
-import net.hordeslop.studio.domain.AttachedTi
-import net.hordeslop.studio.domain.AuthMode
-import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
-import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
-import net.hordeslop.studio.domain.CivitaiPreview
-import net.hordeslop.studio.domain.GenerateButtonPlacement
-import net.hordeslop.studio.domain.GenerationShareEncoder
-import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.HordeJob
-import net.hordeslop.studio.domain.HordeModel
-import net.hordeslop.studio.domain.HordePerformanceSummary
-import net.hordeslop.studio.domain.HordeStyle
-import net.hordeslop.studio.domain.LauncherIconChoice
-import net.hordeslop.studio.domain.LauncherIconManager
-import net.hordeslop.studio.domain.LiveRemoteGeneration
-import net.hordeslop.studio.domain.LoraTriggerMode
-import net.hordeslop.studio.domain.MultiModelDispatchMode
-import net.hordeslop.studio.domain.NavLayoutMode
-import net.hordeslop.studio.domain.ParameterShareEncodeResult
-import net.hordeslop.studio.domain.ParsedImageMetadata
-import net.hordeslop.studio.domain.ParsedLoraSpec
-import net.hordeslop.studio.domain.PromptRecord
-import net.hordeslop.studio.domain.PromptTarget
-import net.hordeslop.studio.domain.PseudoModel
-import net.hordeslop.studio.domain.PseudoModels
-import net.hordeslop.studio.domain.SavedImage
-import net.hordeslop.studio.domain.ShareMetadataPreference
-import net.hordeslop.studio.domain.ShareParameterFormat
-import net.hordeslop.studio.domain.SizeMathEngine
-import net.hordeslop.studio.domain.SliderMath
-import net.hordeslop.studio.domain.StudioSubmissionSpec
-import net.hordeslop.studio.domain.StyleFieldLock
-import net.hordeslop.studio.domain.StyleSizeResolution
-import net.hordeslop.studio.domain.TemplatePrompts
+import net.hordeslop.studio.domain.*
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.domain.UserStatsSummary
@@ -116,6 +78,26 @@ data class StudioUiState(
     val hasManualSizeOverride: Boolean = false,
     val sizeLockEnabled: Boolean = false,
     val lastRandomPickedModel: String? = null,
+    val showKudosModal: Boolean = false,
+    val showProfileModal: Boolean = false,
+    val showWorkersModal: Boolean = false,
+    val showSharedKeysModal: Boolean = false,
+    val showTeamsModal: Boolean = false,
+    val kudosTransferConfirmData: Pair<String, Long>? = null,
+    val kudosTransferBusy: Boolean = false,
+    val profileSaving: Boolean = false,
+    val workersList: List<HordeWorker> = emptyList(),
+    val workersLoading: Boolean = false,
+    val workersFilter: WorkerFilterChip = WorkerFilterChip.ALL,
+    val selectedInspectionWorker: HordeWorker? = null,
+    val inspectingWorkerModelName: String? = null,
+    val sharedKeysList: List<HordeSharedKey> = emptyList(),
+    val sharedKeysLoading: Boolean = false,
+    val createdSharedKeyBanner: HordeSharedKey? = null,
+    val showCreateSharedKeyDialog: Boolean = false,
+    val teamsList: List<HordeTeam> = emptyList(),
+    val teamsLoading: Boolean = false,
+    val selectedTeamDetail: HordeTeam? = null,
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
@@ -1736,6 +1718,683 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         tis = nextTis,
                         prompt = updatedPrompt,
                         toastMessage = "Applied embedding favorite '${validated.name}'",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setKudosModalVisible(visible: Boolean) {
+        _studio.update {
+            it.copy(
+                showKudosModal = visible,
+                kudosTransferConfirmData = null,
+                kudosTransferBusy = false,
+            )
+        }
+    }
+
+    fun setProfileModalVisible(visible: Boolean) {
+        _studio.update { it.copy(showProfileModal = visible) }
+        if (visible) refreshUserStats()
+    }
+
+    fun setWorkersModalVisible(visible: Boolean) {
+        _studio.update {
+            it.copy(
+                showWorkersModal = visible,
+                selectedInspectionWorker = if (visible) it.selectedInspectionWorker else null,
+                inspectingWorkerModelName = if (visible) it.inspectingWorkerModelName else null,
+            )
+        }
+        if (visible) {
+            fetchWorkers()
+            if (_studio.value.teamsList.isEmpty()) {
+                fetchTeams()
+            }
+        }
+    }
+
+    fun setSharedKeysModalVisible(visible: Boolean, openCreateImmediately: Boolean = false) {
+        _studio.update {
+            it.copy(
+                showSharedKeysModal = visible,
+                showCreateSharedKeyDialog = if (visible) openCreateImmediately else false,
+                createdSharedKeyBanner = if (visible) it.createdSharedKeyBanner else null,
+            )
+        }
+        if (visible) fetchSharedKeys()
+    }
+
+    fun setCreateSharedKeyDialogVisible(visible: Boolean) {
+        _studio.update { it.copy(showCreateSharedKeyDialog = visible) }
+    }
+
+    fun clearCreatedSharedKeyBanner() {
+        _studio.update { it.copy(createdSharedKeyBanner = null) }
+    }
+
+    fun setTeamsModalVisible(visible: Boolean) {
+        _studio.update {
+            it.copy(
+                showTeamsModal = visible,
+                selectedTeamDetail = if (visible) it.selectedTeamDetail else null,
+            )
+        }
+        if (visible) fetchTeams()
+    }
+
+    fun setSelectedInspectionWorker(worker: HordeWorker?) {
+        _studio.update { it.copy(selectedInspectionWorker = worker) }
+        if (worker != null) {
+            refreshWorkerDetail(worker.id)
+        }
+    }
+
+    fun setInspectingWorkerModelName(modelName: String?) {
+        _studio.update { it.copy(inspectingWorkerModelName = modelName) }
+    }
+
+    fun setWorkersFilter(filter: WorkerFilterChip) {
+        _studio.update { it.copy(workersFilter = filter) }
+    }
+
+    fun clearKudosTransferConfirm() {
+        _studio.update { it.copy(kudosTransferConfirmData = null) }
+    }
+
+    fun transferKudos(rawRecipient: String, amount: Long, forceConfirm: Boolean = false) {
+        val recipientId = HordeManagementPolicy.parseKudosRecipient(rawRecipient)
+        if (recipientId.isBlank()) {
+            showToast("Please enter a valid recipient username#id or user ID")
+            return
+        }
+        if (amount <= 0L) {
+            showToast("Please enter a positive kudos amount")
+            return
+        }
+        val currentKudos = _studio.value.userStats.kudos
+        if (!forceConfirm && HordeManagementPolicy.shouldConfirmLargeKudosTransfer(amount, currentKudos)) {
+            _studio.update { it.copy(kudosTransferConfirmData = recipientId to amount) }
+            return
+        }
+        viewModelScope.launch {
+            _studio.update { it.copy(kudosTransferBusy = true, kudosTransferConfirmData = null) }
+            try {
+                val transferred = repo.transferKudos(recipientId, amount)
+                _studio.update { state ->
+                    state.copy(
+                        kudosTransferBusy = false,
+                        userStats = state.userStats.copy(
+                            kudos = (state.userStats.kudos - transferred).coerceAtLeast(0.0),
+                        ),
+                        toastMessage = "Transferred ${transferred.toLong()} kudos to $recipientId",
+                    )
+                }
+                refreshUserStats()
+            } catch (e: Exception) {
+                // Keep modal open on failure (e.g. insufficient balance) and show error toast
+                _studio.update {
+                    it.copy(
+                        kudosTransferBusy = false,
+                        showKudosModal = true,
+                        kudosTransferConfirmData = null,
+                        toastMessage = e.message ?: "Kudos transfer failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateUserProfileFields(
+        username: String? = null,
+        contact: String? = null,
+        publicWorkers: Boolean? = null,
+    ) {
+        val snapshot = _studio.value.userStats
+        if (snapshot.userId <= 0L) {
+            showToast("Personal API key profile not loaded yet")
+            return
+        }
+        val cleanUsername = username?.trim()?.takeIf { it != snapshot.username }
+        val cleanContact = contact?.trim()?.takeIf { it != (snapshot.contact ?: "") }
+        val cleanPublicWorkers = publicWorkers?.takeIf { it != snapshot.publicWorkers }
+        if (cleanUsername == null && cleanContact == null && cleanPublicWorkers == null) return
+
+        if (cleanUsername != null && (cleanUsername.length < 3 || cleanUsername.length > 100)) {
+            showToast("Username must be 3 to 100 characters")
+            return
+        }
+        if (cleanContact != null && cleanContact.isNotEmpty() && (cleanContact.length < 5 || cleanContact.length > 500)) {
+            showToast("Contact must be 5 to 500 characters")
+            return
+        }
+
+        viewModelScope.launch {
+            _studio.update { state ->
+                state.copy(
+                    profileSaving = true,
+                    userStats = state.userStats.copy(
+                        username = cleanUsername ?: state.userStats.username,
+                        contact = cleanContact ?: state.userStats.contact,
+                        publicWorkers = cleanPublicWorkers ?: state.userStats.publicWorkers,
+                    ),
+                )
+            }
+            try {
+                val result = repo.updateUserProfile(
+                    userId = snapshot.userId,
+                    username = cleanUsername,
+                    contact = cleanContact?.ifEmpty { null },
+                    publicWorkers = cleanPublicWorkers,
+                )
+                _studio.update { state ->
+                    state.copy(
+                        profileSaving = false,
+                        userStats = state.userStats.copy(
+                            username = result.username ?: state.userStats.username,
+                            contact = result.contact ?: state.userStats.contact,
+                            publicWorkers = result.publicWorkers ?: state.userStats.publicWorkers,
+                        ),
+                        toastMessage = "Profile saved",
+                    )
+                }
+                refreshUserStats()
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        profileSaving = false,
+                        userStats = snapshot,
+                        toastMessage = e.message ?: "Failed to update profile",
+                    )
+                }
+            }
+        }
+    }
+
+    fun fetchWorkers() {
+        viewModelScope.launch {
+            _studio.update { it.copy(workersLoading = true) }
+            try {
+                val workers = repo.fetchMyWorkers()
+                _studio.update { state ->
+                    val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                        workers.firstOrNull { it.id == sel.id } ?: sel
+                    }
+                    state.copy(
+                        workersList = workers,
+                        workersLoading = false,
+                        selectedInspectionWorker = refreshedSelected,
+                    )
+                }
+            } catch (e: Exception) {
+                _studio.update {
+                    it.copy(
+                        workersLoading = false,
+                        toastMessage = e.message ?: "Failed to load workers",
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshWorkerDetail(workerId: String) {
+        viewModelScope.launch {
+            try {
+                val detail = repo.fetchWorkerDetail(workerId)
+                _studio.update { state ->
+                    state.copy(
+                        workersList = state.workersList.map { if (it.id == detail.id) detail else it },
+                        selectedInspectionWorker = if (state.selectedInspectionWorker?.id == detail.id) {
+                            detail
+                        } else {
+                            state.selectedInspectionWorker
+                        },
+                    )
+                }
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to load worker details")
+            }
+        }
+    }
+
+    fun toggleWorkerMaintenance(worker: HordeWorker, maintenance: Boolean) {
+        val previous = _studio.value.workersList
+        val previousSelected = _studio.value.selectedInspectionWorker
+        viewModelScope.launch {
+            _studio.update { state ->
+                val updated = worker.copy(maintenanceMode = maintenance)
+                state.copy(
+                    workersList = state.workersList.map { if (it.id == worker.id) updated else it },
+                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) {
+                        updated
+                    } else {
+                        state.selectedInspectionWorker
+                    },
+                )
+            }
+            try {
+                repo.updateWorker(id = worker.id, maintenance = maintenance)
+                showToast(
+                    if (maintenance) "${worker.name} put in maintenance" else "${worker.name} resumed from maintenance",
+                )
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        workersList = previous,
+                        selectedInspectionWorker = previousSelected,
+                        toastMessage = e.message ?: "Failed to update maintenance state",
+                    )
+                }
+            }
+        }
+    }
+
+    fun bulkWorkerMaintenance(maintenance: Boolean) {
+        val currentWorkers = _studio.value.workersList
+        if (currentWorkers.isEmpty()) {
+            showToast("No workers available")
+            return
+        }
+        viewModelScope.launch {
+            val previous = currentWorkers
+            val previousSelected = _studio.value.selectedInspectionWorker
+            _studio.update { state ->
+                state.copy(
+                    workersList = state.workersList.map { it.copy(maintenanceMode = maintenance) },
+                    selectedInspectionWorker = state.selectedInspectionWorker?.copy(maintenanceMode = maintenance),
+                )
+            }
+            var failed = 0
+            val succeededIds = mutableSetOf<String>()
+            for (worker in currentWorkers) {
+                try {
+                    repo.updateWorker(id = worker.id, maintenance = maintenance)
+                    succeededIds += worker.id
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+            if (failed == 0) {
+                showToast(if (maintenance) "All workers put into maintenance" else "All workers resumed from maintenance")
+            } else {
+                _studio.update { state ->
+                    val rolledBack = previous.map { orig ->
+                        if (orig.id in succeededIds) orig.copy(maintenanceMode = maintenance) else orig
+                    }
+                    val selId = previousSelected?.id
+                    state.copy(
+                        workersList = rolledBack,
+                        selectedInspectionWorker = if (selId != null) rolledBack.firstOrNull { it.id == selId } else null,
+                        toastMessage = "Bulk update finished: ${succeededIds.size} updated, $failed failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateWorkerSettings(
+        worker: HordeWorker,
+        newName: String?,
+        maintenance: Boolean?,
+        maintenanceMsg: String?,
+        teamId: String?,
+        info: String?,
+        onSuccess: () -> Unit = {},
+    ) {
+        val trimmedName = newName?.trim()
+        val isRename = trimmedName != null && trimmedName != worker.name
+        if (isRename) {
+            val validationError = HordeManagementPolicy.validateWorkerRename(trimmedName!!, worker.online)
+            if (validationError != null) {
+                showToast(validationError)
+                return
+            }
+        }
+        val previous = _studio.value.workersList
+        val previousSelected = _studio.value.selectedInspectionWorker
+        viewModelScope.launch {
+            val resolvedTeamName = when {
+                teamId == null -> worker.teamName
+                teamId.isBlank() -> null
+                else -> _studio.value.teamsList.firstOrNull { it.id == teamId }?.name ?: teamId
+            }
+            val optimistic = worker.copy(
+                name = if (isRename) trimmedName!! else worker.name,
+                maintenanceMode = maintenance ?: worker.maintenanceMode,
+                info = info ?: worker.info,
+                teamId = when {
+                    teamId == null -> worker.teamId
+                    teamId.isBlank() -> null
+                    else -> teamId
+                },
+                teamName = resolvedTeamName,
+            )
+            _studio.update { state ->
+                state.copy(
+                    workersList = state.workersList.map { if (it.id == worker.id) optimistic else it },
+                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) {
+                        optimistic
+                    } else {
+                        state.selectedInspectionWorker
+                    },
+                )
+            }
+            try {
+                repo.updateWorker(
+                    id = worker.id,
+                    name = if (isRename) trimmedName else null,
+                    maintenance = maintenance,
+                    maintenanceMsg = maintenanceMsg?.trim()?.takeIf { it.isNotEmpty() },
+                    team = teamId,
+                    info = info,
+                )
+                val msg = if (isRename) {
+                    "Worker renamed. Update your worker configuration with '${trimmedName}' before restarting."
+                } else {
+                    "Worker settings updated"
+                }
+                showToast(msg)
+                onSuccess()
+                refreshWorkerDetail(worker.id)
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        workersList = previous,
+                        selectedInspectionWorker = previousSelected,
+                        toastMessage = e.message ?: "Failed to update worker",
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteWorker(worker: HordeWorker) {
+        val previous = _studio.value.workersList
+        val previousSelected = _studio.value.selectedInspectionWorker
+        viewModelScope.launch {
+            _studio.update { state ->
+                state.copy(
+                    workersList = state.workersList.filterNot { it.id == worker.id },
+                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) null else state.selectedInspectionWorker,
+                )
+            }
+            try {
+                repo.deleteWorker(worker.id)
+                showToast("Deleted worker '${worker.name}'")
+                refreshUserStats()
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        workersList = previous,
+                        selectedInspectionWorker = previousSelected,
+                        toastMessage = e.message ?: "Failed to delete worker",
+                    )
+                }
+            }
+        }
+    }
+
+    fun postWorkerMessage(workerId: String, message: String, expiryHours: Int? = 12) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) {
+            showToast("Message cannot be empty")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.postWorkerMessage(workerId = workerId, message = trimmed, expiryHours = expiryHours)
+                showToast("Sent message to worker")
+                refreshWorkerDetail(workerId)
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to post worker message")
+            }
+        }
+    }
+
+    fun deleteWorkerMessage(messageId: String, workerId: String) {
+        if (messageId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                repo.deleteWorkerMessage(messageId)
+                showToast("Worker message removed")
+                refreshWorkerDetail(workerId)
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to delete worker message")
+            }
+        }
+    }
+
+    fun fetchSharedKeys() {
+        viewModelScope.launch {
+            _studio.update { it.copy(sharedKeysLoading = true) }
+            try {
+                val ids = _studio.value.userStats.sharedKeyIds.takeIf { it.isNotEmpty() }
+                val keys = repo.fetchSharedKeys(ids)
+                _studio.update { state ->
+                    state.copy(
+                        sharedKeysList = keys,
+                        sharedKeysLoading = false,
+                        userStats = state.userStats.copy(sharedKeyIds = keys.map { it.id }),
+                    )
+                }
+            } catch (e: Exception) {
+                _studio.update {
+                    it.copy(
+                        sharedKeysLoading = false,
+                        toastMessage = e.message ?: "Failed to load shared keys",
+                    )
+                }
+            }
+        }
+    }
+
+    fun createSharedKey(
+        name: String,
+        kudos: Long?,
+        expiryDays: Int?,
+        maxImagePixels: Long?,
+        maxImageSteps: Int?,
+        maxTextTokens: Int?,
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.length < 3 || cleanName.length > 255) {
+            showToast("Shared key name must be 3 to 255 characters")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val created = repo.createSharedKey(
+                    name = cleanName,
+                    kudos = kudos,
+                    expiryDays = expiryDays,
+                    maxImagePixels = maxImagePixels,
+                    maxImageSteps = maxImageSteps,
+                    maxTextTokens = maxTextTokens,
+                )
+                // Show success banner only per user preference
+                _studio.update { state ->
+                    state.copy(
+                        sharedKeysList = listOf(created) + state.sharedKeysList.filterNot { it.id == created.id },
+                        createdSharedKeyBanner = created,
+                        showCreateSharedKeyDialog = false,
+                        userStats = state.userStats.copy(
+                            sharedKeyIds = (state.userStats.sharedKeyIds + created.id).distinct(),
+                        ),
+                    )
+                }
+                refreshUserStats()
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to create shared key")
+            }
+        }
+    }
+
+    fun updateSharedKey(
+        id: String,
+        name: String?,
+        kudos: Long?,
+        expiryDays: Int?,
+        maxImagePixels: Long?,
+        maxImageSteps: Int?,
+        maxTextTokens: Int?,
+        onSuccess: () -> Unit = {},
+    ) {
+        val cleanName = name?.trim()
+        if (cleanName != null && (cleanName.length < 3 || cleanName.length > 255)) {
+            showToast("Shared key name must be 3 to 255 characters")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val updated = repo.updateSharedKey(
+                    id = id,
+                    name = cleanName,
+                    kudos = kudos,
+                    expiryDays = expiryDays,
+                    maxImagePixels = maxImagePixels,
+                    maxImageSteps = maxImageSteps,
+                    maxTextTokens = maxTextTokens,
+                )
+                _studio.update { state ->
+                    state.copy(
+                        sharedKeysList = state.sharedKeysList.map { if (it.id == id) updated else it },
+                        toastMessage = "Shared key updated",
+                    )
+                }
+                onSuccess()
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to update shared key")
+            }
+        }
+    }
+
+    fun deleteSharedKey(key: HordeSharedKey) {
+        val previous = _studio.value.sharedKeysList
+        viewModelScope.launch {
+            _studio.update { state ->
+                state.copy(
+                    sharedKeysList = state.sharedKeysList.filterNot { it.id == key.id },
+                    createdSharedKeyBanner = if (state.createdSharedKeyBanner?.id == key.id) null else state.createdSharedKeyBanner,
+                )
+            }
+            try {
+                repo.deleteSharedKey(key.id)
+                _studio.update { state ->
+                    state.copy(
+                        userStats = state.userStats.copy(sharedKeyIds = state.userStats.sharedKeyIds.filterNot { it == key.id }),
+                        toastMessage = "Deleted shared key '${key.name}'",
+                    )
+                }
+                refreshUserStats()
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        sharedKeysList = previous,
+                        toastMessage = e.message ?: "Failed to delete shared key",
+                    )
+                }
+            }
+        }
+    }
+
+    fun fetchTeams() {
+        viewModelScope.launch {
+            _studio.update { it.copy(teamsLoading = true) }
+            try {
+                val teams = repo.fetchTeams()
+                _studio.update { it.copy(teamsList = teams, teamsLoading = false) }
+            } catch (e: Exception) {
+                _studio.update {
+                    it.copy(
+                        teamsLoading = false,
+                        toastMessage = e.message ?: "Failed to load teams",
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectTeamDetail(team: HordeTeam?) {
+        _studio.update { it.copy(selectedTeamDetail = team) }
+        if (team != null) {
+            viewModelScope.launch {
+                runCatching { repo.fetchTeamDetail(team.id) }
+                    .onSuccess { detailed ->
+                        _studio.update { state ->
+                            state.copy(
+                                selectedTeamDetail = if (state.selectedTeamDetail?.id == detailed.id) detailed else state.selectedTeamDetail,
+                                teamsList = state.teamsList.map { if (it.id == detailed.id) detailed else it },
+                            )
+                        }
+                    }
+            }
+        }
+    }
+
+    fun createTeam(name: String, info: String?, onSuccess: () -> Unit = {}) {
+        val cleanName = name.trim()
+        if (cleanName.length < 3 || cleanName.length > 100) {
+            showToast("Team name must be 3 to 100 characters")
+            return
+        }
+        val cleanInfo = info?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanInfo != null && (cleanInfo.length < 3 || cleanInfo.length > 1000)) {
+            showToast("Team info must be 3 to 1000 characters")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.createTeam(cleanName, cleanInfo)
+                showToast("Created team '$cleanName'")
+                onSuccess()
+                fetchTeams()
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to create team")
+            }
+        }
+    }
+
+    fun updateTeam(teamId: String, name: String?, info: String?, onSuccess: () -> Unit = {}) {
+        val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanName != null && (cleanName.length < 3 || cleanName.length > 100)) {
+            showToast("Team name must be 3 to 100 characters")
+            return
+        }
+        val cleanInfo = info?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanInfo != null && (cleanInfo.length < 3 || cleanInfo.length > 1000)) {
+            showToast("Team info must be 3 to 1000 characters")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.updateTeam(teamId, cleanName, cleanInfo)
+                showToast("Updated team")
+                onSuccess()
+                fetchTeams()
+            } catch (e: Exception) {
+                showToast(e.message ?: "Failed to update team")
+            }
+        }
+    }
+
+    fun deleteTeam(team: HordeTeam) {
+        val previous = _studio.value.teamsList
+        viewModelScope.launch {
+            _studio.update { state ->
+                state.copy(
+                    teamsList = state.teamsList.filterNot { it.id == team.id },
+                    selectedTeamDetail = if (state.selectedTeamDetail?.id == team.id) null else state.selectedTeamDetail,
+                )
+            }
+            try {
+                repo.deleteTeam(team.id)
+                showToast("Deleted team '${team.name}'")
+            } catch (e: Exception) {
+                _studio.update { state ->
+                    state.copy(
+                        teamsList = previous,
+                        toastMessage = e.message ?: "Failed to delete team",
                     )
                 }
             }
