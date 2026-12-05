@@ -47,6 +47,7 @@ class AppContainer(context: Application) {
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
     val currentSettings = AtomicReference(AppSettings())
     val backgroundCollectorEnabled = MutableStateFlow(false)
+    val sharedStudioState = MutableStateFlow(StudioUiState())
     @Volatile
     private var collectorStartupResolved: Boolean = false
     @Volatile
@@ -129,7 +130,6 @@ class AppContainer(context: Application) {
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
     val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
-    val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
     val singleActivityDestination = MutableStateFlow(ActivityDestination.MAIN)
     val singleActivityHistory = MutableStateFlow(listOf(ActivityDestination.MAIN))
