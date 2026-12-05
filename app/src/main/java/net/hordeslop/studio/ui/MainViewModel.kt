@@ -1351,11 +1351,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUseSeparateActivities(enabled: Boolean) {
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(useSeparateActivities = enabled),
+        )
         viewModelScope.launch {
             repo.settingsStore.setUseSeparateActivities(enabled)
-            app.container.currentSettings.set(
-                app.container.currentSettings.get().copy(useSeparateActivities = enabled),
-            )
             if (!enabled) {
                 app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
             }

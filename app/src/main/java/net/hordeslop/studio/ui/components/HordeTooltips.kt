@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,27 +31,28 @@ fun HordeTooltipBox(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = {
-            if (tooltip.isNotBlank()) {
-                PlainTooltip(
-                    containerColor = HordeColors.ElevatedButton,
-                    contentColor = HordeColors.TextPrimary,
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text(
-                        text = tooltip,
-                        fontSize = 12.sp,
-                    )
+    Box(modifier = modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = {
+                if (tooltip.isNotBlank()) {
+                    PlainTooltip(
+                        containerColor = HordeColors.ElevatedButton,
+                        contentColor = HordeColors.TextPrimary,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = tooltip,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
-            }
-        },
-        state = rememberTooltipState(),
-        enableUserInput = enabled && tooltip.isNotBlank(),
-        modifier = modifier,
-        content = content,
-    )
+            },
+            state = rememberTooltipState(),
+            enableUserInput = enabled && tooltip.isNotBlank(),
+            content = content,
+        )
+    }
 }
 
 @Composable

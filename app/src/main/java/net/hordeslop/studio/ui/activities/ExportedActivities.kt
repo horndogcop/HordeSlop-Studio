@@ -45,7 +45,11 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     parsed.metadata,
                     toastOverride = "Applied settings from ${parsed.metadata.generatorSource} link",
                 )
-                vm.setSingleActivityDestination(ActivityDestination.IMAGE_GEN)
+                val useSeparate = (applicationContext as? net.hordeslop.studio.HordecraftApp)
+                    ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
+                if (!useSeparate || this is MainActivity) {
+                    vm.setSingleActivityDestination(ActivityDestination.IMAGE_GEN)
+                }
             } else {
                 val forwarded = GenerationUrlParser.forwardToBrowser(this, data.toString())
                 if (!forwarded) {
