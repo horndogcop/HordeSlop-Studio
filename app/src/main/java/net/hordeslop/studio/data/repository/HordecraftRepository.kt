@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -44,48 +45,8 @@ import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.local.toDomain
 import net.hordeslop.studio.data.local.toEntity
-import net.hordeslop.studio.data.remote.CivitaiApiService
-import net.hordeslop.studio.data.remote.CivitaiModelDto
-import net.hordeslop.studio.data.remote.GeneratedImageDto
-import net.hordeslop.studio.data.remote.GenerationCheckDto
-import net.hordeslop.studio.data.remote.GenerationStatusDto
-import net.hordeslop.studio.data.remote.HordeApiService
-import net.hordeslop.studio.data.remote.ModelReferenceRepository
-import net.hordeslop.studio.domain.AssetFavorite
-import net.hordeslop.studio.domain.AssetFavoritePolicy
-import net.hordeslop.studio.domain.AssetFavoriteType
-import net.hordeslop.studio.domain.AttachedLora
-import net.hordeslop.studio.domain.AttachedTi
-import net.hordeslop.studio.domain.AuthMode
-import net.hordeslop.studio.domain.BackgroundCollectorPolicy
-import net.hordeslop.studio.domain.CivitaiImageMetadataParser
-import net.hordeslop.studio.domain.CivitaiModelHelper
-import net.hordeslop.studio.domain.CivitaiPreview
-import net.hordeslop.studio.domain.CivitaiVersion
-import net.hordeslop.studio.domain.ClassifiedJobTransition
-import net.hordeslop.studio.domain.GenerationChunk
-import net.hordeslop.studio.domain.GenerationLifecycleClassifier
-import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.HordeJob
-import net.hordeslop.studio.domain.HordeModel
-import net.hordeslop.studio.domain.HordePerformanceSummary
-import net.hordeslop.studio.domain.HordeStyle
-import net.hordeslop.studio.domain.JobProgressState
-import net.hordeslop.studio.domain.JobStatus
-import net.hordeslop.studio.domain.LiveGenerationParser
-import net.hordeslop.studio.domain.LiveRemoteGeneration
-import net.hordeslop.studio.domain.ParsedImageMetadata
-import net.hordeslop.studio.domain.PollApiOutcome
-import net.hordeslop.studio.domain.PromptRecord
-import net.hordeslop.studio.domain.RequestWarning
-import net.hordeslop.studio.domain.SavedImage
-import net.hordeslop.studio.domain.SliderMath
-import net.hordeslop.studio.domain.StudioSubmissionSpec
-import net.hordeslop.studio.domain.StyleContractEngine
-import net.hordeslop.studio.domain.TemplatePrompts
-import net.hordeslop.studio.domain.TiInjectMode
-import net.hordeslop.studio.domain.TriStateNsfwFilter
-import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.data.remote.*
+import net.hordeslop.studio.domain.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import retrofit2.HttpException
@@ -328,30 +289,77 @@ class HordecraftRepository(
 
     suspend fun fetchUserStats(): UserStatsSummary {
         val key = settingsStore.settings.first().hordeApiKey
-        return when (val mode = AuthMode.inferFromKey(key)) {
+        return when (AuthMode.inferFromKey(key)) {
             AuthMode.ANONYMOUS -> UserStatsSummary(authMode = AuthMode.ANONYMOUS)
             AuthMode.SHARED_KEY -> {
                 val dto = hordeApi.getSharedKey(key)
                 UserStatsSummary(
                     authMode = AuthMode.SHARED_KEY,
+                    username = dto.username.ifBlank { null },
                     sharedKeyName = dto.name,
-                    sharedKeyRemainingKudos = (dto.kudos - dto.utilized).coerceAtLeast(0L),
+                    sharedKeyRemainingKudos = if (dto.kudos < 0L) -1L else (dto.kudos - dto.utilized).coerceAtLeast(0L),
                     sharedKeyMaxPixels = dto.maxImagePixels,
                     sharedKeyMaxSteps = dto.maxImageSteps,
+                    sharedKeyMaxTextTokens = dto.maxTextTokens,
                     sharedKeyExpiry = dto.expiry,
                 )
             }
             AuthMode.USER_KEY -> {
                 val dto = hordeApi.findUser()
+                val activeCount = (dto.activeGenerations?.image?.size ?: 0) +
+                    (dto.activeGenerations?.text?.size ?: 0) +
+                    (dto.activeGenerations?.alchemy?.size ?: 0)
                 UserStatsSummary(
                     authMode = AuthMode.USER_KEY,
                     username = dto.username,
                     trusted = dto.trusted,
                     kudos = dto.kudos,
-                    recordsRequests = dto.records?.usage?.requests ?: 0L,
-                    recordsMegapixels = (dto.records?.usage?.megapixelsteps ?: 0.0) / 30.0,
+                    recordsRequests = dto.usage?.requests ?: dto.records?.request?.image ?: dto.records?.usage?.requests ?: 0L,
+                    recordsMegapixels = (dto.usage?.megapixelsteps ?: dto.records?.usage?.megapixelsteps ?: 0.0) / 30.0,
                     workerCount = dto.workerCount,
-                    kudosEarnedWorkers = dto.records?.contribution?.megapixelsteps ?: 0.0,
+                    kudosEarnedWorkers = dto.contributions?.megapixelsteps ?: dto.records?.contribution?.megapixelsteps ?: 0.0,
+                    userId = dto.id,
+                    concurrency = dto.concurrency,
+                    workerInvited = dto.workerInvited,
+                    moderator = dto.moderator,
+                    kudosDetails = dto.kudosDetails?.let {
+                        UserKudosBreakdown(
+                            accumulated = it.accumulated,
+                            gifted = it.gifted,
+                            donated = it.donated,
+                            admin = it.admin,
+                            received = it.received,
+                            recurring = it.recurring,
+                            awarded = it.awarded,
+                            styled = it.styled,
+                        )
+                    },
+                    workerIds = dto.workerIds,
+                    userStyles = dto.styles.map { UserStyleRef(id = it.id, name = it.name, type = it.type) },
+                    sharedKeyIds = dto.sharedkeyIds,
+                    activeGenerationsCount = activeCount,
+                    monthlyKudosAmount = dto.monthlyKudos?.amount ?: 0,
+                    monthlyKudosLastReceived = dto.monthlyKudos?.lastReceived,
+                    service = dto.service,
+                    education = dto.education,
+                    customizer = dto.customizer,
+                    deleted = dto.deleted,
+                    pseudonymous = dto.pseudonymous,
+                    contact = dto.contact,
+                    accountAgeSeconds = dto.accountAge,
+                    usageMegapixelsteps = dto.usage?.megapixelsteps ?: 0.0,
+                    usageRequests = dto.usage?.requests ?: 0L,
+                    contributionsMegapixelsteps = dto.contributions?.megapixelsteps ?: 0.0,
+                    contributionsFulfillments = dto.contributions?.fulfillments ?: 0L,
+                    records = dto.records?.let { rec ->
+                        UserAllRecords(
+                            usage = rec.usage?.let { UserThingRecord(it.megapixelsteps, it.tokens, it.requests) } ?: UserThingRecord(),
+                            contribution = rec.contribution?.let { UserThingRecord(it.megapixelsteps, it.tokens, it.requests) } ?: UserThingRecord(),
+                            fulfillment = rec.fulfillment?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
+                            request = rec.request?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
+                            style = rec.style?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
+                        )
+                    },
                 )
             }
         }
@@ -2053,6 +2061,403 @@ class HordecraftRepository(
         val images: List<SavedImageEntity>,
         val jobs: List<ActiveJobEntity>,
         val favorites: List<AssetFavoriteEntity> = emptyList(),
+    )
+
+    suspend fun transferKudos(recipientUsernameOrId: String, amount: Long): Double = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("username", recipientUsernameOrId)
+            put("amount", amount)
+        }
+        executeWithAdbLogging("kudos transfer") {
+            hordeApi.transferKudos(payload).transferred
+        }
+    }
+
+    suspend fun updateUserProfile(
+        userId: Long,
+        username: String? = null,
+        contact: String? = null,
+        publicWorkers: Boolean? = null,
+    ): ModifyUserDto = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            username?.let { put("username", it) }
+            contact?.let { put("contact", it) }
+            publicWorkers?.let { put("public_workers", it) }
+        }
+        executeWithAdbLogging("user profile update") {
+            hordeApi.updateUser(userId, payload)
+        }
+    }
+
+    suspend fun fetchSharedKeys(knownIds: List<String>? = null): List<HordeSharedKey> = withContext(Dispatchers.IO) {
+        val ids = knownIds ?: executeWithAdbLogging("fetch user shared key IDs") {
+            hordeApi.findUser().sharedkeyIds
+        }
+        ids.distinct().mapNotNull { id ->
+            try {
+                executeWithAdbLogging("fetch shared key $id") {
+                    hordeApi.getSharedKey(id).toDomain()
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                val unwrapped = (t.cause as? HttpException) ?: (t as? HttpException)
+                if (unwrapped?.code() == 404) null else throw t
+            }
+        }
+    }
+
+    suspend fun createSharedKey(
+        name: String,
+        kudos: Long? = null,
+        expiryDays: Int? = null,
+        maxImagePixels: Long? = null,
+        maxImageSteps: Int? = null,
+        maxTextTokens: Int? = null,
+    ): HordeSharedKey = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("name", name.trim())
+            kudos?.let { put("kudos", it) }
+            // Omit expiry from payload when unset per user specification
+            expiryDays?.let { put("expiry", it) }
+            maxImagePixels?.let { put("max_image_pixels", it) }
+            maxImageSteps?.let { put("max_image_steps", it) }
+            maxTextTokens?.let { put("max_text_tokens", it) }
+        }
+        executeWithAdbLogging("create shared key") {
+            hordeApi.createSharedKey(payload).toDomain()
+        }
+    }
+
+    suspend fun updateSharedKey(
+        id: String,
+        name: String? = null,
+        kudos: Long? = null,
+        expiryDays: Int? = null,
+        maxImagePixels: Long? = null,
+        maxImageSteps: Int? = null,
+        maxTextTokens: Int? = null,
+    ): HordeSharedKey = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            name?.let { put("name", it.trim()) }
+            kudos?.let { put("kudos", it) }
+            expiryDays?.let { put("expiry", it) }
+            maxImagePixels?.let { put("max_image_pixels", it) }
+            maxImageSteps?.let { put("max_image_steps", it) }
+            maxTextTokens?.let { put("max_text_tokens", it) }
+        }
+        executeWithAdbLogging("update shared key") {
+            hordeApi.updateSharedKey(id, payload).toDomain()
+        }
+    }
+
+    suspend fun deleteSharedKey(id: String): String = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("delete shared key") {
+            hordeApi.deleteSharedKey(id).message
+        }
+    }
+
+    suspend fun fetchMyWorkers(): List<HordeWorker> = withContext(Dispatchers.IO) {
+        try {
+            val collected = mutableListOf<WorkerDetailsDto>()
+            var cursor: String? = null
+            var pages = 0
+            do {
+                val page = executeWithAdbLogging("fetch my workers") {
+                    hordeApi.getMyWorkers(limit = 50, cursor = cursor)
+                }
+                collected += page.workers
+                cursor = page.nextCursor
+                pages++
+            } while (!cursor.isNullOrBlank() && pages < 20)
+            collected.map { it.toDomain() }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val http = (t.cause as? HttpException) ?: (t as? HttpException)
+            if (http?.code() == 404) {
+                val user = executeWithAdbLogging("find user for workers fallback") { hordeApi.findUser() }
+                user.workerIds.distinct().mapNotNull { workerId ->
+                    runCatching { fetchWorkerDetail(workerId) }.getOrNull()
+                }
+            } else {
+                throw t
+            }
+        }
+    }
+
+    suspend fun fetchWorkerDetail(workerId: String): HordeWorker = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("fetch worker $workerId") {
+            hordeApi.getWorker(workerId).toDomain()
+        }
+    }
+
+    suspend fun updateWorker(
+        id: String,
+        name: String? = null,
+        maintenance: Boolean? = null,
+        maintenanceMsg: String? = null,
+        team: String? = null,
+        info: String? = null,
+    ): ModifyWorkerDto = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            maintenance?.let { put("maintenance", it) }
+            maintenanceMsg?.let { put("maintenance_msg", it) }
+            info?.let { put("info", it) }
+            name?.let { put("name", it.trim()) }
+            team?.let { put("team", it) }
+        }
+        executeWithAdbLogging("update worker $id") {
+            hordeApi.updateWorker(id, payload)
+        }
+    }
+
+    suspend fun deleteWorker(id: String): DeletedWorkerDto = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("delete worker $id") {
+            hordeApi.deleteWorker(id)
+        }
+    }
+
+    suspend fun fetchWorkerMessages(userId: Long? = null, workerId: String? = null): List<WorkerMessageItem> =
+        withContext(Dispatchers.IO) {
+            executeWithAdbLogging("fetch worker messages") {
+                hordeApi.getWorkerMessages(userId = userId, workerId = workerId).map { it.toDomain() }
+            }
+        }
+
+    suspend fun postWorkerMessage(
+        workerId: String?,
+        message: String,
+        expiryHours: Int? = null,
+    ): WorkerMessageItem = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            workerId?.takeIf { it.isNotBlank() }?.let { put("worker_id", it) }
+            put("message", message.trim())
+            expiryHours?.let { put("expiry", it) }
+        }
+        executeWithAdbLogging("post worker message") {
+            hordeApi.postWorkerMessage(payload).toDomain()
+        }
+    }
+
+    suspend fun deleteWorkerMessage(messageId: String): String = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("delete worker message") {
+            hordeApi.deleteWorkerMessage(messageId).message
+        }
+    }
+
+    suspend fun fetchTeams(): List<HordeTeam> = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("fetch teams") {
+            hordeApi.getTeams().map { it.toDomain() }
+        }
+    }
+
+    suspend fun fetchTeamDetail(teamId: String): HordeTeam = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("fetch team $teamId") {
+            hordeApi.getTeam(teamId).toDomain()
+        }
+    }
+
+    suspend fun createTeam(name: String, info: String?): ModifyTeamDto = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("name", name.trim())
+            info?.trim()?.takeIf { it.isNotBlank() }?.let { put("info", it) }
+        }
+        executeWithAdbLogging("create team") {
+            hordeApi.createTeam(payload)
+        }
+    }
+
+    suspend fun updateTeam(teamId: String, name: String?, info: String?): ModifyTeamDto = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            name?.trim()?.takeIf { it.isNotBlank() }?.let { put("name", it) }
+            info?.trim()?.let { put("info", it) }
+        }
+        executeWithAdbLogging("update team $teamId") {
+            hordeApi.updateTeam(teamId, payload)
+        }
+    }
+
+    suspend fun deleteTeam(teamId: String): DeletedTeamDto = withContext(Dispatchers.IO) {
+        executeWithAdbLogging("delete team $teamId") {
+            hordeApi.deleteTeam(teamId)
+        }
+    }
+
+    internal suspend fun <T> executeWithAdbLogging(
+        actionLabel: String,
+        block: suspend () -> T,
+    ): T {
+        return try {
+            block()
+        } catch (firstErr: Throwable) {
+            if (firstErr is CancellationException) throw firstErr
+            val firstFailure = classifyApiFailure(actionLabel, firstErr)
+            if (firstFailure.shouldRetryNonJson) {
+                Log.w("HordeApi", "[$actionLabel] Non-JSON or 5xx response detected; retrying once...")
+                try {
+                    return block()
+                } catch (retryErr: Throwable) {
+                    if (retryErr is CancellationException) throw retryErr
+                    val retryFailure = classifyApiFailure("$actionLabel (retry)", retryErr)
+                    if (retryFailure.isNonJson) {
+                        throw IllegalStateException(
+                            "Server returned an invalid non-JSON response. Please try again later.",
+                            retryErr,
+                        )
+                    }
+                    throw IllegalStateException(retryFailure.userMessage, retryErr)
+                }
+            }
+            throw IllegalStateException(firstFailure.userMessage, firstErr)
+        }
+    }
+
+    private data class ApiFailureInfo(
+        val userMessage: String,
+        val isNonJson: Boolean,
+        val shouldRetryNonJson: Boolean,
+    )
+
+    private fun classifyApiFailure(actionLabel: String, err: Throwable): ApiFailureInfo {
+        if (err is SerializationException) {
+            val detail = err.message ?: "Malformed JSON payload"
+            Log.e("HordeApi", "[$actionLabel] HTTP Status: 200 (SerializationException), Response Dump: $detail")
+            return ApiFailureInfo(
+                userMessage = "Server returned an invalid response. Please try again later.",
+                isNonJson = true,
+                shouldRetryNonJson = true,
+            )
+        }
+        if (err is HttpException) {
+            val code = err.code()
+            val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+            Log.e("HordeApi", "[$actionLabel] HTTP Status: $code, Response Dump: ${rawBody.ifBlank { "<empty>" }}")
+            val parsedJson = if (rawBody.isNotBlank()) {
+                runCatching { json.parseToJsonElement(rawBody) }.getOrNull()
+            } else {
+                null
+            }
+            val isNonJson = parsedJson == null && rawBody.isNotBlank()
+            val parsedMessage = runCatching {
+                parsedJson?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            val userMsg = parsedMessage?.takeIf { it.isNotBlank() }
+                ?.let { "HTTP $code: $it" }
+                ?: if (isNonJson) {
+                    "HTTP $code: Unexpected non-JSON response from server. Please try again later."
+                } else {
+                    "HTTP $code $actionLabel failed"
+                }
+            return ApiFailureInfo(
+                userMessage = userMsg,
+                isNonJson = isNonJson,
+                shouldRetryNonJson = isNonJson || code >= 500,
+            )
+        }
+        val msg = err.localizedMessage ?: err.message ?: "Network error"
+        Log.e("HordeApi", "[$actionLabel] HTTP Status: N/E, Error: $msg")
+        return ApiFailureInfo(
+            userMessage = msg,
+            isNonJson = false,
+            shouldRetryNonJson = false,
+        )
+    }
+
+    private fun SharedKeyDto.toDomain(): HordeSharedKey = HordeSharedKey(
+        id = id,
+        username = username,
+        name = name,
+        kudos = kudos,
+        expiry = expiry,
+        utilized = utilized,
+        maxImagePixels = maxImagePixels,
+        maxImageSteps = maxImageSteps,
+        maxTextTokens = maxTextTokens,
+        activeUsage = activeUsage?.let {
+            SharedKeyActiveUsageSummary(
+                imageRequests = it.image?.requests ?: 0,
+                imageQueued = it.image?.queued ?: 0,
+                imageProcessing = it.image?.processing ?: 0,
+                textRequests = it.text?.requests ?: 0,
+                textQueued = it.text?.queued ?: 0,
+                textProcessing = it.text?.processing ?: 0,
+            )
+        },
+    )
+
+    private fun WorkerMessageDto.toDomain(): WorkerMessageItem = WorkerMessageItem(
+        id = id,
+        workerId = workerId,
+        message = message,
+        origin = origin,
+        expiryHours = expiry,
+    )
+
+    private fun WorkerDetailsDto.toDomain(): HordeWorker = HordeWorker(
+        id = id,
+        name = name,
+        type = type,
+        online = online,
+        maintenanceMode = maintenanceMode,
+        paused = paused,
+        info = info,
+        teamId = team?.id?.takeIf { it.isNotBlank() },
+        teamName = team?.name?.takeIf { it.isNotBlank() },
+        performance = performance,
+        threads = threads,
+        uptimeSeconds = uptime,
+        requestsFulfilled = requestsFulfilled,
+        kudosRewards = kudosRewards,
+        kudosGenerated = kudosDetails?.generated ?: 0.0,
+        kudosUptime = kudosDetails?.uptime ?: 0L,
+        nsfw = nsfw,
+        owner = owner,
+        trusted = trusted,
+        uncompletedJobs = uncompletedJobs,
+        nonconformantReplies = nonconformantReplies,
+        models = models,
+        forms = forms,
+        annotationTypes = annotationTypes,
+        bridgeAgent = bridgeAgent,
+        maxPixels = maxPixels,
+        megapixelstepsGenerated = megapixelstepsGenerated,
+        img2img = img2img,
+        painting = painting,
+        postProcessing = postProcessing,
+        lora = lora,
+        controlnet = controlnet,
+        extendedControlnet = extendedControlnet,
+        sdxlControlnet = sdxlControlnet,
+        acceptsChatJobs = acceptsChatJobs,
+        acceptsPromptJobs = acceptsPromptJobs,
+        chatConfig = chat?.let {
+            WorkerChatConfig(
+                modelId = it.modelId,
+                features = it.features,
+                maxContextLength = it.limits?.maxContextLength,
+                maxLength = it.limits?.maxLength,
+                toolsMaxTemperature = it.limits?.toolsMaxTemperature,
+                imageTransports = it.imageTransports,
+            )
+        },
+        maxLength = maxLength,
+        maxContextLength = maxContextLength,
+        tokensGenerated = tokensGenerated,
+        messages = messages.map { it.toDomain() },
+    )
+
+    private fun TeamDetailsDto.toDomain(): HordeTeam = HordeTeam(
+        id = id,
+        name = name,
+        info = info,
+        requestsFulfilled = requestsFulfilled,
+        kudos = kudos,
+        uptimeSeconds = uptime,
+        creator = creator,
+        workerCount = workerCount,
+        workers = workers.map {
+            HordeTeamWorker(id = it.id, name = it.name, type = it.type, online = it.online)
+        },
+        models = models.map { TeamActiveModel(name = it.name, count = it.count) },
     )
 
     companion object {
