@@ -21,14 +21,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
@@ -71,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -399,41 +404,61 @@ fun UserScreen(
                             Icon(Icons.Outlined.Person, null, tint = HordeColors.TealSoft)
                             Text("Account", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                         }
-                        Text(
-                            text = "API Key in Settings",
-                            fontSize = 12.sp,
-                            color = HordeColors.TealSoft,
-                            modifier = Modifier.clickable {
-                                launchActivityForDestination(context, ActivityDestination.SETTINGS)
-                            },
-                        )
+                        HordeTooltipBox(tooltip = "Inspect profile and manage account settings") {
+                            Text(
+                                text = "Profile & Settings",
+                                fontSize = 12.sp,
+                                color = HordeColors.TealSoft,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { vm.setProfileModalVisible(true) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("profile_settings_trigger"),
+                            )
+                        }
                     }
 
                     when (stats.authMode) {
                         AuthMode.USER_KEY -> {
-                            Surface(
-                                color = HordeColors.SubCardSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(stats.username ?: "AI Horde User", fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                                        if (stats.trusted) {
-                                            Text("Trusted", fontSize = 11.sp, color = HordeColors.TealSoft)
+                            HordeTooltipBox(tooltip = "Tap to transfer kudos to another user") {
+                                Surface(
+                                    color = HordeColors.SubCardSurface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { vm.setKudosModalVisible(true) }
+                                        .testTag("kudos_card_trigger"),
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(stats.username ?: "AI Horde User", fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                                            if (stats.trusted) {
+                                                Text("Trusted", fontSize = 11.sp, color = HordeColors.TealSoft)
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                "${String.format(Locale.getDefault(), "%,.0f", stats.kudos)} Kudos",
+                                                fontSize = 15.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = HordeColors.TealSoft,
+                                            )
+                                            Text(
+                                                "Tap to transfer",
+                                                fontSize = 11.sp,
+                                                color = HordeColors.TextMuted,
+                                            )
                                         }
                                     }
-                                    Text(
-                                        "${String.format(Locale.getDefault(), "%,.0f", stats.kudos)} Kudos",
-                                        fontSize = 15.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = HordeColors.TealSoft,
-                                    )
                                 }
                             }
 
@@ -487,6 +512,57 @@ fun UserScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                StudioCard {
+                    Text(
+                        text = "Horde Management",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HordeOutlinedButton(
+                            tooltip = "Manage your AI Horde workers, maintenance, and messages",
+                            onClick = {
+                                if (authMode == AuthMode.USER_KEY) {
+                                    vm.setWorkersModalVisible(true)
+                                } else {
+                                    vm.showToast("Add a personal API key in Settings to manage workers")
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("manage_workers_button"),
+                        ) {
+                            Icon(Icons.Outlined.Dns, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Workers", fontSize = 12.sp)
+                        }
+                        HordeOutlinedButton(
+                            tooltip = "Browse styles (Issue 57)",
+                            onClick = { vm.showToast("Styles browser (Issue 57) coming soon") },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("manage_styles_stub_button"),
+                        ) {
+                            Icon(Icons.Outlined.Palette, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Styles", fontSize = 12.sp)
+                        }
+                        HordeOutlinedButton(
+                            tooltip = "Browse, create, and manage AI Horde teams",
+                            onClick = { vm.setTeamsModalVisible(true) },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("manage_teams_button"),
+                        ) {
+                            Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Teams", fontSize = 12.sp)
                         }
                     }
                 }
@@ -682,6 +758,69 @@ fun UserScreen(
                         )
                     }
                 }
+
+                // Bottom Shared Keys card
+                StudioCard {
+                    HordeTooltipBox(tooltip = "Manage your AI Horde shared API keys") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    if (authMode == AuthMode.USER_KEY) {
+                                        vm.setSharedKeysModalVisible(true)
+                                    } else {
+                                        vm.showToast("Add a personal API key in Settings to manage shared keys")
+                                    }
+                                }
+                                .testTag("shared_keys_card_trigger"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.Key, null, tint = HordeColors.TealSoft)
+                                Column {
+                                    Text(
+                                        text = "Shared Keys",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = HordeColors.TextPrimary,
+                                    )
+                                    Text(
+                                        text = if (authMode == AuthMode.USER_KEY) {
+                                            "${stats.sharedKeyIds.size} configured shared key(s)"
+                                        } else {
+                                            "Requires personal API key"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TextMuted,
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (authMode == AuthMode.USER_KEY) {
+                                    HordeButton(
+                                        tooltip = "Quick-create a new shared key",
+                                        onClick = { vm.setSharedKeysModalVisible(true, openCreateImmediately = true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("shared_keys_quick_create_button"),
+                                    ) {
+                                        Icon(Icons.Outlined.Add, null, tint = Color(0xFF020617), modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text("Create", fontSize = 11.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Icon(Icons.Outlined.ChevronRight, "Open shared keys", tint = HordeColors.TextMuted)
+                            }
+                        }
+                    }
+                }
             }
         } else {
             AiHordeWebViewPane(
@@ -716,6 +855,26 @@ fun UserScreen(
                 inspectedItem = null
             },
         )
+    }
+
+    if (studio.showKudosModal) {
+        KudosTransferModal(studio = studio, vm = vm)
+    }
+    if (studio.showProfileModal) {
+        UserProfileModal(
+            studio = studio,
+            vm = vm,
+            onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+        )
+    }
+    if (studio.showWorkersModal) {
+        WorkersManagementModal(studio = studio, vm = vm)
+    }
+    if (studio.showSharedKeysModal) {
+        SharedKeysModal(studio = studio, vm = vm)
+    }
+    if (studio.showTeamsModal) {
+        TeamsManagementModal(studio = studio, vm = vm)
     }
 }
 

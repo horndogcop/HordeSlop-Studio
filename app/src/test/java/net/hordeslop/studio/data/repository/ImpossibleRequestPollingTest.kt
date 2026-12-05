@@ -21,12 +21,7 @@ import net.hordeslop.studio.data.remote.CivitaiModelVersionDto
 import net.hordeslop.studio.data.remote.CivitaiSearchResponseDto
 import net.hordeslop.studio.data.remote.GenerationCheckDto
 import net.hordeslop.studio.data.remote.GenerationStatusDto
-import net.hordeslop.studio.data.remote.HordeApiService
-import net.hordeslop.studio.data.remote.HordePerformanceDto
-import net.hordeslop.studio.data.remote.HordeStyleDto
-import net.hordeslop.studio.data.remote.HordeUserDto
-import net.hordeslop.studio.data.remote.ModelReferenceRepository
-import net.hordeslop.studio.data.remote.SharedKeyDto
+import net.hordeslop.studio.data.remote.*
 import net.hordeslop.studio.domain.JobStatus
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -88,7 +83,27 @@ class ImpossibleRequestPollingTest {
         override suspend fun getSamplerConstraints(): JsonObject = JsonObject(emptyMap())
         override suspend fun getPerformance(): HordePerformanceDto = HordePerformanceDto()
         override suspend fun findUser(): HordeUserDto = HordeUserDto()
+        override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(id = id)
+        override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto()
+        override suspend fun deleteUser(id: Long): SimpleResponseDto = SimpleResponseDto()
+        override suspend fun transferKudos(body: JsonObject): KudosTransferredDto = KudosTransferredDto()
+        override suspend fun createSharedKey(body: JsonObject): SharedKeyDto = SharedKeyDto()
         override suspend fun getSharedKey(id: String): SharedKeyDto = SharedKeyDto()
+        override suspend fun updateSharedKey(id: String, body: JsonObject): SharedKeyDto = SharedKeyDto(id = id)
+        override suspend fun deleteSharedKey(id: String): SimpleResponseDto = SimpleResponseDto()
+        override suspend fun getMyWorkers(limit: Int?, cursor: String?): WorkerPageDto = WorkerPageDto()
+        override suspend fun getWorkers(type: String?, name: String?): List<WorkerDetailsDto> = emptyList()
+        override suspend fun getWorker(id: String): WorkerDetailsDto = WorkerDetailsDto(id = id)
+        override suspend fun updateWorker(id: String, body: JsonObject): ModifyWorkerDto = ModifyWorkerDto()
+        override suspend fun deleteWorker(id: String): DeletedWorkerDto = DeletedWorkerDto(deletedId = id)
+        override suspend fun getWorkerMessages(userId: Long?, workerId: String?, validity: String?, page: Int?): List<WorkerMessageDto> = emptyList()
+        override suspend fun postWorkerMessage(body: JsonObject): WorkerMessageDto = WorkerMessageDto()
+        override suspend fun deleteWorkerMessage(id: String): SimpleResponseDto = SimpleResponseDto()
+        override suspend fun getTeams(): List<TeamDetailsDto> = emptyList()
+        override suspend fun getTeam(id: String): TeamDetailsDto = TeamDetailsDto(id = id)
+        override suspend fun createTeam(body: JsonObject): ModifyTeamDto = ModifyTeamDto()
+        override suspend fun updateTeam(id: String, body: JsonObject): ModifyTeamDto = ModifyTeamDto(id = id)
+        override suspend fun deleteTeam(id: String): DeletedTeamDto = DeletedTeamDto(deletedId = id)
     }
 
     private class NoOpCivitaiApiService : CivitaiApiService {
