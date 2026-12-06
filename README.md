@@ -5,20 +5,93 @@
 > - Grok (via grok.com)
 > - Claude (via duck.ai)
 
-HordeSlop Studio is an Android app for generating AI images on [AI Horde](https://aihorde.net), a free crowd-sourced network of Stable Diffusion and Flux workers. You do not need an account to start, or you can sign in with an AI Horde API key for faster queue priority and worker stats.
+HordeSlop Studio is a feature-packed Android app for creating AI images through [AI Horde](https://aihorde.net), a free, crowd-sourced network of Stable Diffusion and Flux workers provided by volunteers worldwide.
 
-## What You Can Do
+You don't need a high-end graphics card, a subscription, or an account to get started. Just type an idea and generate images right on your phone or tablet.
 
-- **Create images**: Write prompts and negative prompts, or pull from starter prompts, favorites, and history.
-- **Pick models and styles**: Browse active AI Horde models with sample previews and save your own default settings per model. Apply community styles from AI Horde or style lists, filter by category, and see your own styles pinned near the top.
-- **Tune generation settings**: Adjust steps, CFG scale, clip skip, sampler, scheduler, seed, and image dimensions using aspect ratio and megapixel presets.
-- **Add LoRAs and embeddings**: Search Civitai for LoRAs and embeddings, reorder LoRAs, adjust weights, and insert trigger words into your prompt or let AI Horde apply them automatically.
-- **Manage your queue**: Request batches of images, run multiple models at once, cancel active jobs, pause downloads, or jump straight from a finished request to its images in the gallery.
-- **Browse your gallery**: View full-screen images, favorite and search saved generations, copy prompts or settings to reuse them, or reroll an image with a fresh seed.
-- **Customize the app**: Choose where images are saved, add custom style lists or Horde servers, switch app navigation styles and app icons, and check live AI Horde network status.
+---
 
-## Notes
+## Getting Started
 
-- Issues were written with **GitHub Copilot (GPT-5.2)**.
-- Developer setup, technical details, and roadmap: see [DEVELOPMENT.md](DEVELOPMENT.md) and the [project roadmap](https://github.com/users/horndogcop/projects/1).
-- Dual-licensed under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) or [The Unlicense](https://unlicense.org) (see [LICENSE](LICENSE)).
+1. **Open the app**: You start in anonymous mode immediately—no registration, credit card, or setup required.
+2. **Type your prompt**: Describe whatever you want to see (e.g., `"an astronaut walking through a neon rainforest at twilight"`).
+3. **Tap Generate**: Your request is sent to the volunteer network, and your image will download automatically when completed.
+4. *(Optional)* **Add an API key**: If you have an AI Horde account, paste your API key in **Settings** to earn priority kudos and check your account stats.
+
+---
+
+## Features
+
+### 🎨 The Creation Studio
+- **Prompts & Negative Prompts**: Describe what you want to see, and specify what you want to avoid (like `"blurry"` or `"deformed"`).
+- **Template Starter Prompts**: Tap the prompt chips to load creative starting prompts or randomize ideas when you need inspiration.
+- **Prompt History & Favorites**: Easily look back at your past prompt ideas, search your history, and star your favorites for quick reuse.
+- **Fullscreen Prompt Editor**: Expand the text box into an uncluttered fullscreen view to write detailed descriptions comfortably.
+- **Import from Web & Apps**: Paste generation links from **aihorde.net**, **ArtBot**, or **StableUI** (or tap shared links from other apps) to instantly load all generation settings into Studio.
+
+### 🤖 Models & Community Styles
+- **Browse Active Models**: View all live AI Horde models (SD 1.5, SDXL, Flux, Pony, Illustrious, and more) with real-time worker counts, queue depth, estimated wait times, and sample previews.
+- **Multi-Model Generations**: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.
+- **Saved Model Defaults**: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.
+- **Community Styles**: Browse hundreds of community art styles and lighting presets. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply multiple styles together.
+- **Automatic Style Sizing**: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.
+
+### ⚡ Fine-Tuned Controls
+- **Aspect Ratios & Megapixels**: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP). The app automatically snaps dimensions to 64-pixel boundaries for optimal generation.
+- **Sampling & Guidance**: Fine-tune your generation steps, CFG scale (prompt adherence), Clip Skip, and choose from recommended and advanced samplers and schedulers (including Karras, SGM Uniform, and more).
+- **Batch Generations**: Generate batches of 1 to 20 images in a single tap.
+- **High-Resolution Fix (Hires Fix)**: Enhance fine details and prevent common composition artifacts when creating higher resolution images.
+- **Face Fixers & Post-Processing**: Apply face restoration (GFPGAN) and upscalers (RealESRGAN) to polish final portraits and artwork.
+- **Tiling**: Create seamless, repeating patterns and textures.
+- **Seed Control**: Re-use an exact seed to recreate a previous composition or randomize it for fresh variations every time.
+
+### 🎭 LoRAs & Embeddings (Civitai Integration)
+- **Built-in Civitai Browser**: Search thousands of community LoRAs and Textual Inversions (TIs / embeddings) directly inside the app.
+- **Safety & Content Filters**: Toggle SFW and mature content filters with clean preview cards, version selectors, and detailed resource descriptions.
+- **Independent Model & CLIP Weights**: Adjust the influence of each LoRA on your image and prompt separately.
+- **Smart Triggers**: Automatically inject official trigger words into your positive prompt, negative prompt, or let the Horde server handle trigger injection automatically.
+- **Stack & Reorder**: Attach up to 5 LoRAs and 5 embeddings at once and drag to reorder their priority.
+
+### 📋 Live Generation Queue
+- **Real-Time Progress**: Watch queue position, active worker names, estimated wait time, elapsed time, and kudos usage as images generate.
+- **Background Downloads**: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready.
+- **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests.
+- **One-Tap Retry & Resubmit**: Resubmit failed requests with the same seed or a new seed in one tap.
+
+### 🖼️ Built-In Gallery & Fullscreen Viewer
+- **Customizable Layout**: Browse your saved creations in a responsive grid (1 to 6 columns) or a chronological paged list.
+- **Search & Filters**: Quickly filter your gallery by completed images, in-progress jobs, or failed requests, or search directly by prompt text or model name.
+- **Fullscreen Viewer**: Swipe smoothly through your creations with high-resolution viewing and zoom.
+- **Send Back to Studio**: Load any past generation's exact prompt, negative prompt, model, style, LoRAs, and parameters back into the Studio with a single tap.
+- **Reroll on the Fly**: Generate an instant variation of any saved image with a fresh seed.
+- **Human-Readable Metadata**:
+  - Inspect embedded image metadata (EXIF, WebP, PNG, ComfyUI, and Automatic1111).
+  - Clean, organized parameters view showing the exact style, LoRAs, dimensions, steps, samplers, and server flags used—formatted in plain language instead of raw code.
+  - Parameters remain collapsed by default so you can read the prompt first and expand details when you want them.
+  - Copy a tidy text summary of the generation parameters to your clipboard.
+- **External Image Inspector**: Open any image from your device storage or other apps to inspect its embedded generation metadata, add it to your gallery, or load its settings into Studio.
+
+### 📤 Sharing & Device Integration
+- **Privacy-First Sharing**: Share images directly to social media or messaging apps, with the option to keep or strip hidden metadata. Set your preference to always strip, always keep, or ask each time.
+- **Clipboard Support**: Copy images or generation summaries straight to your system clipboard for easy pasting into other apps.
+- **Share Parameters as Web Links**: Generate shareable web links formatted for **aihorde.net**, **ArtBot**, or **StableUI** so friends can replicate your creations in their browser.
+- **Set as Wallpaper**: Set your favorite generated artwork as your phone or tablet's Home Screen, Lock Screen, or both.
+- **External Storage Management**: Save images in private app storage or export them to your public Pictures/Downloads directory.
+
+### ⚙️ Personalization & Settings
+- **Flexible Navigation**: Choose between a Bottom Navigation Bar, a Navigation Rail (optimized for tablets, foldables, and landscape screens), or Top Tabs.
+- **Floating or Docked Generate Button**: Position the Generate button right inside the queue, in the bottom bar, or as a floating action button.
+- **Custom App Icons**: Personalize your home screen with a selection of app icons, including the Haidra logo, Retro Robot, and classic themes.
+- **Memory for Sections**: The app remembers which cards and toolbars you prefer expanded or collapsed across app restarts.
+- **Private Gallery Mode**: Enable `.nomedia` indexing prevention to keep your generated images private from third-party photo gallery apps.
+- **Custom Storage Folders**: Use Android's Storage Access Framework (SAF) to save images directly to your preferred folder or SD card.
+- **Custom Style Lists & Endpoints**: Add custom style repository URLs or connect to alternate AI Horde server endpoints.
+- **Backup & Restore**: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
+
+---
+
+## Notes & Legal
+
+- Dual-licensed under [Apache-2.0](LICENSE) or [The Unlicense](https://unlicense.org).
+- For developer documentation, architecture guides, and build instructions, see [DEVELOPMENT.md](DEVELOPMENT.md).
+- Issues and feature tracking are maintained on the [GitHub project roadmap](https://github.com/users/horndogcop/projects/1).
