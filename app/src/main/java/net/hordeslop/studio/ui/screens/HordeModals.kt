@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -154,7 +153,8 @@ fun KudosTransferModalContent(
 
     HordeModalDialog(
         onDismiss = { if (!busy) onDismiss() },
-        maxWidth = 480.dp,
+        maxWidth = 520.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("kudos_transfer_modal"),
         header = {
             Row(
@@ -353,7 +353,8 @@ fun UserProfileModalContent(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 600.dp,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("user_profile_modal"),
         header = {
             Row(
@@ -777,7 +778,8 @@ fun SharedKeysModalContent(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 620.dp,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("shared_keys_modal"),
         header = {
             Row(
@@ -1171,7 +1173,8 @@ private fun SharedKeyFormDialog(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 500.dp,
+        maxWidth = 540.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("shared_key_form_dialog"),
         header = {
             Text(
@@ -1221,7 +1224,6 @@ private fun SharedKeyFormDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 460.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

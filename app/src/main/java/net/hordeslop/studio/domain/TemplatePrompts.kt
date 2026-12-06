@@ -48,7 +48,22 @@ object TemplatePrompts {
                 if (!parsed.isNullOrEmpty()) return parsed
             }
         }
+        var dir: File? = runCatching { File(".").canonicalFile }.getOrNull()
+        while (dir != null) {
+            val f1 = File(dir, "app/src/main/assets/$ASSET_FILE_NAME")
+            if (f1.isFile) {
+                val parsed = runCatching { parseStructuredPrompts(f1.readText(Charsets.UTF_8)) }.getOrNull()
+                if (!parsed.isNullOrEmpty()) return parsed
+            }
+            val f2 = File(dir, "src/main/assets/$ASSET_FILE_NAME")
+            if (f2.isFile) {
+                val parsed = runCatching { parseStructuredPrompts(f2.readText(Charsets.UTF_8)) }.getOrNull()
+                if (!parsed.isNullOrEmpty()) return parsed
+            }
+            dir = dir.parentFile
+        }
         val stream = TemplatePrompts::class.java.classLoader?.getResourceAsStream(ASSET_FILE_NAME)
+            ?: TemplatePrompts::class.java.classLoader?.getResourceAsStream("assets/$ASSET_FILE_NAME")
         if (stream != null) {
             val parsed = runCatching {
                 stream.bufferedReader(Charsets.UTF_8).use { parseStructuredPrompts(it.readText()) }
