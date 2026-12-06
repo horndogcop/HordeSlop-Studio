@@ -353,11 +353,41 @@ class HordecraftRepository(
                     contributionsFulfillments = dto.contributions?.fulfillments ?: 0L,
                     records = dto.records?.let { rec ->
                         UserAllRecords(
-                            usage = rec.usage?.let { UserThingRecord(it.megapixelsteps, it.tokens, it.requests) } ?: UserThingRecord(),
-                            contribution = rec.contribution?.let { UserThingRecord(it.megapixelsteps, it.tokens, it.requests) } ?: UserThingRecord(),
-                            fulfillment = rec.fulfillment?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
-                            request = rec.request?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
-                            style = rec.style?.let { UserAmountRecord(it.image, it.text, it.interrogation) } ?: UserAmountRecord(),
+                            usage = rec.usage?.let {
+                                UserThingRecord(
+                                    megapixelsteps = it.megapixelsteps ?: 0.0,
+                                    tokens = it.tokens ?: 0L,
+                                    requests = it.requests ?: 0L,
+                                )
+                            } ?: UserThingRecord(),
+                            contribution = rec.contribution?.let {
+                                UserThingRecord(
+                                    megapixelsteps = it.megapixelsteps ?: 0.0,
+                                    tokens = it.tokens ?: 0L,
+                                    requests = it.requests ?: 0L,
+                                )
+                            } ?: UserThingRecord(),
+                            fulfillment = rec.fulfillment?.let {
+                                UserAmountRecord(
+                                    image = it.image ?: 0L,
+                                    text = it.text ?: 0L,
+                                    interrogation = it.interrogation ?: 0L,
+                                )
+                            } ?: UserAmountRecord(),
+                            request = rec.request?.let {
+                                UserAmountRecord(
+                                    image = it.image ?: 0L,
+                                    text = it.text ?: 0L,
+                                    interrogation = it.interrogation ?: 0L,
+                                )
+                            } ?: UserAmountRecord(),
+                            style = rec.style?.let {
+                                UserAmountRecord(
+                                    image = it.image ?: 0L,
+                                    text = it.text ?: 0L,
+                                    interrogation = it.interrogation ?: 0L,
+                                )
+                            } ?: UserAmountRecord(),
                         )
                     },
                 )

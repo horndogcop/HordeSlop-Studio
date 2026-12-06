@@ -36,6 +36,7 @@ class AppContainer(context: Application) {
         ignoreUnknownKeys = true
         encodeDefaults = true
         isLenient = true
+        coerceInputValues = true
     }
 
     val settingsStore = SettingsDataStore(context)

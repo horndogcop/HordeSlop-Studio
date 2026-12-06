@@ -277,28 +277,28 @@ data class UserRecordsDto(
 
 @Serializable
 data class UserThingRecordsDto(
-    val megapixelsteps: Double = 0.0,
-    val tokens: Long = 0,
-    val requests: Long = 0,
+    val megapixelsteps: Double? = null,
+    val tokens: Long? = null,
+    val requests: Long? = null,
 )
 
 @Serializable
 data class UserAmountRecordsDto(
-    val image: Long = 0,
-    val text: Long = 0,
-    val interrogation: Long = 0,
+    val image: Long? = null,
+    val text: Long? = null,
+    val interrogation: Long? = null,
 )
 
 @Serializable
 data class UserUsageDto(
-    val megapixelsteps: Double = 0.0,
-    val requests: Long = 0,
+    val megapixelsteps: Double? = null,
+    val requests: Long? = null,
 )
 
 @Serializable
 data class UserContributionDto(
-    val megapixelsteps: Double = 0.0,
-    val fulfillments: Long = 0,
+    val megapixelsteps: Double? = null,
+    val fulfillments: Long? = null,
 )
 
 @Serializable

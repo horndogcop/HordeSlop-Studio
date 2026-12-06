@@ -221,4 +221,53 @@ class HordeManagementRepositoryTest {
         assertEquals(listOf("w-1", "w-2"), workers.map { it.id })
         assertEquals("12.5", workers.first().performance)
     }
+
+    @Test
+    fun findUserDeserializesWhenUsageMegapixelstepsAndNestedCountsAreNull() = runBlocking {
+        val rawPayload = """
+            {
+              "id": 42,
+              "username": "newuser#42",
+              "kudos": 100.0,
+              "usage": {
+                "megapixelsteps": null,
+                "requests": null
+              },
+              "contributions": {
+                "megapixelsteps": null,
+                "fulfillments": null
+              },
+              "records": {
+                "usage": { "megapixelsteps": null, "tokens": null, "requests": null },
+                "contribution": { "megapixelsteps": null, "tokens": null, "requests": null },
+                "fulfillment": { "image": null, "text": null, "interrogation": null },
+                "request": { "image": null, "text": null, "interrogation": null },
+                "style": { "image": null, "text": null, "interrogation": null }
+              }
+            }
+        """.trimIndent()
+
+        // Verify both standalone Json (without coerceInputValues) and AppContainer.json decode cleanly
+        val decodedStandalone = json.decodeFromString<HordeUserDto>(rawPayload)
+        val app = context as HordecraftApp
+        val decodedApp = app.container.json.decodeFromString<HordeUserDto>(rawPayload)
+        assertEquals(42L, decodedStandalone.id)
+        assertEquals(null, decodedStandalone.usage?.megapixelsteps)
+        assertEquals(null, decodedApp.usage?.megapixelsteps)
+
+        app.container.settingsStore.setHordeApiKey("user-api-key-12345")
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = decodedApp
+            },
+        )
+        val stats = repo.fetchUserStats()
+        assertEquals("newuser#42", stats.username)
+        assertEquals(0.0, stats.usageMegapixelsteps, 0.0001)
+        assertEquals(0L, stats.usageRequests)
+        assertEquals(0.0, stats.recordsMegapixels, 0.0001)
+        assertEquals(0.0, stats.contributionsMegapixelsteps, 0.0001)
+        assertEquals(0L, stats.contributionsFulfillments)
+        assertEquals(0.0, stats.records?.usage?.megapixelsteps ?: -1.0, 0.0001)
+    }
 }
