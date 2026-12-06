@@ -11,8 +11,11 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -113,9 +116,15 @@ class SettingsDataStore(private val context: Context) {
         encodeDefaults = true
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val writeMutex = Mutex()
+
     private suspend fun editPrefs(transform: (MutablePreferences) -> Unit) {
-        withContext(Dispatchers.IO) {
-            context.dataStore.edit { transform(it) }
+        withContext(writeDispatcher) {
+            writeMutex.withLock {
+                context.dataStore.edit { transform(it) }
+            }
         }
     }
 
