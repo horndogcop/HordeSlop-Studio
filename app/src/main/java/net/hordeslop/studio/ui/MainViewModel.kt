@@ -538,6 +538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
+    val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -1016,6 +1017,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toastMessage = "Reset all fields",
             )
         }
+        updateCollapsibleSections {
+            it.copy(
+                collapsedLoraIds = emptySet(),
+                collapsedTiIds = emptySet(),
+            )
+        }
     }
 
     fun resetPromptToTemplate() {
@@ -1127,6 +1134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeLora(id: String) {
         _studio.update { it.copy(loras = it.loras.filterNot { l -> l.id == id }) }
+        updateCollapsibleSections { it.withoutLoraId(id) }
     }
 
     fun moveLora(index: Int, delta: Int) {
@@ -1167,6 +1175,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeTi(id: String) {
         _studio.update { it.copy(tis = it.tis.filterNot { t -> t.id == id }) }
+        updateCollapsibleSections { it.withoutTiId(id) }
     }
 
     fun updateTiItem(id: String, transform: (AttachedTi) -> AttachedTi) {
@@ -1753,8 +1762,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateCollapsibleSections(
+        transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
+    ) {
+        val updated = app.container.updateCollapsibleSections(transform)
+        if (app.container.currentSettings.get().persistCollapsedSections) {
+            viewModelScope.launch {
+                repo.settingsStore.setCollapsibleSections(updated)
+            }
+        }
+    }
+
+    fun toggleSettingsSection(key: SettingsSectionKey) {
+        updateCollapsibleSections { it.toggleSettingsSection(key) }
+    }
+
+    fun setPersistCollapsedSections(enabled: Boolean) {
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(persistCollapsedSections = enabled),
+        )
+        val snapshot = app.container.collapsibleSections.value
+        viewModelScope.launch {
+            repo.settingsStore.setPersistCollapsedSections(
+                enabled = enabled,
+                currentInMemoryState = snapshot,
+            )
+        }
+    }
+
     fun setAdvancedCollapsed(collapsed: Boolean) {
-        viewModelScope.launch { repo.settingsStore.setAdvancedCollapsed(collapsed) }
+        updateCollapsibleSections { it.copy(studioAdvancedCollapsed = collapsed) }
     }
 
     fun setAiNoticeDismissed(dismissed: Boolean) {

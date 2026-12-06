@@ -55,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.R
@@ -77,11 +77,13 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import net.hordeslop.studio.ui.MainViewModel
@@ -95,9 +97,11 @@ fun SettingsScreen(
     toastMessage: String? = null,
 ) {
     val callbacks = remember(vm) { vm.toSettingsCallbacks() }
+    val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         callbacks = callbacks,
+        sections = sections,
         toastMessage = toastMessage,
     )
 }
@@ -107,6 +111,7 @@ fun SettingsScreen(
 fun SettingsScreen(
     settings: AppSettings,
     callbacks: SettingsCallbacks,
+    sections: CollapsibleSectionsState = CollapsibleSectionsState(),
     toastMessage: String? = null,
     onOpenSupportedLinks: (() -> Unit)? = null,
     onPickStorageFolder: (() -> Unit)? = null,
@@ -179,15 +184,6 @@ fun SettingsScreen(
     }
 
     val currentAuthMode = AuthMode.inferFromKey(settings.hordeApiKey)
-
-    var aiHordeCollapsed by rememberSaveable { mutableStateOf(false) }
-    var interfaceCollapsed by rememberSaveable { mutableStateOf(false) }
-    var civitaiCollapsed by rememberSaveable { mutableStateOf(false) }
-    var stylesReposCollapsed by rememberSaveable { mutableStateOf(false) }
-    var storageCollapsed by rememberSaveable { mutableStateOf(false) }
-    var databaseCollapsed by rememberSaveable { mutableStateOf(false) }
-    var notificationsCollapsed by rememberSaveable { mutableStateOf(false) }
-    var legalCollapsed by rememberSaveable { mutableStateOf(false) }
 
     val aiNoticeComposable = @Composable {
         Surface(
@@ -287,8 +283,8 @@ fun SettingsScreen(
             // 1. AI Horde
             CollapsibleSettingsSectionCard(
                 title = "AI Horde",
-                collapsed = aiHordeCollapsed,
-                onToggle = { aiHordeCollapsed = !aiHordeCollapsed },
+                collapsed = sections.settingsAiHordeCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.AI_HORDE) },
                 sectionTestTag = SettingsTestTags.SECTION_AI_HORDE,
                 headerTestTag = SettingsTestTags.HEADER_AI_HORDE,
                 bodyTestTag = SettingsTestTags.BODY_AI_HORDE,
@@ -437,8 +433,8 @@ fun SettingsScreen(
             // 2. Interface & Controls
             CollapsibleSettingsSectionCard(
                 title = "Interface & Controls",
-                collapsed = interfaceCollapsed,
-                onToggle = { interfaceCollapsed = !interfaceCollapsed },
+                collapsed = sections.settingsInterfaceCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.INTERFACE) },
                 sectionTestTag = SettingsTestTags.SECTION_INTERFACE,
                 headerTestTag = SettingsTestTags.HEADER_INTERFACE,
                 bodyTestTag = SettingsTestTags.BODY_INTERFACE,
@@ -577,6 +573,15 @@ fun SettingsScreen(
                             onCheckedChange = callbacks.setLockStyleSize,
                         )
                     },
+                    {
+                        SettingsToggleRow(
+                            title = "Remember collapsed sections",
+                            subtitle = "Persist collapsed/expanded sections across app restarts",
+                            checked = settings.persistCollapsedSections,
+                            onCheckedChange = callbacks.setPersistCollapsedSections,
+                            rowTestTag = SettingsTestTags.INTERFACE_PERSIST_SECTIONS_TOGGLE,
+                        )
+                    },
                 )
 
                 SettingsResponsiveColumns(
@@ -593,8 +598,8 @@ fun SettingsScreen(
             // 3. Civitai
             CollapsibleSettingsSectionCard(
                 title = "Civitai",
-                collapsed = civitaiCollapsed,
-                onToggle = { civitaiCollapsed = !civitaiCollapsed },
+                collapsed = sections.settingsCivitaiCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.CIVITAI) },
                 sectionTestTag = SettingsTestTags.SECTION_CIVITAI,
                 headerTestTag = SettingsTestTags.HEADER_CIVITAI,
                 bodyTestTag = SettingsTestTags.BODY_CIVITAI,
@@ -651,8 +656,8 @@ fun SettingsScreen(
             // 4. Styles Repositories
             CollapsibleSettingsSectionCard(
                 title = "Styles Repositories",
-                collapsed = stylesReposCollapsed,
-                onToggle = { stylesReposCollapsed = !stylesReposCollapsed },
+                collapsed = sections.settingsStylesReposCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.STYLES_REPOS) },
                 sectionTestTag = SettingsTestTags.SECTION_STYLES_REPOS,
                 headerTestTag = SettingsTestTags.HEADER_STYLES_REPOS,
                 bodyTestTag = SettingsTestTags.BODY_STYLES_REPOS,
@@ -830,8 +835,8 @@ fun SettingsScreen(
             }
             CollapsibleSettingsSectionCard(
                 title = "Storage",
-                collapsed = storageCollapsed,
-                onToggle = { storageCollapsed = !storageCollapsed },
+                collapsed = sections.settingsStorageCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.STORAGE) },
                 sectionTestTag = SettingsTestTags.SECTION_STORAGE,
                 headerTestTag = SettingsTestTags.HEADER_STORAGE,
                 bodyTestTag = SettingsTestTags.BODY_STORAGE,
@@ -985,8 +990,8 @@ fun SettingsScreen(
             // 6. Database Backup & Restore
             CollapsibleSettingsSectionCard(
                 title = "Database Backup & Restore",
-                collapsed = databaseCollapsed,
-                onToggle = { databaseCollapsed = !databaseCollapsed },
+                collapsed = sections.settingsDatabaseCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.DATABASE) },
                 sectionTestTag = SettingsTestTags.SECTION_DATABASE,
                 headerTestTag = SettingsTestTags.HEADER_DATABASE,
                 bodyTestTag = SettingsTestTags.BODY_DATABASE,
@@ -1060,8 +1065,8 @@ fun SettingsScreen(
             // 7. Notifications (second-to-last)
             CollapsibleSettingsSectionCard(
                 title = "Notifications",
-                collapsed = notificationsCollapsed,
-                onToggle = { notificationsCollapsed = !notificationsCollapsed },
+                collapsed = sections.settingsNotificationsCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.NOTIFICATIONS) },
                 sectionTestTag = SettingsTestTags.SECTION_NOTIFICATIONS,
                 headerTestTag = SettingsTestTags.HEADER_NOTIFICATIONS,
                 bodyTestTag = SettingsTestTags.BODY_NOTIFICATIONS,
@@ -1112,8 +1117,8 @@ fun SettingsScreen(
             // 8. Licenses & Privacy (always last)
             CollapsibleSettingsSectionCard(
                 title = "Licenses & Privacy",
-                collapsed = legalCollapsed,
-                onToggle = { legalCollapsed = !legalCollapsed },
+                collapsed = sections.settingsLegalCollapsed,
+                onToggle = { callbacks.toggleSettingsSection(SettingsSectionKey.LEGAL) },
                 sectionTestTag = SettingsTestTags.SECTION_LEGAL,
                 headerTestTag = SettingsTestTags.HEADER_LEGAL,
                 bodyTestTag = SettingsTestTags.BODY_LEGAL,

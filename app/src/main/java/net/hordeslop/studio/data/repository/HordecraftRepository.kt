@@ -2016,7 +2016,7 @@ class HordecraftRepository(
                     safFolderLabel = current.safFolderLabel,
                     keepImagesInInternalStorage = current.keepImagesInInternalStorage,
                     useSeparateActivities = current.useSeparateActivities,
-                    advancedCollapsed = current.advancedCollapsed,
+                    collapsibleSections = current.collapsibleSections,
                     onboardingCompleted = current.onboardingCompleted,
                     aiNoticeDismissed = current.aiNoticeDismissed,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,

@@ -131,6 +131,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -175,6 +176,7 @@ fun GalleryScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var favoritesOnly by remember { mutableStateOf(false) }
@@ -985,6 +987,12 @@ fun GalleryScreen(
             uri = inspectedImageUri,
             metadata = inspectedMetadata,
             isLoading = isExtractingMetadata,
+            rawExpanded = sections.galleryRawMetadataExpanded,
+            onToggleRawExpanded = {
+                vm.updateCollapsibleSections {
+                    it.copy(galleryRawMetadataExpanded = !it.galleryRawMetadataExpanded)
+                }
+            },
             onUseInStudio = { meta ->
                 vm.applyParsedImageMetadata(meta)
                 inspectedMetadata = null
@@ -2853,12 +2861,15 @@ fun ImageMetadataViewerModal(
     uri: Uri?,
     metadata: ParsedImageMetadata?,
     isLoading: Boolean,
+    rawExpanded: Boolean = false,
+    onToggleRawExpanded: (() -> Unit)? = null,
     onUseInStudio: (ParsedImageMetadata) -> Unit,
     onImportToGallery: (Uri, ParsedImageMetadata) -> Unit,
     onCopyText: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var rawExpanded by remember { mutableStateOf(false) }
+    var localRawExpanded by remember { mutableStateOf(rawExpanded) }
+    val isRawExpanded = if (onToggleRawExpanded != null) rawExpanded else localRawExpanded
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2988,7 +2999,14 @@ fun ImageMetadataViewerModal(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                    .clickable { rawExpanded = !rawExpanded },
+                                    .testTag("gallery_raw_metadata_toggle")
+                                    .clickable {
+                                        if (onToggleRawExpanded != null) {
+                                            onToggleRawExpanded()
+                                        } else {
+                                            localRawExpanded = !localRawExpanded
+                                        }
+                                    },
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
@@ -2997,9 +3015,9 @@ fun ImageMetadataViewerModal(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text("Raw Embedded Chunks", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = HordeColors.TextSecondary)
-                                        Text(if (rawExpanded) "Hide" else "Show", fontSize = 11.sp, color = HordeColors.TealSoft)
+                                        Text(if (isRawExpanded) "Hide" else "Show", fontSize = 11.sp, color = HordeColors.TealSoft)
                                     }
-                                    if (rawExpanded) {
+                                    if (isRawExpanded) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()

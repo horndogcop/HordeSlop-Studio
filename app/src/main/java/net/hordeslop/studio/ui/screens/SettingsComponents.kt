@@ -56,6 +56,7 @@ import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.HordeButton
@@ -128,6 +129,7 @@ object SettingsTestTags {
     const val INTERFACE_NAV_CARD = "interface_nav_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
     const val INTERFACE_TOGGLES_GRID = "interface_controls_dual_grid"
+    const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
     const val CIVITAI_KEY_INPUT = "civitai_api_key_input"
@@ -172,6 +174,8 @@ data class SettingsCallbacks(
     val setUseSeparateActivities: (Boolean) -> Unit,
     val setShowRawRequestReview: (Boolean) -> Unit,
     val setLockStyleSize: (Boolean) -> Unit = {},
+    val setPersistCollapsedSections: (Boolean) -> Unit = {},
+    val toggleSettingsSection: (SettingsSectionKey) -> Unit = {},
     val setLauncherIcon: (LauncherIconChoice) -> Unit,
     val saveCivitaiApiKey: (String) -> Unit,
     val setCivitaiLinkPreference: (CivitaiLinkOpenPreference) -> Unit = {},
@@ -207,6 +211,8 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setUseSeparateActivities = ::setUseSeparateActivities,
     setShowRawRequestReview = ::setShowRawRequestReview,
     setLockStyleSize = ::setLockStyleSize,
+    setPersistCollapsedSections = ::setPersistCollapsedSections,
+    toggleSettingsSection = ::toggleSettingsSection,
     setLauncherIcon = ::setLauncherIcon,
     saveCivitaiApiKey = ::saveCivitaiApiKey,
     setCivitaiLinkPreference = ::setCivitaiLinkPreference,

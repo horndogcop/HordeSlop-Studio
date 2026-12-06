@@ -1288,3 +1288,76 @@ object GalleryTimestampFormatter {
         return fmt.format(Date(epochMillis))
     }
 }
+
+enum class SettingsSectionKey {
+    AI_HORDE,
+    INTERFACE,
+    CIVITAI,
+    STYLES_REPOS,
+    STORAGE,
+    DATABASE,
+    NOTIFICATIONS,
+    LEGAL,
+}
+
+@Serializable
+data class CollapsibleSectionsState(
+    // Studio sections
+    val studioPromptCollapsed: Boolean = false,
+    val studioModelsCollapsed: Boolean = false,
+    val studioSamplingCollapsed: Boolean = false,
+    val studioAdvancedCollapsed: Boolean = true,
+    val studioLorasCollapsed: Boolean = true,
+    val studioInlineFavoritesCollapsed: Boolean = true,
+    val studioQueueCollapsed: Boolean = false,
+    val collapsedLoraIds: Set<String> = emptySet(),
+    val collapsedTiIds: Set<String> = emptySet(),
+    // Settings sections
+    val settingsAiHordeCollapsed: Boolean = false,
+    val settingsInterfaceCollapsed: Boolean = false,
+    val settingsCivitaiCollapsed: Boolean = false,
+    val settingsStylesReposCollapsed: Boolean = false,
+    val settingsStorageCollapsed: Boolean = false,
+    val settingsDatabaseCollapsed: Boolean = false,
+    val settingsNotificationsCollapsed: Boolean = false,
+    val settingsLegalCollapsed: Boolean = false,
+    // Gallery / Image Metadata modal
+    val galleryRawMetadataExpanded: Boolean = false,
+) {
+    fun toggleLoraCollapsed(id: String): CollapsibleSectionsState = copy(
+        collapsedLoraIds = if (id in collapsedLoraIds) collapsedLoraIds - id else collapsedLoraIds + id,
+    )
+
+    fun toggleTiCollapsed(id: String): CollapsibleSectionsState = copy(
+        collapsedTiIds = if (id in collapsedTiIds) collapsedTiIds - id else collapsedTiIds + id,
+    )
+
+    fun withoutLoraId(id: String): CollapsibleSectionsState =
+        if (id in collapsedLoraIds) copy(collapsedLoraIds = collapsedLoraIds - id) else this
+
+    fun withoutTiId(id: String): CollapsibleSectionsState =
+        if (id in collapsedTiIds) copy(collapsedTiIds = collapsedTiIds - id) else this
+
+    fun isSettingsSectionCollapsed(key: SettingsSectionKey): Boolean = when (key) {
+        SettingsSectionKey.AI_HORDE -> settingsAiHordeCollapsed
+        SettingsSectionKey.INTERFACE -> settingsInterfaceCollapsed
+        SettingsSectionKey.CIVITAI -> settingsCivitaiCollapsed
+        SettingsSectionKey.STYLES_REPOS -> settingsStylesReposCollapsed
+        SettingsSectionKey.STORAGE -> settingsStorageCollapsed
+        SettingsSectionKey.DATABASE -> settingsDatabaseCollapsed
+        SettingsSectionKey.NOTIFICATIONS -> settingsNotificationsCollapsed
+        SettingsSectionKey.LEGAL -> settingsLegalCollapsed
+    }
+
+    fun toggleSettingsSection(key: SettingsSectionKey): CollapsibleSectionsState = when (key) {
+        SettingsSectionKey.AI_HORDE -> copy(settingsAiHordeCollapsed = !settingsAiHordeCollapsed)
+        SettingsSectionKey.INTERFACE -> copy(settingsInterfaceCollapsed = !settingsInterfaceCollapsed)
+        SettingsSectionKey.CIVITAI -> copy(settingsCivitaiCollapsed = !settingsCivitaiCollapsed)
+        SettingsSectionKey.STYLES_REPOS -> copy(settingsStylesReposCollapsed = !settingsStylesReposCollapsed)
+        SettingsSectionKey.STORAGE -> copy(settingsStorageCollapsed = !settingsStorageCollapsed)
+        SettingsSectionKey.DATABASE -> copy(settingsDatabaseCollapsed = !settingsDatabaseCollapsed)
+        SettingsSectionKey.NOTIFICATIONS -> copy(settingsNotificationsCollapsed = !settingsNotificationsCollapsed)
+        SettingsSectionKey.LEGAL -> copy(settingsLegalCollapsed = !settingsLegalCollapsed)
+    }
+}
+

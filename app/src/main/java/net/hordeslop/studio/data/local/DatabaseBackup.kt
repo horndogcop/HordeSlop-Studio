@@ -123,7 +123,7 @@ data class AssetFavoriteBackupDto(
  *   placement, model preview toggle, gallery overlays, queue/review flags.
  * - EXCLUDED (secrets): hordeApiKey, civitaiApiKey — never written to a backup.
  * - EXCLUDED (device-bound): safTreeUri, launcherIcon, useSeparateActivities, onboardingCompleted,
- *   aiNoticeDismissed, advancedCollapsed — omitted; safe defaults are used on restore.
+ *   aiNoticeDismissed, collapsibleSections — omitted; safe defaults are used on restore.
  * - EXCLUDED (device-bound storage): storageMode, safFolderLabel, keepImagesInInternalStorage —
  *   device-specific, omitted.
  * - apiBaseUrl: included because it may point to a private/self-hosted instance the user intentionally
@@ -140,6 +140,7 @@ data class AppSettingsBackupDto(
     val showRawRequestReview: Boolean = false,
     val stylesRepoUrls: List<String> = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
     val preventMediaIndexing: Boolean = false,
+    val persistCollapsedSections: Boolean = true,
     val globalRateLimitSeconds: Int = 3,
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
@@ -206,6 +207,7 @@ object DatabaseBackupCodec {
                 showRawRequestReview = it.showRawRequestReview,
                 stylesRepoUrls = it.stylesRepoUrls,
                 preventMediaIndexing = it.preventMediaIndexing,
+                persistCollapsedSections = it.persistCollapsedSections,
                 globalRateLimitSeconds = it.globalRateLimitSeconds,
                 galleryColumns = it.galleryColumns,
                 showGalleryPromptOverlay = it.showGalleryPromptOverlay,
@@ -343,6 +345,7 @@ object DatabaseBackupCodec {
         stylesRepoUrls = dto.stylesRepoUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             .ifEmpty { listOf(HordeConstants.DEFAULT_STYLES_REPO_URL) },
         preventMediaIndexing = dto.preventMediaIndexing,
+        persistCollapsedSections = dto.persistCollapsedSections,
         globalRateLimitSeconds = dto.globalRateLimitSeconds.coerceIn(1, 30),
         galleryColumns = dto.galleryColumns.coerceIn(1, 6),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
