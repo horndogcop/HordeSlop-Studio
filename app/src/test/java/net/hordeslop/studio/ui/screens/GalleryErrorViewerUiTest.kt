@@ -13,11 +13,13 @@ import androidx.compose.ui.test.performClick
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.RequestWarning
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,8 +29,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class GalleryErrorViewerUiTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     private val noWorkerWarning = RequestWarning(
         code = "NoAvailableWorker",
