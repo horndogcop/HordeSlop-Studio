@@ -11,8 +11,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -40,7 +43,8 @@ data class AppSettings(
     val safFolderLabel: String = "Downloads/HordeSlop Studio",
     val keepImagesInInternalStorage: Boolean = false,
     val preventMediaIndexing: Boolean = false,
-    val advancedCollapsed: Boolean = true,
+    val persistCollapsedSections: Boolean = true,
+    val collapsibleSections: CollapsibleSectionsState = CollapsibleSectionsState(),
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
@@ -77,6 +81,8 @@ class SettingsDataStore(private val context: Context) {
         val KEEP_IMAGES_INTERNAL = booleanPreferencesKey("keep_images_internal")
         val PREVENT_MEDIA_INDEXING = booleanPreferencesKey("prevent_media_indexing")
         val ADVANCED_COLLAPSED = booleanPreferencesKey("advanced_collapsed")
+        val PERSIST_COLLAPSED_SECTIONS = booleanPreferencesKey("persist_collapsed_sections")
+        val COLLAPSED_SECTIONS_JSON = stringPreferencesKey("collapsed_sections_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
@@ -93,6 +99,11 @@ class SettingsDataStore(private val context: Context) {
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
     }
 
+    private val sectionsJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val rawRepos = prefs[Keys.STYLES_REPO_URLS]
         val parsedRepos = if (rawRepos == null) {
@@ -102,6 +113,17 @@ class SettingsDataStore(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
+        }
+        val persistCollapsedSections = prefs[Keys.PERSIST_COLLAPSED_SECTIONS] ?: true
+        val legacyAdvancedCollapsed = prefs[Keys.ADVANCED_COLLAPSED] ?: true
+        val rawSectionsJson = prefs[Keys.COLLAPSED_SECTIONS_JSON]
+        val parsedSections = if (!persistCollapsedSections) {
+            CollapsibleSectionsState()
+        } else if (rawSectionsJson != null) {
+            runCatching { sectionsJson.decodeFromString<CollapsibleSectionsState>(rawSectionsJson) }
+                .getOrElse { CollapsibleSectionsState(studioAdvancedCollapsed = legacyAdvancedCollapsed) }
+        } else {
+            CollapsibleSectionsState(studioAdvancedCollapsed = legacyAdvancedCollapsed)
         }
         AppSettings(
             hordeApiKey = prefs[Keys.HORDE_API_KEY]?.ifBlank { HordeConstants.ANONYMOUS_KEY }
@@ -124,7 +146,8 @@ class SettingsDataStore(private val context: Context) {
             safFolderLabel = prefs[Keys.SAF_FOLDER_LABEL] ?: "Downloads/HordeSlop Studio",
             keepImagesInInternalStorage = prefs[Keys.KEEP_IMAGES_INTERNAL] ?: false,
             preventMediaIndexing = prefs[Keys.PREVENT_MEDIA_INDEXING] ?: false,
-            advancedCollapsed = prefs[Keys.ADVANCED_COLLAPSED] ?: true,
+            persistCollapsedSections = persistCollapsedSections,
+            collapsibleSections = parsedSections,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
@@ -242,8 +265,27 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.PREVENT_MEDIA_INDEXING] = enabled }
     }
 
-    suspend fun setAdvancedCollapsed(collapsed: Boolean) {
-        context.dataStore.edit { it[Keys.ADVANCED_COLLAPSED] = collapsed }
+    suspend fun setCollapsibleSections(state: CollapsibleSectionsState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(state)
+            prefs[Keys.ADVANCED_COLLAPSED] = state.studioAdvancedCollapsed
+        }
+    }
+
+    suspend fun setPersistCollapsedSections(
+        enabled: Boolean,
+        currentInMemoryState: CollapsibleSectionsState = CollapsibleSectionsState(),
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = enabled
+            if (enabled) {
+                prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(currentInMemoryState)
+                prefs[Keys.ADVANCED_COLLAPSED] = currentInMemoryState.studioAdvancedCollapsed
+            } else {
+                prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
+                prefs.remove(Keys.ADVANCED_COLLAPSED)
+            }
+        }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -326,6 +368,11 @@ class SettingsDataStore(private val context: Context) {
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 .joinToString("\n")
             prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
+            prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = merged.persistCollapsedSections
+            if (!merged.persistCollapsedSections) {
+                prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
+                prefs.remove(Keys.ADVANCED_COLLAPSED)
+            }
             prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
             prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
             prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay

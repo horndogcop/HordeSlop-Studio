@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.local.AppSettings
@@ -18,6 +19,7 @@ import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.service.NotificationChannels
 import net.hordeslop.studio.service.OutsideCollectorService
@@ -47,8 +49,20 @@ class AppContainer(context: Application) {
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
     val currentSettings = AtomicReference(AppSettings())
     val backgroundCollectorEnabled = MutableStateFlow(false)
+    val collapsibleSections = MutableStateFlow(CollapsibleSectionsState())
     @Volatile
     private var collectorStartupResolved: Boolean = false
+    @Volatile
+    private var sectionsStartupResolved: Boolean = false
+    @Volatile
+    private var sectionsMutatedBeforeInit: Boolean = false
+
+    fun updateCollapsibleSections(
+        transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
+    ): CollapsibleSectionsState {
+        sectionsMutatedBeforeInit = true
+        return collapsibleSections.updateAndGet(transform)
+    }
 
     init {
         appScope.launch {
@@ -56,6 +70,18 @@ class AppContainer(context: Application) {
                 currentSettings.set(s)
                 currentBaseUrl.set(s.apiBaseUrl)
                 currentApiKey.set(s.hordeApiKey)
+                if (!sectionsStartupResolved) {
+                    sectionsStartupResolved = true
+                    if (s.persistCollapsedSections) {
+                        if (sectionsMutatedBeforeInit) {
+                            appScope.launch {
+                                settingsStore.setCollapsibleSections(collapsibleSections.value)
+                            }
+                        } else {
+                            collapsibleSections.value = s.collapsibleSections
+                        }
+                    }
+                }
                 if (!collectorStartupResolved) {
                     collectorStartupResolved = true
                     val shouldStart = BackgroundCollectorPolicy.resolveStartupEnabled(

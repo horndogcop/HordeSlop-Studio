@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
@@ -140,12 +141,7 @@ fun StudioScreen(
     val isWideLayout = config.screenWidthDp >= 600
     val isTablet = config.screenWidthDp >= 720
 
-    var promptCollapsed by remember { mutableStateOf(false) }
-    var modelsCollapsed by remember { mutableStateOf(false) }
-    var samplingCollapsed by remember { mutableStateOf(false) }
-    var loraSectionCollapsed by remember { mutableStateOf(true) }
-    var collapsedLoraIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var collapsedTiIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
 
     var showHistoryModalMode by remember { mutableStateOf<String?>(null) } // "history" | "favorites" | null
     var showFullscreenPrompt by remember { mutableStateOf(false) }
@@ -161,7 +157,6 @@ fun StudioScreen(
     var previewDetailTarget by remember { mutableStateOf<PreviewDetailTarget?>(null) }
     var pendingCivitaiLinkUrl by remember { mutableStateOf<String?>(null) }
     var activeCivitaiWebViewUrl by remember { mutableStateOf<String?>(null) }
-    var inlineFavoritesCollapsed by rememberSaveable { mutableStateOf(true) }
     var sharedFavNsfwFilter by rememberSaveable { mutableStateOf(TriStateNsfwFilter.BOTH) }
     var loraFilterState by remember { mutableStateOf(CivitaiTabFilterState()) }
     var tiFilterState by remember { mutableStateOf(CivitaiTabFilterState()) }
@@ -281,8 +276,11 @@ fun StudioScreen(
             StudioCard {
                 CollapsibleSectionHeader(
                     title = "Prompt",
-                    collapsed = promptCollapsed,
-                    onToggle = { promptCollapsed = !promptCollapsed },
+                    collapsed = sections.studioPromptCollapsed,
+                    onToggle = {
+                        vm.updateCollapsibleSections { it.copy(studioPromptCollapsed = !it.studioPromptCollapsed) }
+                    },
+                    headerTestTag = "studio_header_prompt",
                     trailing = {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -316,7 +314,7 @@ fun StudioScreen(
                         }
                     },
                 )
-                if (!promptCollapsed) {
+                if (!sections.studioPromptCollapsed) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -382,10 +380,13 @@ fun StudioScreen(
             StudioCard {
                 CollapsibleSectionHeader(
                     title = "Style & Models",
-                    collapsed = modelsCollapsed,
-                    onToggle = { modelsCollapsed = !modelsCollapsed },
+                    collapsed = sections.studioModelsCollapsed,
+                    onToggle = {
+                        vm.updateCollapsibleSections { it.copy(studioModelsCollapsed = !it.studioModelsCollapsed) }
+                    },
+                    headerTestTag = "studio_header_models",
                 )
-                if (!modelsCollapsed) {
+                if (!sections.studioModelsCollapsed) {
                     PickerRowButton(
                         label = "Style",
                         value = when {
@@ -427,10 +428,13 @@ fun StudioScreen(
             StudioCard {
                 CollapsibleSectionHeader(
                     title = "Sampling",
-                    collapsed = samplingCollapsed,
-                    onToggle = { samplingCollapsed = !samplingCollapsed },
+                    collapsed = sections.studioSamplingCollapsed,
+                    onToggle = {
+                        vm.updateCollapsibleSections { it.copy(studioSamplingCollapsed = !it.studioSamplingCollapsed) }
+                    },
+                    headerTestTag = "studio_header_sampling",
                 )
-                if (!samplingCollapsed) {
+                if (!sections.studioSamplingCollapsed) {
                     // Steps (Logarithmic 1..50, mid half 10..25, manual up to 100)
                     val stepsZone = SliderMath.stepsZone(studio.steps, primaryModel.suggestedMinSteps, primaryModel.suggestedMaxSteps)
                     // CFG (Logarithmic 1..20, first 2/3 1..6)
@@ -523,23 +527,28 @@ fun StudioScreen(
 
                     HorizontalDivider(color = HordeColors.BorderSubtle)
 
-                    // Collapsible Advanced Section (persisted state, zero extra padding)
+                    // Collapsible Advanced Section (shared & optionally persisted state)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { vm.setAdvancedCollapsed(!settings.advancedCollapsed) },
+                            .testTag("studio_header_advanced")
+                            .clickable {
+                                vm.updateCollapsibleSections {
+                                    it.copy(studioAdvancedCollapsed = !it.studioAdvancedCollapsed)
+                                }
+                            },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Advanced", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                         Icon(
-                            if (settings.advancedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                            if (sections.studioAdvancedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
                             contentDescription = null,
                             tint = HordeColors.TextSecondary,
                         )
                     }
 
-                    if (!settings.advancedCollapsed) {
+                    if (!sections.studioAdvancedCollapsed) {
                         if (isWideLayout) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -653,8 +662,11 @@ fun StudioScreen(
             StudioCard {
                 CollapsibleSectionHeader(
                     title = "LoRAs & Embeddings (${studio.loras.size}/${HordeConstants.MAX_ATTACHED_LORAS} · ${studio.tis.size}/${HordeConstants.MAX_ATTACHED_TIS})",
-                    collapsed = loraSectionCollapsed,
-                    onToggle = { loraSectionCollapsed = !loraSectionCollapsed },
+                    collapsed = sections.studioLorasCollapsed,
+                    onToggle = {
+                        vm.updateCollapsibleSections { it.copy(studioLorasCollapsed = !it.studioLorasCollapsed) }
+                    },
+                    headerTestTag = "studio_header_loras",
                     trailing = {
                         SmallHeaderChip(
                             label = "Favorites (${assetFavorites.size})",
@@ -670,7 +682,7 @@ fun StudioScreen(
                         )
                     },
                 )
-                if (!loraSectionCollapsed) {
+                if (!sections.studioLorasCollapsed) {
                     if (isPseudoLocked) {
                         Text(
                             text = "LoRAs & Embeddings are disabled while pseudo-model defaults are active.",
@@ -714,7 +726,11 @@ fun StudioScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { inlineFavoritesCollapsed = !inlineFavoritesCollapsed }
+                                    .clickable {
+                                        vm.updateCollapsibleSections {
+                                            it.copy(studioInlineFavoritesCollapsed = !it.studioInlineFavoritesCollapsed)
+                                        }
+                                    }
                                     .padding(vertical = 2.dp)
                                     .testTag("studio_inline_favorites_toggle"),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -727,13 +743,13 @@ fun StudioScreen(
                                     color = HordeColors.TextSecondary,
                                 )
                                 Icon(
-                                    imageVector = if (inlineFavoritesCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                                    contentDescription = if (inlineFavoritesCollapsed) "Expand Favorites" else "Collapse Favorites",
+                                    imageVector = if (sections.studioInlineFavoritesCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                                    contentDescription = if (sections.studioInlineFavoritesCollapsed) "Expand Favorites" else "Collapse Favorites",
                                     tint = HordeColors.TextMuted,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            if (!inlineFavoritesCollapsed) {
+                            if (!sections.studioInlineFavoritesCollapsed) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -825,7 +841,7 @@ fun StudioScreen(
 
                     // Ordered LoRAs
                     studio.loras.forEachIndexed { idx, lora ->
-                        val collapsed = lora.id in collapsedLoraIds
+                        val collapsed = lora.id in sections.collapsedLoraIds
                         val isLoraFavorite = assetFavorites.any {
                             it.type == AssetFavoriteType.LORA &&
                                 it.modelId == lora.modelId &&
@@ -878,9 +894,11 @@ fun StudioScreen(
                                         }
                                         IconButton(
                                             onClick = {
-                                                collapsedLoraIds = if (collapsed) collapsedLoraIds - lora.id else collapsedLoraIds + lora.id
+                                                vm.updateCollapsibleSections { it.toggleLoraCollapsed(lora.id) }
                                             },
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .testTag("studio_lora_collapse_${lora.modelId}"),
                                         ) {
                                             Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, modifier = Modifier.size(16.dp))
                                         }
@@ -993,7 +1011,7 @@ fun StudioScreen(
 
                     // Selected Embeddings / TIs
                     studio.tis.forEach { ti ->
-                        val collapsed = ti.id in collapsedTiIds
+                        val collapsed = ti.id in sections.collapsedTiIds
                         val isTiFavorite = assetFavorites.any {
                             it.type == AssetFavoriteType.TEXTUAL_INVERSION &&
                                 it.modelId == ti.modelId &&
@@ -1041,9 +1059,11 @@ fun StudioScreen(
                                         }
                                         IconButton(
                                             onClick = {
-                                                collapsedTiIds = if (collapsed) collapsedTiIds - ti.id else collapsedTiIds + ti.id
+                                                vm.updateCollapsibleSections { it.toggleTiCollapsed(ti.id) }
                                             },
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .testTag("studio_ti_collapse_${ti.modelId}"),
                                         ) {
                                             Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, modifier = Modifier.size(16.dp))
                                         }
@@ -1150,12 +1170,14 @@ fun StudioScreen(
             if (jobs.isNotEmpty()) {
                 val hasActive = jobs.any { it.status.isActiveInQueue }
                 val hasClearable = jobs.any { it.status.isTerminal }
-                var queueCollapsed by rememberSaveable { mutableStateOf(false) }
                 StudioCard {
                     CollapsibleSectionHeader(
                         title = "Queue (${jobs.size})",
-                        collapsed = queueCollapsed,
-                        onToggle = { queueCollapsed = !queueCollapsed },
+                        collapsed = sections.studioQueueCollapsed,
+                        onToggle = {
+                            vm.updateCollapsibleSections { it.copy(studioQueueCollapsed = !it.studioQueueCollapsed) }
+                        },
+                        headerTestTag = "studio_header_queue",
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (hasClearable) {
@@ -1177,7 +1199,7 @@ fun StudioScreen(
                             }
                         },
                     )
-                    if (!queueCollapsed) {
+                    if (!sections.studioQueueCollapsed) {
                         jobs.take(12).forEach { job ->
                             val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
                             val isActive = lifecycle.isActive
@@ -1969,11 +1991,13 @@ private fun CollapsibleSectionHeader(
     title: String,
     collapsed: Boolean,
     onToggle: () -> Unit,
+    headerTestTag: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .let { if (headerTestTag != null) it.testTag(headerTestTag) else it }
             .clickable { onToggle() },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

@@ -1000,7 +1000,7 @@ class IssueFixesTest {
             safFolderLabel = currentDeviceBound.safFolderLabel,
             keepImagesInInternalStorage = currentDeviceBound.keepImagesInInternalStorage,
             useSeparateActivities = currentDeviceBound.useSeparateActivities,
-            advancedCollapsed = currentDeviceBound.advancedCollapsed,
+            collapsibleSections = currentDeviceBound.collapsibleSections,
             onboardingCompleted = currentDeviceBound.onboardingCompleted,
             aiNoticeDismissed = currentDeviceBound.aiNoticeDismissed,
         )

@@ -25,6 +25,7 @@ import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -44,8 +45,10 @@ class SettingsScreenLayoutTest {
 
     private class RecordingCallbacks(
         initialSettings: AppSettings = AppSettings(),
+        initialSections: CollapsibleSectionsState = CollapsibleSectionsState(),
     ) {
         var currentSettings by mutableStateOf(initialSettings)
+        var currentSections by mutableStateOf(initialSections)
         var savedHordeKeys = mutableListOf<String>()
         var savedApiUrls = mutableListOf<String>()
         var savedCivitaiKeys = mutableListOf<String>()
@@ -86,6 +89,8 @@ class SettingsScreenLayoutTest {
             setUseSeparateActivities = { currentSettings = currentSettings.copy(useSeparateActivities = it) },
             setShowRawRequestReview = { currentSettings = currentSettings.copy(showRawRequestReview = it) },
             setLockStyleSize = { currentSettings = currentSettings.copy(lockStyleSize = it) },
+            setPersistCollapsedSections = { currentSettings = currentSettings.copy(persistCollapsedSections = it) },
+            toggleSettingsSection = { key -> currentSections = currentSections.toggleSettingsSection(key) },
             setLauncherIcon = { currentSettings = currentSettings.copy(launcherIcon = it) },
             saveCivitaiApiKey = {
                 savedCivitaiKeys += it
@@ -139,6 +144,7 @@ class SettingsScreenLayoutTest {
                     SettingsScreen(
                         settings = recorder.currentSettings,
                         callbacks = recorder.callbacks,
+                        sections = recorder.currentSections,
                         onOpenSupportedLinks = { recorder.supportedLinksCalls++ },
                         onExportDatabase = { recorder.exportCalls++ },
                         onImportDatabase = { recorder.importCalls++ },
@@ -290,6 +296,7 @@ class SettingsScreenLayoutTest {
                         SettingsScreen(
                             settings = recorder.currentSettings,
                             callbacks = recorder.callbacks,
+                            sections = recorder.currentSections,
                         )
                     }
                 }
@@ -442,6 +449,11 @@ class SettingsScreenLayoutTest {
         // Toggle Lock style size preference
         composeTestRule.onNodeWithText("Lock style size").performScrollTo().performClick()
         assertEquals(true, recorder.currentSettings.lockStyleSize)
+
+        // Toggle Remember collapsed sections preference
+        assertEquals(true, recorder.currentSettings.persistCollapsedSections)
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_PERSIST_SECTIONS_TOGGLE).performScrollTo().performClick()
+        assertEquals(false, recorder.currentSettings.persistCollapsedSections)
 
         // Select 1 gallery column and verify square chip dimensions
         (1..6).forEach { count ->
