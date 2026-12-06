@@ -404,4 +404,52 @@ class HordeManagementUiTest {
         assertEquals(true, openedSharedKeys)
         assertEquals(true, openedStyles)
     }
+
+    @Test
+    fun accountSectionCardContainsWorkersStylesTeamsAndSharedKeysActions() {
+        var openedWorkers = 0
+        var openedStyles = 0
+        var openedTeams = 0
+        var openedSharedKeys = 0
+        var quickCreatedSharedKey = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                AccountSectionCard(
+                    stats = UserStatsSummary(
+                        authMode = AuthMode.USER_KEY,
+                        userId = 88L,
+                        username = "accountuser",
+                        workerCount = 3,
+                        sharedKeyIds = listOf("sk-1", "sk-2"),
+                    ),
+                    authMode = AuthMode.USER_KEY,
+                    onOpenProfile = {},
+                    onOpenKudos = {},
+                    onOpenWorkers = { openedWorkers++ },
+                    onOpenStyles = { openedStyles++ },
+                    onOpenTeams = { openedTeams++ },
+                    onOpenSharedKeys = { openedSharedKeys++ },
+                    onQuickCreateSharedKey = { quickCreatedSharedKey++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Account").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2 configured shared key(s)").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("account_workers_tile").performClick()
+        composeTestRule.onNodeWithTag("manage_workers_button").performClick()
+        composeTestRule.onNodeWithTag("manage_styles_stub_button").performClick()
+        composeTestRule.onNodeWithTag("manage_teams_button").performClick()
+        composeTestRule.onNodeWithTag("shared_keys_card_trigger").performClick()
+        composeTestRule.onNodeWithTag("shared_keys_quick_create_button").performClick()
+
+        assertEquals(2, openedWorkers)
+        assertEquals(1, openedStyles)
+        assertEquals(1, openedTeams)
+        assertEquals(1, openedSharedKeys)
+        assertEquals(1, quickCreatedSharedKey)
+    }
 }
