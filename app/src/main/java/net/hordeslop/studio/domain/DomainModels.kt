@@ -1339,6 +1339,7 @@ data class CollapsibleSectionsState(
     val settingsLegalCollapsed: Boolean = false,
     // Gallery / Image Metadata modal
     val galleryRawMetadataExpanded: Boolean = false,
+    val galleryParametersExpanded: Boolean = false,
 ) {
     fun toggleLoraCollapsed(id: String): CollapsibleSectionsState = copy(
         collapsedLoraIds = if (id in collapsedLoraIds) collapsedLoraIds - id else collapsedLoraIds + id,
