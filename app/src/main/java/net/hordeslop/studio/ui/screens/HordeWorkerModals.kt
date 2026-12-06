@@ -868,8 +868,18 @@ fun WorkerInspectionSubView(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(msg.message, fontSize = 12.sp, color = HordeColors.TextPrimary)
+                                            val expiryLabel = when {
+                                                msg.expiryHours != null && !msg.expiry.isNullOrBlank() && msg.expiry.trim().toIntOrNull() == null ->
+                                                    "Expiry: ${msg.expiryHours}h (${msg.expiry})"
+                                                !msg.expiry.isNullOrBlank() && msg.expiry.trim().toIntOrNull() == null ->
+                                                    "Expires: ${msg.expiry}"
+                                                msg.expiryHours != null ->
+                                                    "Expiry: ${msg.expiryHours}h"
+                                                else ->
+                                                    "Expiry: Active"
+                                            }
                                             Text(
-                                                text = "Origin: ${msg.origin ?: "Unknown"} · Expiry: ${msg.expiryHours}h",
+                                                text = "Origin: ${msg.origin ?: "Unknown"} · $expiryLabel",
                                                 fontSize = 10.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = HordeColors.TextMuted,

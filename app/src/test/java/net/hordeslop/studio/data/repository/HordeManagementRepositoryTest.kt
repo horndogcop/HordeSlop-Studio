@@ -386,4 +386,80 @@ class HordeManagementRepositoryTest {
         ).execute().close()
         assertEquals("personal-secret-key", capturedApiKey)
     }
+
+    @Test
+    fun workerMessagesDecodeCleanlyWhenNonEmptyAcrossAllApiShapes() = runBlocking {
+        val rawWorkerPayload = """
+            {
+              "id": "worker-msg-1",
+              "name": "MessageRig",
+              "online": true,
+              "messages": [
+                {
+                  "worker_id": "worker-msg-1",
+                  "user_id": 12345,
+                  "message": "Update bridge to latest version",
+                  "origin": "AI Horde Moderators",
+                  "created": "Sun, 06 Dec 2026 12:00:00 -0000",
+                  "expiry": "Mon, 07 Dec 2026 00:00:00 -0000"
+                },
+                {
+                  "id": "msg-iso-2",
+                  "worker_id": null,
+                  "message": "Scheduled maintenance",
+                  "origin": null,
+                  "created": "2026-12-06T12:00:00Z",
+                  "expiry": "2026-12-06T18:00:00Z"
+                },
+                {
+                  "id": null,
+                  "message": "Legacy numeric expiry",
+                  "expiry": 24
+                },
+                "Plain string fallback message",
+                null
+              ]
+            }
+        """.trimIndent()
+
+        val app = context as HordecraftApp
+        val decodedStandalone = json.decodeFromString<WorkerDetailsDto>(rawWorkerPayload)
+        val decodedApp = app.container.json.decodeFromString<WorkerDetailsDto>(rawWorkerPayload)
+
+        assertEquals(4, decodedStandalone.messages.size)
+        assertEquals(4, decodedApp.messages.size)
+        assertEquals("Update bridge to latest version", decodedApp.messages[0].message)
+        assertEquals("Mon, 07 Dec 2026 00:00:00 -0000", decodedApp.messages[0].expiry)
+        assertEquals("24", decodedApp.messages[2].expiry)
+        assertEquals("Plain string fallback message", decodedApp.messages[3].message)
+
+        val nullMessagesWorker = json.decodeFromString<WorkerDetailsDto>(
+            """{"id":"w-null","name":"NullMsgs","messages":null}""",
+        )
+        assertTrue(nullMessagesWorker.messages.isEmpty())
+
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getWorker(id: String): WorkerDetailsDto = decodedApp
+                override suspend fun getWorkerMessages(
+                    userId: Long?,
+                    workerId: String?,
+                    validity: String?,
+                    page: Int?,
+                ): List<WorkerMessageDto> = decodedApp.messages
+            },
+        )
+
+        val worker = repo.fetchWorkerDetail("worker-msg-1")
+        assertEquals(4, worker.messages.size)
+        assertEquals("AI Horde Moderators", worker.messages[0].origin)
+        assertEquals(12, worker.messages[0].expiryHours)
+        assertEquals("Mon, 07 Dec 2026 00:00:00 -0000", worker.messages[0].expiry)
+        assertEquals(6, worker.messages[1].expiryHours)
+        assertEquals(24, worker.messages[2].expiryHours)
+
+        val fetchedMessages = repo.fetchWorkerMessages(workerId = "worker-msg-1")
+        assertEquals(4, fetchedMessages.size)
+        assertEquals("Update bridge to latest version", fetchedMessages[0].message)
+    }
 }
