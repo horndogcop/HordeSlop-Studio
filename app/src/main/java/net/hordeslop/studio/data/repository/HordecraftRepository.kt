@@ -2655,13 +2655,26 @@ class HordecraftRepository(
         },
     )
 
-    private fun WorkerMessageDto.toDomain(): WorkerMessageItem = WorkerMessageItem(
-        id = id,
-        workerId = workerId,
-        message = message,
-        origin = origin,
-        expiryHours = expiry,
-    )
+    private fun WorkerMessageDto.toDomain(): WorkerMessageItem {
+        val rawExpiry = expiry?.trim()?.takeIf { it.isNotEmpty() }
+        val parsedHours = rawExpiry?.toIntOrNull() ?: parseExpiryHoursBetween(created, rawExpiry)
+        return WorkerMessageItem(
+            id = id,
+            workerId = workerId,
+            message = message,
+            origin = origin,
+            expiryHours = parsedHours,
+            expiry = rawExpiry,
+        )
+    }
+
+    private fun parseExpiryHoursBetween(createdRaw: String?, expiryRaw: String?): Int? {
+        if (createdRaw.isNullOrBlank() || expiryRaw.isNullOrBlank()) return null
+        val createdMillis = net.hordeslop.studio.domain.HordeManagementPolicy.parseIsoDateTimeMillis(createdRaw) ?: return null
+        val expiryMillis = net.hordeslop.studio.domain.HordeManagementPolicy.parseIsoDateTimeMillis(expiryRaw) ?: return null
+        val diffHours = ((expiryMillis - createdMillis) / 3_600_000L).toInt()
+        return diffHours.coerceAtLeast(0)
+    }
 
     private fun WorkerDetailsDto.toDomain(): HordeWorker = HordeWorker(
         id = id,

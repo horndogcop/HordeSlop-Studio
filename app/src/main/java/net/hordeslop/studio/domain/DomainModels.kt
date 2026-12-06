@@ -659,7 +659,8 @@ data class WorkerMessageItem(
     val workerId: String? = null,
     val message: String = "",
     val origin: String? = null,
-    val expiryHours: Int = 12,
+    val expiryHours: Int? = null,
+    val expiry: String? = null,
 )
 
 data class HordeWorker(
@@ -792,6 +793,10 @@ object HordeManagementPolicy {
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd",
+            "EEE, dd MMM yyyy HH:mm:ss Z",
+            "EEE, dd MMM yyyy HH:mm:ss z",
+            "dd MMM yyyy HH:mm:ss Z",
+            "dd MMM yyyy HH:mm:ss z",
         )
         for (pattern in patterns) {
             val parsed = runCatching {

@@ -1,11 +1,26 @@
 package net.hordeslop.studio.data.remote
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
 import retrofit2.http.Body
@@ -410,14 +425,137 @@ data class WorkerChatDetailsDto(
     @SerialName("image_transports") val imageTransports: List<String> = emptyList(),
 )
 
-@Serializable
+@Serializable(with = WorkerMessageDtoSerializer::class)
 data class WorkerMessageDto(
     val id: String = "",
     @SerialName("worker_id") val workerId: String? = null,
     val message: String = "",
     val origin: String? = null,
-    val expiry: Int = 12,
+    val expiry: String? = null,
+    val created: String? = null,
 )
+
+object WorkerMessageDtoSerializer : KSerializer<WorkerMessageDto> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("WorkerMessageDto") {
+        element<String>("id", isOptional = true)
+        element<String?>("worker_id", isOptional = true)
+        element<String>("message", isOptional = true)
+        element<String?>("origin", isOptional = true)
+        element<String?>("expiry", isOptional = true)
+        element<String?>("created", isOptional = true)
+    }
+
+    override fun serialize(encoder: Encoder, value: WorkerMessageDto) {
+        val jsonObj = buildJsonObject {
+            put("id", value.id)
+            value.workerId?.let { put("worker_id", it) }
+            put("message", value.message)
+            value.origin?.let { put("origin", it) }
+            value.expiry?.let { put("expiry", it) }
+            value.created?.let { put("created", it) }
+        }
+        if (encoder is JsonEncoder) {
+            encoder.encodeJsonElement(jsonObj)
+        } else {
+            val composite = encoder.beginStructure(descriptor)
+            composite.encodeStringElement(descriptor, 0, value.id)
+            if (value.workerId != null) composite.encodeStringElement(descriptor, 1, value.workerId)
+            composite.encodeStringElement(descriptor, 2, value.message)
+            if (value.origin != null) composite.encodeStringElement(descriptor, 3, value.origin)
+            if (value.expiry != null) composite.encodeStringElement(descriptor, 4, value.expiry)
+            if (value.created != null) composite.encodeStringElement(descriptor, 5, value.created)
+            composite.endStructure(descriptor)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): WorkerMessageDto {
+        if (decoder is JsonDecoder) {
+            return fromJsonElement(decoder.decodeJsonElement())
+        }
+        val composite = decoder.beginStructure(descriptor)
+        var id = ""
+        var workerId: String? = null
+        var message = ""
+        var origin: String? = null
+        var expiry: String? = null
+        var created: String? = null
+        while (true) {
+            when (val index = composite.decodeElementIndex(descriptor)) {
+                0 -> id = composite.decodeStringElement(descriptor, 0)
+                1 -> workerId = composite.decodeStringElement(descriptor, 1)
+                2 -> message = composite.decodeStringElement(descriptor, 2)
+                3 -> origin = composite.decodeStringElement(descriptor, 3)
+                4 -> expiry = composite.decodeStringElement(descriptor, 4)
+                5 -> created = composite.decodeStringElement(descriptor, 5)
+                CompositeDecoder.DECODE_DONE -> break
+                else -> error("Unexpected index: $index")
+            }
+        }
+        composite.endStructure(descriptor)
+        return WorkerMessageDto(
+            id = id,
+            workerId = workerId,
+            message = message,
+            origin = origin,
+            expiry = expiry,
+            created = created,
+        )
+    }
+
+    internal fun fromJsonElement(element: JsonElement): WorkerMessageDto = when (element) {
+        is JsonNull -> WorkerMessageDto()
+        is JsonPrimitive -> WorkerMessageDto(
+            message = element.contentOrNull.orEmpty(),
+        )
+        is JsonObject -> WorkerMessageDto(
+            id = element.primitiveStringOrNull("id").orEmpty(),
+            workerId = element.primitiveStringOrNull("worker_id"),
+            message = element.primitiveStringOrNull("message").orEmpty(),
+            origin = element.primitiveStringOrNull("origin"),
+            expiry = element.primitiveStringOrNull("expiry"),
+            created = element.primitiveStringOrNull("created"),
+        )
+        else -> WorkerMessageDto()
+    }
+
+    private fun JsonObject.primitiveStringOrNull(key: String): String? {
+        val el = this[key] as? JsonPrimitive ?: return null
+        if (el is JsonNull) return null
+        return el.contentOrNull
+    }
+}
+
+object WorkerMessageListSerializer : KSerializer<List<WorkerMessageDto>> {
+    private val delegate = ListSerializer(WorkerMessageDtoSerializer)
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun serialize(encoder: Encoder, value: List<WorkerMessageDto>) {
+        delegate.serialize(encoder, value)
+    }
+
+    override fun deserialize(decoder: Decoder): List<WorkerMessageDto> {
+        if (decoder !is JsonDecoder) {
+            return delegate.deserialize(decoder)
+        }
+        return when (val element = decoder.decodeJsonElement()) {
+            is JsonNull -> emptyList()
+            is JsonArray -> element.mapNotNull { item ->
+                when (item) {
+                    is JsonNull -> null
+                    is JsonPrimitive -> item.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                        WorkerMessageDto(message = it)
+                    }
+                    is JsonObject -> WorkerMessageDtoSerializer.fromJsonElement(item)
+                    else -> null
+                }
+            }
+            is JsonObject -> listOf(WorkerMessageDtoSerializer.fromJsonElement(element))
+            is JsonPrimitive -> element.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                listOf(WorkerMessageDto(message = it))
+            } ?: emptyList()
+        }
+    }
+}
 
 @Serializable
 data class WorkerDetailsDto(
@@ -459,6 +597,7 @@ data class WorkerDetailsDto(
     @SerialName("max_length") val maxLength: Int? = null,
     @SerialName("max_context_length") val maxContextLength: Int? = null,
     @SerialName("tokens_generated") val tokensGenerated: Double? = null,
+    @Serializable(with = WorkerMessageListSerializer::class)
     val messages: List<WorkerMessageDto> = emptyList(),
     // Admin/privileged fields (ipaddr, flagged, suspicious, contact) omitted from normal UI.
 )
