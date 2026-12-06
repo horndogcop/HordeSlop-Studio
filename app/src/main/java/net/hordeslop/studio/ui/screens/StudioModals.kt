@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -99,6 +100,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -517,10 +519,18 @@ private fun PickerFilterCheckbox(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clickable { onCheckedChange(!checked) }
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 6.dp)
             .testTag(testTag),
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(6.dp))
         Text(label, fontSize = 11.sp, color = HordeColors.TextSecondary)
     }
 }
@@ -661,18 +671,34 @@ fun ModelPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .align(Alignment.CenterVertically)
-                            .clickable { onToggleMultiModel(!multiModelEnabled) },
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = multiModelEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = onToggleMultiModel,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = multiModelEnabled, onCheckedChange = onToggleMultiModel)
+                        Checkbox(checked = multiModelEnabled, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Multimodel", fontSize = 12.sp, color = HordeColors.TextSecondary)
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .align(Alignment.CenterVertically)
-                            .clickable { onTogglePreviews(!showModelPreviews) },
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = showModelPreviews,
+                                role = Role.Checkbox,
+                                onValueChange = onTogglePreviews,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = showModelPreviews, onCheckedChange = onTogglePreviews)
+                        Checkbox(checked = showModelPreviews, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Previews", fontSize = 12.sp, color = HordeColors.TextSecondary)
                     }
                     if (metrics.supportsTwoColumns) {
@@ -680,13 +706,21 @@ fun ModelPickerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
-                                .clickable { updateFilter { it.copy(twoColumns = !it.twoColumns) } }
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .toggleable(
+                                    value = activeFilter.twoColumns,
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                )
+                                .padding(horizontal = 6.dp)
                                 .testTag("models_two_columns_checkbox"),
                         ) {
                             Checkbox(
                                 checked = activeFilter.twoColumns,
-                                onCheckedChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                onCheckedChange = null,
                             )
+                            Spacer(Modifier.width(6.dp))
                             Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                         }
                     }
@@ -979,9 +1013,17 @@ fun StylesPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .align(Alignment.CenterVertically)
-                            .clickable { onToggleMultiStyle(!multiStyleEnabled) },
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = multiStyleEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = onToggleMultiStyle,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = multiStyleEnabled, onCheckedChange = onToggleMultiStyle)
+                        Checkbox(checked = multiStyleEnabled, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Multistyle", fontSize = 12.sp, color = HordeColors.TextSecondary)
                     }
                     if (metrics.supportsTwoColumns) {
@@ -989,13 +1031,21 @@ fun StylesPickerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
-                                .clickable { updateFilter { it.copy(twoColumns = !it.twoColumns) } }
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .toggleable(
+                                    value = activeFilter.twoColumns,
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                )
+                                .padding(horizontal = 6.dp)
                                 .testTag("styles_two_columns_checkbox"),
                         ) {
                             Checkbox(
                                 checked = activeFilter.twoColumns,
-                                onCheckedChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                onCheckedChange = null,
                             )
+                            Spacer(Modifier.width(6.dp))
                             Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                         }
                     }
