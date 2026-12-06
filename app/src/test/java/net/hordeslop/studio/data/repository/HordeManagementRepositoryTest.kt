@@ -10,6 +10,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.WebpStorageManager
+import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
+import net.hordeslop.studio.domain.HordeConstants
+import okhttp3.Request
+import okhttp3.Protocol
 import net.hordeslop.studio.data.remote.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -52,6 +56,7 @@ class HordeManagementRepositoryTest {
         override suspend fun getPerformance(): HordePerformanceDto = HordePerformanceDto()
         override suspend fun findUser(): HordeUserDto = HordeUserDto()
         override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(id = id)
+        override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto = getUser(id)
         override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto()
         override suspend fun deleteUser(id: Long): SimpleResponseDto = SimpleResponseDto()
         override suspend fun transferKudos(body: JsonObject): KudosTransferredDto = KudosTransferredDto()
@@ -269,5 +274,116 @@ class HordeManagementRepositoryTest {
         assertEquals(0.0, stats.contributionsMegapixelsteps, 0.0001)
         assertEquals(0L, stats.contributionsFulfillments)
         assertEquals(0.0, stats.records?.usage?.megapixelsteps ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun fetchUserStatsDetectsPublicWorkersWhenWorkerCountPositive() = runBlocking {
+        val app = context as HordecraftApp
+        app.container.settingsStore.setHordeApiKey("user-api-key-public-1")
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = HordeUserDto(
+                    id = 501L,
+                    username = "workerowner",
+                    workerCount = 1,
+                    workerIds = listOf("w-1"),
+                )
+
+                override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto {
+                    assertEquals(HordeConstants.ANONYMOUS_KEY, apiKey)
+                    return HordeUserDto(
+                        id = id,
+                        workerCount = 1,
+                        workerIds = listOf("w-1"),
+                    )
+                }
+            },
+        )
+        val stats = repo.fetchUserStats()
+        assertEquals(true, stats.publicWorkers)
+    }
+
+    @Test
+    fun fetchUserStatsSetsPublicWorkersFalseWhenPublicUserHidesWorkers() = runBlocking {
+        val app = context as HordecraftApp
+        app.container.settingsStore.setHordeApiKey("user-api-key-private-1")
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = HordeUserDto(
+                    id = 502L,
+                    username = "privateowner",
+                    workerCount = 2,
+                    workerIds = listOf("w-1", "w-2"),
+                )
+
+                override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto = HordeUserDto(
+                    id = id,
+                    workerCount = 2,
+                    workerIds = emptyList(),
+                )
+            },
+        )
+        val stats = repo.fetchUserStats()
+        assertEquals(false, stats.publicWorkers)
+    }
+
+    @Test
+    fun updateUserProfilePersistsPublicWorkersWhenWorkerCountIsZero() = runBlocking {
+        val app = context as HordecraftApp
+        app.container.settingsStore.setHordeApiKey("user-api-key-zero-workers")
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = HordeUserDto(
+                    id = 503L,
+                    username = "noworkersyet",
+                    workerCount = 0,
+                    workerIds = emptyList(),
+                )
+
+                override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto(
+                    publicWorkers = true,
+                )
+            },
+        )
+        assertEquals(false, repo.fetchUserStats().publicWorkers)
+        repo.updateUserProfile(userId = 503L, publicWorkers = true)
+        assertEquals(true, repo.fetchUserStats().publicWorkers)
+    }
+
+    @Test
+    fun rateLimiterPreservesExplicitAnonymousApiKeyHeader() {
+        val interceptor = HordeRateLimiterInterceptor(
+            apiKeyProvider = { "personal-secret-key" },
+            baseUrlProvider = { "https://aihorde.net/api/v2/" },
+        )
+        var capturedApiKey: String? = null
+        val client = OkHttpClient.Builder()
+            .addInterceptor(interceptor)
+            .addInterceptor { chain ->
+                capturedApiKey = chain.request().header("apikey")
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        client.newCall(
+            Request.Builder()
+                .url("https://aihorde.net/api/v2/users/501")
+                .header("apikey", HordeConstants.ANONYMOUS_KEY)
+                .build(),
+        ).execute().close()
+        assertEquals(HordeConstants.ANONYMOUS_KEY, capturedApiKey)
+
+        client.newCall(
+            Request.Builder()
+                .url("https://aihorde.net/api/v2/find_user")
+                .build(),
+        ).execute().close()
+        assertEquals("personal-secret-key", capturedApiKey)
     }
 }

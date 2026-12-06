@@ -288,7 +288,8 @@ class HordecraftRepository(
     }
 
     suspend fun fetchUserStats(): UserStatsSummary {
-        val key = settingsStore.settings.first().hordeApiKey
+        val currentSettings = settingsStore.settings.first()
+        val key = currentSettings.hordeApiKey
         return when (AuthMode.inferFromKey(key)) {
             AuthMode.ANONYMOUS -> UserStatsSummary(authMode = AuthMode.ANONYMOUS)
             AuthMode.SHARED_KEY -> {
@@ -306,6 +307,30 @@ class HordecraftRepository(
             }
             AuthMode.USER_KEY -> {
                 val dto = hordeApi.findUser()
+                val publicWorkerIds = if (dto.workerCount > 0 && dto.id > 0L) {
+                    try {
+                        hordeApi.getPublicUser(dto.id).workerIds
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val resolvedPublicWorkers = when {
+                    publicWorkerIds != null -> {
+                        val enabled = publicWorkerIds.isNotEmpty()
+                        if (currentSettings.publicWorkersUserId != dto.id ||
+                            currentSettings.publicWorkersEnabled != enabled
+                        ) {
+                            settingsStore.setPublicWorkersStatus(dto.id, enabled)
+                        }
+                        enabled
+                    }
+                    currentSettings.publicWorkersUserId == dto.id -> currentSettings.publicWorkersEnabled
+                    else -> false
+                }
                 val activeCount = (dto.activeGenerations?.image?.size ?: 0) +
                     (dto.activeGenerations?.text?.size ?: 0) +
                     (dto.activeGenerations?.alchemy?.size ?: 0)
@@ -346,6 +371,7 @@ class HordecraftRepository(
                     deleted = dto.deleted,
                     pseudonymous = dto.pseudonymous,
                     contact = dto.contact,
+                    publicWorkers = resolvedPublicWorkers,
                     accountAgeSeconds = dto.accountAge,
                     usageMegapixelsteps = dto.usage?.megapixelsteps ?: 0.0,
                     usageRequests = dto.usage?.requests ?: 0L,
@@ -2114,9 +2140,13 @@ class HordecraftRepository(
             contact?.let { put("contact", it) }
             publicWorkers?.let { put("public_workers", it) }
         }
-        executeWithAdbLogging("user profile update") {
+        val updated = executeWithAdbLogging("user profile update") {
             hordeApi.updateUser(userId, payload)
         }
+        updated.publicWorkers?.let { enabled ->
+            settingsStore.setPublicWorkersStatus(userId, enabled)
+        }
+        updated
     }
 
     suspend fun fetchSharedKeys(knownIds: List<String>? = null): List<HordeSharedKey> = withContext(Dispatchers.IO) {

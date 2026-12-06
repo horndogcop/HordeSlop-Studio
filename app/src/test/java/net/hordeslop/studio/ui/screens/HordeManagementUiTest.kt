@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,11 +20,14 @@ import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,8 +37,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w800dp-h1600dp-mdpi")
 class HordeManagementUiTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     @Test
     fun kudosModalKeepsOpenWithToastOnFailureAndConfirmsLargeTransfers() {
@@ -343,5 +351,111 @@ class HordeManagementUiTest {
         assert(styleBounds.height <= 1600f - 64f) {
             "Expected styles_picker_dialog height <= 1600 - 64, was ${styleBounds.height}"
         }
+    }
+
+    @Test
+    fun userProfileModalHidesWorkerIdsLinksListsAndReflectsPublicWorkers() {
+        var openedWorkers = false
+        var openedSharedKeys = false
+        var openedStyles = false
+        val stats = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog",
+            publicWorkers = true,
+            workerCount = 2,
+            workerIds = listOf("worker-secret-id-1", "worker-secret-id-2"),
+            sharedKeyIds = listOf("sk-alpha", "sk-beta"),
+            userStyles = listOf(UserStyleRef(id = "style-1", name = "Anime Ink", type = "image")),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = stats,
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { _, _, _ -> },
+                    onOpenAppSettings = {},
+                    onOpenWorkers = { openedWorkers = true },
+                    onOpenSharedKeys = { openedSharedKeys = true },
+                    onOpenStyles = { openedStyles = true },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("profile_public_workers_switch")
+            .performScrollTo()
+            .assertIsOn()
+
+        composeTestRule.onNodeWithText("Worker IDs").assertDoesNotExist()
+        composeTestRule.onNodeWithText("worker-secret-id-1").assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 (2 IDs)").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("profile_workers_tile")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag("profile_shared_keys_trigger")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag("profile_styles_trigger")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(true, openedWorkers)
+        assertEquals(true, openedSharedKeys)
+        assertEquals(true, openedStyles)
+    }
+
+    @Test
+    fun accountSectionCardContainsWorkersStylesTeamsAndSharedKeysActions() {
+        var openedWorkers = 0
+        var openedStyles = 0
+        var openedTeams = 0
+        var openedSharedKeys = 0
+        var quickCreatedSharedKey = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                AccountSectionCard(
+                    stats = UserStatsSummary(
+                        authMode = AuthMode.USER_KEY,
+                        userId = 88L,
+                        username = "accountuser",
+                        workerCount = 3,
+                        sharedKeyIds = listOf("sk-1", "sk-2"),
+                    ),
+                    authMode = AuthMode.USER_KEY,
+                    onOpenProfile = {},
+                    onOpenKudos = {},
+                    onOpenWorkers = { openedWorkers++ },
+                    onOpenStyles = { openedStyles++ },
+                    onOpenTeams = { openedTeams++ },
+                    onOpenSharedKeys = { openedSharedKeys++ },
+                    onQuickCreateSharedKey = { quickCreatedSharedKey++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Account").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2 configured shared key(s)").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("account_workers_tile").performClick()
+        composeTestRule.onNodeWithTag("manage_workers_button").performClick()
+        composeTestRule.onNodeWithTag("manage_styles_stub_button").performClick()
+        composeTestRule.onNodeWithTag("manage_teams_button").performClick()
+        composeTestRule.onNodeWithTag("shared_keys_card_trigger").performClick()
+        composeTestRule.onNodeWithTag("shared_keys_quick_create_button").performClick()
+
+        assertEquals(2, openedWorkers)
+        assertEquals(1, openedStyles)
+        assertEquals(1, openedTeams)
+        assertEquals(1, openedSharedKeys)
+        assertEquals(1, quickCreatedSharedKey)
     }
 }

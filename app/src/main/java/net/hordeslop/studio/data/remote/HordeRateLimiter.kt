@@ -72,9 +72,10 @@ class HordeRateLimiterInterceptor(
     }
 
     private fun buildRequest(original: Request, baseUrl: String): Request {
+        val explicitApiKey = original.header("apikey")?.trim()?.takeIf { it.isNotEmpty() }
         return original.newBuilder()
             .url(rewriteBaseUrl(original.url, baseUrl))
-            .header("apikey", apiKeyProvider().ifBlank { HordeConstants.ANONYMOUS_KEY })
+            .header("apikey", explicitApiKey ?: apiKeyProvider().ifBlank { HordeConstants.ANONYMOUS_KEY })
             .header("Client-Agent", HordeConstants.CLIENT_AGENT)
             .header("Accept", "application/json")
             .build()

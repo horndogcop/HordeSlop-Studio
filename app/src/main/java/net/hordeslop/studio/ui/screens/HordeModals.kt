@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -322,6 +324,21 @@ fun UserProfileModal(
             vm.setProfileModalVisible(false)
             onOpenAppSettings()
         },
+        onOpenWorkers = {
+            if (studio.userStats.authMode == AuthMode.USER_KEY) {
+                vm.setWorkersModalVisible(true)
+            } else {
+                vm.showToast("Add a personal API key in Settings to manage workers")
+            }
+        },
+        onOpenSharedKeys = {
+            if (studio.userStats.authMode == AuthMode.USER_KEY) {
+                vm.setSharedKeysModalVisible(true)
+            } else {
+                vm.showToast("Add a personal API key in Settings to manage shared keys")
+            }
+        },
+        onOpenStyles = { vm.showToast("Styles browser (Issue 57) coming soon") },
         onDismiss = { vm.setProfileModalVisible(false) },
     )
 }
@@ -336,6 +353,9 @@ fun UserProfileModalContent(
     onRefresh: () -> Unit,
     onUpdateFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit,
     onOpenAppSettings: () -> Unit,
+    onOpenWorkers: () -> Unit = {},
+    onOpenSharedKeys: () -> Unit = {},
+    onOpenStyles: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -612,25 +632,33 @@ fun UserProfileModalContent(
                             StatTile("Account Age", HordeManagementPolicy.formatDurationSeconds(stats.accountAgeSeconds.toLong()), Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Workers", "${stats.workerCount} (${stats.workerIds.size} IDs)", Modifier.weight(1f))
+                            StatTile(
+                                label = "Workers",
+                                value = "${stats.workerCount}",
+                                modifier = Modifier.weight(1f),
+                                onClick = onOpenWorkers,
+                                tooltip = "Manage your AI Horde workers, maintenance, and messages",
+                                surfaceModifier = Modifier.testTag("profile_workers_tile"),
+                            )
                             StatTile("Monthly Kudos", "${stats.monthlyKudosAmount}", Modifier.weight(1f))
                         }
                         stats.monthlyKudosLastReceived?.let { lastMonthly ->
                             DetailRow("Monthly Kudos Last Received", lastMonthly, monospace = true)
                         }
-                        DetailRow(
-                            label = "Worker IDs",
-                            value = if (stats.workerIds.isEmpty()) "None" else stats.workerIds.joinToString("\n"),
-                            monospace = true,
-                        )
-                        DetailRow(
+                        ClickableProfileListRow(
                             label = "Shared Keys (${stats.sharedKeyIds.size})",
                             value = if (stats.sharedKeyIds.isEmpty()) "None" else stats.sharedKeyIds.joinToString("\n"),
+                            tooltip = "Manage your AI Horde shared API keys",
+                            testTagValue = "profile_shared_keys_trigger",
                             monospace = true,
+                            onClick = onOpenSharedKeys,
                         )
-                        DetailRow(
+                        ClickableProfileListRow(
                             label = "Styles (${stats.userStyles.size})",
                             value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
+                            tooltip = "Browse styles (Issue 57)",
+                            testTagValue = "profile_styles_trigger",
+                            onClick = onOpenStyles,
                         )
                     }
                 }
@@ -711,6 +739,51 @@ fun UserProfileModalContent(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClickableProfileListRow(
+    label: String,
+    value: String,
+    tooltip: String,
+    testTagValue: String,
+    monospace: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    HordeTooltipBox(tooltip = tooltip) {
+        Surface(
+            color = HordeColors.CardSurface,
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .border(1.dp, HordeColors.BorderSubtle, shape)
+                .clickable(onClick = onClick)
+                .testTag(testTagValue),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DetailRow(
+                    label = label,
+                    value = value,
+                    monospace = monospace,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = label,
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }

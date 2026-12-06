@@ -75,6 +75,7 @@ class AssetFavoritesTest {
         override suspend fun getPerformance(): HordePerformanceDto = HordePerformanceDto()
         override suspend fun findUser(): HordeUserDto = HordeUserDto()
         override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(id = id)
+        override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto = getUser(id)
         override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto()
         override suspend fun deleteUser(id: Long): SimpleResponseDto = SimpleResponseDto()
         override suspend fun transferKudos(body: JsonObject): KudosTransferredDto = KudosTransferredDto()

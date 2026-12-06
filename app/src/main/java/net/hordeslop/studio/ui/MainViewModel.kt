@@ -388,12 +388,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshUserStats() {
+    fun refreshUserStats() = refreshUserStatsInternal(overridePublicWorkers = null)
+
+    private fun refreshUserStatsInternal(overridePublicWorkers: Boolean? = null) {
         viewModelScope.launch {
             coroutineScope {
                 val userDeferred = async { runCatching { repo.fetchUserStats() }.getOrNull() }
                 val perfDeferred = async { runCatching { repo.fetchPerformance() }.getOrNull() }
-                val summary = userDeferred.await()
+                val summary = userDeferred.await()?.let { fetched ->
+                    if (overridePublicWorkers != null) {
+                        fetched.copy(publicWorkers = overridePublicWorkers)
+                    } else {
+                        fetched
+                    }
+                }
                 val perf = perfDeferred.await()
                 _studio.update {
                     it.copy(
@@ -1888,18 +1896,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     contact = cleanContact?.ifEmpty { null },
                     publicWorkers = cleanPublicWorkers,
                 )
+                val savedPublicWorkers = result.publicWorkers ?: cleanPublicWorkers
                 _studio.update { state ->
                     state.copy(
                         profileSaving = false,
                         userStats = state.userStats.copy(
                             username = result.username ?: state.userStats.username,
                             contact = result.contact ?: state.userStats.contact,
-                            publicWorkers = result.publicWorkers ?: state.userStats.publicWorkers,
+                            publicWorkers = savedPublicWorkers ?: state.userStats.publicWorkers,
                         ),
                         toastMessage = "Profile saved",
                     )
                 }
-                refreshUserStats()
+                refreshUserStatsInternal(overridePublicWorkers = savedPublicWorkers)
             } catch (e: Exception) {
                 _studio.update { state ->
                     state.copy(
