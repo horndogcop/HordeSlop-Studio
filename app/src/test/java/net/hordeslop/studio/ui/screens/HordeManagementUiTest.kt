@@ -458,4 +458,63 @@ class HordeManagementUiTest {
         assertEquals(1, openedSharedKeys)
         assertEquals(1, quickCreatedSharedKey)
     }
+
+    @Test
+    fun teamsModalHidesEditAndDeleteForTeamsNotOwnedByUser() {
+        val ownedTeam = HordeTeam(
+            id = "team-owned",
+            name = "My Squad",
+            creator = "horndog#77",
+            workerCount = 2,
+        )
+        val otherTeam = HordeTeam(
+            id = "team-other",
+            name = "Other Squad",
+            creator = "someoneelse#999",
+            workerCount = 5,
+        )
+        var selectedTeam by mutableStateOf<HordeTeam?>(null)
+        val currentUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                TeamsManagementModalContent(
+                    teams = listOf(ownedTeam, otherTeam),
+                    selectedTeam = selectedTeam,
+                    loading = false,
+                    userStats = currentUser,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onSelectTeam = { selectedTeam = it },
+                    onCreateTeam = { _, _, onDone -> onDone() },
+                    onUpdateTeam = { _, _, _, onDone -> onDone() },
+                    onDeleteTeam = {},
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("team_card_team-other").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("team_edit_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("team_delete_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("team_read_only_notice").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("All Teams").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("team_card_team-owned").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("team_edit_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("team_delete_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("team_read_only_notice").assertDoesNotExist()
+    }
 }

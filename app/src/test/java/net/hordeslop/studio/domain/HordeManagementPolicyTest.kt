@@ -80,4 +80,38 @@ class HordeManagementPolicyTest {
         assertEquals(listOf("3"), HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.OFFLINE).map { it.id })
         assertEquals(listOf("2"), HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.MAINTENANCE).map { it.id })
     }
+
+    @Test
+    fun isTeamOwnedByUserOnlyAllowsCreatorWithPersonalKey() {
+        val currentUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 1234L,
+            username = "horndog#1234",
+        )
+        val ownedExact = HordeTeam(id = "t1", name = "My Team", creator = "horndog#1234")
+        val ownedCaseInsensitive = HordeTeam(id = "t2", name = "My Team 2", creator = "HornDog#1234")
+        val otherUserSamePrefix = HordeTeam(id = "t3", name = "Lookalike", creator = "horndog#9999")
+        val otherUser = HordeTeam(id = "t4", name = "Someone Else", creator = "alice#555")
+        val missingCreator = HordeTeam(id = "t5", name = "Unknown", creator = null)
+
+        assertTrue(HordeManagementPolicy.isTeamOwnedByUser(ownedExact, currentUser))
+        assertTrue(HordeManagementPolicy.isTeamOwnedByUser(ownedCaseInsensitive, currentUser))
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(otherUserSamePrefix, currentUser))
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(otherUser, currentUser))
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(missingCreator, currentUser))
+
+        val baseOnlyUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 1234L,
+            username = "horndog",
+        )
+        assertTrue(HordeManagementPolicy.isTeamOwnedByUser(ownedExact, baseOnlyUser))
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(otherUserSamePrefix, baseOnlyUser))
+
+        val sharedKeyUser = currentUser.copy(authMode = AuthMode.SHARED_KEY)
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(ownedExact, sharedKeyUser))
+
+        val anonymousUser = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
+        assertFalse(HordeManagementPolicy.isTeamOwnedByUser(ownedExact, anonymousUser))
+    }
 }
