@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +20,7 @@ import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -343,5 +345,63 @@ class HordeManagementUiTest {
         assert(styleBounds.height <= 1600f - 64f) {
             "Expected styles_picker_dialog height <= 1600 - 64, was ${styleBounds.height}"
         }
+    }
+
+    @Test
+    fun userProfileModalHidesWorkerIdsLinksListsAndReflectsPublicWorkers() {
+        var openedWorkers = false
+        var openedSharedKeys = false
+        var openedStyles = false
+        val stats = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog",
+            publicWorkers = true,
+            workerCount = 2,
+            workerIds = listOf("worker-secret-id-1", "worker-secret-id-2"),
+            sharedKeyIds = listOf("sk-alpha", "sk-beta"),
+            userStyles = listOf(UserStyleRef(id = "style-1", name = "Anime Ink", type = "image")),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = stats,
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { _, _, _ -> },
+                    onOpenAppSettings = {},
+                    onOpenWorkers = { openedWorkers = true },
+                    onOpenSharedKeys = { openedSharedKeys = true },
+                    onOpenStyles = { openedStyles = true },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("profile_public_workers_switch")
+            .performScrollTo()
+            .assertIsOn()
+
+        composeTestRule.onNodeWithText("Worker IDs").assertDoesNotExist()
+        composeTestRule.onNodeWithText("worker-secret-id-1").assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 (2 IDs)").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("profile_workers_tile")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag("profile_shared_keys_trigger")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag("profile_styles_trigger")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(true, openedWorkers)
+        assertEquals(true, openedSharedKeys)
+        assertEquals(true, openedStyles)
     }
 }
