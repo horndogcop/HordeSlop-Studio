@@ -866,6 +866,26 @@ object HordeManagementPolicy {
         return null
     }
 
+    fun isTeamOwnedByUser(team: HordeTeam, userStats: UserStatsSummary): Boolean {
+        if (userStats.authMode != AuthMode.USER_KEY) return false
+        val creator = team.creator?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val cLower = creator.lowercase()
+        if (userStats.userId > 0L && cLower == userStats.userId.toString()) return true
+        val username = userStats.username?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val uLower = username.lowercase()
+        if (cLower == uLower) return true
+        if (cLower.contains('#') && uLower.contains('#')) return false
+        if (cLower.contains('#') && userStats.userId > 0L) {
+            val creatorIdSuffix = cLower.substringAfterLast('#')
+            if (creatorIdSuffix.all { it.isDigit() } && creatorIdSuffix != userStats.userId.toString()) {
+                return false
+            }
+        }
+        val cBase = cLower.substringBefore('#')
+        val uBase = uLower.substringBefore('#')
+        return cBase.isNotEmpty() && cBase == uBase
+    }
+
     fun filterWorkers(workers: List<HordeWorker>, chip: WorkerFilterChip): List<HordeWorker> =
         when (chip) {
             WorkerFilterChip.ALL -> workers

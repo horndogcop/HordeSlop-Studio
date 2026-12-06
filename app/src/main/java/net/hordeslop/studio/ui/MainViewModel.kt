@@ -2879,6 +2879,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createTeam(name: String, info: String?, onSuccess: () -> Unit = {}) {
+        if (_studio.value.userStats.authMode != AuthMode.USER_KEY) {
+            showToast("Add a personal API key in Settings to create teams")
+            return
+        }
         val cleanName = name.trim()
         if (cleanName.length < 3 || cleanName.length > 100) {
             showToast("Team name must be 3 to 100 characters")
@@ -2902,6 +2906,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateTeam(teamId: String, name: String?, info: String?, onSuccess: () -> Unit = {}) {
+        val targetTeam = _studio.value.teamsList.firstOrNull { it.id == teamId }
+            ?: _studio.value.selectedTeamDetail?.takeIf { it.id == teamId }
+        if (targetTeam == null || !HordeManagementPolicy.isTeamOwnedByUser(targetTeam, _studio.value.userStats)) {
+            showToast("Only the team creator can edit this team")
+            return
+        }
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanName != null && (cleanName.length < 3 || cleanName.length > 100)) {
             showToast("Team name must be 3 to 100 characters")
@@ -2925,6 +2935,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteTeam(team: HordeTeam) {
+        if (!HordeManagementPolicy.isTeamOwnedByUser(team, _studio.value.userStats)) {
+            showToast("Only the team creator can delete this team")
+            return
+        }
         val previous = _studio.value.teamsList
         viewModelScope.launch {
             _studio.update { state ->

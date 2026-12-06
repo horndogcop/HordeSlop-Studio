@@ -87,9 +87,11 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
+import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
+import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
@@ -1304,6 +1306,7 @@ fun TeamsManagementModal(
         teams = studio.teamsList,
         selectedTeam = studio.selectedTeamDetail,
         loading = studio.teamsLoading,
+        userStats = studio.userStats,
         toastMessage = studio.toastMessage,
         onDismissToast = vm::clearToast,
         onRefresh = vm::fetchTeams,
@@ -1322,6 +1325,7 @@ fun TeamsManagementModalContent(
     teams: List<HordeTeam>,
     selectedTeam: HordeTeam?,
     loading: Boolean,
+    userStats: UserStatsSummary = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
     toastMessage: String?,
     onDismissToast: () -> Unit,
     onRefresh: () -> Unit,
@@ -1366,7 +1370,7 @@ fun TeamsManagementModalContent(
                         ) {
                             Text("All Teams", fontSize = 11.sp)
                         }
-                    } else {
+                    } else if (userStats.authMode == AuthMode.USER_KEY) {
                         HordeButton(
                             tooltip = "Create a new AI Horde team",
                             onClick = { showCreateTeamDialog = true },
@@ -1437,6 +1441,7 @@ fun TeamsManagementModalContent(
                             StatTile("Uptime", HordeManagementPolicy.formatDurationSeconds(selectedTeam.uptimeSeconds), Modifier.weight(1f))
                         }
 
+                        val canManageTeam = HordeManagementPolicy.isTeamOwnedByUser(selectedTeam, userStats)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             HordeOutlinedButton(
                                 tooltip = "Copy team UUID for worker assignment",
@@ -1445,21 +1450,31 @@ fun TeamsManagementModalContent(
                             ) {
                                 Text("Copy ID", fontSize = 11.sp)
                             }
-                            HordeOutlinedButton(
-                                tooltip = "Edit team name or info",
-                                onClick = { editingTeam = selectedTeam },
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.testTag("team_edit_button"),
-                            ) {
-                                Text("Edit", fontSize = 11.sp)
+                            if (canManageTeam) {
+                                HordeOutlinedButton(
+                                    tooltip = "Edit team name or info",
+                                    onClick = { editingTeam = selectedTeam },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.testTag("team_edit_button"),
+                                ) {
+                                    Text("Edit", fontSize = 11.sp)
+                                }
+                                HordeTextButton(
+                                    tooltip = "Delete this team",
+                                    onClick = { deletingTeam = selectedTeam },
+                                    modifier = Modifier.testTag("team_delete_button"),
+                                ) {
+                                    Text("Delete Team", fontSize = 11.sp, color = HordeColors.RoseText)
+                                }
                             }
-                            HordeTextButton(
-                                tooltip = "Delete this team",
-                                onClick = { deletingTeam = selectedTeam },
-                                modifier = Modifier.testTag("team_delete_button"),
-                            ) {
-                                Text("Delete Team", fontSize = 11.sp, color = HordeColors.RoseText)
-                            }
+                        }
+                        if (!canManageTeam) {
+                            Text(
+                                text = "Read-only: only the team creator (${selectedTeam.creator ?: "unknown"}) can edit or delete this team.",
+                                fontSize = 11.sp,
+                                color = HordeColors.TextMuted,
+                                modifier = Modifier.testTag("team_read_only_notice"),
+                            )
                         }
 
                         if (selectedTeam.workers.isNotEmpty()) {
@@ -1502,8 +1517,10 @@ fun TeamsManagementModalContent(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(team.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                                val isOwned = HordeManagementPolicy.isTeamOwnedByUser(team, userStats)
                                 Text(
-                                    text = "${team.workerCount} workers · ${String.format(Locale.getDefault(), "%,.0f", team.kudos)} kudos · ${team.requestsFulfilled} reqs",
+                                    text = "${team.workerCount} workers · ${String.format(Locale.getDefault(), "%,.0f", team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
+                                        if (isOwned) " · Owned" else "",
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = HordeColors.TealSoft,
