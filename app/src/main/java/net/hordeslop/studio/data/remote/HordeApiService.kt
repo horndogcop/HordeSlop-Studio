@@ -7,9 +7,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
+import net.hordeslop.studio.domain.HordeConstants
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -516,6 +518,12 @@ interface HordeApiService {
 
     @GET("users/{id}")
     suspend fun getUser(@Path("id") id: Long): HordeUserDto
+
+    @GET("users/{id}")
+    suspend fun getPublicUser(
+        @Path("id") id: Long,
+        @Header("apikey") apiKey: String = HordeConstants.ANONYMOUS_KEY,
+    ): HordeUserDto
 
     @PUT("users/{id}")
     suspend fun updateUser(@Path("id") id: Long, @Body body: JsonObject): ModifyUserDto

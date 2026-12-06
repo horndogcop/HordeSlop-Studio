@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -52,6 +53,8 @@ data class AppSettings(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
     val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
+    val publicWorkersUserId: Long = 0L,
+    val publicWorkersEnabled: Boolean = false,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -86,6 +89,8 @@ class SettingsDataStore(private val context: Context) {
         val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
         val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
         val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
+        val PUBLIC_WORKERS_USER_ID = longPreferencesKey("public_workers_user_id")
+        val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -138,12 +143,29 @@ class SettingsDataStore(private val context: Context) {
             civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(
                 prefs[Keys.CIVITAI_LINK_PREFERENCE],
             ),
+            publicWorkersUserId = prefs[Keys.PUBLIC_WORKERS_USER_ID] ?: 0L,
+            publicWorkersEnabled = prefs[Keys.PUBLIC_WORKERS_ENABLED] ?: false,
         )
     }
 
     suspend fun setHordeApiKey(key: String) {
         val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        context.dataStore.edit { it[Keys.HORDE_API_KEY] = clean }
+        context.dataStore.edit { prefs ->
+            val previous = prefs[Keys.HORDE_API_KEY] ?: HordeConstants.ANONYMOUS_KEY
+            prefs[Keys.HORDE_API_KEY] = clean
+            if (previous != clean) {
+                prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
+                prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
+            }
+        }
+    }
+
+    suspend fun setPublicWorkersStatus(userId: Long, enabled: Boolean) {
+        if (userId <= 0L) return
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PUBLIC_WORKERS_USER_ID] = userId
+            prefs[Keys.PUBLIC_WORKERS_ENABLED] = enabled
+        }
     }
 
     suspend fun setCivitaiApiKey(key: String) {
