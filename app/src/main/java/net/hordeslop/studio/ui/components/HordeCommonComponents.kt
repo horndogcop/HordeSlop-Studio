@@ -38,7 +38,7 @@ fun HordeModalDialog(
     header: @Composable () -> Unit,
     footer: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
-    maxWidth: Dp = 580.dp,
+    maxWidth: Dp = 640.dp,
     maxHeightFraction: Float = 0.90f,
     minVerticalMargin: Dp = 32.dp,
     dismissOnClickOutside: Boolean = true,

@@ -165,7 +165,8 @@ fun WorkersManagementModalContent(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 660.dp,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("workers_management_modal"),
         header = {
             Row(
@@ -1202,7 +1203,8 @@ fun TeamsManagementModalContent(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 620.dp,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("teams_management_modal"),
         header = {
             Row(
@@ -1431,7 +1433,7 @@ fun TeamsManagementModalContent(
 }
 
 @Composable
-private fun TeamFormDialog(
+internal fun TeamFormDialog(
     existingTeam: HordeTeam?,
     onDismiss: () -> Unit,
     onSave: (name: String, info: String?) -> Unit,
@@ -1441,7 +1443,8 @@ private fun TeamFormDialog(
 
     HordeModalDialog(
         onDismiss = onDismiss,
-        maxWidth = 480.dp,
+        maxWidth = 520.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("team_form_dialog"),
         header = {
             Text(

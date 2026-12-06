@@ -497,7 +497,10 @@ fun ModelPickerDialog(
     }
 
     HordeModalDialog(
+        modifier = Modifier.testTag("model_picker_dialog"),
         onDismiss = onDismiss,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -753,7 +756,10 @@ fun StylesPickerDialog(
     }
 
     HordeModalDialog(
+        modifier = Modifier.testTag("styles_picker_dialog"),
         onDismiss = onDismiss,
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

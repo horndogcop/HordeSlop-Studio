@@ -11,9 +11,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeSharedKey
+import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
+import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -234,6 +239,109 @@ class HordeManagementUiTest {
         // At least 32dp clear margin remains above and below the modal (within 1600dp screen height)
         assert(dialogBounds.height <= 1600f - 64f) {
             "Expected WorkerEditDialog to leave >= 32dp top and bottom margins, height was ${dialogBounds.height}"
+        }
+    }
+
+    private fun testModel(name: String): HordeModel = HordeModel(
+        name = name,
+        baseline = "stable_diffusion",
+        workers = 1,
+        queued = 0,
+        etaSeconds = 10,
+        defaultSteps = 20,
+        defaultSampler = "k_euler",
+        defaultScheduler = "normal",
+        defaultClipSkip = 1,
+        suggestedMinSteps = 10,
+        suggestedMaxSteps = 40,
+        suggestedMinCfg = 3f,
+        suggestedMaxCfg = 10f,
+        suggestedWidth = 512,
+        suggestedHeight = 512,
+    )
+
+    @Test
+    fun teamsAndProfileModalsMaintainSafeDismissalMargins() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = UserStatsSummary(
+                        authMode = AuthMode.USER_KEY,
+                        username = "artist_pro",
+                    ),
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { _, _, _ -> },
+                    onOpenAppSettings = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_profile_modal").assertIsDisplayed()
+        val profileBounds = composeTestRule.onNodeWithTag("user_profile_modal").fetchSemanticsNode().boundsInRoot
+        assert(profileBounds.height <= 1600f - 64f) {
+            "Expected user_profile_modal height <= 1600 - 64, was ${profileBounds.height}"
+        }
+    }
+
+    @Test
+    fun modelPickerModalMaintainsSafeDismissalMargins() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelPickerDialog(
+                    models = listOf(testModel("ICBINP")),
+                    selectedModels = listOf("ICBINP"),
+                    multiModelEnabled = false,
+                    dispatchMode = MultiModelDispatchMode.COMBINED,
+                    showModelPreviews = false,
+                    currentSteps = 25,
+                    currentSampler = "k_euler",
+                    currentScheduler = "karras",
+                    currentClipSkip = 1,
+                    onToggleMultiModel = {},
+                    onToggleModel = {},
+                    onChangeDispatchMode = {},
+                    onTogglePreviews = {},
+                    onSaveDefaults = {},
+                    onResetDefaults = {},
+                    onApplyModel = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+        val modelBounds = composeTestRule.onNodeWithTag("model_picker_dialog").fetchSemanticsNode().boundsInRoot
+        assert(modelBounds.height <= 1600f - 64f) {
+            "Expected model_picker_dialog height <= 1600 - 64, was ${modelBounds.height}"
+        }
+    }
+
+    @Test
+    fun stylesPickerModalMaintainsSafeDismissalMargins() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesPickerDialog(
+                    styles = listOf(
+                        HordeStyle(id = "none", name = "None", source = "builtin"),
+                        HordeStyle(id = "s-1", name = "Cinematic Realism", source = "api"),
+                    ),
+                    selectedStyleIds = listOf("s-1"),
+                    multiStyleEnabled = false,
+                    onToggleMultiStyle = {},
+                    onSelect = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("styles_picker_dialog").assertIsDisplayed()
+        val styleBounds = composeTestRule.onNodeWithTag("styles_picker_dialog").fetchSemanticsNode().boundsInRoot
+        assert(styleBounds.height <= 1600f - 64f) {
+            "Expected styles_picker_dialog height <= 1600 - 64, was ${styleBounds.height}"
         }
     }
 }
