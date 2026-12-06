@@ -22,10 +22,12 @@ import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,8 +37,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w800dp-h1600dp-mdpi")
 class HordeManagementUiTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     @Test
     fun kudosModalKeepsOpenWithToastOnFailureAndConfirmsLargeTransfers() {
