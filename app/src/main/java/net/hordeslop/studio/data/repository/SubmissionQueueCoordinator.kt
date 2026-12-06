@@ -13,6 +13,7 @@ import net.hordeslop.studio.data.local.ActiveJobEntity
 import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.domain.GenerationChunk
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
 
@@ -23,14 +24,19 @@ data class PlannedSubmission(
 
 private data class HistoryDedupeKey(
     val title: String?,
+    val styleId: String? = null,
     val prompt: String,
     val negativePrompt: String,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
     val modelSummary: String,
     val steps: Int,
     val cfg: Float,
     val clipSkip: Int,
     val sampler: String,
     val scheduler: String,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 object SubmissionQueueCoordinator {
@@ -85,19 +91,28 @@ object SubmissionQueueCoordinator {
                 submittedPayloadJson = chunk.payloadJsonString,
                 errorMessage = null,
                 createdAtMillis = nowMillis + idx,
+                styleId = chunk.styleId,
+                styleName = chunk.styleName,
+                rawPrompt = chunk.rawPrompt,
+                rawNegativePrompt = chunk.rawNegativePrompt,
             )
 
             val modelSummary = effectiveModels.joinToString(", ")
             val key = HistoryDedupeKey(
                 title = chunk.styleName,
+                styleId = chunk.styleId,
                 prompt = resolvedPrompt,
                 negativePrompt = resolvedNegative,
+                rawPrompt = chunk.rawPrompt,
+                rawNegativePrompt = chunk.rawNegativePrompt,
                 modelSummary = modelSummary,
                 steps = resolvedSteps,
                 cfg = resolvedCfg,
                 clipSkip = resolvedClipSkip,
                 sampler = resolvedSampler,
                 scheduler = resolvedScheduler,
+                width = resolvedWidth,
+                height = resolvedHeight,
             )
             if (seenHistoryKeys.add(key)) {
                 historyEntries += PromptHistoryEntity(
@@ -114,6 +129,9 @@ object SubmissionQueueCoordinator {
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
                     requestJson = chunk.payloadJsonString,
+                    styleId = chunk.styleId,
+                    rawPrompt = chunk.rawPrompt,
+                    rawNegativePrompt = chunk.rawNegativePrompt,
                 )
             }
         }
@@ -160,6 +178,14 @@ object SubmissionQueueCoordinator {
             val resolvedWidth = paramsObj?.get("width")?.jsonPrimitive?.intOrNull ?: spec.width
             val resolvedHeight = paramsObj?.get("height")?.jsonPrimitive?.intOrNull ?: spec.height
             val styleIdOrName = payload["style"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+            val fallbackSpecStyle = spec.activeStyle?.takeIf {
+                it.id != "none" && !PseudoModels.isPseudoStyle(it) &&
+                    (styleIdOrName == null || it.id.equals(styleIdOrName, ignoreCase = true) || it.name.equals(styleIdOrName, ignoreCase = true))
+            }
+            val resolvedStyleId = styleIdOrName ?: fallbackSpecStyle?.id
+            val resolvedStyleName = fallbackSpecStyle?.name ?: styleIdOrName
+            val resolvedRawPrompt = fallbackSpecStyle?.let { spec.prompt }
+            val resolvedRawNegPrompt = fallbackSpecStyle?.let { spec.negativePrompt }
 
             jobs += ActiveJobEntity(
                 id = "local_${idGenerator()}",
@@ -184,24 +210,33 @@ object SubmissionQueueCoordinator {
                 submittedPayloadJson = json.encodeToString(JsonObject.serializer(), payload),
                 errorMessage = null,
                 createdAtMillis = nowMillis + idx,
+                styleId = resolvedStyleId,
+                styleName = resolvedStyleName,
+                rawPrompt = resolvedRawPrompt,
+                rawNegativePrompt = resolvedRawNegPrompt,
             )
 
             val modelSummary = modelsFromPayload.joinToString(", ")
             val key = HistoryDedupeKey(
-                title = styleIdOrName,
+                title = resolvedStyleName,
+                styleId = resolvedStyleId,
                 prompt = resolvedPrompt,
                 negativePrompt = resolvedNegative,
+                rawPrompt = resolvedRawPrompt,
+                rawNegativePrompt = resolvedRawNegPrompt,
                 modelSummary = modelSummary,
                 steps = resolvedSteps,
                 cfg = resolvedCfg,
                 clipSkip = resolvedClipSkip,
                 sampler = resolvedSampler,
                 scheduler = resolvedScheduler,
+                width = resolvedWidth,
+                height = resolvedHeight,
             )
             if (seenHistoryKeys.add(key)) {
                 historyEntries += PromptHistoryEntity(
                     id = "h_${nowMillis}_${idGenerator().take(8)}",
-                    title = styleIdOrName,
+                    title = resolvedStyleName,
                     prompt = resolvedPrompt,
                     negativePrompt = resolvedNegative,
                     model = modelSummary,
@@ -213,6 +248,9 @@ object SubmissionQueueCoordinator {
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
                     requestJson = json.encodeToString(JsonObject.serializer(), payload),
+                    styleId = resolvedStyleId,
+                    rawPrompt = resolvedRawPrompt,
+                    rawNegativePrompt = resolvedRawNegPrompt,
                 )
             }
         }

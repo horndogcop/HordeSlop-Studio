@@ -96,6 +96,9 @@ class HordecraftRepository(
                 timestampMillis = e.timestampMillis,
                 isFavorite = e.isFavorite,
                 requestJson = e.requestJson,
+                styleId = e.styleId,
+                rawPrompt = e.rawPrompt,
+                rawNegativePrompt = e.rawNegativePrompt,
             )
         }
     }
@@ -127,6 +130,10 @@ class HordecraftRepository(
                 requestJson = e.requestJson,
                 statusMetadataJson = e.statusMetadataJson,
                 createdAtMillis = e.createdAtMillis,
+                styleId = e.styleId,
+                styleName = e.styleName,
+                rawPrompt = e.rawPrompt,
+                rawNegativePrompt = e.rawNegativePrompt,
             )
         }
     }
@@ -150,6 +157,10 @@ class HordecraftRepository(
                 createdAtMillis = e.createdAtMillis,
                 warnings = decodeWarnings(e.warningsJson),
                 seed = e.seed.trim().ifBlank { StyleContractEngine.extractSeedFromPayload(e.submittedPayloadJson) },
+                styleId = e.styleId,
+                styleName = e.styleName,
+                rawPrompt = e.rawPrompt,
+                rawNegativePrompt = e.rawNegativePrompt,
             )
         }
     }
@@ -994,6 +1005,10 @@ class HordecraftRepository(
             submittedPayloadJson = payloadStr,
             errorMessage = null,
             createdAtMillis = System.currentTimeMillis(),
+            styleId = image.styleId,
+            styleName = image.styleName,
+            rawPrompt = image.rawPrompt,
+            rawNegativePrompt = image.rawNegativePrompt,
         )
         activeJobDao.upsert(entity)
         return entity
@@ -1136,6 +1151,10 @@ class HordecraftRepository(
             dismissed = false,
             dismissedAtFinishedCount = 0,
             warningsJson = "[]",
+            styleId = job.styleId ?: existingEntity?.styleId,
+            styleName = job.styleName ?: existingEntity?.styleName,
+            rawPrompt = job.rawPrompt ?: existingEntity?.rawPrompt,
+            rawNegativePrompt = job.rawNegativePrompt ?: existingEntity?.rawNegativePrompt,
         )
         activeJobDao.upsert(entity)
         return entity
@@ -1673,6 +1692,10 @@ class HordecraftRepository(
                         settings = settings,
                         requestJson = job.submittedPayloadJson,
                         statusMetadataJson = statusMeta,
+                        styleId = job.styleId,
+                        styleName = job.styleName,
+                        rawPrompt = job.rawPrompt,
+                        rawNegativePrompt = job.rawNegativePrompt,
                     )
                 },
                 insertInDbTransaction = { stored ->
@@ -1702,6 +1725,10 @@ class HordecraftRepository(
                                 requestJson = job.submittedPayloadJson,
                                 statusMetadataJson = statusMeta,
                                 createdAtMillis = System.currentTimeMillis(),
+                                styleId = job.styleId,
+                                styleName = job.styleName,
+                                rawPrompt = job.rawPrompt,
+                                rawNegativePrompt = job.rawNegativePrompt,
                             ),
                         )
                         rowId != -1L
@@ -2143,6 +2170,10 @@ class HordecraftRepository(
             settings = settings,
             requestJson = cleanRequestJson,
             statusMetadataJson = importStatusJson,
+            styleId = meta.styleId,
+            styleName = meta.styleName,
+            rawPrompt = meta.rawPrompt,
+            rawNegativePrompt = meta.rawNegativePrompt,
         )
         val entity = SavedImageEntity(
             id = "img_$genId",
@@ -2166,6 +2197,10 @@ class HordecraftRepository(
             requestJson = cleanRequestJson,
             statusMetadataJson = importStatusJson,
             createdAtMillis = System.currentTimeMillis(),
+            styleId = meta.styleId,
+            styleName = meta.styleName,
+            rawPrompt = meta.rawPrompt,
+            rawNegativePrompt = meta.rawNegativePrompt,
         )
         try {
             savedImageDao.upsert(entity)
@@ -2197,6 +2232,10 @@ class HordecraftRepository(
             requestJson = entity.requestJson,
             statusMetadataJson = entity.statusMetadataJson,
             createdAtMillis = entity.createdAtMillis,
+            styleId = entity.styleId,
+            styleName = entity.styleName,
+            rawPrompt = entity.rawPrompt,
+            rawNegativePrompt = entity.rawNegativePrompt,
         )
     }
 

@@ -30,6 +30,9 @@ data class PromptHistoryBackupDto(
     val timestampMillis: Long = 0L,
     val isFavorite: Boolean = false,
     val requestJson: String = "{}",
+    val styleId: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Serializable
@@ -64,6 +67,10 @@ data class SavedImageBackupDto(
     val requestJson: String = "{}",
     val statusMetadataJson: String = "{}",
     val createdAtMillis: Long = 0L,
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Serializable
@@ -93,6 +100,10 @@ data class ActiveJobBackupDto(
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
     val warningsJson: String = "[]",
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Serializable
@@ -234,6 +245,9 @@ object DatabaseBackupCodec {
                 timestampMillis = it.timestampMillis,
                 isFavorite = it.isFavorite,
                 requestJson = it.requestJson,
+                styleId = it.styleId,
+                rawPrompt = it.rawPrompt,
+                rawNegativePrompt = it.rawNegativePrompt,
             )
         },
         modelDefaults = modelDefaults.map {
@@ -268,6 +282,10 @@ object DatabaseBackupCodec {
                 requestJson = it.requestJson,
                 statusMetadataJson = it.statusMetadataJson,
                 createdAtMillis = it.createdAtMillis,
+                styleId = it.styleId,
+                styleName = it.styleName,
+                rawPrompt = it.rawPrompt,
+                rawNegativePrompt = it.rawNegativePrompt,
             )
         },
         activeJobs = activeJobs.map {
@@ -297,6 +315,10 @@ object DatabaseBackupCodec {
                 dismissed = it.dismissed,
                 dismissedAtFinishedCount = it.dismissedAtFinishedCount,
                 warningsJson = it.warningsJson,
+                styleId = it.styleId,
+                styleName = it.styleName,
+                rawPrompt = it.rawPrompt,
+                rawNegativePrompt = it.rawNegativePrompt,
             )
         },
         assetFavorites = assetFavorites.map {
@@ -449,6 +471,9 @@ object DatabaseBackupCodec {
                                     timestampMillis = c.lng("timestampMillis", 0L),
                                     isFavorite = c.bool("isFavorite", false),
                                     requestJson = c.str("requestJson", "{}"),
+                                    styleId = c.nullableStr("styleId"),
+                                    rawPrompt = c.nullableStr("rawPrompt"),
+                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
                                 ),
                             )
                         }
@@ -505,6 +530,10 @@ object DatabaseBackupCodec {
                                     requestJson = c.str("requestJson", "{}"),
                                     statusMetadataJson = c.str("statusMetadataJson", "{}"),
                                     createdAtMillis = c.lng("createdAtMillis", 0L),
+                                    styleId = c.nullableStr("styleId"),
+                                    styleName = c.nullableStr("styleName"),
+                                    rawPrompt = c.nullableStr("rawPrompt"),
+                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
                                 ),
                             )
                         }
@@ -545,6 +574,10 @@ object DatabaseBackupCodec {
                                     dismissed = c.bool("dismissed", false),
                                     dismissedAtFinishedCount = c.int("dismissedAtFinishedCount", 0),
                                     warningsJson = c.str("warningsJson", "[]"),
+                                    styleId = c.nullableStr("styleId"),
+                                    styleName = c.nullableStr("styleName"),
+                                    rawPrompt = c.nullableStr("rawPrompt"),
+                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
                                 ),
                             )
                         }
@@ -609,6 +642,9 @@ object DatabaseBackupCodec {
         timestampMillis = timestampMillis,
         isFavorite = isFavorite,
         requestJson = requestJson,
+        styleId = styleId,
+        rawPrompt = rawPrompt,
+        rawNegativePrompt = rawNegativePrompt,
     )
 
     fun ModelDefaultsBackupDto.toEntity() = ModelDefaultsEntity(
@@ -641,6 +677,10 @@ object DatabaseBackupCodec {
         requestJson = requestJson,
         statusMetadataJson = statusMetadataJson,
         createdAtMillis = createdAtMillis,
+        styleId = styleId,
+        styleName = styleName,
+        rawPrompt = rawPrompt,
+        rawNegativePrompt = rawNegativePrompt,
     )
 
     fun ActiveJobBackupDto.toEntity() = ActiveJobEntity(
@@ -669,6 +709,10 @@ object DatabaseBackupCodec {
         dismissed = dismissed,
         dismissedAtFinishedCount = dismissedAtFinishedCount,
         warningsJson = warningsJson,
+        styleId = styleId,
+        styleName = styleName,
+        rawPrompt = rawPrompt,
+        rawNegativePrompt = rawNegativePrompt,
     )
 
     fun AssetFavoriteBackupDto.toEntity() = AssetFavoriteEntity(

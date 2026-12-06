@@ -468,6 +468,10 @@ data class HordeJob(
     val createdAtMillis: Long = 0L,
     val warnings: List<RequestWarning> = emptyList(),
     val seed: String = "",
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 ) {
     val hasNoAvailableWorkerWarning: Boolean
         get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }
@@ -539,6 +543,10 @@ data class SavedImage(
     val requestJson: String,
     val statusMetadataJson: String,
     val createdAtMillis: Long,
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 data class PromptRecord(
@@ -555,6 +563,9 @@ data class PromptRecord(
     val timestampMillis: Long,
     val isFavorite: Boolean,
     val requestJson: String = "{}",
+    val styleId: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 data class UserKudosBreakdown(

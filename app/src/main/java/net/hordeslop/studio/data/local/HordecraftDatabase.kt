@@ -32,6 +32,9 @@ data class PromptHistoryEntity(
     val timestampMillis: Long,
     val isFavorite: Boolean,
     val requestJson: String = "{}",
+    val styleId: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Entity(tableName = "model_defaults")
@@ -66,6 +69,10 @@ data class SavedImageEntity(
     val requestJson: String,
     val statusMetadataJson: String,
     val createdAtMillis: Long,
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Entity(tableName = "active_jobs")
@@ -95,6 +102,10 @@ data class ActiveJobEntity(
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
     val warningsJson: String = "[]",
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
 )
 
 @Entity(tableName = "asset_favorites")
@@ -366,7 +377,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -428,12 +439,28 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE prompt_history ADD COLUMN styleId TEXT")
+                db.execSQL("ALTER TABLE prompt_history ADD COLUMN rawPrompt TEXT")
+                db.execSQL("ALTER TABLE prompt_history ADD COLUMN rawNegativePrompt TEXT")
+                db.execSQL("ALTER TABLE saved_images ADD COLUMN styleId TEXT")
+                db.execSQL("ALTER TABLE saved_images ADD COLUMN styleName TEXT")
+                db.execSQL("ALTER TABLE saved_images ADD COLUMN rawPrompt TEXT")
+                db.execSQL("ALTER TABLE saved_images ADD COLUMN rawNegativePrompt TEXT")
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN styleId TEXT")
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN styleName TEXT")
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN rawPrompt TEXT")
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN rawNegativePrompt TEXT")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration()
                 .build()
     }

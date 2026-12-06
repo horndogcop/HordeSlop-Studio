@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import java.net.URI
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -95,8 +96,15 @@ object GenerationUrlParser {
         var jsonWidth: Int? = null
         var jsonHeight: Int? = null
         var jsonClipSkip: Int? = null
+        var jsonHiresFix: Boolean? = null
+        var jsonNsfw: Boolean? = null
+        var jsonCensorNsfw: Boolean? = null
+        var jsonImageCount: Int? = null
+        var jsonStyleId: String? = null
+        var isArtBotJson = false
         val jsonLoras = mutableListOf<String>()
         val jsonLoraSpecs = mutableListOf<ParsedLoraSpec>()
+        val jsonTiSpecs = mutableListOf<ParsedTiSpec>()
 
         val studioPayload = StudioLinkDecoder.readLink { key -> params[key] }
         if (studioPayload != null) {
@@ -151,6 +159,7 @@ object GenerationUrlParser {
             }
 
             if (artBotParamsArray != null) {
+                isArtBotJson = true
                 jsonHeight = (artBotParamsArray.getOrNull(1) as? JsonPrimitive)?.intOrNull
                 jsonWidth = (artBotParamsArray.getOrNull(2) as? JsonPrimitive)?.intOrNull
                 jsonSampler = (artBotParamsArray.getOrNull(3) as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
@@ -179,6 +188,7 @@ object GenerationUrlParser {
                     !params.containsKey("hires_fix")
                 ) {
                     params["hires_fix"] = "true"
+                    jsonHiresFix = true
                 }
                 jsonClipSkip = (artBotParamsArray.getOrNull(14) as? JsonPrimitive)?.intOrNull
             } else {
@@ -197,8 +207,17 @@ object GenerationUrlParser {
                 jsonClipSkip = pObj["clip_skip"]?.jsonPrimitive?.intOrNull
                     ?: pObj["clipskip"]?.jsonPrimitive?.intOrNull
                     ?: pObj["clip"]?.jsonPrimitive?.intOrNull
+                jsonHiresFix = (pObj["hires_fix"] as? JsonPrimitive)?.booleanOrNull
+                    ?: (rootJson["hires_fix"] as? JsonPrimitive)?.booleanOrNull
+                jsonNsfw = (rootJson["nsfw"] as? JsonPrimitive)?.booleanOrNull
+                jsonCensorNsfw = (rootJson["censor_nsfw"] as? JsonPrimitive)?.booleanOrNull
+                jsonImageCount = (pObj["n"] as? JsonPrimitive)?.intOrNull
+                    ?: (rootJson["n"] as? JsonPrimitive)?.intOrNull
+                jsonStyleId = (rootJson["styleId"] ?: rootJson["style_id"] ?: rootJson["style"])
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                    ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
 
-                if ((pObj["hires_fix"] as? JsonPrimitive)?.booleanOrNull == true && !params.containsKey("hires_fix")) {
+                if (jsonHiresFix == true && !params.containsKey("hires_fix")) {
                     params["hires_fix"] = "true"
                 }
                 if ((pObj["tiling"] as? JsonPrimitive)?.booleanOrNull == true && !params.containsKey("tiling")) {
@@ -221,6 +240,7 @@ object GenerationUrlParser {
                         val clip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strength
                         val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
                         val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                        val injectTriggerTarget = obj["inject_trigger_target"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
                         if (!name.isNullOrBlank()) {
                             jsonLoras += "$name ($strength)"
                             jsonLoraSpecs += ParsedLoraSpec(
@@ -229,12 +249,30 @@ object GenerationUrlParser {
                                 strengthClip = clip,
                                 isVersion = isVersion,
                                 injectTrigger = injectTrigger,
+                                injectTriggerTarget = injectTriggerTarget,
                             )
                         }
                     }.onFailure {
                         elem.jsonPrimitive.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() }?.let { s ->
                             jsonLoras += s
                             ParsedImageMetadata.parseDisplayLora(s)?.let(jsonLoraSpecs::add)
+                        }
+                    }
+                }
+
+                val tiArray = runCatching { pObj["tis"]?.jsonArray ?: rootJson["tis"]?.jsonArray }.getOrNull()
+                tiArray?.forEach { elem ->
+                    runCatching {
+                        val obj = elem.jsonObject
+                        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+                        val strength = obj["strength"]?.jsonPrimitive?.floatOrNull ?: 1.0f
+                        val injectTi = obj["inject_ti"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                        if (!name.isNullOrBlank()) {
+                            jsonTiSpecs += ParsedTiSpec(
+                                name = name,
+                                strength = strength,
+                                injectTi = injectTi,
+                            )
                         }
                     }
                 }
@@ -297,6 +335,38 @@ object GenerationUrlParser {
             ?: params["clipskip"]?.toIntOrNull()
             ?: params["clip"]?.toIntOrNull()
             ?: jsonClipSkip
+        val hiresFix = when (params["hires_fix"]?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
+            else -> jsonHiresFix
+        }
+        val nsfw = when (params["nsfw"]?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
+            else -> jsonNsfw
+        }
+        val censorNsfw = when (params["censor_nsfw"]?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
+            else -> jsonCensorNsfw
+        }
+        val imageCount = params["n"]?.toIntOrNull()
+            ?: params["count"]?.toIntOrNull()
+            ?: jsonImageCount
+        val styleId = params["styleId"]?.trim()?.ifBlank { null }
+            ?: params["styleid"]?.trim()?.ifBlank { null }
+            ?: studioPayload?.styleKey?.substringAfter(':')?.trim()?.ifBlank { null }
+            ?: params["style"]?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?: jsonStyleId
+        val styleName = studioPayload?.title?.trim()?.ifBlank { null }
+            ?: params["title"]?.trim()?.ifBlank { null }
+        val encodedRawPayloadJson = if (rootJson != null && !isArtBotJson &&
+            (studioPayload?.kind == "full" || shareJson != null)
+        ) {
+            runCatching { Json.encodeToString(JsonObject.serializer(), rootJson) }.getOrNull()
+        } else {
+            null
+        }
 
         val hasMetadata = prompt.isNotBlank() ||
             negativePrompt.isNotBlank() ||
@@ -309,6 +379,7 @@ object GenerationUrlParser {
             (width != null && height != null) ||
             clipSkip != null ||
             jsonLoras.isNotEmpty() ||
+            jsonTiSpecs.isNotEmpty() ||
             studioPayload != null
 
         // Infer source payload-first, falling back to host/path only as an optional display label.
@@ -347,6 +418,14 @@ object GenerationUrlParser {
             rawMetadataText = candidateUrl,
             loras = jsonLoras,
             loraSpecs = jsonLoraSpecs,
+            tiSpecs = jsonTiSpecs,
+            styleId = styleId,
+            styleName = styleName,
+            hiresFix = hiresFix,
+            nsfw = nsfw,
+            censorNsfw = censorNsfw,
+            imageCount = imageCount,
+            rawPayloadJson = encodedRawPayloadJson,
         )
 
         return ParsedGenerationUrlResult(
