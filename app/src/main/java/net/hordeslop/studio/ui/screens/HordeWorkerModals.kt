@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -629,6 +631,7 @@ fun WorkerInspectionSubView(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -806,68 +809,139 @@ fun WorkerInspectionSubView(
                     }
 
                     // 3. Worker Messages
-                    StudioCard {
+                    StudioCard(modifier = Modifier.testTag("worker_messages_card")) {
                         Text(
                             text = "Worker Messages (${worker.messages.size})",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = HordeColors.TextPrimary,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = newMessageText,
-                                onValueChange = { newMessageText = it },
-                                label = { Text("Send message to worker") },
-                                placeholder = { Text("Command or note for bridge") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("worker_message_input"),
-                            )
-                            OutlinedTextField(
-                                value = messageExpiryInput,
-                                onValueChange = { next ->
-                                    if (next.all { it.isDigit() }) messageExpiryInput = next
-                                },
-                                label = { Text("Hrs") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.width(72.dp),
-                            )
-                            HordeIconButton(
-                                tooltip = "Post message to this worker (expiry 1–720h)",
-                                onClick = {
-                                    val hrs = messageExpiryInput.trim().toIntOrNull()?.coerceIn(1, 720) ?: 12
-                                    onPostMessage(newMessageText, hrs)
-                                    newMessageText = ""
-                                },
-                                enabled = newMessageText.isNotBlank(),
-                                modifier = Modifier.testTag("worker_message_send_button"),
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.Send, "Send worker message", tint = HordeColors.TealSoft)
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val useInlineComposer = maxWidth >= 520.dp
+                            val submitMessage = {
+                                val hrs = messageExpiryInput.trim().toIntOrNull()?.coerceIn(1, 720) ?: 12
+                                onPostMessage(newMessageText, hrs)
+                                newMessageText = ""
+                            }
+                            if (useInlineComposer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = newMessageText,
+                                        onValueChange = { newMessageText = it },
+                                        label = { Text("Send message to worker") },
+                                        placeholder = { Text("Command or note for bridge") },
+                                        minLines = 1,
+                                        maxLines = 4,
+                                        modifier = Modifier.weight(1f).testTag("worker_message_input"),
+                                    )
+                                    OutlinedTextField(
+                                        value = messageExpiryInput,
+                                        onValueChange = { next ->
+                                            if (next.all { it.isDigit() }) messageExpiryInput = next
+                                        },
+                                        label = { Text("Hrs") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.width(80.dp).testTag("worker_message_expiry_input"),
+                                    )
+                                    HordeIconButton(
+                                        tooltip = "Post message to this worker (expiry 1–720h)",
+                                        onClick = submitMessage,
+                                        enabled = newMessageText.isNotBlank(),
+                                        modifier = Modifier.testTag("worker_message_send_button"),
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.Send, "Send worker message", tint = HordeColors.TealSoft)
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = newMessageText,
+                                        onValueChange = { newMessageText = it },
+                                        label = { Text("Send message to worker") },
+                                        placeholder = { Text("Command or note for bridge") },
+                                        minLines = 1,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth().testTag("worker_message_input"),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedTextField(
+                                            value = messageExpiryInput,
+                                            onValueChange = { next ->
+                                                if (next.all { it.isDigit() }) messageExpiryInput = next
+                                            },
+                                            label = { Text("Expiry (hrs)") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.widthIn(min = 96.dp, max = 140.dp).testTag("worker_message_expiry_input"),
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        HordeButton(
+                                            tooltip = "Post message to this worker (expiry 1–720h)",
+                                            onClick = submitMessage,
+                                            enabled = newMessageText.isNotBlank(),
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = HordeColors.TealPrimary,
+                                                contentColor = Color(0xFF020617),
+                                            ),
+                                            modifier = Modifier.testTag("worker_message_send_button"),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.Send,
+                                                "Send worker message",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.size(6.dp))
+                                            Text("Send", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
 
                         if (worker.messages.isEmpty()) {
                             Text("No active messages for this worker.", fontSize = 12.sp, color = HordeColors.TextMuted)
                         } else {
-                            worker.messages.forEach { msg ->
+                            worker.messages.forEachIndexed { index, msg ->
                                 Surface(
                                     color = HordeColors.SubCardSurface,
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp)),
+                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+                                        .testTag("worker_message_item_$index"),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(msg.message, fontSize = 12.sp, color = HordeColors.TextPrimary)
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = msg.message,
+                                                fontSize = 12.sp,
+                                                color = HordeColors.TextPrimary,
+                                                softWrap = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                             val expiryLabel = when {
                                                 msg.expiryHours != null && !msg.expiry.isNullOrBlank() && msg.expiry.trim().toIntOrNull() == null ->
                                                     "Expiry: ${msg.expiryHours}h (${msg.expiry})"
@@ -883,13 +957,15 @@ fun WorkerInspectionSubView(
                                                 fontSize = 10.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = HordeColors.TextMuted,
+                                                softWrap = true,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
                                         if (msg.id.isNotBlank()) {
                                             HordeIconButton(
                                                 tooltip = "Delete worker message",
                                                 onClick = { onDeleteMessage(msg.id) },
-                                                modifier = Modifier.size(30.dp).testTag("worker_message_delete_${msg.id}"),
+                                                modifier = Modifier.size(32.dp).testTag("worker_message_delete_${msg.id}"),
                                             ) {
                                                 Icon(Icons.Outlined.Delete, "Delete message", tint = HordeColors.RoseText, modifier = Modifier.size(16.dp))
                                             }

@@ -1970,16 +1970,21 @@ private fun GenerateActionBar(
 }
 
 @Composable
-fun StudioCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+fun StudioCard(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
     Surface(
         color = HordeColors.CardSurface,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(16.dp)),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
