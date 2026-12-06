@@ -85,6 +85,10 @@ class WebpStorageManager(private val context: Context) {
         settings: AppSettings,
         requestJson: String = "",
         statusMetadataJson: String = "",
+        styleId: String? = null,
+        styleName: String? = null,
+        rawPrompt: String? = null,
+        rawNegativePrompt: String? = null,
     ): StoredWebpResult = withContext(Dispatchers.IO) {
         val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
         try {
@@ -108,6 +112,10 @@ class WebpStorageManager(private val context: Context) {
                     height = height,
                     requestJson = requestJson,
                     statusMetadataJson = statusMetadataJson,
+                    styleId = styleId,
+                    styleName = styleName,
+                    rawPrompt = rawPrompt,
+                    rawNegativePrompt = rawNegativePrompt,
                 )
             } else {
                 tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
@@ -410,6 +418,10 @@ class WebpStorageManager(private val context: Context) {
         height: Int,
         requestJson: String = "",
         statusMetadataJson: String = "",
+        styleId: String? = null,
+        styleName: String? = null,
+        rawPrompt: String? = null,
+        rawNegativePrompt: String? = null,
     ) {
         try {
             val commentJson = buildEmbeddedMetadataJson(
@@ -428,6 +440,10 @@ class WebpStorageManager(private val context: Context) {
                 height = height,
                 requestJson = requestJson,
                 statusMetadataJson = statusMetadataJson,
+                styleId = styleId,
+                styleName = styleName,
+                rawPrompt = rawPrompt,
+                rawNegativePrompt = rawNegativePrompt,
             )
             val serializedComment = commentJson.toString()
             val exif = ExifInterface(file.absolutePath)
@@ -545,6 +561,10 @@ class WebpStorageManager(private val context: Context) {
                         height = image.height,
                         requestJson = image.requestJson,
                         statusMetadataJson = image.statusMetadataJson,
+                        styleId = image.styleId,
+                        styleName = image.styleName,
+                        rawPrompt = image.rawPrompt,
+                        rawNegativePrompt = image.rawNegativePrompt,
                     )
                     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile) to "image/webp"
                 }
@@ -838,7 +858,25 @@ class WebpStorageManager(private val context: Context) {
             height: Int,
             requestJson: String = "",
             statusMetadataJson: String = "",
+            styleId: String? = null,
+            styleName: String? = null,
+            rawPrompt: String? = null,
+            rawNegativePrompt: String? = null,
         ): JsonObject {
+            val hasStyleProvenance = !styleId.isNullOrBlank() ||
+                !styleName.isNullOrBlank() ||
+                !rawPrompt.isNullOrBlank() ||
+                !rawNegativePrompt.isNullOrBlank()
+            val studioStyleObj = if (hasStyleProvenance) {
+                buildJsonObject {
+                    if (!styleId.isNullOrBlank()) put("id", styleId)
+                    if (!styleName.isNullOrBlank()) put("name", styleName)
+                    if (!rawPrompt.isNullOrBlank()) put("raw_prompt", rawPrompt)
+                    if (rawNegativePrompt != null) put("raw_negative_prompt", rawNegativePrompt)
+                }.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
             val parsedRequest = requestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
                 runCatching { parserJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
             }
@@ -885,6 +923,9 @@ class WebpStorageManager(private val context: Context) {
                         put("models", JsonArray(listOf(JsonPrimitive(model))))
                     }
                     put("params", mergedParams)
+                    if (studioStyleObj != null && !normalizedRequest.containsKey("studio_style")) {
+                        put("studio_style", studioStyleObj)
+                    }
                     if (parsedStatus != null && !normalizedRequest.containsKey("generation_response")) {
                         put("generation_response", parsedStatus)
                     }
@@ -918,6 +959,9 @@ class WebpStorageManager(private val context: Context) {
                         if (seed.isNotBlank()) put("seed", seed)
                     },
                 )
+                if (studioStyleObj != null) {
+                    put("studio_style", studioStyleObj)
+                }
                 if (requestJson.isNotBlank()) {
                     put("raw_request_metadata", requestJson)
                 }

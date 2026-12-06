@@ -33,6 +33,12 @@ data class ParsedLoraSpec(
     val injectTriggerTarget: String? = null,
 )
 
+data class ParsedTiSpec(
+    val name: String,
+    val strength: Float = 1.0f,
+    val injectTi: String? = null,
+)
+
 data class ParsedImageMetadata(
     val format: String, // "PNG", "WebP", "JPEG", "Unknown"
     val generatorSource: String, // e.g. "Automatic1111", "ComfyUI", "AI Horde", "HordeSlop Studio", "Exif"
@@ -51,6 +57,15 @@ data class ParsedImageMetadata(
     val rawMetadataText: String = "",
     val loras: List<String> = emptyList(),
     val loraSpecs: List<ParsedLoraSpec> = emptyList(),
+    val tiSpecs: List<ParsedTiSpec> = emptyList(),
+    val styleId: String? = null,
+    val styleName: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
+    val hiresFix: Boolean? = null,
+    val nsfw: Boolean? = null,
+    val censorNsfw: Boolean? = null,
+    val imageCount: Int? = null,
     val rawPayloadJson: String? = null,
 ) {
     val hasMeaningfulMetadata: Boolean
@@ -60,6 +75,9 @@ data class ParsedImageMetadata(
             seed != null ||
             loras.isNotEmpty() ||
             loraSpecs.isNotEmpty() ||
+            tiSpecs.isNotEmpty() ||
+            !styleId.isNullOrBlank() ||
+            !styleName.isNullOrBlank() ||
             rawFields.isNotEmpty()
 
     companion object {
@@ -85,6 +103,19 @@ object ImageMetadataExtractor {
         ignoreUnknownKeys = true
         isLenient = true
         prettyPrint = false
+    }
+
+    fun parseRawMetadataText(rawText: String): ParsedImageMetadata? {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("{")) {
+            val horde = runCatching { parseHordeJson("Raw", emptyMap(), trimmed, rawText, null, null) }.getOrNull()
+            if (horde != null) return horde
+        }
+        if (trimmed.contains("Steps:") || trimmed.contains("<lora:") || trimmed.contains("Negative prompt:")) {
+            return runCatching { parseA1111Text("Raw", emptyMap(), trimmed, rawText, null, null) }.getOrNull()
+        }
+        return null
     }
 
     suspend fun extractFromUri(context: Context, uri: Uri): ParsedImageMetadata {
@@ -769,6 +800,13 @@ object ImageMetadataExtractor {
             ?: root["sampler"]?.jsonPrimitive?.contentOrNull
         val scheduler = params?.get("scheduler")?.jsonPrimitive?.contentOrNull
             ?: root["scheduler"]?.jsonPrimitive?.contentOrNull
+            ?: if (params?.get("karras")?.jsonPrimitive?.booleanOrNull == true ||
+                root["karras"]?.jsonPrimitive?.booleanOrNull == true
+            ) {
+                "karras"
+            } else {
+                null
+            }
         val seed = params?.get("seed")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: root["seed"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val clipSkip = params?.get("clip_skip")?.jsonPrimitive?.intOrNull
@@ -779,28 +817,64 @@ object ImageMetadataExtractor {
         val height = params?.get("height")?.jsonPrimitive?.intOrNull
             ?: root["height"]?.jsonPrimitive?.intOrNull
             ?: fallbackHeight
+        val hiresFix = params?.get("hires_fix")?.jsonPrimitive?.booleanOrNull
+            ?: root["hires_fix"]?.jsonPrimitive?.booleanOrNull
+        val nsfw = root["nsfw"]?.jsonPrimitive?.booleanOrNull
+        val censorNsfw = root["censor_nsfw"]?.jsonPrimitive?.booleanOrNull
+        val imageCount = params?.get("n")?.jsonPrimitive?.intOrNull
+            ?: root["n"]?.jsonPrimitive?.intOrNull
 
-        val loraArray = params?.get("loras") as? JsonArray
+        val studioStyle = root["studio_style"] as? JsonObject
+        val studioStyleId = studioStyle?.get("id")?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val studioStyleName = studioStyle?.get("name")?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val studioRawPrompt = studioStyle?.get("raw_prompt")?.jsonPrimitive?.contentOrNull
+        val studioRawNegativePrompt = studioStyle?.get("raw_negative_prompt")?.jsonPrimitive?.contentOrNull
+        val topLevelStyle = (root["styleId"] ?: root["style_id"] ?: root["style"])
+            ?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val styleId = studioStyleId ?: topLevelStyle
+
+        val loraArray = (params?.get("loras") as? JsonArray) ?: (root["loras"] as? JsonArray)
         val loraSpecs = loraArray?.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return@mapNotNull null
-            val strengthModel = obj["model"]?.jsonPrimitive?.floatOrNull ?: 1.0f
+            val strengthModel = obj["model"]?.jsonPrimitive?.floatOrNull
+                ?: obj["strength"]?.jsonPrimitive?.floatOrNull
+                ?: 1.0f
             val strengthClip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strengthModel
             val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
             val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull
+            val injectTriggerTarget = obj["inject_trigger_target"]?.jsonPrimitive?.contentOrNull
             ParsedLoraSpec(
                 name = name,
                 strengthModel = strengthModel,
                 strengthClip = strengthClip,
                 isVersion = isVersion,
                 injectTrigger = injectTrigger,
+                injectTriggerTarget = injectTriggerTarget,
             )
         }.orEmpty()
         val loras = loraSpecs.map { spec ->
             val w = String.format(Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
             "${spec.name} ($w)"
         }
+
+        val tiArray = (params?.get("tis") as? JsonArray) ?: (root["tis"] as? JsonArray)
+        val tiSpecs = tiArray?.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val strength = obj["strength"]?.jsonPrimitive?.floatOrNull ?: 1.0f
+            val injectTi = obj["inject_ti"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ParsedTiSpec(
+                name = name,
+                strength = strength,
+                injectTi = injectTi,
+            )
+        }.orEmpty()
 
         val generatorSource = root["generator"]?.jsonPrimitive?.contentOrNull
             ?: if (format == "WebP") "HordeSlop Studio (WebP Exif)" else "AI Horde"
@@ -823,6 +897,15 @@ object ImageMetadataExtractor {
             rawMetadataText = allRawText,
             loras = loras,
             loraSpecs = loraSpecs,
+            tiSpecs = tiSpecs,
+            styleId = styleId,
+            styleName = studioStyleName,
+            rawPrompt = studioRawPrompt,
+            rawNegativePrompt = studioRawNegativePrompt,
+            hiresFix = hiresFix,
+            nsfw = nsfw,
+            censorNsfw = censorNsfw,
+            imageCount = imageCount,
             rawPayloadJson = jsonStr,
         )
     }

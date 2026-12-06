@@ -806,6 +806,11 @@ fun GalleryScreen(
                         filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
                     }
                 },
+                onSendToStudio = {
+                    vm.applyJobParametersToStudio(currentJob)
+                    inspectedJobId = null
+                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                },
             )
         }
     }
@@ -2781,6 +2786,7 @@ private fun GalleryJobDetailDialog(
     onCopyText: (String, String) -> Unit,
     onCopyCurl: (String) -> Unit,
     onViewCompleted: (String) -> Unit,
+    onSendToStudio: (() -> Unit)? = null,
 ) {
     val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
     val isActive = lifecycle.isActive
@@ -2824,6 +2830,11 @@ private fun GalleryJobDetailDialog(
                     }
                     HordeOutlinedButton(tooltip = "Copy curl command", onClick = { onCopyCurl(job.submittedPayloadJson) }) {
                         Text("curl", fontSize = 11.sp)
+                    }
+                    if (onSendToStudio != null) {
+                        HordeOutlinedButton(tooltip = "Send settings to Studio", onClick = onSendToStudio) {
+                            Text("Send to Studio", fontSize = 11.sp)
+                        }
                     }
                     if (job.finished > 0 && job.requestId.isNotBlank()) {
                         HordeOutlinedButton(tooltip = "View saved images", onClick = { onViewCompleted(job.requestId) }) {

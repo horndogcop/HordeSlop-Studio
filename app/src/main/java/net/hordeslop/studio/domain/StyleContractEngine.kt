@@ -63,6 +63,9 @@ data class GenerationChunk(
     val payload: JsonObject,
     val payloadJsonString: String,
     val styleName: String? = null,
+    val styleId: String? = null,
+    val rawPrompt: String? = null,
+    val rawNegativePrompt: String? = null,
     val steps: Int? = null,
     val cfg: Float? = null,
     val clipSkip: Int? = null,
@@ -288,12 +291,16 @@ object StyleContractEngine {
                     }
 
                     val payload = buildSinglePayload(effectiveChunkSpec, payloadModels, chunkN)
+                    val resolvedStyleTarget = styleTarget?.takeIf { !PseudoModels.isPseudoStyle(it) }
                     chunks += GenerationChunk(
                         models = payloadModels,
                         count = chunkN,
                         payload = payload,
                         payloadJsonString = prettyJson.encodeToString(JsonObject.serializer(), payload),
-                        styleName = styleTarget?.takeIf { !PseudoModels.isPseudoStyle(it) }?.name,
+                        styleName = resolvedStyleTarget?.name,
+                        styleId = resolvedStyleTarget?.id,
+                        rawPrompt = resolvedStyleTarget?.let { spec.prompt },
+                        rawNegativePrompt = resolvedStyleTarget?.let { spec.negativePrompt },
                         steps = effectiveChunkSpec.steps,
                         cfg = effectiveChunkSpec.cfg,
                         clipSkip = effectiveChunkSpec.clipSkip,
@@ -555,6 +562,87 @@ object StyleContractEngine {
         }
         val withoutNp = raw.replace("{np}", "").replace("{p}", cleanPos).trim().trimEnd(',').trim()
         return if (cleanNeg.isBlank()) withoutNp else "$withoutNp ### $cleanNeg"
+    }
+
+    fun unexpandClientStylePrompt(
+        style: HordeStyle,
+        expandedPrompt: String,
+        expandedNegative: String,
+    ): Pair<String, String> {
+        val raw = style.rawPromptTemplate ?: "${style.promptTemplate}###${style.negativeTemplate}"
+        val cleanPos = expandedPrompt.trim()
+        val cleanNeg = expandedNegative.trim()
+
+        val posTplRaw = if (raw.contains("###")) raw.substringBefore("###") else raw
+        val posTpl = posTplRaw.replace("{np}", "").trim().trimEnd(',').trim()
+        val unexpandedPos = if (posTpl.contains("{p}")) {
+            val idx = posTpl.indexOf("{p}")
+            val prefix = posTpl.substring(0, idx)
+            val suffix = posTpl.substring(idx + 3)
+            extractWrappedValue(cleanPos, prefix, suffix) ?: cleanPos
+        } else {
+            cleanPos
+        }
+
+        val unexpandedNeg = if (raw.contains("###")) {
+            val negTpl = raw.substringAfter("###").trim()
+            if (negTpl.contains("{np}")) {
+                val idx = negTpl.indexOf("{np}")
+                val prefix = negTpl.substring(0, idx)
+                val suffix = negTpl.substring(idx + 4)
+                val emptyExpanded = negTpl.replace("{np}", "")
+                    .trim()
+                    .trimStart(',')
+                    .trimEnd(',')
+                    .trim()
+                if (cleanNeg.isEmpty() || cleanNeg == emptyExpanded) {
+                    ""
+                } else {
+                    extractWrappedValue(
+                        target = cleanNeg,
+                        rawPrefix = prefix.trimStart(',').trimStart(),
+                        rawSuffix = suffix.trimEnd(',').trimEnd(),
+                    )?.trim()?.trimStart(',')?.trimEnd(',')?.trim() ?: cleanNeg
+                }
+            } else {
+                val literalNeg = negTpl.trim().trimStart(',').trimEnd(',').trim()
+                if (cleanNeg == literalNeg) "" else cleanNeg
+            }
+        } else {
+            cleanNeg
+        }
+
+        return unexpandedPos to unexpandedNeg
+    }
+
+    private fun extractWrappedValue(
+        target: String,
+        rawPrefix: String,
+        rawSuffix: String,
+    ): String? {
+        if (rawPrefix.isEmpty() && rawSuffix.isEmpty()) return target
+        val afterPrefix = when {
+            rawPrefix.isEmpty() -> target
+            target.startsWith(rawPrefix) -> target.removePrefix(rawPrefix)
+            else -> {
+                val trimmedPrefix = rawPrefix.trimEnd()
+                if (trimmedPrefix.isEmpty() || !target.startsWith(trimmedPrefix)) return null
+                target.removePrefix(trimmedPrefix)
+            }
+        }
+        return stripSuffixIfMatches(afterPrefix, rawSuffix)?.trim()
+    }
+
+    private fun stripSuffixIfMatches(value: String, rawSuffix: String): String? {
+        if (rawSuffix.isEmpty()) return value
+        if (value.endsWith(rawSuffix)) {
+            return value.substring(0, value.length - rawSuffix.length)
+        }
+        val trimmedSuffix = rawSuffix.trimStart()
+        if (trimmedSuffix.isNotEmpty() && value.endsWith(trimmedSuffix)) {
+            return value.substring(0, value.length - trimmedSuffix.length)
+        }
+        return null
     }
 
     private val I2I_KEYS = setOf("source_image", "source_mask", "extra_source_images", "source_processing")
