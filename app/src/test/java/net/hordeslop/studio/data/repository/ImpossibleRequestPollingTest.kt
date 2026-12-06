@@ -321,11 +321,12 @@ class ImpossibleRequestPollingTest {
         assertEquals(JobStatus.EXPIRED.name, expired.status)
         assertFalse(JobStatus.fromStorage(expired.status).isRunnable)
         assertFalse(repository.getTrackedJobsForPolling().any { it.id == requestId })
+        assertTrue(expired.warningsJson.contains("NoAvailableWorker"))
         assertEquals(3, fakeHordeApi.checkCallCount)
     }
 
     @Test
-    fun noAvailableWorkerTransitionsToCompletedIfWorkerLaterAppears() = runBlocking {
+    fun noAvailableWorkerTransitionsToCompletedAndOmitsWarningIfWorkerLaterAppears() = runBlocking {
         val requestId = "req-worker-appears"
         val warningMessage = "Warning: No available workers can fulfill this request."
         fakeHordeApi.submitResponse = AsyncRequestResponseDto(
@@ -347,7 +348,7 @@ class ImpossibleRequestPollingTest {
         assertNull(repository.pollVisibleRunnableJob(database.activeJobDao().findById(requestId)!!))
         assertEquals(JobStatus.WAITING_IMPOSSIBLE.name, database.activeJobDao().findById(requestId)!!.status)
 
-        // Poll 2: worker appeared and is processing
+        // Poll 2: worker appeared and is processing -> clears NoAvailableWorker
         fakeHordeApi.checkResponses.addLast(
             Result.success(GenerationCheckDto(processing = 1, isPossible = true, eligibleWorkers = 1, eligibleWorkerThreads = 1)),
         )
@@ -355,8 +356,9 @@ class ImpossibleRequestPollingTest {
         val processing = database.activeJobDao().findById(requestId)!!
         assertEquals(JobStatus.PROCESSING.name, processing.status)
         assertNull(processing.errorMessage)
+        assertFalse(processing.warningsJson.contains("NoAvailableWorker"))
 
-        // Poll 3: done
+        // Poll 3: done -> NoAvailableWorker remains omitted
         fakeHordeApi.checkResponses.addLast(
             Result.success(GenerationCheckDto(finished = 1, done = true, isPossible = true, eligibleWorkers = 1)),
         )
@@ -366,7 +368,182 @@ class ImpossibleRequestPollingTest {
         repository.pollVisibleRunnableJob(database.activeJobDao().findById(requestId)!!)
         val completed = database.activeJobDao().findById(requestId)!!
         assertEquals(JobStatus.COMPLETED.name, completed.status)
-        assertTrue(completed.warningsJson.contains("NoAvailableWorker"))
+        assertFalse(completed.warningsJson.contains("NoAvailableWorker"))
+        assertFalse(repository.activeJobsFlow.first().first { it.id == requestId }.hasNoAvailableWorkerWarning)
+    }
+
+    @Test
+    fun noAvailableWorkerIsOmittedWhenJobFailsDueToCensorshipOrFault() = runBlocking {
+        val warningMessage = "Warning: No available workers can fulfill this request."
+        // Case 1: Censored result after initial NoAvailableWorker warning
+        val censoredReqId = "req-censored-after-noworker"
+        fakeHordeApi.submitResponse = AsyncRequestResponseDto(
+            id = censoredReqId,
+            warnings = listOf(
+                net.hordeslop.studio.data.remote.RequestWarningDto(
+                    code = "NoAvailableWorker",
+                    message = warningMessage,
+                ),
+            ),
+        )
+        database.activeJobDao().upsert(localQueuedJob("local_censored"))
+        repository.dispatchLocalQueuedJob(database.activeJobDao().findById("local_censored")!!)
+        assertTrue(database.activeJobDao().findById(censoredReqId)!!.warningsJson.contains("NoAvailableWorker"))
+
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 1, done = true, isPossible = true, eligibleWorkers = 1)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(
+                GenerationStatusDto(
+                    finished = 1,
+                    done = true,
+                    isPossible = true,
+                    generations = listOf(
+                        net.hordeslop.studio.data.remote.GeneratedImageDto(
+                            id = "gen-censored-1",
+                            img = "placeholder",
+                            seed = "987654321",
+                            censored = true,
+                            state = "censored",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        repository.pollVisibleRunnableJob(database.activeJobDao().findById(censoredReqId)!!)
+        val censoredFailed = database.activeJobDao().findById(censoredReqId)!!
+        assertEquals(JobStatus.FAILED.name, censoredFailed.status)
+        assertEquals("Censored NSFW", censoredFailed.errorMessage)
+        assertEquals("987654321", censoredFailed.seed)
+        assertFalse(censoredFailed.warningsJson.contains("NoAvailableWorker"))
+
+        // Case 2: Faulted request after initial NoAvailableWorker warning
+        val faultedReqId = "req-faulted-after-noworker"
+        fakeHordeApi.submitResponse = AsyncRequestResponseDto(
+            id = faultedReqId,
+            warnings = listOf(
+                net.hordeslop.studio.data.remote.RequestWarningDto(
+                    code = "NoAvailableWorker",
+                    message = warningMessage,
+                ),
+            ),
+        )
+        database.activeJobDao().upsert(localQueuedJob("local_faulted"))
+        repository.dispatchLocalQueuedJob(database.activeJobDao().findById("local_faulted")!!)
+
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 0, done = true, faulted = true, isPossible = true)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(GenerationStatusDto(finished = 0, done = true, faulted = true, isPossible = true)),
+        )
+        repository.pollVisibleRunnableJob(database.activeJobDao().findById(faultedReqId)!!)
+        val faultedFailed = database.activeJobDao().findById(faultedReqId)!!
+        assertEquals(JobStatus.FAILED.name, faultedFailed.status)
+        assertFalse(faultedFailed.warningsJson.contains("NoAvailableWorker"))
+    }
+
+    @Test
+    fun resubmitJobSupportsSameSeedAndNewSeedForFailedAndFilteredJobs() = runBlocking {
+        val requestId = "req-csam-filtered"
+        val richPayload = """
+            {
+              "prompt": "dramatic lighthouse storm ### lowres, blurry",
+              "models": ["AlbedoBase XL (SDXL)"],
+              "style": "cinematic-style",
+              "params": {
+                "width": 832,
+                "height": 1216,
+                "steps": 26,
+                "cfg_scale": 6.5,
+                "clip_skip": 2,
+                "n": 2,
+                "sampler_name": "k_dpmpp_2m",
+                "scheduler": "karras",
+                "hires_fix": true,
+                "loras": [{"name": "148291", "model": 0.8, "clip": 0.7, "is_version": true}],
+                "tis": [{"name": "998877", "strength": 0.9, "inject_ti": "negprompt"}]
+              },
+              "nsfw": true,
+              "censor_nsfw": false
+            }
+        """.trimIndent()
+        val initial = localQueuedJob("local_filtered").copy(
+            prompt = "dramatic lighthouse storm",
+            negativePrompt = "lowres, blurry",
+            modelsJoined = "AlbedoBase XL (SDXL)",
+            total = 2,
+            steps = 26,
+            cfg = 6.5f,
+            clipSkip = 2,
+            sampler = "k_dpmpp_2m",
+            scheduler = "karras",
+            width = 832,
+            height = 1216,
+            submittedPayloadJson = richPayload,
+        )
+        database.activeJobDao().upsert(initial)
+        fakeHordeApi.submitResponse = AsyncRequestResponseDto(id = requestId)
+        repository.dispatchLocalQueuedJob(database.activeJobDao().findById("local_filtered")!!)
+
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 1, done = true, isPossible = true, eligibleWorkers = 1)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(
+                GenerationStatusDto(
+                    finished = 1,
+                    done = true,
+                    isPossible = true,
+                    generations = listOf(
+                        net.hordeslop.studio.data.remote.GeneratedImageDto(
+                            id = "gen-blocked-1",
+                            img = "placeholder",
+                            seed = "42424242",
+                            censored = true,
+                            state = "csam",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        repository.pollVisibleRunnableJob(database.activeJobDao().findById(requestId)!!)
+
+        val domainJob = repository.activeJobsFlow.first().first { it.id == requestId }
+        assertEquals(JobStatus.FAILED, domainJob.status)
+        assertEquals("CSAM blocked", domainJob.errorMessage)
+        assertEquals("42424242", domainJob.seed)
+
+        // Resubmit with the same worker-captured seed
+        val sameSeedEntity = repository.resubmitJob(domainJob, keepSameSeed = true)
+        assertEquals(JobStatus.LOCAL_QUEUED.name, sameSeedEntity.status)
+        assertEquals("42424242", sameSeedEntity.seed)
+        assertNull(sameSeedEntity.errorMessage)
+        assertEquals("[]", sameSeedEntity.warningsJson)
+        val sameSeedJson = json.parseToJsonElement(sameSeedEntity.submittedPayloadJson) as JsonObject
+        val sameSeedParams = sameSeedJson["params"] as JsonObject
+        assertEquals("42424242", (sameSeedParams["seed"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("cinematic-style", (sameSeedJson["style"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("true", (sameSeedJson["nsfw"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("false", (sameSeedJson["censor_nsfw"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(sameSeedParams.containsKey("loras"))
+        assertTrue(sameSeedParams.containsKey("tis"))
+
+        // Resubmit with a new seed strips params.seed and clears entity.seed
+        val newSeedEntity = repository.resubmitJob(domainJob, keepSameSeed = false)
+        assertEquals(JobStatus.LOCAL_QUEUED.name, newSeedEntity.status)
+        assertEquals("", newSeedEntity.seed)
+        val newSeedJson = json.parseToJsonElement(newSeedEntity.submittedPayloadJson) as JsonObject
+        val newSeedParams = newSeedJson["params"] as JsonObject
+        assertFalse(newSeedParams.containsKey("seed"))
+        assertEquals(26, (newSeedParams["steps"] as kotlinx.serialization.json.JsonPrimitive).content.toInt())
+
+        // Requesting same seed when no seed exists fails explicitly rather than queuing a random seed
+        val noSeedFailedJob = domainJob.copy(id = "missing-seed-id", seed = "")
+        val sameSeedError = runCatching { repository.resubmitJob(noSeedFailedJob, keepSameSeed = true) }
+        assertTrue(sameSeedError.isFailure)
+        assertTrue(sameSeedError.exceptionOrNull() is IllegalStateException)
     }
 
     @Test

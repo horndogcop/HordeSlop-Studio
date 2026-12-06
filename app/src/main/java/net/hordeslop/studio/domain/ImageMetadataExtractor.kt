@@ -30,6 +30,7 @@ data class ParsedLoraSpec(
     val strengthClip: Float = strengthModel,
     val isVersion: Boolean? = null,
     val injectTrigger: String? = null,
+    val injectTriggerTarget: String? = null,
 )
 
 data class ParsedImageMetadata(

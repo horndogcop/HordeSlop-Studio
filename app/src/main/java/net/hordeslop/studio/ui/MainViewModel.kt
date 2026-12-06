@@ -27,6 +27,13 @@ import net.hordeslop.studio.service.HordeJobService
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.domain.StyleContractEngine
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 data class StudioUiState(
@@ -210,7 +217,200 @@ data class StudioUiState(
         ).withResolvedStyleSize().withRecomputedClipSkipLocation()
     }
 
+    fun applyingJobParameters(
+        job: HordeJob,
+        toastMessage: String? = this.toastMessage,
+    ): StudioUiState {
+        val parsedPayload = runCatching {
+            Json.parseToJsonElement(job.submittedPayloadJson).jsonObject
+        }.getOrNull()
+        val paramsObj = parsedPayload?.get("params") as? JsonObject
+
+        val rawPrompt = (parsedPayload?.get("prompt") as? JsonPrimitive)?.contentOrNull
+        val splitPrompt = rawPrompt?.let { raw ->
+            val idx = raw.indexOf("###")
+            if (idx >= 0) {
+                raw.substring(0, idx).trim() to raw.substring(idx + 3).trim()
+            } else {
+                raw.trim() to ""
+            }
+        }
+        val nextPrompt = job.prompt.ifBlank { splitPrompt?.first.orEmpty() }.ifBlank { prompt }
+        val nextNegative = if (job.prompt.isNotBlank()) job.negativePrompt else (splitPrompt?.second ?: job.negativePrompt)
+
+        val rawStyle = (parsedPayload?.get("style") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val matchedStyle = if (rawStyle.isNotBlank()) {
+            styles.firstOrNull {
+                it.id.equals(rawStyle, ignoreCase = true) ||
+                    it.name.equals(rawStyle, ignoreCase = true)
+            }
+        } else {
+            null
+        }
+        val nextStyleId = matchedStyle?.id ?: "none"
+        val nextStyleIds = listOf(nextStyleId)
+
+        val rawModels = (parsedPayload?.get("models") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
+            ?.ifEmpty { null }
+            ?: job.models.filter { it.isNotBlank() }
+        val hasExplicitEmptyModels = parsedPayload != null &&
+            parsedPayload.containsKey("models") &&
+            rawModels.isEmpty()
+        val nextModels = when {
+            rawModels.isNotEmpty() -> rawModels.map { rawModel ->
+                models.firstOrNull { it.name.equals(rawModel, ignoreCase = true) }?.name ?: rawModel
+            }
+            hasExplicitEmptyModels || (parsedPayload != null && !parsedPayload.containsKey("models") && matchedStyle == null && job.models.isEmpty()) ->
+                listOf(PseudoModel.LET_HORDE_DECIDE.displayName)
+            !matchedStyle?.model.isNullOrBlank() -> {
+                val styleModel = matchedStyle!!.model!!
+                listOf(models.firstOrNull { it.name.equals(styleModel, ignoreCase = true) }?.name ?: styleModel)
+            }
+            else -> selectedModels
+        }
+        val nextPrimaryBaseline = models.firstOrNull { it.name == nextModels.firstOrNull() }?.baseline
+            ?: primaryModel.baseline
+
+        val payloadSeed = (paramsObj?.get("seed") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val nextSeed = job.seed.trim().ifBlank { payloadSeed }
+
+        val rawSteps = (paramsObj?.get("steps") as? JsonPrimitive)?.intOrNull ?: matchedStyle?.steps
+        val rawCfg = (paramsObj?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull ?: matchedStyle?.cfg
+        val rawClip = (paramsObj?.get("clip_skip") as? JsonPrimitive)?.intOrNull ?: matchedStyle?.clipSkip
+        val rawSampler = (paramsObj?.get("sampler_name") as? JsonPrimitive)?.contentOrNull ?: matchedStyle?.sampler
+        val rawScheduler = (paramsObj?.get("scheduler") as? JsonPrimitive)?.contentOrNull
+            ?: if ((paramsObj?.get("karras") as? JsonPrimitive)?.booleanOrNull == true) "karras" else matchedStyle?.scheduler
+        val rawWidth = (paramsObj?.get("width") as? JsonPrimitive)?.intOrNull ?: matchedStyle?.width
+        val rawHeight = (paramsObj?.get("height") as? JsonPrimitive)?.intOrNull ?: matchedStyle?.height
+        val rawCount = (paramsObj?.get("n") as? JsonPrimitive)?.intOrNull ?: job.total.takeIf { it > 0 }
+        val rawHires = (paramsObj?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
+        val rawCensorNsfw = (parsedPayload?.get("censor_nsfw") as? JsonPrimitive)?.booleanOrNull
+        val rawNsfw = (parsedPayload?.get("nsfw") as? JsonPrimitive)?.booleanOrNull
+
+        val loraSpecs = (paramsObj?.get("loras") as? JsonArray)?.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                ?: return@mapNotNull null
+            val strengthModel = (obj["model"] as? JsonPrimitive)?.floatOrNull ?: 0.75f
+            val strengthClip = (obj["clip"] as? JsonPrimitive)?.floatOrNull ?: strengthModel
+            val isVersion = (obj["is_version"] as? JsonPrimitive)?.booleanOrNull
+            val injectTrigger = (obj["inject_trigger"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            val injectTriggerTarget = (obj["inject_trigger_target"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ParsedLoraSpec(
+                name = name,
+                strengthModel = strengthModel,
+                strengthClip = strengthClip,
+                isVersion = isVersion,
+                injectTrigger = injectTrigger,
+                injectTriggerTarget = injectTriggerTarget,
+            )
+        }.orEmpty()
+
+        val nextLoras = if (loraSpecs.isNotEmpty()) {
+            resolveAttachedLoras(
+                meta = ParsedImageMetadata(
+                    format = "API",
+                    generatorSource = "AI Horde",
+                    loraSpecs = loraSpecs,
+                ),
+                existingLoras = loras,
+                catalogLoras = civitaiResultsLoras,
+                fallbackBaseModel = nextPrimaryBaseline,
+            ) ?: emptyList()
+        } else {
+            emptyList()
+        }
+
+        val nextTis = resolveAttachedTis(
+            tiArray = paramsObj?.get("tis") as? JsonArray,
+            existingTis = tis,
+            catalogTis = civitaiResultsTis,
+            fallbackBaseModel = nextPrimaryBaseline,
+        )
+
+        val snappedWidth = rawWidth?.let(SizeMathEngine::snapTo64) ?: manualWidth
+        val snappedHeight = rawHeight?.let(SizeMathEngine::snapTo64) ?: manualHeight
+        val manualOverride = matchedStyle?.let { st ->
+            st.width != null && st.height != null &&
+                (snappedWidth != SizeMathEngine.snapTo64(st.width) || snappedHeight != SizeMathEngine.snapTo64(st.height))
+        } ?: false
+
+        return copy(
+            prompt = nextPrompt,
+            negativePrompt = nextNegative,
+            selectedModels = nextModels,
+            multiModelEnabled = nextModels.size > 1,
+            selectedStyleId = nextStyleId,
+            selectedStyleIds = nextStyleIds,
+            multiStyleEnabled = false,
+            seed = nextSeed,
+            steps = rawSteps?.coerceIn(1, 100) ?: steps,
+            cfg = rawCfg?.coerceIn(1f, 30f) ?: cfg,
+            clipSkip = rawClip?.coerceIn(1, 12) ?: clipSkip,
+            sampler = rawSampler?.let { s ->
+                allSamplers.firstOrNull { it.equals(s, ignoreCase = true) } ?: s
+            } ?: sampler,
+            scheduler = rawScheduler?.let { sc ->
+                HordeConstants.OFFICIAL_SCHEDULERS.firstOrNull { it.equals(sc, ignoreCase = true) } ?: sc
+            } ?: scheduler,
+            manualWidth = snappedWidth,
+            manualHeight = snappedHeight,
+            hasManualSizeOverride = manualOverride,
+            imageCount = rawCount?.coerceIn(1, 100) ?: imageCount,
+            hiresFix = rawHires ?: false,
+            nsfw = rawNsfw ?: nsfw,
+            censorNsfw = rawCensorNsfw ?: censorNsfw,
+            loras = nextLoras,
+            tis = nextTis,
+            toastMessage = toastMessage,
+        ).withResolvedStyleSize().withRecomputedClipSkipLocation()
+    }
+
     companion object {
+        fun resolveAttachedTis(
+            tiArray: JsonArray?,
+            existingTis: List<AttachedTi>,
+            catalogTis: List<AttachedTi>,
+            fallbackBaseModel: String = "SD 1.5",
+        ): List<AttachedTi> {
+            if (tiArray == null || tiArray.isEmpty()) return emptyList()
+            val pool = existingTis + catalogTis
+            val resolved = mutableListOf<AttachedTi>()
+            val seenModelIds = mutableSetOf<Long>()
+            tiArray.forEachIndexed { index, elem ->
+                if (resolved.size >= HordeConstants.MAX_ATTACHED_TIS) return@forEachIndexed
+                val obj = elem as? JsonObject ?: return@forEachIndexed
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                    ?: return@forEachIndexed
+                val numericId = name.toLongOrNull()?.takeIf { it > 0L }
+                val matched = pool.firstOrNull { numericId != null && it.modelId == numericId }
+                    ?: pool.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                val modelId = matched?.modelId ?: numericId ?: -(index + 1L)
+                if (!seenModelIds.add(modelId)) return@forEachIndexed
+                val strength = ((obj["strength"] as? JsonPrimitive)?.floatOrNull ?: matched?.strength ?: 1.0f)
+                    .coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX)
+                val injectTi = when ((obj["inject_ti"] as? JsonPrimitive)?.contentOrNull?.lowercase()) {
+                    "prompt" -> TiInjectMode.PROMPT
+                    "none" -> TiInjectMode.NONE
+                    "negprompt" -> TiInjectMode.NEGPROMPT
+                    else -> matched?.injectTi ?: TiInjectMode.NEGPROMPT
+                }
+                resolved += AttachedTi(
+                    id = matched?.id ?: "imported_ti_${index}_$name",
+                    modelId = modelId,
+                    modelVersionId = matched?.modelVersionId ?: 0L,
+                    name = matched?.name ?: name,
+                    versionLabel = matched?.versionLabel ?: "",
+                    strength = strength,
+                    injectTi = injectTi,
+                    lastTarget = if (injectTi == TiInjectMode.PROMPT) PromptTarget.PROMPT else PromptTarget.NEGPROMPT,
+                    baseModel = matched?.baseModel ?: fallbackBaseModel,
+                )
+            }
+            return resolved
+        }
+
         fun resolveAttachedLoras(
             meta: ParsedImageMetadata,
             existingLoras: List<AttachedLora>,
@@ -253,6 +453,11 @@ data class StudioUiState(
                     matched?.selectedTriggers ?: emptyList()
                 }
                 val useApiTrigger = !spec.injectTrigger.isNullOrBlank() || (matched?.useApiTrigger == true)
+                val triggerTarget = when (spec.injectTriggerTarget?.lowercase()) {
+                    "negprompt" -> PromptTarget.NEGPROMPT
+                    "prompt" -> PromptTarget.PROMPT
+                    else -> matched?.triggerTarget ?: PromptTarget.PROMPT
+                }
                 resolved += AttachedLora(
                     id = matched?.id ?: "imported_lora_${index}_${spec.name}",
                     modelId = modelId,
@@ -264,7 +469,7 @@ data class StudioUiState(
                     baseModel = matched?.baseModel ?: fallbackBaseModel,
                     trainedWords = matched?.trainedWords ?: emptyList(),
                     useApiTrigger = useApiTrigger,
-                    triggerTarget = matched?.triggerTarget ?: PromptTarget.PROMPT,
+                    triggerTarget = triggerTarget,
                     triggerMode = triggerMode,
                     selectedTriggers = selectedTriggers,
                     versions = matched?.versions ?: emptyList(),
@@ -885,6 +1090,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showToast(message)
     }
 
+    fun applyJobParametersToStudio(job: HordeJob) {
+        val message = "Sent settings to Studio"
+        _studio.update { state ->
+            state.applyingJobParameters(job, toastMessage = message)
+        }
+        showToast(message)
+    }
+
     fun importExternalImage(uri: Uri, meta: ParsedImageMetadata) {
         viewModelScope.launch {
             runCatching {
@@ -1201,6 +1414,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     showToast("Queued reroll")
                 }
                 .onFailure { showToast("Reroll failed: ${it.message}") }
+        }
+    }
+
+    fun resubmitJob(job: HordeJob, keepSameSeed: Boolean) {
+        viewModelScope.launch {
+            runCatching { repo.resubmitJob(job, keepSameSeed) }
+                .onSuccess {
+                    HordeJobService.startPolling(app)
+                    showToast(
+                        if (keepSameSeed) {
+                            "Queued resubmission (same seed)"
+                        } else {
+                            "Queued resubmission (new seed)"
+                        },
+                    )
+                }
+                .onFailure { err ->
+                    showToast("Resubmit failed: ${err.message ?: "Unable to queue request"}")
+                }
         }
     }
 
