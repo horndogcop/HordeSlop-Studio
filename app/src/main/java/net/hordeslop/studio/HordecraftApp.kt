@@ -21,6 +21,8 @@ import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.ModelsPickerFilterState
+import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.service.NotificationChannels
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.ui.StudioUiState
@@ -50,18 +52,50 @@ class AppContainer(context: Application) {
     val currentSettings = AtomicReference(AppSettings())
     val backgroundCollectorEnabled = MutableStateFlow(false)
     val collapsibleSections = MutableStateFlow(CollapsibleSectionsState())
+    val stylesPickerFilter = MutableStateFlow(StylesPickerFilterState())
+    val modelsPickerFilter = MutableStateFlow(ModelsPickerFilterState())
     @Volatile
     private var collectorStartupResolved: Boolean = false
     @Volatile
     private var sectionsStartupResolved: Boolean = false
     @Volatile
     private var sectionsMutatedBeforeInit: Boolean = false
+    @Volatile
+    private var stylesPickerStartupResolved: Boolean = false
+    @Volatile
+    private var stylesPickerMutatedBeforeInit: Boolean = false
+    @Volatile
+    private var modelsPickerStartupResolved: Boolean = false
+    @Volatile
+    private var modelsPickerMutatedBeforeInit: Boolean = false
 
     fun updateCollapsibleSections(
         transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
     ): CollapsibleSectionsState {
         sectionsMutatedBeforeInit = true
         return collapsibleSections.updateAndGet(transform)
+    }
+
+    fun updateStylesPickerFilter(
+        transform: (StylesPickerFilterState) -> StylesPickerFilterState,
+    ): StylesPickerFilterState {
+        stylesPickerMutatedBeforeInit = true
+        val updated = stylesPickerFilter.updateAndGet(transform)
+        appScope.launch {
+            settingsStore.setStylesPickerFilter(stylesPickerFilter.value)
+        }
+        return updated
+    }
+
+    fun updateModelsPickerFilter(
+        transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
+    ): ModelsPickerFilterState {
+        modelsPickerMutatedBeforeInit = true
+        val updated = modelsPickerFilter.updateAndGet(transform)
+        appScope.launch {
+            settingsStore.setModelsPickerFilter(modelsPickerFilter.value)
+        }
+        return updated
     }
 
     init {
@@ -80,6 +114,26 @@ class AppContainer(context: Application) {
                         } else {
                             collapsibleSections.value = s.collapsibleSections
                         }
+                    }
+                }
+                if (!stylesPickerStartupResolved) {
+                    stylesPickerStartupResolved = true
+                    if (stylesPickerMutatedBeforeInit) {
+                        appScope.launch {
+                            settingsStore.setStylesPickerFilter(stylesPickerFilter.value)
+                        }
+                    } else {
+                        stylesPickerFilter.value = s.stylesPickerFilter
+                    }
+                }
+                if (!modelsPickerStartupResolved) {
+                    modelsPickerStartupResolved = true
+                    if (modelsPickerMutatedBeforeInit) {
+                        appScope.launch {
+                            settingsStore.setModelsPickerFilter(modelsPickerFilter.value)
+                        }
+                    } else {
+                        modelsPickerFilter.value = s.modelsPickerFilter
                     }
                 }
                 if (!collectorStartupResolved) {

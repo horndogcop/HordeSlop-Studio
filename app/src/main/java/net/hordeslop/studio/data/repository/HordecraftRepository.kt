@@ -2017,6 +2017,8 @@ class HordecraftRepository(
                     keepImagesInInternalStorage = current.keepImagesInInternalStorage,
                     useSeparateActivities = current.useSeparateActivities,
                     collapsibleSections = current.collapsibleSections,
+                    stylesPickerFilter = current.stylesPickerFilter,
+                    modelsPickerFilter = current.modelsPickerFilter,
                     onboardingCompleted = current.onboardingCompleted,
                     aiNoticeDismissed = current.aiNoticeDismissed,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,

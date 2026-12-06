@@ -19,9 +19,11 @@ import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
+import net.hordeslop.studio.domain.StylesPickerFilterState
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hordeslop_studio_prefs")
 
@@ -45,6 +47,8 @@ data class AppSettings(
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val collapsibleSections: CollapsibleSectionsState = CollapsibleSectionsState(),
+    val stylesPickerFilter: StylesPickerFilterState = StylesPickerFilterState(),
+    val modelsPickerFilter: ModelsPickerFilterState = ModelsPickerFilterState(),
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
@@ -83,6 +87,8 @@ class SettingsDataStore(private val context: Context) {
         val ADVANCED_COLLAPSED = booleanPreferencesKey("advanced_collapsed")
         val PERSIST_COLLAPSED_SECTIONS = booleanPreferencesKey("persist_collapsed_sections")
         val COLLAPSED_SECTIONS_JSON = stringPreferencesKey("collapsed_sections_json")
+        val STYLES_PICKER_FILTER_JSON = stringPreferencesKey("styles_picker_filter_json")
+        val MODELS_PICKER_FILTER_JSON = stringPreferencesKey("models_picker_filter_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
@@ -148,6 +154,12 @@ class SettingsDataStore(private val context: Context) {
             preventMediaIndexing = prefs[Keys.PREVENT_MEDIA_INDEXING] ?: false,
             persistCollapsedSections = persistCollapsedSections,
             collapsibleSections = parsedSections,
+            stylesPickerFilter = prefs[Keys.STYLES_PICKER_FILTER_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<StylesPickerFilterState>(raw) }.getOrNull()
+            } ?: StylesPickerFilterState(),
+            modelsPickerFilter = prefs[Keys.MODELS_PICKER_FILTER_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<ModelsPickerFilterState>(raw) }.getOrNull()
+            } ?: ModelsPickerFilterState(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
@@ -285,6 +297,18 @@ class SettingsDataStore(private val context: Context) {
                 prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
                 prefs.remove(Keys.ADVANCED_COLLAPSED)
             }
+        }
+    }
+
+    suspend fun setStylesPickerFilter(state: StylesPickerFilterState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.STYLES_PICKER_FILTER_JSON] = sectionsJson.encodeToString(state)
+        }
+    }
+
+    suspend fun setModelsPickerFilter(state: ModelsPickerFilterState) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MODELS_PICKER_FILTER_JSON] = sectionsJson.encodeToString(state)
         }
     }
 

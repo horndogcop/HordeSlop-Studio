@@ -1361,3 +1361,141 @@ data class CollapsibleSectionsState(
     }
 }
 
+@Serializable
+data class StylesPickerFilterState(
+    val query: String = "",
+    val filterApi: Boolean = false,
+    val filterRepo: Boolean = false,
+    val filterPseudo: Boolean = false,
+    val selectedCategory: String = "All",
+    val twoColumns: Boolean = false,
+) {
+    val hasSourceFilter: Boolean
+        get() = filterApi || filterRepo || filterPseudo
+
+    val hasActiveFilters: Boolean
+        get() = query.isNotBlank() || hasSourceFilter || selectedCategory != "All"
+
+    fun resetFilters(): StylesPickerFilterState = copy(
+        query = "",
+        filterApi = false,
+        filterRepo = false,
+        filterPseudo = false,
+        selectedCategory = "All",
+    )
+
+    fun matches(style: HordeStyle): Boolean {
+        if (style.id == "none") {
+            return query.isBlank() || style.name.contains(query, ignoreCase = true)
+        }
+        val isPseudo = PseudoModels.isPseudoStyle(style)
+        val isApi = style.inApi ||
+            style.source.equals("api", ignoreCase = true) ||
+            style.source.equals("Styles API", ignoreCase = true)
+        val isRepo = style.inRepo ||
+            style.source.equals("repo", ignoreCase = true) ||
+            style.source.equals("Styles repo", ignoreCase = true)
+        val matchesSource = if (!hasSourceFilter) {
+            true
+        } else {
+            when {
+                isPseudo -> filterPseudo
+                isApi || isRepo -> (filterApi && isApi) || (filterRepo && isRepo)
+                else -> false
+            }
+        }
+        if (!matchesSource) return false
+
+        val matchesCategory = selectedCategory == "All" ||
+            style.categories.any { it.equals(selectedCategory, ignoreCase = true) }
+        if (!matchesCategory) return false
+
+        if (query.isBlank()) return true
+        return style.name.contains(query, ignoreCase = true) ||
+            (style.model?.contains(query, ignoreCase = true) == true) ||
+            style.categories.any { it.contains(query, ignoreCase = true) }
+    }
+
+    fun filterStyles(styles: List<HordeStyle>): List<HordeStyle> =
+        styles.filter(::matches)
+
+    companion object {
+        fun availableCategories(styles: List<HordeStyle>): List<String> =
+            styles.flatMap { it.categories }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .sortedBy { it.lowercase() }
+    }
+}
+
+@Serializable
+data class ModelsPickerFilterState(
+    val query: String = "",
+    val filterModels: Boolean = false,
+    val filterPseudo: Boolean = false,
+    val selectedCategory: String = "All",
+    val twoColumns: Boolean = false,
+) {
+    val hasSourceFilter: Boolean
+        get() = filterModels || filterPseudo
+
+    val hasActiveFilters: Boolean
+        get() = query.isNotBlank() || hasSourceFilter || selectedCategory != "All"
+
+    fun resetFilters(): ModelsPickerFilterState = copy(
+        query = "",
+        filterModels = false,
+        filterPseudo = false,
+        selectedCategory = "All",
+    )
+
+    fun matchesPseudo(pseudo: PseudoModel): Boolean {
+        if (hasSourceFilter && !filterPseudo) return false
+        if (selectedCategory != "All" && !selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+            return false
+        }
+        if (query.isBlank()) return true
+        return pseudo.displayName.contains(query, ignoreCase = true) ||
+            pseudo.subtitle.contains(query, ignoreCase = true) ||
+            PseudoModels.STYLE_CATEGORY.contains(query, ignoreCase = true)
+    }
+
+    fun matchesModel(model: HordeModel): Boolean {
+        if (hasSourceFilter && !filterModels) return false
+        if (selectedCategory != "All") {
+            val matchesCat = model.baseline.equals(selectedCategory, ignoreCase = true) ||
+                model.modelStyle.equals(selectedCategory, ignoreCase = true) ||
+                model.tags.any { it.equals(selectedCategory, ignoreCase = true) }
+            if (!matchesCat) return false
+        }
+        if (query.isBlank()) return true
+        return model.name.contains(query, ignoreCase = true) ||
+            model.baseline.contains(query, ignoreCase = true) ||
+            model.modelStyle.contains(query, ignoreCase = true) ||
+            model.tags.any { it.contains(query, ignoreCase = true) }
+    }
+
+    fun filterPseudoModels(): List<PseudoModel> =
+        PseudoModel.entries.filter(::matchesPseudo)
+
+    fun filterModels(models: List<HordeModel>): List<HordeModel> =
+        models.filter(::matchesModel)
+
+    companion object {
+        fun availableCategories(models: List<HordeModel>): List<String> =
+            buildList {
+                models.forEach { model ->
+                    model.baseline.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    model.modelStyle.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+                if (PseudoModel.entries.isNotEmpty()) {
+                    add(PseudoModels.STYLE_CATEGORY)
+                }
+            }
+                .distinctBy { it.lowercase() }
+                .sortedBy { it.lowercase() }
+    }
+}
+
+
