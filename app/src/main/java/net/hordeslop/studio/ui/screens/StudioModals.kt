@@ -28,8 +28,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +70,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import net.hordeslop.studio.ui.components.HordeAdaptiveModalDialog
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
@@ -95,6 +100,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -120,9 +126,11 @@ import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.PromptRecord
+import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.domain.PromptTarget
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
@@ -464,6 +472,143 @@ fun SizePickerDialog(
 }
 
 @Composable
+private fun PickerSearchField(
+    query: String,
+    placeholder: String,
+    searchTestTag: String,
+    clearTestTag: String,
+    onQueryChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        placeholder = { Text(placeholder) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                HordeTooltipBox(tooltip = "Clear search") {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.testTag(clearTestTag),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Clear search",
+                            tint = HordeColors.TextSecondary,
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(searchTestTag),
+    )
+}
+
+@Composable
+private fun PickerFilterCheckbox(
+    label: String,
+    checked: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 6.dp)
+            .testTag(testTag),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 11.sp, color = HordeColors.TextSecondary)
+    }
+}
+
+@Composable
+private fun PickerCategoryDropdown(
+    selectedCategory: String,
+    availableCategories: List<String>,
+    triggerTestTag: String,
+    modifier: Modifier = Modifier,
+    onSelectCategory: (String) -> Unit,
+) {
+    if (availableCategories.isEmpty()) return
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        HordeTooltipBox(tooltip = "Filter by category") {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(HordeColors.SubCardSurface)
+                    .border(
+                        width = 1.dp,
+                        color = if (selectedCategory == "All") HordeColors.BorderSubtle else HordeColors.TealPrimary,
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .clickable { menuOpen = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag(triggerTestTag),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = if (selectedCategory == "All") "Category: All" else selectedCategory,
+                    fontSize = 11.sp,
+                    color = if (selectedCategory == "All") HordeColors.TextSecondary else HordeColors.TealSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(min = 72.dp, max = 140.dp),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ArrowDropDown,
+                    contentDescription = "Select category",
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.heightIn(max = 320.dp),
+        ) {
+            DropdownMenuItem(
+                text = { Text("All", fontSize = 12.sp) },
+                onClick = {
+                    onSelectCategory("All")
+                    menuOpen = false
+                },
+            )
+            availableCategories.forEach { cat ->
+                DropdownMenuItem(
+                    text = { Text(cat, fontSize = 12.sp) },
+                    onClick = {
+                        onSelectCategory(cat)
+                        menuOpen = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun ModelPickerDialog(
     models: List<HordeModel>,
     selectedModels: List<String>,
@@ -482,52 +627,112 @@ fun ModelPickerDialog(
     onResetDefaults: (String) -> Unit,
     onApplyModel: (HordeModel) -> Unit,
     onDismiss: () -> Unit,
+    filterState: ModelsPickerFilterState? = null,
+    onFilterStateChange: ((ModelsPickerFilterState) -> Unit)? = null,
 ) {
-    var query by remember { mutableStateOf("") }
-    val filteredPseudoModels = remember(query) {
-        PseudoModel.entries.filter { pseudo ->
-            query.isBlank() ||
-                pseudo.displayName.contains(query, ignoreCase = true) ||
-                pseudo.subtitle.contains(query, ignoreCase = true) ||
-                PseudoModels.STYLE_CATEGORY.contains(query, ignoreCase = true)
-        }
-    }
-    val filtered = models.filter {
-        query.isBlank() || it.name.contains(query, ignoreCase = true) || it.baseline.contains(query, ignoreCase = true)
+    var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
+    val activeFilter = filterState ?: localFilter
+    fun updateFilter(transform: (ModelsPickerFilterState) -> ModelsPickerFilterState) {
+        val next = transform(activeFilter)
+        localFilter = next
+        onFilterStateChange?.invoke(next)
     }
 
-    HordeModalDialog(
+    val availableCategories = remember(models) {
+        ModelsPickerFilterState.availableCategories(models)
+    }
+    val filteredPseudoModels = remember(activeFilter) {
+        activeFilter.filterPseudoModels()
+    }
+    val filtered = remember(models, activeFilter) {
+        activeFilter.filterModels(models)
+    }
+
+    HordeAdaptiveModalDialog(
         modifier = Modifier.testTag("model_picker_dialog"),
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        header = {
+        twoColumnsRequested = activeFilter.twoColumns,
+        header = { metrics ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Select Models",
+                    text = "Select Models (${filteredPseudoModels.size + filtered.size})",
                     color = HordeColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onToggleMultiModel(!multiModelEnabled) },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = multiModelEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = onToggleMultiModel,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = multiModelEnabled, onCheckedChange = onToggleMultiModel)
+                        Checkbox(checked = multiModelEnabled, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Multimodel", fontSize = 12.sp, color = HordeColors.TextSecondary)
                     }
-                    Spacer(Modifier.width(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onTogglePreviews(!showModelPreviews) },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = showModelPreviews,
+                                role = Role.Checkbox,
+                                onValueChange = onTogglePreviews,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = showModelPreviews, onCheckedChange = onTogglePreviews)
+                        Checkbox(checked = showModelPreviews, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Previews", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                    }
+                    if (metrics.supportsTwoColumns) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .toggleable(
+                                    value = activeFilter.twoColumns,
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                )
+                                .padding(horizontal = 6.dp)
+                                .testTag("models_two_columns_checkbox"),
+                        ) {
+                            Checkbox(
+                                checked = activeFilter.twoColumns,
+                                onCheckedChange = null,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                        }
+                    }
+                    HordeTextButton(
+                        tooltip = "Reset all filters",
+                        enabled = activeFilter.hasActiveFilters,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        onClick = { updateFilter { it.resetFilters() } },
+                        wrapperModifier = Modifier.align(Alignment.CenterVertically),
+                        modifier = Modifier.testTag("models_reset_filters_button"),
+                    ) {
+                        Text("Reset", fontSize = 12.sp)
                     }
                 }
             }
@@ -535,14 +740,42 @@ fun ModelPickerDialog(
         footer = {
             HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
         },
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            placeholder = { Text("Search models...") },
-            modifier = Modifier.fillMaxWidth(),
+    ) { metrics ->
+        PickerSearchField(
+            query = activeFilter.query,
+            placeholder = "Search models...",
+            searchTestTag = "models_search_input",
+            clearTestTag = "models_search_clear_button",
+            onQueryChange = { next -> updateFilter { it.copy(query = next) } },
         )
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PickerFilterCheckbox(
+                label = "Models",
+                checked = activeFilter.filterModels,
+                testTag = "models_filter_standard_checkbox",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onCheckedChange = { checked -> updateFilter { it.copy(filterModels = checked) } },
+            )
+            PickerFilterCheckbox(
+                label = "Pseudo-models",
+                checked = activeFilter.filterPseudo,
+                testTag = "models_filter_pseudo_checkbox",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onCheckedChange = { checked -> updateFilter { it.copy(filterPseudo = checked) } },
+            )
+            PickerCategoryDropdown(
+                selectedCategory = activeFilter.selectedCategory,
+                availableCategories = availableCategories,
+                triggerTestTag = "models_category_dropdown",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onSelectCategory = { cat -> updateFilter { it.copy(selectedCategory = cat) } },
+            )
+        }
 
         // Shown ONLY when multimodel is enabled and multiple models are selected
         if (multiModelEnabled && selectedModels.size > 1) {
@@ -566,13 +799,16 @@ fun ModelPickerDialog(
             }
         }
 
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (metrics.twoColumnsActive) 2 else 1),
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false),
+                .weight(1f, fill = false)
+                .testTag(if (metrics.twoColumnsActive) "models_picker_grid_2col" else "models_picker_grid_1col"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
+            gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
                 val selected = pseudo.displayName in selectedModels
                 val groupInfo = when (pseudo) {
                     PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
@@ -582,6 +818,7 @@ fun ModelPickerDialog(
                         "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
                     }
                 }
+                val cardPadding = if (metrics.twoColumnsActive) 8.dp else 10.dp
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(12.dp),
@@ -597,39 +834,46 @@ fun ModelPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(cardPadding),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     pseudo.displayName,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = HordeColors.TextPrimary,
+                                    maxLines = if (metrics.twoColumnsActive) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                 )
                                 Text(
                                     text = "Pseudo-model",
                                     fontSize = 10.sp,
                                     color = HordeColors.TealSoft,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                 )
                             }
                             Text(
                                 text = groupInfo,
                                 fontSize = 11.sp,
                                 color = HordeColors.TextMuted,
+                                maxLines = if (metrics.twoColumnsActive) 2 else 3,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         RadioButton(selected = selected, onClick = { onToggleModel(pseudo.displayName) })
                     }
                 }
             }
-            items(filtered, key = { it.name }) { model ->
+            gridItems(filtered, key = { it.name }) { model ->
                 val selected = model.name in selectedModels
+                val cardPadding = if (metrics.twoColumnsActive) 8.dp else 10.dp
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(12.dp),
@@ -642,18 +886,27 @@ fun ModelPickerDialog(
                         )
                         .clickable { onToggleModel(model.name) },
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(model.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                                Text(
+                                    model.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                    maxLines = if (metrics.twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Text(
                                     "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
                                     fontSize = 11.sp,
                                     color = HordeColors.TextMuted,
+                                    maxLines = if (metrics.twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (multiModelEnabled) {
@@ -669,11 +922,14 @@ fun ModelPickerDialog(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(100.dp)
+                                    .height(if (metrics.twoColumnsActive) 88.dp else 100.dp)
                                     .clip(RoundedCornerShape(8.dp)),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             HordeTooltipBox(tooltip = "Apply model defaults") {
                                 Text(
                                     text = "Use defaults",
@@ -715,52 +971,32 @@ fun StylesPickerDialog(
     onToggleMultiStyle: (Boolean) -> Unit,
     onSelect: (HordeStyle) -> Unit,
     onDismiss: () -> Unit,
+    filterState: StylesPickerFilterState? = null,
+    onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
 ) {
-    var query by remember { mutableStateOf("") }
-    var showApiStyles by remember { mutableStateOf(true) }
-    var showRepoStyles by remember { mutableStateOf(true) }
-    var showPseudoStyles by remember { mutableStateOf(true) }
-    var selectedCategory by remember { mutableStateOf("All") }
-    var categoryMenuOpen by remember { mutableStateOf(false) }
+    var localFilter by remember { mutableStateOf(filterState ?: StylesPickerFilterState()) }
+    val activeFilter = filterState ?: localFilter
+    fun updateFilter(transform: (StylesPickerFilterState) -> StylesPickerFilterState) {
+        val next = transform(activeFilter)
+        localFilter = next
+        onFilterStateChange?.invoke(next)
+    }
 
     val availableCategories = remember(styles) {
-        styles.flatMap { it.categories }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase() }
-            .sortedBy { it.lowercase() }
+        StylesPickerFilterState.availableCategories(styles)
     }
 
-    val filtered = remember(styles, query, showApiStyles, showRepoStyles, showPseudoStyles, selectedCategory) {
-        styles.filter { st ->
-            if (st.id == "none") {
-                return@filter query.isBlank() || st.name.contains(query, ignoreCase = true)
-            }
-            val isPseudo = PseudoModels.isPseudoStyle(st)
-            val matchesSource = when {
-                isPseudo -> showPseudoStyles
-                st.inApi || st.inRepo -> (showApiStyles && st.inApi) || (showRepoStyles && st.inRepo)
-                else -> true
-            }
-            if (!matchesSource) return@filter false
-
-            val matchesCategory = selectedCategory == "All" ||
-                st.categories.any { it.equals(selectedCategory, ignoreCase = true) }
-            if (!matchesCategory) return@filter false
-
-            if (query.isBlank()) return@filter true
-            st.name.contains(query, ignoreCase = true) ||
-                (st.model?.contains(query, ignoreCase = true) == true) ||
-                st.categories.any { it.contains(query, ignoreCase = true) }
-        }
+    val filtered = remember(styles, activeFilter) {
+        activeFilter.filterStyles(styles)
     }
 
-    HordeModalDialog(
+    HordeAdaptiveModalDialog(
         modifier = Modifier.testTag("styles_picker_dialog"),
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        header = {
+        twoColumnsRequested = activeFilter.twoColumns,
+        header = { metrics ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Select Style (${(filtered.count { it.id != "none" })})",
@@ -768,17 +1004,60 @@ fun StylesPickerDialog(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onToggleMultiStyle(!multiStyleEnabled) },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .toggleable(
+                                value = multiStyleEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = onToggleMultiStyle,
+                            )
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Checkbox(checked = multiStyleEnabled, onCheckedChange = onToggleMultiStyle)
+                        Checkbox(checked = multiStyleEnabled, onCheckedChange = null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Multistyle", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                    }
+                    if (metrics.supportsTwoColumns) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .toggleable(
+                                    value = activeFilter.twoColumns,
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                                )
+                                .padding(horizontal = 6.dp)
+                                .testTag("styles_two_columns_checkbox"),
+                        ) {
+                            Checkbox(
+                                checked = activeFilter.twoColumns,
+                                onCheckedChange = null,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                        }
+                    }
+                    HordeTextButton(
+                        tooltip = "Reset all filters",
+                        enabled = activeFilter.hasActiveFilters,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        onClick = { updateFilter { it.resetFilters() } },
+                        wrapperModifier = Modifier.align(Alignment.CenterVertically),
+                        modifier = Modifier.testTag("styles_reset_filters_button"),
+                    ) {
+                        Text("Reset", fontSize = 12.sp)
                     }
                 }
             }
@@ -786,13 +1065,13 @@ fun StylesPickerDialog(
         footer = {
             HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
         },
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            placeholder = { Text("Search styles...") },
-            modifier = Modifier.fillMaxWidth(),
+    ) { metrics ->
+        PickerSearchField(
+            query = activeFilter.query,
+            placeholder = "Search styles...",
+            searchTestTag = "styles_search_input",
+            clearTestTag = "styles_search_clear_button",
+            onQueryChange = { next -> updateFilter { it.copy(query = next) } },
         )
 
         FlowRow(
@@ -800,89 +1079,50 @@ fun StylesPickerDialog(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { showApiStyles = !showApiStyles },
-            ) {
-                Checkbox(checked = showApiStyles, onCheckedChange = { showApiStyles = it })
-                Text("Styles API", fontSize = 11.sp, color = HordeColors.TextSecondary)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { showRepoStyles = !showRepoStyles },
-            ) {
-                Checkbox(checked = showRepoStyles, onCheckedChange = { showRepoStyles = it })
-                Text("Styles repo", fontSize = 11.sp, color = HordeColors.TextSecondary)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { showPseudoStyles = !showPseudoStyles },
-            ) {
-                Checkbox(checked = showPseudoStyles, onCheckedChange = { showPseudoStyles = it })
-                Text("Pseudo-models", fontSize = 11.sp, color = HordeColors.TextSecondary)
-            }
-
-            if (availableCategories.isNotEmpty()) {
-                Box {
-                    HordeTooltipBox(tooltip = "Filter styles by category") {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(HordeColors.SubCardSurface)
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                .clickable { categoryMenuOpen = true }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = if (selectedCategory == "All") "Category: All" else selectedCategory,
-                                fontSize = 11.sp,
-                                color = if (selectedCategory == "All") HordeColors.TextSecondary else HordeColors.TealSoft,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 120.dp),
-                            )
-                            Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = categoryMenuOpen,
-                        onDismissRequest = { categoryMenuOpen = false },
-                        modifier = Modifier.heightIn(max = 320.dp),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("All", fontSize = 12.sp) },
-                            onClick = {
-                                selectedCategory = "All"
-                                categoryMenuOpen = false
-                            },
-                        )
-                        availableCategories.forEach { cat ->
-                            DropdownMenuItem(
-                                text = { Text(cat, fontSize = 12.sp) },
-                                onClick = {
-                                    selectedCategory = cat
-                                    categoryMenuOpen = false
-                                },
-                            )
-                        }
-                    }
-                }
-            }
+            PickerFilterCheckbox(
+                label = "Styles API",
+                checked = activeFilter.filterApi,
+                testTag = "styles_filter_api_checkbox",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onCheckedChange = { checked -> updateFilter { it.copy(filterApi = checked) } },
+            )
+            PickerFilterCheckbox(
+                label = "Styles repo",
+                checked = activeFilter.filterRepo,
+                testTag = "styles_filter_repo_checkbox",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onCheckedChange = { checked -> updateFilter { it.copy(filterRepo = checked) } },
+            )
+            PickerFilterCheckbox(
+                label = "Pseudo-models",
+                checked = activeFilter.filterPseudo,
+                testTag = "styles_filter_pseudo_checkbox",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onCheckedChange = { checked -> updateFilter { it.copy(filterPseudo = checked) } },
+            )
+            PickerCategoryDropdown(
+                selectedCategory = activeFilter.selectedCategory,
+                availableCategories = availableCategories,
+                triggerTestTag = "styles_category_dropdown",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                onSelectCategory = { cat -> updateFilter { it.copy(selectedCategory = cat) } },
+            )
         }
 
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (metrics.twoColumnsActive) 2 else 1),
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false),
+                .weight(1f, fill = false)
+                .testTag(if (metrics.twoColumnsActive) "styles_picker_grid_2col" else "styles_picker_grid_1col"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(filtered, key = { "${it.source}:${it.id}" }) { style ->
+            gridItems(filtered, key = { "${it.source}:${it.id}" }) { style ->
                 val active = style.id in selectedStyleIds
                 val previews = style.previewImageUrls.ifEmpty {
                     listOfNotNull(style.previewImageUrl)
-                }.take(3)
+                }.take(if (metrics.twoColumnsActive) 1 else 3)
                 val sourceLabel = when {
                     PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
                     style.inApi && style.inRepo -> "Styles API · Repo"
@@ -899,6 +1139,7 @@ fun StylesPickerDialog(
                         add(style.categories.take(2).joinToString(", "))
                     }
                 }.joinToString(" · ")
+                val cardPadding = if (metrics.twoColumnsActive) 8.dp else 10.dp
 
                 Surface(
                     color = HordeColors.SubCardSurface,
@@ -909,8 +1150,8 @@ fun StylesPickerDialog(
                         .clickable { onSelect(style) },
                 ) {
                     Row(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(cardPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (previews.isNotEmpty() && style.id != "none") {
@@ -921,7 +1162,7 @@ fun StylesPickerDialog(
                                         contentDescription = style.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(if (metrics.twoColumnsActive) 44.dp else 48.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                     )
                                 }
@@ -937,7 +1178,7 @@ fun StylesPickerDialog(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = HordeColors.TextPrimary,
-                                    maxLines = 1,
+                                    maxLines = if (metrics.twoColumnsActive) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
@@ -957,7 +1198,7 @@ fun StylesPickerDialog(
                                 text = subtitle,
                                 fontSize = 11.sp,
                                 color = HordeColors.TextMuted,
-                                maxLines = 1,
+                                maxLines = if (metrics.twoColumnsActive) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

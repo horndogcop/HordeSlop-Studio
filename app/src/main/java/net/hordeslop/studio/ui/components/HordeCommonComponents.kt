@@ -3,6 +3,7 @@ package net.hordeslop.studio.ui.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import net.hordeslop.studio.ui.theme.HordeColors
 
+data class ModalDialogMetrics(
+    val availableWidth: Dp,
+    val availableHeight: Dp,
+    val supportsTwoColumns: Boolean,
+    val twoColumnsActive: Boolean,
+)
+
 /**
  * Dynamic-height modal wrapper: shrinks tightly to content height and only scrolls
  * inside [content] if the screen cannot fit everything.
@@ -50,11 +58,37 @@ fun HordeModalDialog(
     dismissOnClickOutside: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val maxDialogHeight = minOf(
-        screenHeight * maxHeightFraction,
-        (screenHeight - minVerticalMargin * 2).coerceAtLeast(180.dp),
+    HordeAdaptiveModalDialog(
+        onDismiss = onDismiss,
+        header = { _ -> header() },
+        footer = footer,
+        modifier = modifier,
+        maxWidth = maxWidth,
+        maxHeightFraction = maxHeightFraction,
+        minVerticalMargin = minVerticalMargin,
+        dismissOnClickOutside = dismissOnClickOutside,
+        content = { _ -> content() },
     )
+}
+
+@Composable
+fun HordeAdaptiveModalDialog(
+    onDismiss: () -> Unit,
+    header: @Composable (ModalDialogMetrics) -> Unit,
+    footer: @Composable RowScope.() -> Unit,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 640.dp,
+    widthFraction: Float = 0.94f,
+    horizontalPadding: Dp = 16.dp,
+    verticalPadding: Dp = 16.dp,
+    maxHeightFraction: Float = 0.90f,
+    minVerticalMargin: Dp = 32.dp,
+    twoColumnsRequested: Boolean = false,
+    twoColumnMinWidth: Dp = 520.dp,
+    dismissOnClickOutside: Boolean = true,
+    content: @Composable ColumnScope.(ModalDialogMetrics) -> Unit,
+) {
+    val config = LocalConfiguration.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -62,36 +96,61 @@ fun HordeModalDialog(
             dismissOnClickOutside = dismissOnClickOutside,
         ),
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = HordeColors.CardSurface,
-            modifier = modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = maxWidth)
-                .heightIn(max = maxDialogHeight)
-                .wrapContentHeight()
-                .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp)),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .wrapContentHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        BoxWithConstraints {
+            val availableWidth = if (this.maxWidth != Dp.Infinity) this.maxWidth else config.screenWidthDp.dp
+            val availableHeight = if (this.maxHeight != Dp.Infinity) this.maxHeight else config.screenHeightDp.dp
+            val supportsTwoColumns = availableWidth >= twoColumnMinWidth
+            val twoColumnsActive = twoColumnsRequested && supportsTwoColumns
+            val isTablet = availableWidth >= 600.dp
+
+            val effectiveWidthFraction = if (twoColumnsActive) 0.98f else widthFraction
+            val effectiveMaxWidth = if (twoColumnsActive) maxOf(maxWidth, 980.dp) else maxWidth
+            val effectiveHorizontalPadding = if (twoColumnsActive) 8.dp else horizontalPadding
+            val effectiveVerticalMargin = if (isTablet) maxOf(minVerticalMargin, 56.dp) else minVerticalMargin
+            val effectiveMaxHeightFraction = if (isTablet) minOf(maxHeightFraction, 0.80f) else maxHeightFraction
+
+            val maxDialogHeight = minOf(
+                availableHeight * effectiveMaxHeightFraction,
+                (availableHeight - effectiveVerticalMargin * 2).coerceAtLeast(180.dp),
+            )
+            val metrics = ModalDialogMetrics(
+                availableWidth = availableWidth,
+                availableHeight = availableHeight,
+                supportsTwoColumns = supportsTwoColumns,
+                twoColumnsActive = twoColumnsActive,
+            )
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = HordeColors.CardSurface,
+                modifier = modifier
+                    .fillMaxWidth(effectiveWidthFraction)
+                    .widthIn(max = effectiveMaxWidth)
+                    .heightIn(max = maxDialogHeight)
+                    .wrapContentHeight()
+                    .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp)),
             ) {
-                header()
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = content,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = effectiveHorizontalPadding, vertical = verticalPadding)
+                        .wrapContentHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    footer()
+                    header(metrics)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        content = { content(metrics) },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        footer()
+                    }
                 }
             }
         }

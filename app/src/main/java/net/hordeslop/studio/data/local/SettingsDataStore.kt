@@ -2,6 +2,7 @@ package net.hordeslop.studio.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -9,8 +10,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
@@ -19,9 +25,11 @@ import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
+import net.hordeslop.studio.domain.StylesPickerFilterState
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hordeslop_studio_prefs")
 
@@ -45,6 +53,8 @@ data class AppSettings(
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val collapsibleSections: CollapsibleSectionsState = CollapsibleSectionsState(),
+    val stylesPickerFilter: StylesPickerFilterState = StylesPickerFilterState(),
+    val modelsPickerFilter: ModelsPickerFilterState = ModelsPickerFilterState(),
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
@@ -83,6 +93,8 @@ class SettingsDataStore(private val context: Context) {
         val ADVANCED_COLLAPSED = booleanPreferencesKey("advanced_collapsed")
         val PERSIST_COLLAPSED_SECTIONS = booleanPreferencesKey("persist_collapsed_sections")
         val COLLAPSED_SECTIONS_JSON = stringPreferencesKey("collapsed_sections_json")
+        val STYLES_PICKER_FILTER_JSON = stringPreferencesKey("styles_picker_filter_json")
+        val MODELS_PICKER_FILTER_JSON = stringPreferencesKey("models_picker_filter_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
@@ -102,6 +114,18 @@ class SettingsDataStore(private val context: Context) {
     private val sectionsJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val writeMutex = Mutex()
+
+    private suspend fun editPrefs(transform: (MutablePreferences) -> Unit) {
+        withContext(writeDispatcher) {
+            writeMutex.withLock {
+                context.dataStore.edit { transform(it) }
+            }
+        }
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -148,6 +172,12 @@ class SettingsDataStore(private val context: Context) {
             preventMediaIndexing = prefs[Keys.PREVENT_MEDIA_INDEXING] ?: false,
             persistCollapsedSections = persistCollapsedSections,
             collapsibleSections = parsedSections,
+            stylesPickerFilter = prefs[Keys.STYLES_PICKER_FILTER_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<StylesPickerFilterState>(raw) }.getOrNull()
+            } ?: StylesPickerFilterState(),
+            modelsPickerFilter = prefs[Keys.MODELS_PICKER_FILTER_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<ModelsPickerFilterState>(raw) }.getOrNull()
+            } ?: ModelsPickerFilterState(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
@@ -173,7 +203,7 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setHordeApiKey(key: String) {
         val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             val previous = prefs[Keys.HORDE_API_KEY] ?: HordeConstants.ANONYMOUS_KEY
             prefs[Keys.HORDE_API_KEY] = clean
             if (previous != clean) {
@@ -185,63 +215,63 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setPublicWorkersStatus(userId: Long, enabled: Boolean) {
         if (userId <= 0L) return
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             prefs[Keys.PUBLIC_WORKERS_USER_ID] = userId
             prefs[Keys.PUBLIC_WORKERS_ENABLED] = enabled
         }
     }
 
     suspend fun setCivitaiApiKey(key: String) {
-        context.dataStore.edit { it[Keys.CIVITAI_API_KEY] = key.trim() }
+        editPrefs { it[Keys.CIVITAI_API_KEY] = key.trim() }
     }
 
     suspend fun setApiBaseUrl(url: String) {
-        context.dataStore.edit { it[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(url) }
+        editPrefs { it[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(url) }
     }
 
     suspend fun setNavLayout(mode: NavLayoutMode) {
-        context.dataStore.edit { it[Keys.NAV_LAYOUT] = mode.storageKey }
+        editPrefs { it[Keys.NAV_LAYOUT] = mode.storageKey }
     }
 
     suspend fun setGenerateButtonPlacement(placement: GenerateButtonPlacement) {
-        context.dataStore.edit { it[Keys.GENERATE_BUTTON_PLACEMENT] = placement.storageKey }
+        editPrefs { it[Keys.GENERATE_BUTTON_PLACEMENT] = placement.storageKey }
     }
 
     suspend fun setShowModelPreviews(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_MODEL_PREVIEWS] = enabled }
+        editPrefs { it[Keys.SHOW_MODEL_PREVIEWS] = enabled }
     }
 
     suspend fun setSkipGalleryModalToFullscreen(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SKIP_GALLERY_TO_FULLSCREEN] = enabled }
+        editPrefs { it[Keys.SKIP_GALLERY_TO_FULLSCREEN] = enabled }
     }
 
     suspend fun setAutoClearCompletedQueue(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = enabled }
+        editPrefs { it[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = enabled }
     }
 
     suspend fun setUseSeparateActivities(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.USE_SEPARATE_ACTIVITIES] = enabled }
+        editPrefs { it[Keys.USE_SEPARATE_ACTIVITIES] = enabled }
     }
 
     suspend fun setShowRawRequestReview(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_RAW_REQUEST_REVIEW] = enabled }
+        editPrefs { it[Keys.SHOW_RAW_REQUEST_REVIEW] = enabled }
     }
 
     suspend fun setStylesRepoUrls(urls: List<String>) {
         val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        context.dataStore.edit { it[Keys.STYLES_REPO_URLS] = clean.joinToString("\n") }
+        editPrefs { it[Keys.STYLES_REPO_URLS] = clean.joinToString("\n") }
     }
 
     suspend fun resetStylesRepoUrls() {
-        context.dataStore.edit { it.remove(Keys.STYLES_REPO_URLS) }
+        editPrefs { it.remove(Keys.STYLES_REPO_URLS) }
     }
 
     suspend fun setLauncherIcon(icon: LauncherIconChoice) {
-        context.dataStore.edit { it[Keys.LAUNCHER_ICON] = icon.storageKey }
+        editPrefs { it[Keys.LAUNCHER_ICON] = icon.storageKey }
     }
 
     suspend fun setStorageDownloads() {
-        context.dataStore.edit {
+        editPrefs {
             it[Keys.STORAGE_MODE] = StorageMode.DOWNLOADS.storageKey
             it[Keys.SAF_FOLDER_LABEL] = "Downloads/HordeSlop Studio"
             it[Keys.KEEP_IMAGES_INTERNAL] = false
@@ -249,7 +279,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setStorageSafTree(uriString: String, displayName: String) {
-        context.dataStore.edit {
+        editPrefs {
             it[Keys.STORAGE_MODE] = StorageMode.SAF.storageKey
             it[Keys.SAF_TREE_URI] = uriString
             it[Keys.SAF_FOLDER_LABEL] = displayName
@@ -258,15 +288,15 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setKeepImagesInInternalStorage(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.KEEP_IMAGES_INTERNAL] = enabled }
+        editPrefs { it[Keys.KEEP_IMAGES_INTERNAL] = enabled }
     }
 
     suspend fun setPreventMediaIndexing(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.PREVENT_MEDIA_INDEXING] = enabled }
+        editPrefs { it[Keys.PREVENT_MEDIA_INDEXING] = enabled }
     }
 
     suspend fun setCollapsibleSections(state: CollapsibleSectionsState) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(state)
             prefs[Keys.ADVANCED_COLLAPSED] = state.studioAdvancedCollapsed
         }
@@ -276,7 +306,7 @@ class SettingsDataStore(private val context: Context) {
         enabled: Boolean,
         currentInMemoryState: CollapsibleSectionsState = CollapsibleSectionsState(),
     ) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = enabled
             if (enabled) {
                 prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(currentInMemoryState)
@@ -288,44 +318,56 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setStylesPickerFilter(state: StylesPickerFilterState) {
+        editPrefs { prefs ->
+            prefs[Keys.STYLES_PICKER_FILTER_JSON] = sectionsJson.encodeToString(state)
+        }
+    }
+
+    suspend fun setModelsPickerFilter(state: ModelsPickerFilterState) {
+        editPrefs { prefs ->
+            prefs[Keys.MODELS_PICKER_FILTER_JSON] = sectionsJson.encodeToString(state)
+        }
+    }
+
     suspend fun setOnboardingCompleted(completed: Boolean) {
-        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+        editPrefs { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
     suspend fun setAiNoticeDismissed(dismissed: Boolean) {
-        context.dataStore.edit { it[Keys.AI_NOTICE_DISMISSED] = dismissed }
+        editPrefs { it[Keys.AI_NOTICE_DISMISSED] = dismissed }
     }
 
     suspend fun setShowGalleryPromptOverlay(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = enabled }
+        editPrefs { it[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = enabled }
     }
 
     suspend fun setGalleryColumns(columns: Int) {
-        context.dataStore.edit { it[Keys.GALLERY_COLUMNS] = columns.coerceIn(1, 6) }
+        editPrefs { it[Keys.GALLERY_COLUMNS] = columns.coerceIn(1, 6) }
     }
 
     suspend fun setGalleryPagedMode(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.GALLERY_PAGED_MODE] = enabled }
+        editPrefs { it[Keys.GALLERY_PAGED_MODE] = enabled }
     }
 
     suspend fun setLockStyleSize(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.LOCK_STYLE_SIZE] = enabled }
+        editPrefs { it[Keys.LOCK_STYLE_SIZE] = enabled }
     }
 
     suspend fun setGlobalRateLimitSeconds(seconds: Int) {
-        context.dataStore.edit { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
+        editPrefs { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
     }
 
     suspend fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
-        context.dataStore.edit { it[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = mode.storageKey }
+        editPrefs { it[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = mode.storageKey }
     }
 
     suspend fun setBackgroundCollectorLastEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] = enabled }
+        editPrefs { it[Keys.BACKGROUND_COLLECTOR_LAST_ENABLED] = enabled }
     }
 
     suspend fun setEmbedMetadataOnSave(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             val current = prefs[Keys.EMBED_METADATA_ON_SAVE] ?: true
             prefs[Keys.EMBED_METADATA_ON_SAVE] = enabled
             if (current != enabled) {
@@ -335,7 +377,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setShareMetadataPreference(preference: ShareMetadataPreference) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             if (preference == ShareMetadataPreference.ASK) {
                 prefs.remove(Keys.SHARE_METADATA_PREFERENCE)
             } else {
@@ -345,7 +387,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             prefs[Keys.CIVITAI_LINK_PREFERENCE] = preference.storageKey
         }
     }
@@ -356,7 +398,7 @@ class SettingsDataStore(private val context: Context) {
      * onboarding flags) are not touched; they must be managed via their own setters.
      */
     suspend fun applyPortableSettings(merged: AppSettings) {
-        context.dataStore.edit { prefs ->
+        editPrefs { prefs ->
             prefs[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(merged.apiBaseUrl)
             prefs[Keys.NAV_LAYOUT] = merged.navLayout.storageKey
             prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey

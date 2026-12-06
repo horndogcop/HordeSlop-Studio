@@ -879,6 +879,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
     val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections.asStateFlow()
+    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter.asStateFlow()
+    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -2060,6 +2062,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAdvancedCollapsed(collapsed: Boolean) {
         updateCollapsibleSections { it.copy(studioAdvancedCollapsed = collapsed) }
+    }
+
+    fun updateStylesPickerFilter(
+        transform: (StylesPickerFilterState) -> StylesPickerFilterState,
+    ) {
+        app.container.updateStylesPickerFilter(transform)
+    }
+
+    fun updateModelsPickerFilter(
+        transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
+    ) {
+        app.container.updateModelsPickerFilter(transform)
     }
 
     fun setAiNoticeDismissed(dismissed: Boolean) {
