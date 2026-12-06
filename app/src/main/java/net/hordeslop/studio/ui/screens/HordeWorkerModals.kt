@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -930,7 +929,7 @@ private fun WorkerModelBrowserStubDialog(
 }
 
 @Composable
-private fun WorkerEditDialog(
+internal fun WorkerEditDialog(
     worker: HordeWorker,
     teams: List<HordeTeam>,
     onDismiss: () -> Unit,
@@ -953,6 +952,7 @@ private fun WorkerEditDialog(
     HordeModalDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("worker_edit_dialog"),
         header = {
             Column {
@@ -1000,7 +1000,6 @@ private fun WorkerEditDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 480.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             val useTableLayout = maxWidth >= 520.dp

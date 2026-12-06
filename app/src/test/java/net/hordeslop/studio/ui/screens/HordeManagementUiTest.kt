@@ -201,4 +201,39 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("shared_key_banner_copy_button").performClick()
         assertEquals(listOf("sk-new-999"), copied)
     }
+
+    @Test
+    fun editWorkerModalExpandsVerticallyBeyond480dpWhilePreservingTopAndBottomMargins() {
+        val worker = HordeWorker(
+            id = "w-expand",
+            name = "Expandable-Rig",
+            type = "image",
+            online = false,
+            info = "Line 1\nLine 2\nLine 3\nLine 4",
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkerEditDialog(
+                    worker = worker,
+                    teams = emptyList(),
+                    onDismiss = {},
+                    onSave = { _, _, _, _, _ -> },
+                    onRequestDelete = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val dialogBounds = composeTestRule.onNodeWithTag("worker_edit_dialog").fetchSemanticsNode().boundsInRoot
+        // On the w800dp-h1600dp-mdpi test config, the unconstrained edit form exceeds the old 480dp body cap (~580dp+ total)
+        assert(dialogBounds.height > 600f) {
+            "Expected WorkerEditDialog to expand vertically past old 480dp cap, was ${dialogBounds.height}"
+        }
+        // Save button should be visible immediately without scrolling on a tall screen
+        composeTestRule.onNodeWithTag("worker_edit_save_button").assertIsDisplayed()
+        // At least 32dp clear margin remains above and below the modal (within 1600dp screen height)
+        assert(dialogBounds.height <= 1600f - 64f) {
+            "Expected WorkerEditDialog to leave >= 32dp top and bottom margins, height was ${dialogBounds.height}"
+        }
+    }
 }

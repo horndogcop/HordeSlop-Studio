@@ -40,10 +40,15 @@ fun HordeModalDialog(
     modifier: Modifier = Modifier,
     maxWidth: Dp = 580.dp,
     maxHeightFraction: Float = 0.90f,
+    minVerticalMargin: Dp = 32.dp,
     dismissOnClickOutside: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val maxDialogHeight = minOf(
+        screenHeight * maxHeightFraction,
+        (screenHeight - minVerticalMargin * 2).coerceAtLeast(180.dp),
+    )
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
