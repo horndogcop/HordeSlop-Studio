@@ -142,6 +142,8 @@ fun StudioScreen(
     val isTablet = config.screenWidthDp >= 720
 
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
+    val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
+    val modelsPickerFilter by vm.modelsPickerFilter.collectAsStateWithLifecycle()
 
     var showHistoryModalMode by remember { mutableStateOf<String?>(null) } // "history" | "favorites" | null
     var showFullscreenPrompt by remember { mutableStateOf(false) }
@@ -1370,6 +1372,8 @@ fun StudioScreen(
                 showModelModal = false
             },
             onDismiss = { showModelModal = false },
+            filterState = modelsPickerFilter,
+            onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
         )
     }
 
@@ -1386,6 +1390,8 @@ fun StudioScreen(
                 }
             },
             onDismiss = { showStylesModal = false },
+            filterState = stylesPickerFilter,
+            onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
         )
     }
 
