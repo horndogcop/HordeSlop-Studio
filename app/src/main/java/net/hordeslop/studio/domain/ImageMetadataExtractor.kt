@@ -534,9 +534,9 @@ object ImageMetadataExtractor {
 
         // 1. Check for Automatic1111 / WebUI / Forge `parameters`
         val a1111Candidate = rawFields["parameters"]
-            ?: rawFields["UserComment"]?.takeIf { it.contains("Steps: ") }
-            ?: rawFields["Comment"]?.takeIf { it.contains("Steps: ") }
-            ?: rawFields["Description"]?.takeIf { it.contains("Steps: ") }
+            ?: rawFields["UserComment"]?.takeIf { !it.trim().startsWith("{") && it.contains("Steps: ") }
+            ?: rawFields["Comment"]?.takeIf { !it.trim().startsWith("{") && it.contains("Steps: ") }
+            ?: rawFields["Description"]?.takeIf { !it.trim().startsWith("{") && it.contains("Steps: ") }
 
         if (a1111Candidate != null && (a1111Candidate.contains("Steps: ") || a1111Candidate.contains("Negative prompt:"))) {
             return parseA1111Text(format, rawFields, a1111Candidate, allRawText, fallbackWidth, fallbackHeight)
@@ -787,9 +787,9 @@ object ImageMetadataExtractor {
             root["negative_prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         }
 
+        val singleModel = root["model"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val models = (root["models"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
-        val model = models?.firstOrNull()?.takeIf { it.isNotBlank() }
-            ?: root["model"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val model = singleModel ?: models?.firstOrNull()?.takeIf { it.isNotBlank() }
 
         val params = root["params"] as? JsonObject
         val steps = params?.get("steps")?.jsonPrimitive?.intOrNull
@@ -942,6 +942,61 @@ object ImageMetadataExtractor {
             width = width,
             height = height,
             rawMetadataText = allRawText,
+        )
+    }
+
+    fun mergeSavedImageFallback(
+        extracted: ParsedImageMetadata,
+        requestJson: String,
+        styleId: String?,
+        styleName: String?,
+        rawPrompt: String?,
+        rawNegativePrompt: String?,
+    ): ParsedImageMetadata {
+        if (!extracted.hasMeaningfulMetadata) return extracted
+        val cleanReq = requestJson.trim().takeIf { it.startsWith("{") }
+        val existingRaw = extracted.rawPayloadJson?.trim().orEmpty()
+        val needsPayloadEnrichment = cleanReq != null && (
+            existingRaw.isEmpty() ||
+                (!existingRaw.contains("\"params\"") && cleanReq.contains("\"params\""))
+            )
+        val parsedReq = if (needsPayloadEnrichment && cleanReq != null) {
+            runCatching {
+                interpretFields(
+                    format = extracted.format,
+                    rawFields = mapOf("UserComment" to cleanReq),
+                    fallbackWidth = extracted.width,
+                    fallbackHeight = extracted.height,
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val cleanStyleId = extracted.styleId?.takeIf { it.isNotBlank() }
+            ?: parsedReq?.styleId?.takeIf { it.isNotBlank() }
+            ?: styleId?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val cleanStyleName = extracted.styleName?.takeIf { it.isNotBlank() }
+            ?: parsedReq?.styleName?.takeIf { it.isNotBlank() }
+            ?: styleName?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val cleanRawPrompt = extracted.rawPrompt?.takeIf { it.isNotBlank() }
+            ?: parsedReq?.rawPrompt?.takeIf { it.isNotBlank() }
+            ?: rawPrompt?.takeIf { it.isNotBlank() }
+        val cleanRawNeg = extracted.rawNegativePrompt
+            ?: parsedReq?.rawNegativePrompt
+            ?: rawNegativePrompt
+        return extracted.copy(
+            loraSpecs = extracted.loraSpecs.ifEmpty { parsedReq?.loraSpecs.orEmpty() },
+            loras = extracted.loras.ifEmpty { parsedReq?.loras.orEmpty() },
+            tiSpecs = extracted.tiSpecs.ifEmpty { parsedReq?.tiSpecs.orEmpty() },
+            styleId = cleanStyleId,
+            styleName = cleanStyleName,
+            rawPrompt = cleanRawPrompt,
+            rawNegativePrompt = cleanRawNeg,
+            hiresFix = extracted.hiresFix ?: parsedReq?.hiresFix,
+            nsfw = extracted.nsfw ?: parsedReq?.nsfw,
+            censorNsfw = extracted.censorNsfw ?: parsedReq?.censorNsfw,
+            imageCount = extracted.imageCount ?: parsedReq?.imageCount,
+            rawPayloadJson = if (needsPayloadEnrichment) cleanReq else extracted.rawPayloadJson,
         )
     }
 }

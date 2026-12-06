@@ -59,6 +59,8 @@ import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterList
@@ -153,6 +155,7 @@ import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.ImageMetadataExtractor
+import net.hordeslop.studio.domain.ImageMetadataParameterFormatter
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.ParameterShareEncodeResult
 import net.hordeslop.studio.domain.ParsedImageMetadata
@@ -949,7 +952,15 @@ fun GalleryScreen(
                         isExtractingMetadata = true
                         val u = Uri.parse(img.fileUri)
                         inspectedImageUri = u
-                        inspectedMetadata = ImageMetadataExtractor.extractFromUri(context, u)
+                        val extracted = ImageMetadataExtractor.extractFromUri(context, u)
+                        inspectedMetadata = ImageMetadataExtractor.mergeSavedImageFallback(
+                            extracted = extracted,
+                            requestJson = img.requestJson,
+                            styleId = img.styleId,
+                            styleName = img.styleName,
+                            rawPrompt = img.rawPrompt,
+                            rawNegativePrompt = img.rawNegativePrompt,
+                        )
                         isExtractingMetadata = false
                     }
                 },
@@ -996,6 +1007,12 @@ fun GalleryScreen(
             onToggleRawExpanded = {
                 vm.updateCollapsibleSections {
                     it.copy(galleryRawMetadataExpanded = !it.galleryRawMetadataExpanded)
+                }
+            },
+            parametersExpanded = sections.galleryParametersExpanded,
+            onToggleParametersExpanded = {
+                vm.updateCollapsibleSections {
+                    it.copy(galleryParametersExpanded = !it.galleryParametersExpanded)
                 }
             },
             onUseInStudio = { meta ->
@@ -2874,6 +2891,8 @@ fun ImageMetadataViewerModal(
     isLoading: Boolean,
     rawExpanded: Boolean = false,
     onToggleRawExpanded: (() -> Unit)? = null,
+    parametersExpanded: Boolean = false,
+    onToggleParametersExpanded: (() -> Unit)? = null,
     onUseInStudio: (ParsedImageMetadata) -> Unit,
     onImportToGallery: (Uri, ParsedImageMetadata) -> Unit,
     onCopyText: (String, String) -> Unit,
@@ -2881,6 +2900,8 @@ fun ImageMetadataViewerModal(
 ) {
     var localRawExpanded by remember { mutableStateOf(rawExpanded) }
     val isRawExpanded = if (onToggleRawExpanded != null) rawExpanded else localRawExpanded
+    var localParametersExpanded by remember { mutableStateOf(parametersExpanded) }
+    val isParametersExpanded = if (onToggleParametersExpanded != null) parametersExpanded else localParametersExpanded
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2964,40 +2985,71 @@ fun ImageMetadataViewerModal(
                             )
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = HordeColors.SubCardSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Parameters", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
-                                metadata.model?.let { ParamRow("Model", it) }
-                                if (metadata.width != null && metadata.height != null) {
-                                    ParamRow("Size", "${metadata.width} × ${metadata.height}")
-                                }
-                                metadata.steps?.let { ParamRow("Steps", it.toString()) }
-                                metadata.cfg?.let { ParamRow("CFG Scale", it.toString()) }
-                                metadata.sampler?.let { ParamRow("Sampler", it) }
-                                metadata.scheduler?.let { ParamRow("Scheduler", it) }
-                                metadata.seed?.let { ParamRow("Seed", it) }
-                                metadata.clipSkip?.let { ParamRow("Clip Skip", it.toString()) }
-                            }
+                        val formattedParameters = remember(metadata) {
+                            ImageMetadataParameterFormatter.formatParameters(metadata)
                         }
-
-                        if (metadata.loras.isNotEmpty()) {
+                        if (formattedParameters.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = HordeColors.SubCardSurface,
                                 modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                                    .fillMaxWidth()
+                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                    .testTag("gallery_metadata_parameters_toggle")
+                                    .clickable {
+                                        if (onToggleParametersExpanded != null) {
+                                            onToggleParametersExpanded()
+                                        } else {
+                                            localParametersExpanded = !localParametersExpanded
+                                        }
+                                    },
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("LoRAs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
-                                    metadata.loras.forEach { lora ->
-                                        Text("• $lora", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TealSoft)
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Parameters", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = if (isParametersExpanded) "Collapse" else "Expand",
+                                                fontSize = 11.sp,
+                                                color = HordeColors.TealSoft,
+                                            )
+                                            Icon(
+                                                imageVector = if (isParametersExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                                contentDescription = if (isParametersExpanded) "Collapse parameters" else "Expand parameters",
+                                                tint = HordeColors.TealSoft,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    if (isParametersExpanded) {
+                                        HorizontalDivider(color = HordeColors.BorderSubtle)
+                                        formattedParameters.forEach { param ->
+                                            if (param.entries.isNotEmpty()) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(param.label, fontSize = 11.sp, color = HordeColors.TextMuted)
+                                                    param.entries.forEach { entry ->
+                                                        Text(
+                                                            text = "• $entry",
+                                                            fontSize = 11.sp,
+                                                            color = HordeColors.TealSoft,
+                                                            modifier = Modifier.padding(start = 6.dp),
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                ParamRow(param.label, param.value)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3080,25 +3132,9 @@ fun ImageMetadataViewerModal(
                 if (metadata != null) {
                     HordeOutlinedButton(
                         tooltip = "Copy metadata summary",
+                        modifier = Modifier.testTag("gallery_metadata_copy_summary_button"),
                         onClick = {
-                            val summary = buildString {
-                                appendLine("Format: ${metadata.format} (${metadata.generatorSource})")
-                                if (metadata.model != null) appendLine("Model: ${metadata.model}")
-                                if (metadata.seed != null) appendLine("Seed: ${metadata.seed}")
-                                if (metadata.steps != null) appendLine("Steps: ${metadata.steps}")
-                                if (metadata.cfg != null) appendLine("CFG: ${metadata.cfg}")
-                                if (metadata.sampler != null) appendLine("Sampler: ${metadata.sampler}")
-                                if (metadata.scheduler != null) appendLine("Scheduler: ${metadata.scheduler}")
-                                if (metadata.width != null && metadata.height != null) appendLine("Size: ${metadata.width}x${metadata.height}")
-                                appendLine()
-                                appendLine("Prompt:")
-                                appendLine(metadata.prompt)
-                                if (metadata.negativePrompt.isNotBlank()) {
-                                    appendLine()
-                                    appendLine("Negative:")
-                                    appendLine(metadata.negativePrompt)
-                                }
-                            }
+                            val summary = ImageMetadataParameterFormatter.formatSummaryText(metadata)
                             onCopyText("Metadata Summary", summary)
                         },
                     ) {
@@ -3170,10 +3206,21 @@ private fun MetadataFieldBox(label: String, text: String, onCopy: () -> Unit) {
 private fun ParamRow(name: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(name, fontSize = 11.sp, color = HordeColors.TextMuted)
-        Text(value, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextPrimary)
+        Text(
+            text = name,
+            fontSize = 11.sp,
+            color = HordeColors.TextMuted,
+            modifier = Modifier.weight(0.4f),
+        )
+        Text(
+            text = value,
+            fontSize = 11.sp,
+            color = HordeColors.TextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.6f),
+        )
     }
 }
