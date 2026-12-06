@@ -166,7 +166,8 @@ object ImageMetadataParameterFormatter {
         val sentModels = (root?.get("models") as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
             .orEmpty()
-        val resolvedModel = metadata.model?.trim()?.takeIf { it.isNotBlank() }
+        val explicitModel = (root?.get("model") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+        val resolvedModel = explicitModel ?: metadata.model?.trim()?.takeIf { it.isNotBlank() }
         when {
             sentModels.size > 1 -> {
                 result += FormattedMetadataParameter("Models Sent", sentModels.joinToString(", "))

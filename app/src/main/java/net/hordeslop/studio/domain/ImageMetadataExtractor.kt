@@ -787,9 +787,9 @@ object ImageMetadataExtractor {
             root["negative_prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         }
 
+        val singleModel = root["model"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val models = (root["models"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
-        val model = models?.firstOrNull()?.takeIf { it.isNotBlank() }
-            ?: root["model"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val model = singleModel ?: models?.firstOrNull()?.takeIf { it.isNotBlank() }
 
         val params = root["params"] as? JsonObject
         val steps = params?.get("steps")?.jsonPrimitive?.intOrNull
