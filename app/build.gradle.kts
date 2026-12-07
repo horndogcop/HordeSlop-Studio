@@ -19,7 +19,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = overrideVersionCode ?: 1
-        versionName = overrideVersionName ?: "0.4.0-beta.2"
+        versionName = overrideVersionName ?: "0.5.0-beta.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)\"")
