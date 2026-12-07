@@ -192,10 +192,12 @@ data class SettingsCallbacks(
     val exportDatabase: (Uri) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
     val setAiNoticeDismissed: (Boolean) -> Unit,
+    val showToast: (String) -> Unit = {},
 )
 
 fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     clearToast = ::clearToast,
+    showToast = ::showToast,
     saveHordeApiKey = ::saveHordeApiKey,
     saveApiBaseUrl = ::saveApiBaseUrl,
     setGlobalRateLimitSeconds = ::setGlobalRateLimitSeconds,

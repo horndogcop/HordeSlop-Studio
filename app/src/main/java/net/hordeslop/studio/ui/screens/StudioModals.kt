@@ -3336,6 +3336,7 @@ fun CivitaiWebViewDialog(
                     onShowMessage = onShowMessage,
                     initialUrl = url,
                     homeContentDescription = "Civitai Home",
+                    restrictToHordeDomains = false,
                     modifier = Modifier.weight(1f),
                 )
             }

@@ -46,9 +46,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import net.hordeslop.studio.ui.components.AiHordeWebViewDialog
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,6 +137,7 @@ fun SettingsScreen(
     var showLauncherIconModal by remember { mutableStateOf(false) }
     var showOssCreditsModal by remember { mutableStateOf(false) }
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
+    var showHordeWebView by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
     var draftRepoUrl by remember { mutableStateOf("") }
@@ -302,12 +305,25 @@ fun SettingsScreen(
             ) {
                 val apiKeySection: @Composable () -> Unit = {
                     SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.HORDE_KEY_CARD)) {
-                        Text(
-                            text = "API Key",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = HordeColors.TextPrimary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "API Key",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = HordeColors.TextPrimary,
+                            )
+                            HordeTextButton(
+                                tooltip = "Open aihorde.net in webview",
+                                onClick = { showHordeWebView = true },
+                                modifier = Modifier.testTag("settings_open_aihorde_button"),
+                            ) {
+                                Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
+                            }
+                        }
                         SettingsFieldActionRow(
                             value = draftHordeKey,
                             onValueChange = { draftHordeKey = it },
@@ -1218,6 +1234,17 @@ fun SettingsScreen(
         PrivacyLegalDialog(
             onOpenUrl = ::openExternalUrl,
             onDismiss = { showPrivacyLegalModal = false },
+        )
+    }
+
+    if (showHordeWebView) {
+        val activeKey = draftHordeKey.ifBlank { settings.hordeApiKey }.trim().takeIf {
+            it.isNotBlank() && it != HordeConstants.ANONYMOUS_KEY
+        }
+        AiHordeWebViewDialog(
+            apiKey = activeKey,
+            onDismiss = { showHordeWebView = false },
+            onShowMessage = { callbacks.showToast(it) },
         )
     }
 }

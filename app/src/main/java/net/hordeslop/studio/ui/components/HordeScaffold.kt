@@ -402,7 +402,16 @@ fun HordeModeScaffold(
 @Composable
 private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
     var keyDraft by remember { mutableStateOf("") }
+    var showHordeWebView by remember { mutableStateOf(false) }
     val mode = AuthMode.inferFromKey(keyDraft)
+
+    if (showHordeWebView) {
+        val activeKey = keyDraft.trim().ifBlank { null }
+        AiHordeWebViewDialog(
+            apiKey = activeKey,
+            onDismiss = { showHordeWebView = false },
+        )
+    }
 
     AlertDialog(
         onDismissRequest = { onComplete(HordeConstants.ANONYMOUS_KEY) },
@@ -425,13 +434,35 @@ private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "AI Horde Account",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TextSecondary,
+                    )
+                    HordeTextButton(
+                        tooltip = "Open aihorde.net in webview",
+                        onClick = { showHordeWebView = true },
+                        modifier = Modifier.testTag("onboarding_open_aihorde_button"),
+                    ) {
+                        Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
+                    }
+                }
+
                 OutlinedTextField(
                     value = keyDraft,
                     onValueChange = { keyDraft = it },
                     singleLine = true,
                     label = { Text("AI Horde API Key") },
                     placeholder = { Text("Paste key or leave blank") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("onboarding_api_key_input"),
                 )
 
                 Text(

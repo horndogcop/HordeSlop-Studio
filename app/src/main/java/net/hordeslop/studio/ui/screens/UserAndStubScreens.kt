@@ -620,6 +620,7 @@ fun UserScreen(
                     launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
                 },
                 onShowMessage = vm::showToast,
+                apiKey = settings.hordeApiKey,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
