@@ -111,7 +111,7 @@ class GenerationShareEncoderTest {
         val result = GenerationShareEncoder.encode(image, ShareParameterFormat.ARTBOT_V2)
         assertTrue(result is ParameterShareEncodeResult.Success)
         val success = result as ParameterShareEncodeResult.Success
-        assertTrue(success.url.startsWith("https://tinybots.net/artbot/create?share="))
+        assertTrue(success.url.startsWith("https://artbot.site/create?share="))
 
         val shareToken = success.url.substringAfter("?share=")
         val decompressed = LZString.decompressFromEncodedURIComponent(shareToken)
@@ -363,7 +363,7 @@ class GenerationShareEncoderTest {
 
     @Test
     fun rejectsArbitraryNonJsonShareTokenInLzStringFallback() {
-        val parsed = GenerationUrlParser.parseString("https://tinybots.net/artbot/create?share=HelloWorld123")
+        val parsed = GenerationUrlParser.parseString("https://artbot.site/create?share=HelloWorld123")
         assertNotNull(parsed)
         assertFalse(parsed!!.hasMetadata)
     }

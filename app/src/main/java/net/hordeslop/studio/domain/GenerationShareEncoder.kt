@@ -24,7 +24,7 @@ enum class ShareParameterFormat(
 ) {
     ARTBOT_V2(
         displayName = "ArtBot v2",
-        subtitle = "tinybots.net/artbot/create?share=... (LZ-String)",
+        subtitle = "artbot.site/create?share=... (LZ-String)",
     ),
     STABLE_UI(
         displayName = "StableUI",
@@ -55,7 +55,7 @@ object GenerationShareEncoder {
         isLenient = true
     }
 
-    private const val ARTBOT_BASE_URL = "https://tinybots.net/artbot/create"
+    private const val ARTBOT_BASE_URL = "https://artbot.site/create"
     private const val STABLE_UI_BASE_URL = "https://aqualxx.github.io/stable-ui/"
     private const val AI_HORDE_STUDIO_URL = "https://aihorde.net/generate/image"
     private const val STUDIO_LINK_VERSION = 1
@@ -257,7 +257,7 @@ object GenerationShareEncoder {
 
     /**
      * ArtBot v2 `ShareableLink.ts` format:
-     * `https://tinybots.net/artbot/create?share=<LZString.compressToEncodedURIComponent(json)>`
+     * `https://artbot.site/create?share=<LZString.compressToEncodedURIComponent(json)>`
      */
     private fun encodeArtBotV2(data: ExtractedParameters): ParameterShareEncodeResult {
         val warnings = buildList {

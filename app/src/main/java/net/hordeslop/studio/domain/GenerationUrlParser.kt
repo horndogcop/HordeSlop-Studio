@@ -392,7 +392,7 @@ object GenerationUrlParser {
         val host = parsedUri.host?.lowercase().orEmpty()
         val path = parsedUri.path?.lowercase().orEmpty()
         val hostSourceHint = when {
-            host.contains("tinybots") || host.contains("artbot") -> "ArtBot"
+            host.contains("artbot") -> "ArtBot"
             host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
             host.contains("stableui") || host.contains("stable-ui") ||
                 ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"

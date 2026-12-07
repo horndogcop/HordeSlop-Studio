@@ -78,7 +78,7 @@ class PasteGenerationUrlDialogTest {
         val artBotPayload = """{"prompt":"crimson dragon","negative":"blurry","models":["AlbedoBase XL (SDXL)"],"steps":22,"cfg_scale":6.0,"sampler":"k_euler_a","karras":true,"clipskip":2}"""
         val artBotShare = URLEncoder.encode(compressToStandardBase64(artBotPayload, nowrap = false), "UTF-8")
         composeTestRule.onNodeWithTag("paste_url_input")
-            .performTextReplacement("https://tinybots.net/artbot/create#share=$artBotShare")
+            .performTextReplacement("https://artbot.site/create#share=$artBotShare")
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Detected ArtBot parameters").assertIsDisplayed()
@@ -111,7 +111,7 @@ class PasteGenerationUrlDialogTest {
         assertNull(appliedMeta)
 
         for (nonMetadataUrl in listOf(
-            "https://tinybots.net/artbot/about",
+            "https://artbot.site/about",
             "https://stableui.org/workers",
             "https://aqualxx.github.io/stable-ui/?tab=workers",
         )) {

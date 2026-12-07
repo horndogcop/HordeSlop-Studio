@@ -74,16 +74,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" />
                 <data android:scheme="https" />
-                <data android:host="tinybots.net" />
-                <data android:host="www.tinybots.net" />
-                <data android:pathPrefix="/artbot" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
                 <data android:host="artbot.site" />
                 <data android:host="www.artbot.site" />
             </intent-filter>

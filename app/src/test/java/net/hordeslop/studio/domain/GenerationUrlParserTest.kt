@@ -33,7 +33,7 @@ class GenerationUrlParserTest {
     @Test
     fun parsesArtBotUrlWithHashNegativeAndKarras() {
         val result = GenerationUrlParser.parseString(
-            "https://tinybots.net/artbot?prompt=neon%20city%20skyline###blurry,%20lowres&model=ICBINP&steps=30&cfg_scale=6.0&sampler=k_dpmpp_2m&karras=true",
+            "https://artbot.site?prompt=neon%20city%20skyline###blurry,%20lowres&model=ICBINP&steps=30&cfg_scale=6.0&sampler=k_dpmpp_2m&karras=true",
         )
         assertNotNull(result)
         result!!
@@ -180,7 +180,7 @@ class GenerationUrlParserTest {
         """.trimIndent()
         val zlibStandardB64 = createCompressedShareQuery(artBotRequestJson, urlSafe = false, nowrap = false)
         val urlEncodedB64 = java.net.URLEncoder.encode(zlibStandardB64, "UTF-8")
-        val artBotShareUrl = "https://tinybots.net/artbot/create#share=$urlEncodedB64"
+        val artBotShareUrl = "https://artbot.site/create#share=$urlEncodedB64"
 
         val result = GenerationUrlParser.parseString(artBotShareUrl)
         assertNotNull(result)
@@ -202,7 +202,7 @@ class GenerationUrlParserTest {
 
         // ArtBot useCustomQueryParams format (?model=...&steps=...&cfg_scale=...&clip=...)
         val queryResult = GenerationUrlParser.parseString(
-            "https://tinybots.net/artbot/create?model=Deliberate&steps=24&cfg_scale=6.0&clip=2",
+            "https://artbot.site/create?model=Deliberate&steps=24&cfg_scale=6.0&clip=2",
         )
         assertNotNull(queryResult)
         assertTrue(queryResult!!.hasMetadata)
@@ -315,8 +315,8 @@ class GenerationUrlParserTest {
         val pages = listOf(
             "https://aihorde.net/faq",
             "https://aihorde.net/news",
-            "https://tinybots.net/artbot/about",
-            "https://tinybots.net/artbot/privacy",
+            "https://artbot.site/about",
+            "https://artbot.site/privacy",
             "https://stableui.org/docs",
             "https://aqualxx.github.io/stable-ui/workers",
         )
@@ -338,7 +338,7 @@ class GenerationUrlParserTest {
         assertEquals("Deliberate", bare.metadata.model)
 
         // Chained hash fragment
-        val chained = GenerationUrlParser.parseString("https://tinybots.net/artbot/#create#prompt=steampunk%20airship&steps=20")
+        val chained = GenerationUrlParser.parseString("https://artbot.site/#create#prompt=steampunk%20airship&steps=20")
         assertNotNull(chained)
         assertTrue(chained!!.hasMetadata)
         assertEquals("steampunk airship", chained.metadata.prompt)
@@ -550,7 +550,7 @@ class GenerationUrlParserTest {
         val malformedUrls = listOf(
             "https://stableui.org/?share=YWJj%20ZGVm",
             "https://stableui.org/?share=ab%2Bc-d%3D%3D",
-            "https://tinybots.net/artbot/create#share=ab%3D%3Dcdef",
+            "https://artbot.site/create#share=ab%3D%3Dcdef",
             "https://stableui.org/?request=QR%3D%3D",
             "https://aihorde.net/studio?r=ab%2Bc",
             "https://aihorde.net/studio?r=QQ%3D%3D",
@@ -663,12 +663,11 @@ class GenerationUrlParserTest {
             "https://aihorde.net/faq",
             "https://aihorde.net/news",
             "https://aihorde.net/workers",
-            "https://tinybots.net/artbot",
-            "https://tinybots.net/artbot/",
-            "https://www.tinybots.net/artbot/about",
-            "https://tinybots.net/artbot/settings",
-            "https://tinybots.net/artbot/privacy",
+            "https://artbot.site",
             "https://artbot.site/",
+            "https://www.artbot.site/about",
+            "https://artbot.site/settings",
+            "https://artbot.site/privacy",
             "https://artbot.site/about",
             "https://stableui.org/",
             "https://www.stableui.org/workers",
@@ -721,7 +720,7 @@ class GenerationUrlParserTest {
         assertNull(StudioLinkDecoder.inflateDeflateBytes(zlibBomb))
         val bombShare = Base64.getEncoder().encodeToString(zlibBomb)
         val bombR = Base64.getUrlEncoder().withoutPadding().encodeToString(rawBomb)
-        assertFalse(GenerationUrlParser.parseString("https://tinybots.net/artbot/create#share=$bombShare")!!.hasMetadata)
+        assertFalse(GenerationUrlParser.parseString("https://artbot.site/create#share=$bombShare")!!.hasMetadata)
         assertFalse(GenerationUrlParser.parseString("https://aihorde.net/studio?r=$bombR")!!.hasMetadata)
     }
 
@@ -782,19 +781,19 @@ class GenerationUrlParserTest {
         val stdB64 = Base64.getEncoder().encodeToString(zlibBytes)
         assertTrue(stdB64.contains('+') && stdB64.contains('/') && stdB64.contains('='))
 
-        val rawPlusQueryRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create?share=$stdB64")!!
+        val rawPlusQueryRes = GenerationUrlParser.parseString("https://artbot.site/create?share=$stdB64")!!
         assertTrue(rawPlusQueryRes.hasMetadata)
         assertEquals("crimson+dawn", rawPlusQueryRes.metadata.prompt)
 
         val doubleEncodedB64 = java.net.URLEncoder.encode(java.net.URLEncoder.encode(stdB64, "UTF-8"), "UTF-8")
 
-        val doubleQueryRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create?share=$doubleEncodedB64")!!
+        val doubleQueryRes = GenerationUrlParser.parseString("https://artbot.site/create?share=$doubleEncodedB64")!!
         assertTrue(doubleQueryRes.hasMetadata)
         assertEquals("ArtBot", doubleQueryRes.metadata.generatorSource)
         assertEquals("crimson+dawn", doubleQueryRes.metadata.prompt)
         assertEquals(28, doubleQueryRes.metadata.steps)
 
-        val doubleFragRes = GenerationUrlParser.parseString("https://tinybots.net/artbot/create#share=$doubleEncodedB64")!!
+        val doubleFragRes = GenerationUrlParser.parseString("https://artbot.site/create#share=$doubleEncodedB64")!!
         assertTrue(doubleFragRes.hasMetadata)
         assertEquals("ArtBot", doubleFragRes.metadata.generatorSource)
         assertEquals("crimson+dawn", doubleFragRes.metadata.prompt)
