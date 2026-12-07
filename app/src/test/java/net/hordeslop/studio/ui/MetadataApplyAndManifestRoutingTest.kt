@@ -76,7 +76,7 @@ class MetadataApplyAndManifestRoutingTest {
             }
         """.trimIndent()
         val artBotShare = URLEncoder.encode(compressToStandardBase64(artBotJson, nowrap = false), "UTF-8")
-        val artBotParsed = GenerationUrlParser.parseString("https://tinybots.net/artbot/create#share=$artBotShare")!!
+        val artBotParsed = GenerationUrlParser.parseString("https://artbot.site/create#share=$artBotShare")!!
         assertTrue(artBotParsed.hasMetadata)
 
         vm.applyParsedImageMetadata(artBotParsed.metadata, toastOverride = "Applied ArtBot")
@@ -216,10 +216,9 @@ class MetadataApplyAndManifestRoutingTest {
             "https://www.stableui.net/",
             "https://aqualxx.github.io/stable-ui/?share=abc",
             "https://efreak.github.io/stable-ui/?share=abc",
-            "https://tinybots.net/artbot/create#share=abc",
-            "https://www.tinybots.net/artbot/about",
             "https://artbot.site/create#share=abc",
             "https://www.artbot.site/",
+            "https://www.artbot.site/about",
             "https://aihorde.net/studio?r=abc",
             "https://www.aihorde.net/news",
         )
@@ -230,7 +229,7 @@ class MetadataApplyAndManifestRoutingTest {
         val excludedUrls = listOf(
             "https://aqualxx.github.io/other-project",
             "https://efreak.github.io/other-project",
-            "https://tinybots.net/other",
+            "https://example.org/artbot/create",
             "https://example.com/studio",
         )
         for (url in excludedUrls) {

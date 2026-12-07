@@ -234,14 +234,14 @@ class GalleryShareMenuUiTest {
             artBotNode.boundsInRoot.height >= minTouchPx - 1f,
         )
 
-        // Select ArtBot v2 -> compatibility warnings display & confirm emits tinybots URL
+        // Select ArtBot v2 -> compatibility warnings display & confirm emits artbot.site URL
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.FORMAT_ARTBOT_V2).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.WARNINGS_BOX).assertIsDisplayed()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).assertIsEnabled().performClick()
         assertEquals(1, sharedCalls.size)
         assertEquals(ShareParameterFormat.ARTBOT_V2, sharedCalls[0].second)
-        assertTrue(sharedCalls[0].first.startsWith("https://tinybots.net/artbot/create?share="))
+        assertTrue(sharedCalls[0].first.startsWith("https://artbot.site/create?share="))
 
         // Switch to StableUI -> emits stable-ui URL
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.FORMAT_STABLE_UI).performClick()
