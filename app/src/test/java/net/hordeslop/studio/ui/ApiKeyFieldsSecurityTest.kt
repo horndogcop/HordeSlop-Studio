@@ -1,0 +1,248 @@
+package net.hordeslop.studio.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.AutofillTree
+import androidx.compose.ui.autofill.AutofillType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalAutofillTree
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.ui.components.FirstRunOnboardingDialog
+import net.hordeslop.studio.ui.screens.SettingsCallbacks
+import net.hordeslop.studio.ui.screens.SettingsScreen
+import net.hordeslop.studio.ui.screens.SettingsTestTags
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
+class ApiKeyFieldsSecurityTest {
+
+    private val composeTestRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
+
+    private fun testCallbacks(
+        onSaveHordeKey: (String) -> Unit = {},
+        onSaveCivitaiKey: (String) -> Unit = {},
+    ): SettingsCallbacks = SettingsCallbacks(
+        clearToast = {},
+        saveHordeApiKey = onSaveHordeKey,
+        saveApiBaseUrl = {},
+        setGlobalRateLimitSeconds = {},
+        setNavLayout = {},
+        setGenerateButtonPlacement = {},
+        setGalleryColumns = {},
+        setShowModelPreviews = {},
+        setSkipGalleryModalToFullscreen = {},
+        setShowGalleryPromptOverlay = {},
+        setGalleryPagedMode = {},
+        setAutoClearCompletedQueue = {},
+        setUseSeparateActivities = {},
+        setShowRawRequestReview = {},
+        setLauncherIcon = {},
+        saveCivitaiApiKey = onSaveCivitaiKey,
+        saveStylesRepoUrls = {},
+        resetStylesRepoUrls = {},
+        setStorageDownloads = {},
+        setStorageSafTree = { _, _ -> },
+        setKeepImagesInInternalStorage = {},
+        setPreventMediaIndexing = {},
+        moveAllInternalImagesToExternal = {},
+        exportDatabase = { _: Uri -> },
+        importDatabase = { _: Uri, _: Boolean -> },
+        setAiNoticeDismissed = {},
+    )
+
+    @Test
+    fun onboardingApiKeyFieldSupportsMaskToggleAndPasswordAutofill() {
+        var completedKey: String? = null
+        lateinit var autofillTree: AutofillTree
+
+        composeTestRule.setContent {
+            autofillTree = LocalAutofillTree.current
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(800.dp)) {
+                    FirstRunOnboardingDialog(onComplete = { completedKey = it })
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val inputNode = composeTestRule.onNodeWithTag("onboarding_api_key_input", useUnmergedTree = true)
+        inputNode.assertIsDisplayed()
+        inputNode.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+
+        // Masked by default
+        composeTestRule.onNodeWithContentDescription("Show API Key", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Hide API Key", useUnmergedTree = true).assertDoesNotExist()
+
+        // Toggle visibility on and off
+        composeTestRule.onNodeWithTag("onboarding_api_key_visibility_toggle", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Hide API Key", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("onboarding_api_key_visibility_toggle", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Show API Key", useUnmergedTree = true).assertIsDisplayed()
+
+        // Password autofill node registered with Password type and updates field on fill
+        composeTestRule.runOnIdle {
+            val passwordNodes = autofillTree.children.values.filter { AutofillType.Password in it.autofillTypes }
+            assertTrue("Expected onboarding password autofill node", passwordNodes.isNotEmpty())
+            passwordNodes.last().onFill?.invoke("  autofilled-horde-key-456 ")
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Save Key").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("autofilled-horde-key-456", completedKey)
+    }
+
+    @Test
+    fun onboardingPasteButtonSavesTrimmedClipboardKey() {
+        var completedKey: String? = null
+        lateinit var clipboard: ClipboardManager
+
+        composeTestRule.setContent {
+            clipboard = LocalClipboardManager.current
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(800.dp)) {
+                    FirstRunOnboardingDialog(onComplete = { completedKey = it })
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            clipboard.setText(AnnotatedString("  pasted-horde-key-789 \n"))
+        }
+        composeTestRule.onNodeWithTag("onboarding_api_key_paste_button", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Save Key").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("pasted-horde-key-789", completedKey)
+    }
+
+    @Test
+    fun settingsApiKeyFieldsSupportMaskTogglePasteAndPasswordAutofill() {
+        val savedHordeKeys = mutableListOf<String>()
+        val savedCivitaiKeys = mutableListOf<String>()
+        lateinit var clipboard: ClipboardManager
+        lateinit var autofillTree: AutofillTree
+
+        composeTestRule.setContent {
+            clipboard = LocalClipboardManager.current
+            autofillTree = LocalAutofillTree.current
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(4500.dp)) {
+                    SettingsScreen(
+                        settings = AppSettings(),
+                        callbacks = testCallbacks(
+                            onSaveHordeKey = { savedHordeKeys += it },
+                            onSaveCivitaiKey = { savedCivitaiKeys += it },
+                        ),
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // AI Horde API Key field: password semantics, masked by default, paste + toggle + autofill
+        val hordeInput = composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_KEY_INPUT, useUnmergedTree = true)
+        hordeInput.performScrollTo().assertIsDisplayed()
+        hordeInput.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+
+        composeTestRule.onNodeWithContentDescription("Show API Key", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_KEY_VISIBILITY_TOGGLE, useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Hide API Key", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnIdle {
+            clipboard.setText(AnnotatedString("  horde-clipboard-key  "))
+        }
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_KEY_PASTE_BUTTON, useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("save_horde_api_key_button").performScrollTo().performClick()
+        assertEquals(listOf("horde-clipboard-key"), savedHordeKeys)
+
+        // Non-secret Server URL field must NOT have password semantics or paste/visibility buttons
+        composeTestRule.onNodeWithText("Other").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("server_url_input", useUnmergedTree = true)
+            .assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        composeTestRule.onNodeWithTag("server_url_input_paste_button", useUnmergedTree = true).assertDoesNotExist()
+
+        // Civitai API Key field: password semantics, masked by default, paste + toggle + autofill
+        val civitaiInput = composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT, useUnmergedTree = true)
+        civitaiInput.performScrollTo().assertIsDisplayed()
+        civitaiInput.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+
+        composeTestRule.onNodeWithContentDescription("Show Civitai API Key", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_VISIBILITY_TOGGLE, useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Hide Civitai API Key", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnIdle {
+            clipboard.setText(AnnotatedString("  civitai-clipboard-key  "))
+        }
+        composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_PASTE_BUTTON, useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).performScrollTo().performClick()
+        assertEquals(listOf("civitai-clipboard-key"), savedCivitaiKeys)
+
+        // Verify password autofill nodes registered for both Horde and Civitai fields (sorted top-to-bottom)
+        composeTestRule.runOnIdle {
+            val passwordNodes = autofillTree.children.values
+                .filter { AutofillType.Password in it.autofillTypes }
+                .sortedBy { it.boundingBox?.top ?: Float.MAX_VALUE }
+            assertEquals(2, passwordNodes.size)
+            passwordNodes[0].onFill?.invoke("  autofilled-horde-from-pm  ")
+            passwordNodes[1].onFill?.invoke("  autofilled-civitai-from-pm  ")
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("save_horde_api_key_button").performScrollTo().performClick()
+        assertEquals("autofilled-horde-from-pm", savedHordeKeys.last())
+        composeTestRule.onNodeWithTag(SettingsTestTags.SAVE_CIVITAI_KEY_BUTTON).performScrollTo().performClick()
+        assertEquals("autofilled-civitai-from-pm", savedCivitaiKeys.last())
+    }
+}

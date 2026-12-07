@@ -334,7 +334,7 @@ fun SettingsScreen(
                             secretVisible = showHordeKey,
                             onToggleSecretVisibility = { showHordeKey = !showHordeKey },
                             secretToggleContentDescription = if (showHordeKey) "Hide API Key" else "Show API Key",
-                            inputTestTag = "horde_api_key_input",
+                            inputTestTag = SettingsTestTags.HORDE_KEY_INPUT,
                             buttonTestTag = "save_horde_api_key_button",
                         )
                     }
