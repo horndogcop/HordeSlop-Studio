@@ -28,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -48,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,8 +59,10 @@ import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.HordeButton
-import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.PasswordApiKeyKeyboardOptions
+import net.hordeslop.studio.ui.components.SecretFieldTrailingActions
+import net.hordeslop.studio.ui.components.passwordAutofill
 import net.hordeslop.studio.ui.theme.HordeColors
 
 internal object SettingsLayoutSpec {
@@ -132,7 +133,12 @@ object SettingsTestTags {
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
+    const val HORDE_KEY_INPUT = "horde_api_key_input"
+    const val HORDE_KEY_PASTE_BUTTON = "horde_api_key_input_paste_button"
+    const val HORDE_KEY_VISIBILITY_TOGGLE = "horde_api_key_input_visibility_toggle"
     const val CIVITAI_KEY_INPUT = "civitai_api_key_input"
+    const val CIVITAI_KEY_PASTE_BUTTON = "civitai_api_key_input_paste_button"
+    const val CIVITAI_KEY_VISIBILITY_TOGGLE = "civitai_api_key_input_visibility_toggle"
     const val SAVE_CIVITAI_KEY_BUTTON = "save_civitai_api_key_button"
     const val CIVITAI_LINK_PREF_CARD = "civitai_link_pref_card"
 
@@ -393,24 +399,29 @@ internal fun SettingsFieldActionRow(
             } else {
                 VisualTransformation.None
             },
-            trailingIcon = if (isSecret && onToggleSecretVisibility != null) {
+            keyboardOptions = if (isSecret) {
+                PasswordApiKeyKeyboardOptions
+            } else {
+                KeyboardOptions.Default
+            },
+            trailingIcon = if (isSecret) {
                 {
-                    HordeIconButton(
-                        tooltip = secretToggleContentDescription ?: if (secretVisible) "Hide value" else "Show value",
-                        onClick = onToggleSecretVisibility,
-                    ) {
-                        Icon(
-                            imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = secretToggleContentDescription,
-                        )
-                    }
+                    SecretFieldTrailingActions(
+                        secretVisible = secretVisible,
+                        onPaste = onValueChange,
+                        onToggleVisibility = onToggleSecretVisibility,
+                        visibilityToggleContentDescription = secretToggleContentDescription,
+                        pasteTestTag = inputTestTag?.let { "${it}_paste_button" },
+                        visibilityTestTag = inputTestTag?.let { "${it}_visibility_toggle" },
+                    )
                 }
             } else {
                 null
             },
             modifier = Modifier
                 .weight(1f)
-                .let { if (inputTestTag != null) it.testTag(inputTestTag) else it },
+                .let { if (inputTestTag != null) it.testTag(inputTestTag) else it }
+                .let { if (isSecret) it.passwordAutofill(onValueChange) else it },
         )
         HordeButton(
             tooltip = actionTooltip,
