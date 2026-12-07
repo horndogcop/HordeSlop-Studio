@@ -1,0 +1,291 @@
+package net.hordeslop.studio.ui.screens
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import kotlin.math.abs
+import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.PseudoModel
+import net.hordeslop.studio.domain.PseudoModels
+import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.ui.ComposeCleanupRule
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
+class ModelsAndStylesBrowserUiTest {
+
+    private val composeTestRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
+
+    private val sampleModel = HordeModel(
+        name = "SDXL 1.0 Base",
+        baseline = "stable_diffusion_xl",
+        workers = 12,
+        queued = 4,
+        etaSeconds = 25,
+        defaultSteps = 30,
+        defaultSampler = "k_euler",
+        defaultScheduler = "normal",
+        defaultClipSkip = 1,
+        suggestedMinSteps = 20,
+        suggestedMaxSteps = 50,
+        suggestedMinCfg = 4f,
+        suggestedMaxCfg = 9f,
+        suggestedWidth = 1024,
+        suggestedHeight = 1024,
+        showcaseText = "Official SDXL base model",
+        description = "Full detailed description of the SDXL 1.0 Base model from the reference repo.",
+        modelStyle = "generalist",
+        tags = listOf("sdxl", "base"),
+    )
+
+    private val rawStyle = HordeStyle(
+        id = "none",
+        name = "Raw Prompt",
+        source = "None",
+    )
+
+    private val sampleStyle = HordeStyle(
+        id = "cyberpunk_style",
+        name = "Cyberpunk City",
+        source = "Styles API",
+        model = "SDXL 1.0 Base",
+        promptTemplate = "{p}, neon cyberpunk aesthetic",
+        negativeTemplate = "{np}, low quality",
+        categories = listOf("Sci-Fi", "Cyberpunk"),
+        creator = "HordeUser",
+        steps = 32,
+        cfg = 7.5f,
+        inApi = true,
+    )
+
+    @Test
+    fun modelBrowserFullscreenHidesGenerationOptionsAndShowsInfoOnTap() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelBrowserContent(
+                    models = listOf(sampleModel),
+                    selectedModels = listOf("SDXL 1.0 Base"),
+                    multiModelEnabled = true,
+                    dispatchMode = MultiModelDispatchMode.COMBINED,
+                    showModelPreviews = false,
+                    currentSteps = 25,
+                    currentSampler = "k_euler",
+                    currentScheduler = "normal",
+                    currentClipSkip = 1,
+                    selectable = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("models_fullscreen_browser").assertIsDisplayed()
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Multimodel").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Use defaults").assertDoesNotExist()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("model_info_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Full detailed description of the SDXL 1.0 Base model from the reference repo.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Baseline").assertIsDisplayed()
+        composeTestRule.onNodeWithText("stable_diffusion_xl").assertIsDisplayed()
+        composeTestRule.onNodeWithText("sdxl, base").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("model_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun modelPickerModalKeepsSelectionControlsWhileCardTapOpensInfo() {
+        val toggledModels = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelPickerDialog(
+                    models = listOf(sampleModel),
+                    selectedModels = emptyList(),
+                    multiModelEnabled = false,
+                    dispatchMode = MultiModelDispatchMode.COMBINED,
+                    showModelPreviews = false,
+                    currentSteps = 30,
+                    currentSampler = "k_euler",
+                    currentScheduler = "normal",
+                    currentClipSkip = 1,
+                    onToggleMultiModel = {},
+                    onToggleModel = { toggledModels += it },
+                    onChangeDispatchMode = {},
+                    onTogglePreviews = {},
+                    onSaveDefaults = {},
+                    onResetDefaults = {},
+                    onApplyModel = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Multimodel").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Use defaults").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertIsDisplayed()
+
+        // Tapping the card opens model info instead of selecting
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertIsDisplayed()
+        assertTrue(toggledModels.isEmpty())
+
+        composeTestRule.onNodeWithTag("model_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
+
+        // Tapping the selection control toggles selection
+        composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
+    }
+
+    @Test
+    fun styleBrowserFullscreenHidesGenerationOptionsAndShowsInfoOnTap() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesBrowserContent(
+                    styles = listOf(rawStyle, sampleStyle) + PseudoModels.allAsStyles(),
+                    selectedStyleIds = listOf("cyberpunk_style"),
+                    multiStyleEnabled = true,
+                    selectable = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("styles_fullscreen_browser").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cyberpunk City").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Multistyle").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Raw Prompt").assertDoesNotExist()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("Cyberpunk City").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Prompt Template").assertIsDisplayed()
+        composeTestRule.onNodeWithText("{p}, neon cyberpunk aesthetic").assertIsDisplayed()
+        composeTestRule.onNodeWithText("HordeUser").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sci-Fi, Cyberpunk").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("style_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun stylesPickerModalKeepsSelectionControlsWhileCardTapOpensInfo() {
+        val selected = mutableListOf<HordeStyle>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesPickerDialog(
+                    styles = listOf(rawStyle, sampleStyle) + PseudoModels.allAsStyles(),
+                    selectedStyleIds = listOf("none"),
+                    multiStyleEnabled = false,
+                    onToggleMultiStyle = {},
+                    onSelect = { selected += it },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Multistyle").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Raw Prompt").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertIsDisplayed()
+
+        // Tapping a real style card opens style info instead of selecting
+        composeTestRule.onNodeWithText("Cyberpunk City").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
+        assertTrue(selected.isEmpty())
+
+        composeTestRule.onNodeWithTag("style_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+
+        // Tapping the selection control selects the style
+        composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("cyberpunk_style"), selected.map { it.id })
+    }
+
+    @Test
+    fun mainHubWideScreenDisplaysModelsStylesTextStylesAndTextInTwoByTwoGrid() {
+        val opened = mutableListOf<ActivityDestination>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                MainHubScreen(
+                    userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                    activeJobs = emptyList(),
+                    savedImageCount = 0,
+                    apiBaseUrl = "https://aihorde.net/api/v2",
+                    onOpenDestination = { opened += it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val modelsNode = composeTestRule.onNodeWithText("Models").assertIsDisplayed().fetchSemanticsNode()
+        val stylesNode = composeTestRule.onNodeWithText("Styles").assertIsDisplayed().fetchSemanticsNode()
+        val textStylesNode = composeTestRule.onNodeWithText("Text Styles").assertIsDisplayed().fetchSemanticsNode()
+        val textNode = composeTestRule.onNodeWithText("Text").assertIsDisplayed().fetchSemanticsNode()
+        val alchemistNode = composeTestRule.onNodeWithText("Alchemist").assertIsDisplayed().fetchSemanticsNode()
+
+        // 2x2 configuration: Models + Styles in row 1, Text Styles + Text in row 2, Alchemist below
+        assertTrue(abs(modelsNode.boundsInRoot.center.y - stylesNode.boundsInRoot.center.y) <= 12f)
+        assertTrue(modelsNode.boundsInRoot.center.x < stylesNode.boundsInRoot.center.x)
+        assertTrue(abs(textStylesNode.boundsInRoot.center.y - textNode.boundsInRoot.center.y) <= 12f)
+        assertTrue(textStylesNode.boundsInRoot.center.x < textNode.boundsInRoot.center.x)
+        assertTrue(textStylesNode.boundsInRoot.center.y > modelsNode.boundsInRoot.center.y)
+        assertTrue(alchemistNode.boundsInRoot.center.y > textStylesNode.boundsInRoot.center.y)
+
+        composeTestRule.onNodeWithText("Models").performClick()
+        composeTestRule.onNodeWithText("Styles").performClick()
+        composeTestRule.onNodeWithText("Text Styles").performClick()
+        assertEquals(
+            listOf(
+                ActivityDestination.MODELS,
+                ActivityDestination.STYLES,
+                ActivityDestination.TEXT_STYLES_STUB,
+            ),
+            opened,
+        )
+    }
+}

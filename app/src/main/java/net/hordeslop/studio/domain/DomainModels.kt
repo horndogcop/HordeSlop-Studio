@@ -13,7 +13,9 @@ enum class ActivityDestination(val label: String, val routeKey: String) {
     GALLERY("Gallery", "gallery"),
     USER("Horde", "account"),
     SETTINGS("Settings", "settings"),
-    MODELS_STUB("Models", "models_stub"),
+    MODELS("Models", "models"),
+    STYLES("Styles", "styles"),
+    TEXT_STYLES_STUB("Text Styles", "text_styles_stub"),
     TEXT_GEN_STUB("Text", "text_gen_stub"),
     ALCHEMIST_STUB("Alchemist", "alchemist_stub"),
 }
@@ -177,6 +179,7 @@ data class HordeModel(
     val suggestedHeight: Int,
     val previewImageUrls: List<String> = emptyList(),
     val showcaseText: String = "",
+    val description: String = "",
     val modelStyle: String = "",
     val tags: List<String> = emptyList(),
 )
@@ -1457,8 +1460,19 @@ data class StylesPickerFilterState(
         styles.filter(::matches)
 
     companion object {
-        fun availableCategories(styles: List<HordeStyle>): List<String> =
-            styles.flatMap { it.categories }
+        fun availableCategories(
+            styles: List<HordeStyle>,
+            includePseudo: Boolean = true,
+        ): List<String> =
+            styles
+                .let { list ->
+                    if (includePseudo) {
+                        list
+                    } else {
+                        list.filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
+                    }
+                }
+                .flatMap { it.categories }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
@@ -1520,13 +1534,16 @@ data class ModelsPickerFilterState(
         models.filter(::matchesModel)
 
     companion object {
-        fun availableCategories(models: List<HordeModel>): List<String> =
+        fun availableCategories(
+            models: List<HordeModel>,
+            includePseudo: Boolean = true,
+        ): List<String> =
             buildList {
                 models.forEach { model ->
                     model.baseline.trim().takeIf { it.isNotEmpty() }?.let(::add)
                     model.modelStyle.trim().takeIf { it.isNotEmpty() }?.let(::add)
                 }
-                if (PseudoModel.entries.isNotEmpty()) {
+                if (includePseudo && PseudoModel.entries.isNotEmpty()) {
                     add(PseudoModels.STYLE_CATEGORY)
                 }
             }

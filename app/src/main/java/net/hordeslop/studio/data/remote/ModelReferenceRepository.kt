@@ -151,6 +151,7 @@ class ModelReferenceRepository(
                     suggestedHeight = defHeight,
                     previewImageUrls = ref?.showcases.orEmpty(),
                     showcaseText = ref?.description?.take(120).orEmpty(),
+                    description = ref?.description.orEmpty(),
                     modelStyle = ref?.modelStyle.orEmpty(),
                     tags = ref?.tags.orEmpty(),
                 )

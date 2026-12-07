@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.HordecraftApp
+import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.LoraTriggerMode
@@ -24,6 +25,12 @@ import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
 import net.hordeslop.studio.ui.activities.ImageGenActivity
+import net.hordeslop.studio.ui.activities.MainActivity
+import net.hordeslop.studio.ui.activities.ModelsActivity
+import net.hordeslop.studio.ui.activities.StylesActivity
+import net.hordeslop.studio.ui.activities.TextStylesActivity
+import net.hordeslop.studio.ui.components.EXTRA_SINGLE_ACTIVITY_DEST
+import net.hordeslop.studio.ui.components.buildIntentForDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -438,5 +445,53 @@ class MetadataApplyAndManifestRoutingTest {
         assertFalse(afterSecond.hiresFix)
         assertFalse(afterSecond.nsfw)
         assertTrue(afterSecond.censorNsfw)
+    }
+
+    @Test
+    fun modelsStylesAndTextStylesActivitiesAreRegisteredAndRoutedProperly() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val pm = app.packageManager
+
+        listOf(
+            ModelsActivity::class.java,
+            StylesActivity::class.java,
+            TextStylesActivity::class.java,
+        ).forEach { activityClass ->
+            val info = pm.getActivityInfo(ComponentName(app, activityClass), 0)
+            assertNotNull(info)
+            assertTrue(info.exported)
+        }
+
+        val previousSettings = app.container.currentSettings.get()
+        try {
+            app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = true))
+            assertEquals(
+                ModelsActivity::class.java.name,
+                buildIntentForDestination(app, ActivityDestination.MODELS).component?.className,
+            )
+            assertEquals(
+                StylesActivity::class.java.name,
+                buildIntentForDestination(app, ActivityDestination.STYLES).component?.className,
+            )
+            assertEquals(
+                TextStylesActivity::class.java.name,
+                buildIntentForDestination(app, ActivityDestination.TEXT_STYLES_STUB).component?.className,
+            )
+
+            app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = false))
+            val modelsSingleIntent = buildIntentForDestination(app, ActivityDestination.MODELS)
+            assertEquals(MainActivity::class.java.name, modelsSingleIntent.component?.className)
+            assertEquals("models", modelsSingleIntent.getStringExtra(EXTRA_SINGLE_ACTIVITY_DEST))
+
+            val stylesSingleIntent = buildIntentForDestination(app, ActivityDestination.STYLES)
+            assertEquals(MainActivity::class.java.name, stylesSingleIntent.component?.className)
+            assertEquals("styles", stylesSingleIntent.getStringExtra(EXTRA_SINGLE_ACTIVITY_DEST))
+
+            val textStylesSingleIntent = buildIntentForDestination(app, ActivityDestination.TEXT_STYLES_STUB)
+            assertEquals(MainActivity::class.java.name, textStylesSingleIntent.component?.className)
+            assertEquals("text_styles_stub", textStylesSingleIntent.getStringExtra(EXTRA_SINGLE_ACTIVITY_DEST))
+        } finally {
+            app.container.currentSettings.set(previousSettings)
+        }
     }
 }
