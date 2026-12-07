@@ -39,6 +39,7 @@ import net.hordeslop.studio.domain.CivitaiModelFilterDefaults
 import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
+import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.TriStateNsfwFilter
@@ -263,6 +264,36 @@ class CivitaiBrowserAndMetadataTest {
         )
         assertTrue(pseudoFallback.allModels)
         assertTrue(pseudoFallback.selectedGroupIds.isEmpty())
+    }
+
+    @Test
+    fun animaBaselineFilterIsPresentResolvesWithoutFalsePositivesAndQueriesCivitaiApi() = runBlocking {
+        val animaGroup = HordeConstants.CIVITAI_LORA_GROUPS.firstOrNull { it.id == "anima" }
+        assertNotNull(animaGroup)
+        assertEquals("Anima", animaGroup?.label)
+        assertEquals(listOf("Anima"), animaGroup?.apiValues)
+
+        val models = listOf(
+            hordeModel(name = "Anima-Turbo-v1.1", baseline = "Anima"),
+            hordeModel(name = "Animagine XL", baseline = "stable_diffusion_xl"),
+            hordeModel(name = "Rev Animated", baseline = "stable diffusion 1"),
+        )
+        val animaLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Anima-Turbo-v1.1"), models, "lora")
+        assertFalse(animaLora.allModels)
+        assertEquals(setOf("anima"), animaLora.selectedGroupIds)
+
+        val animagineLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Animagine XL"), models, "lora")
+        assertEquals(setOf("sdxl_all"), animagineLora.selectedGroupIds)
+
+        val revAnimatedLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Rev Animated"), models, "lora")
+        assertEquals(setOf("sd1x_all"), revAnimatedLora.selectedGroupIds)
+
+        repository.searchCivitaiLoras(
+            query = "anime",
+            allModels = false,
+            selectedGroupIds = setOf("anima"),
+        )
+        assertEquals(listOf("Anima"), fakeCivitaiApi.lastBaseModels)
     }
 
     @Test
