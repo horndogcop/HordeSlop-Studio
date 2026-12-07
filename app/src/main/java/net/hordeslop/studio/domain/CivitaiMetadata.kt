@@ -396,6 +396,7 @@ object CivitaiModelHelper {
 }
 
 object CivitaiModelFilterDefaults {
+    private val ANIMA_TOKEN_REGEX = Regex("""(?:^|[^a-z0-9])anima(?:$|[^a-z0-9])""")
     data class FilterSelection(
         val allModels: Boolean,
         val selectedGroupIds: Set<String>,
@@ -446,6 +447,7 @@ object CivitaiModelFilterDefaults {
                     "qwen" in candidates -> matchedIds += "qwen"
                     "moss" in candidates -> matchedIds += "moss"
                     "krea 2" in candidates || "krea2" in candidates -> matchedIds += "krea2"
+                    ANIMA_TOKEN_REGEX.containsMatchIn(candidates) -> matchedIds += "anima"
                     "sdxl" in candidates || "sd xl" in candidates || "stable diffusion xl" in candidates -> matchedIds += "sdxl_all"
                     "sd 1." in candidates || "sd1" in candidates || "sd 1.5" in candidates ||
                         "sd 1.4" in candidates || "stable_diffusion" in candidates || "stable diffusion 1" in candidates -> {

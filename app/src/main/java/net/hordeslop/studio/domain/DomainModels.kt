@@ -1073,6 +1073,7 @@ object HordeConstants {
         CivitaiBaseModelGroup("krea2", "Krea2", listOf("Krea 2", "Krea 2 Turbo", "Krea2")),
         CivitaiBaseModelGroup("z_image", "z-image", listOf("ZImageBase")),
         CivitaiBaseModelGroup("z_image_turbo", "Z-Image-Turbo", listOf("ZImageTurbo")),
+        CivitaiBaseModelGroup("anima", "Anima", listOf("Anima")),
     )
 
     val CIVITAI_TI_GROUPS = listOf(
