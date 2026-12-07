@@ -16,7 +16,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 1. **Open the app**: You start in anonymous mode immediately—no registration, credit card, or setup required.
 2. **Type your prompt**: Describe whatever you want to see (e.g., `"an astronaut walking through a neon rainforest at twilight"`).
 3. **Tap Generate**: Your request is sent to the volunteer network, and your image will download automatically when completed.
-4. *(Optional)* **Add an API key**: If you have an AI Horde account, paste your API key in **Settings** to earn priority kudos and check your account stats.
+4. *(Optional)* **Add an API key**: If you have an AI Horde account, paste your API key in **Settings** to use priority kudos and check your account stats.
 
 ---
 
