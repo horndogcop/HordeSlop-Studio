@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.password
@@ -507,8 +506,7 @@ private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                         .testTag("onboarding_api_key_input")
                         .semantics {
                             password()
-                            contentType = ContentType.Password
-                        },
+                                                    },
                 )
 
                 Text(

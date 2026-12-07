@@ -35,7 +35,6 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentType
@@ -484,8 +483,7 @@ internal fun SettingsFieldActionRow(
                     if (isSecret) {
                         Modifier.semantics {
                             password()
-                            contentType = ContentType.Password
-                        }
+                                                    }
                     } else {
                         Modifier
                     }
