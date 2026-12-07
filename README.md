@@ -68,6 +68,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 
 ### 📋 Live Generation Queue
 - **Real-Time Progress**: Watch queue position, active worker names, estimated wait time, elapsed time, and kudos usage as images generate.
+    - *Not sure if it's really real-time or not. there's some info in the gallery page on pending generations if you change the filter to include all. TBD: retry failures. I think they disappear into nowhere...*
 - **Background Downloads**: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready.
 - **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests.
     - *You can also pause the queue, in order to generate from elsewhere. I won't stop you from queueing up 1000 generations in the app. Planned: set max concurrency used by the app, to allow using multiple at once. Need to investigate bringing in outside generations first.*
