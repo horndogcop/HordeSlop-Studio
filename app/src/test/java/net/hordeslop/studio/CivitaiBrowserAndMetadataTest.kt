@@ -275,7 +275,7 @@ class CivitaiBrowserAndMetadataTest {
 
         val models = listOf(
             hordeModel(name = "Anima-Turbo-v1.1", baseline = "Anima"),
-            hordeModel(name = "Animagine XL", baseline = "stable_diffusion_xl"),
+            hordeModel(name = "Animagine XL", baseline = "SDXL"),
             hordeModel(name = "Rev Animated", baseline = "stable diffusion 1"),
         )
         val animaLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Anima-Turbo-v1.1"), models, "lora")
