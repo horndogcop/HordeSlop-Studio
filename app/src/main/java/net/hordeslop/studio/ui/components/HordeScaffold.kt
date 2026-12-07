@@ -30,6 +30,21 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
+import android.content.ClipboardManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -399,9 +414,13 @@ fun HordeModeScaffold(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
     var keyDraft by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
     val mode = AuthMode.inferFromKey(keyDraft)
 
     AlertDialog(
@@ -431,7 +450,65 @@ private fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                     singleLine = true,
                     label = { Text("AI Horde API Key") },
                     placeholder = { Text("Paste key or leave blank") },
-                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrect = false,
+                        keyboardType = KeyboardType.Password,
+                    ),
+                    trailingIcon = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            HordeIconButton(
+                                tooltip = "Paste from clipboard",
+                                onClick = {
+                                    val pasted = clipboardManager.getText()?.text
+                                        ?: run {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            if (cm != null && cm.hasPrimaryClip() && (cm.primaryClip?.itemCount ?: 0) > 0) {
+                                                cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                                            } else null
+                                        }
+                                    if (!pasted.isNullOrBlank()) {
+                                        keyDraft = pasted.trim()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("onboarding_api_key_paste_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = "Paste from clipboard",
+                                    tint = HordeColors.TealSoft,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            HordeIconButton(
+                                tooltip = if (showKey) "Hide API Key" else "Show API Key",
+                                onClick = { showKey = !showKey },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("onboarding_api_key_visibility_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (showKey) "Hide API Key" else "Show API Key",
+                                    tint = HordeColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("onboarding_api_key_input")
+                        .semantics {
+                            password()
+                            contentType = ContentType.Password
+                        },
                 )
 
                 Text(

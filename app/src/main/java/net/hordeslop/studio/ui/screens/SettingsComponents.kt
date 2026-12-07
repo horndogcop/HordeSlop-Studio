@@ -30,6 +30,18 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import android.content.Context
+import android.content.ClipboardManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -134,6 +146,11 @@ object SettingsTestTags {
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
     const val CIVITAI_KEY_INPUT = "civitai_api_key_input"
     const val SAVE_CIVITAI_KEY_BUTTON = "save_civitai_api_key_button"
+    const val HORDE_KEY_INPUT = "horde_api_key_input"
+    const val HORDE_KEY_PASTE_BUTTON = "horde_api_key_input_paste_button"
+    const val HORDE_KEY_VISIBILITY_TOGGLE = "horde_api_key_input_visibility_toggle"
+    const val CIVITAI_KEY_PASTE_BUTTON = "civitai_api_key_input_paste_button"
+    const val CIVITAI_KEY_VISIBILITY_TOGGLE = "civitai_api_key_input_visibility_toggle"
     const val CIVITAI_LINK_PREF_CARD = "civitai_link_pref_card"
 
     const val STYLES_ADD_BUTTON = "styles_repos_add_button"
@@ -348,6 +365,7 @@ internal fun SettingsSubCard(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun SettingsFieldActionRow(
     value: String,
@@ -364,6 +382,9 @@ internal fun SettingsFieldActionRow(
     inputTestTag: String? = null,
     buttonTestTag: String? = null,
 ) {
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
@@ -391,16 +412,66 @@ internal fun SettingsFieldActionRow(
             } else {
                 VisualTransformation.None
             },
-            trailingIcon = if (isSecret && onToggleSecretVisibility != null) {
+            keyboardOptions = if (isSecret) {
+                KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrect = false,
+                    keyboardType = KeyboardType.Password,
+                )
+            } else {
+                KeyboardOptions.Default
+            },
+            trailingIcon = if (isSecret) {
                 {
-                    HordeIconButton(
-                        tooltip = secretToggleContentDescription ?: if (secretVisible) "Hide value" else "Show value",
-                        onClick = onToggleSecretVisibility,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = secretToggleContentDescription,
-                        )
+                        HordeIconButton(
+                            tooltip = "Paste from clipboard",
+                            onClick = {
+                                val pasted = clipboardManager.getText()?.text
+                                    ?: run {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        if (cm != null && cm.hasPrimaryClip() && (cm.primaryClip?.itemCount ?: 0) > 0) {
+                                            cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                                        } else null
+                                    }
+                                if (!pasted.isNullOrBlank()) {
+                                    onValueChange(pasted.trim())
+                                }
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .let {
+                                    if (inputTestTag != null) it.testTag("${inputTestTag}_paste_button") else it
+                                },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = "Paste from clipboard",
+                                tint = HordeColors.TealSoft,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (onToggleSecretVisibility != null) {
+                            HordeIconButton(
+                                tooltip = secretToggleContentDescription ?: if (secretVisible) "Hide value" else "Show value",
+                                onClick = onToggleSecretVisibility,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .let {
+                                        if (inputTestTag != null) it.testTag("${inputTestTag}_visibility_toggle") else it
+                                    },
+                            ) {
+                                Icon(
+                                    imageVector = if (secretVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = secretToggleContentDescription ?: if (secretVisible) "Hide value" else "Show value",
+                                    tint = HordeColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -408,7 +479,17 @@ internal fun SettingsFieldActionRow(
             },
             modifier = Modifier
                 .weight(1f)
-                .let { if (inputTestTag != null) it.testTag(inputTestTag) else it },
+                .let { if (inputTestTag != null) it.testTag(inputTestTag) else it }
+                .then(
+                    if (isSecret) {
+                        Modifier.semantics {
+                            password()
+                            contentType = ContentType.Password
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
         )
         HordeButton(
             tooltip = actionTooltip,
