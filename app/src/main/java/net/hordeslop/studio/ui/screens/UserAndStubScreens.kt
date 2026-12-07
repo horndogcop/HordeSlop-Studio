@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,7 +142,9 @@ fun MainHubScreen(
         ),
     )
     val futureCards = listOf(
-        Triple(ActivityDestination.MODELS_STUB, Icons.Outlined.Memory, "Model & style browser (Coming later)"),
+        Triple(ActivityDestination.MODELS, Icons.Outlined.Memory, "Browse active AI Horde models"),
+        Triple(ActivityDestination.STYLES, Icons.Outlined.Palette, "Browse AI Horde styles & templates"),
+        Triple(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, "Text styles (Coming later)"),
         Triple(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, "Text & chat generation (Coming later)"),
         Triple(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, "Interrogation & post-processing (Coming later)"),
     )
@@ -199,14 +203,36 @@ fun MainHubScreen(
 
         StudioCard {
             Text("More Tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-            futureCards.forEach { (dest, icon, subtitle) ->
-                HubDestinationButton(
-                    title = dest.label,
-                    subtitle = subtitle,
-                    icon = icon,
-                    accent = false,
-                    onClick = { onOpenDestination(dest) },
-                )
+            if (isWide) {
+                futureCards.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowItems.forEach { (dest, icon, subtitle) ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                HubDestinationButton(
+                                    title = dest.label,
+                                    subtitle = subtitle,
+                                    icon = icon,
+                                    accent = false,
+                                    onClick = { onOpenDestination(dest) },
+                                )
+                            }
+                        }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                futureCards.forEach { (dest, icon, subtitle) ->
+                    HubDestinationButton(
+                        title = dest.label,
+                        subtitle = subtitle,
+                        icon = icon,
+                        accent = false,
+                        onClick = { onOpenDestination(dest) },
+                    )
+                }
             }
         }
     }
@@ -1252,4 +1278,35 @@ fun FutureStubScreen(
             }
         }
     }
+}
+
+@Composable
+fun ModelsScreen(
+    vm: MainViewModel,
+    studio: StudioUiState,
+    settings: AppSettings,
+) {
+    val modelsPickerFilter by vm.modelsPickerFilter.collectAsStateWithLifecycle()
+    ModelBrowserContent(
+        models = studio.models,
+        showModelPreviews = settings.showModelPreviews,
+        onTogglePreviews = vm::setShowModelPreviews,
+        selectable = false,
+        filterState = modelsPickerFilter,
+        onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
+    )
+}
+
+@Composable
+fun StylesScreen(
+    vm: MainViewModel,
+    studio: StudioUiState,
+) {
+    val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
+    StylesBrowserContent(
+        styles = studio.styles,
+        selectable = false,
+        filterState = stylesPickerFilter,
+        onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
+    )
 }

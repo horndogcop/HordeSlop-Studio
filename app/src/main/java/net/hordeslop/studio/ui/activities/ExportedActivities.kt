@@ -19,8 +19,10 @@ import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.screens.FutureStubScreen
 import net.hordeslop.studio.ui.screens.GalleryScreen
 import net.hordeslop.studio.ui.screens.MainHubScreen
+import net.hordeslop.studio.ui.screens.ModelsScreen
 import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.screens.StudioScreen
+import net.hordeslop.studio.ui.screens.StylesScreen
 import net.hordeslop.studio.ui.screens.UserScreen
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 
@@ -165,9 +167,18 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             settings = settings,
                             toastMessage = studio.toastMessage,
                         )
-                        ActivityDestination.MODELS_STUB -> FutureStubScreen(
-                            title = "Models",
-                            description = "Browse models and styles later.",
+                        ActivityDestination.MODELS -> ModelsScreen(
+                            vm = vm,
+                            studio = studio,
+                            settings = settings,
+                        )
+                        ActivityDestination.STYLES -> StylesScreen(
+                            vm = vm,
+                            studio = studio,
+                        )
+                        ActivityDestination.TEXT_STYLES_STUB -> FutureStubScreen(
+                            title = "Text Styles",
+                            description = "Browse text styles coming later.",
                         )
                         ActivityDestination.TEXT_GEN_STUB -> FutureStubScreen(
                             title = "Text",
@@ -218,7 +229,15 @@ class SettingsActivity : BaseHordeActivity() {
 }
 
 class ModelsActivity : BaseHordeActivity() {
-    override val destination = ActivityDestination.MODELS_STUB
+    override val destination = ActivityDestination.MODELS
+}
+
+class StylesActivity : BaseHordeActivity() {
+    override val destination = ActivityDestination.STYLES
+}
+
+class TextStylesActivity : BaseHordeActivity() {
+    override val destination = ActivityDestination.TEXT_STYLES_STUB
 }
 
 class TextGenActivity : BaseHordeActivity() {

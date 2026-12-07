@@ -186,6 +186,20 @@
             android:taskAffinity="net.hordeslop.studio.task.models" />
 
         <activity
+            android:name=".ui.activities.StylesActivity"
+            android:exported="true"
+            android:label="@string/title_activity_styles"
+            android:launchMode="singleTask"
+            android:taskAffinity="net.hordeslop.studio.task.styles" />
+
+        <activity
+            android:name=".ui.activities.TextStylesActivity"
+            android:exported="true"
+            android:label="@string/title_activity_text_styles"
+            android:launchMode="singleTask"
+            android:taskAffinity="net.hordeslop.studio.task.text_styles" />
+
+        <activity
             android:name=".ui.activities.TextGenActivity"
             android:exported="true"
             android:label="@string/title_activity_text"

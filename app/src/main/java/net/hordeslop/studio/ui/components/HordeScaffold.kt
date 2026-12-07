@@ -28,8 +28,10 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -84,7 +86,9 @@ import net.hordeslop.studio.ui.activities.ImageGenActivity
 import net.hordeslop.studio.ui.activities.MainActivity
 import net.hordeslop.studio.ui.activities.ModelsActivity
 import net.hordeslop.studio.ui.activities.SettingsActivity
+import net.hordeslop.studio.ui.activities.StylesActivity
 import net.hordeslop.studio.ui.activities.TextGenActivity
+import net.hordeslop.studio.ui.activities.TextStylesActivity
 import net.hordeslop.studio.ui.activities.UserActivity
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -92,6 +96,7 @@ private data class NavEntry(
     val dest: ActivityDestination,
     val icon: ImageVector,
     val isMvpTab: Boolean,
+    val isStub: Boolean = false,
 )
 
 private val NAV_ENTRIES = listOf(
@@ -100,9 +105,11 @@ private val NAV_ENTRIES = listOf(
     NavEntry(ActivityDestination.GALLERY, Icons.Outlined.Collections, true),
     NavEntry(ActivityDestination.USER, Icons.Outlined.Public, true),
     NavEntry(ActivityDestination.SETTINGS, Icons.Outlined.Settings, true),
-    NavEntry(ActivityDestination.MODELS_STUB, Icons.Outlined.Memory, false),
-    NavEntry(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, false),
-    NavEntry(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, false),
+    NavEntry(ActivityDestination.MODELS, Icons.Outlined.Memory, false),
+    NavEntry(ActivityDestination.STYLES, Icons.Outlined.Palette, false),
+    NavEntry(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, false, isStub = true),
+    NavEntry(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, false, isStub = true),
+    NavEntry(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, false, isStub = true),
 )
 
 const val EXTRA_SINGLE_ACTIVITY_DEST = "single_activity_dest"
@@ -122,7 +129,9 @@ fun buildIntentForDestination(context: Context, destination: ActivityDestination
         ActivityDestination.GALLERY -> GalleryActivity::class.java
         ActivityDestination.USER -> UserActivity::class.java
         ActivityDestination.SETTINGS -> SettingsActivity::class.java
-        ActivityDestination.MODELS_STUB -> ModelsActivity::class.java
+        ActivityDestination.MODELS -> ModelsActivity::class.java
+        ActivityDestination.STYLES -> StylesActivity::class.java
+        ActivityDestination.TEXT_STYLES_STUB -> TextStylesActivity::class.java
         ActivityDestination.TEXT_GEN_STUB -> TextGenActivity::class.java
         ActivityDestination.ALCHEMIST_STUB -> AlchemistActivity::class.java
     }
@@ -376,7 +385,7 @@ fun HordeModeScaffold(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(entry.dest.label)
-                                        if (!entry.isMvpTab) {
+                                        if (entry.isStub) {
                                             Text("Soon", fontSize = 11.sp, color = HordeColors.TextMuted)
                                         }
                                     }
