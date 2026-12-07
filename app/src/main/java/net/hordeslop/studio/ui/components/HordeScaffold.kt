@@ -404,7 +404,6 @@ fun HordeModeScaffold(
 @Composable
 internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
     var keyDraft by remember { mutableStateOf("") }
-    var showKey by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
     val mode = AuthMode.inferFromKey(keyDraft)
 
@@ -457,28 +456,10 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                     }
                 }
 
-                OutlinedTextField(
-                    value = keyDraft,
-                    onValueChange = { keyDraft = it },
-                    singleLine = true,
-                    label = { Text("AI Horde API Key", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    placeholder = { Text("Paste key or leave blank", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = PasswordApiKeyKeyboardOptions,
-                    trailingIcon = {
-                        SecretFieldTrailingActions(
-                            secretVisible = showKey,
-                            onPaste = { keyDraft = it },
-                            onToggleVisibility = { showKey = !showKey },
-                            visibilityToggleContentDescription = if (showKey) "Hide API Key" else "Show API Key",
-                            pasteTestTag = "onboarding_api_key_paste_button",
-                            visibilityTestTag = "onboarding_api_key_visibility_toggle",
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("onboarding_api_key_input")
-                        .passwordAutofill { keyDraft = it },
+                FirstRunOnboardingApiKeyField(
+                    keyDraft = keyDraft,
+                    onKeyChange = { keyDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 Text(
@@ -513,5 +494,37 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                 )
             }
         },
+    )
+}
+
+@Composable
+internal fun FirstRunOnboardingApiKeyField(
+    keyDraft: String,
+    onKeyChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showKey by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = keyDraft,
+        onValueChange = onKeyChange,
+        singleLine = true,
+        label = { Text("AI Horde API Key", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text("Paste key or leave blank", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = PasswordApiKeyKeyboardOptions,
+        trailingIcon = {
+            SecretFieldTrailingActions(
+                secretVisible = showKey,
+                onPaste = onKeyChange,
+                onToggleVisibility = { showKey = !showKey },
+                visibilityToggleContentDescription = if (showKey) "Hide API Key" else "Show API Key",
+                pasteTestTag = "onboarding_api_key_paste_button",
+                visibilityTestTag = "onboarding_api_key_visibility_toggle",
+            )
+        },
+        modifier = modifier
+            .testTag("onboarding_api_key_input")
+            .passwordAutofill(onKeyChange),
     )
 }

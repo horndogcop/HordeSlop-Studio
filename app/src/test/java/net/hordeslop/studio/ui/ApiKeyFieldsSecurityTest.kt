@@ -2,8 +2,12 @@ package net.hordeslop.studio.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.AutofillTree
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.ui.components.FirstRunOnboardingApiKeyField
 import net.hordeslop.studio.ui.components.FirstRunOnboardingDialog
 import net.hordeslop.studio.ui.screens.SettingsCallbacks
 import net.hordeslop.studio.ui.screens.SettingsScreen
@@ -83,12 +88,10 @@ class ApiKeyFieldsSecurityTest {
     )
 
     @Test
-    fun onboardingApiKeyFieldSupportsMaskToggleAndPasswordAutofill() {
+    fun onboardingDialogApiKeyFieldSupportsMaskToggleAndPasswordSemantics() {
         var completedKey: String? = null
-        lateinit var autofillTree: AutofillTree
 
         composeTestRule.setContent {
-            autofillTree = LocalAutofillTree.current
             HordecraftTheme {
                 Box(modifier = Modifier.width(400.dp).height(800.dp)) {
                     FirstRunOnboardingDialog(onComplete = { completedKey = it })
@@ -114,17 +117,38 @@ class ApiKeyFieldsSecurityTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithContentDescription("Show API Key", useUnmergedTree = true).assertIsDisplayed()
 
-        // Password autofill node registered with Password type and updates field on fill
+        // Confirm skip works when empty
+        composeTestRule.onNodeWithText("Skip").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("0000000000", completedKey)
+    }
+
+    @Test
+    fun onboardingApiKeyFieldRegistersPasswordAutofillAndFillsTrimmedKey() {
+        var keyDraft by mutableStateOf("")
+        lateinit var autofillTree: AutofillTree
+
+        composeTestRule.setContent {
+            autofillTree = LocalAutofillTree.current
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(300.dp)) {
+                    FirstRunOnboardingApiKeyField(
+                        keyDraft = keyDraft,
+                        onKeyChange = { keyDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
         composeTestRule.runOnIdle {
             val passwordNodes = autofillTree.children.values.filter { AutofillType.Password in it.autofillTypes }
             assertTrue("Expected onboarding password autofill node", passwordNodes.isNotEmpty())
             passwordNodes.last().onFill?.invoke("  autofilled-horde-key-456 ")
         }
         composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText("Save Key").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals("autofilled-horde-key-456", completedKey)
+        assertEquals("autofilled-horde-key-456", keyDraft)
     }
 
     @Test
