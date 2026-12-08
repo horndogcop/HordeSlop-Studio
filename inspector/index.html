@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Prompt Inspector &amp; Link Converter — HordeSlop Studio</title>
+  <meta name="description" content="Inspect, edit, and convert AI Horde, StableUI, ArtBot v2, and HordeSlop Studio generation share links directly in your browser.">
   <link rel="stylesheet" href="../styles.css">
 </head>
 <body>
@@ -22,21 +23,322 @@
     </div>
   </header>
 
-  <main class="container">
-    <section class="card">
+  <main class="container container-wide">
+    <section class="card inspector-hero">
       <h1>Prompt Inspector &amp; Shared Link Converter</h1>
       <p>
-        This route (<code>https://horndogcop.github.io/HordeSlop-Studio/inspector/</code>) is the canonical
-        browser fallback and App Links destination for shared HordeSlop Studio generation links.
+        Decode any <code>horndogcop.github.io</code>, <code>aihorde.net</code>, <code>StableUI</code>, or <code>ArtBot v2</code> share URL,
+        edit parameters or raw JSON in real time, and convert links between all supported formats.
       </p>
-      <p>
-        Interactive decoding, editable metadata &amp; JSON payload inspection, and cross-format link conversion
-        are tracked in <a href="https://github.com/horndogcop/HordeSlop-Studio/issues/247" target="_blank" rel="noopener noreferrer">Issue #247</a>.
-      </p>
-      <div class="hero-actions">
-        <a class="btn" href="../">Back to README Overview</a>
-      </div>
     </section>
+
+    <section class="card" aria-labelledby="urlSectionHeading">
+      <div class="card-header-row">
+        <h2 id="urlSectionHeading">Share URL Input</h2>
+        <div class="card-header-actions">
+          <button type="button" id="sampleBtn" class="btn btn-sm">Load Sample</button>
+          <button type="button" id="clearUrlBtn" class="btn btn-sm">Clear</button>
+        </div>
+      </div>
+
+      <div class="url-bar-row">
+        <input
+          type="url"
+          id="urlInput"
+          class="url-input"
+          placeholder="Paste or type a shared generation URL (auto-parses automatically)..."
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Generation share URL"
+        >
+        <button type="button" id="pasteBtn" class="btn btn-primary">Paste</button>
+      </div>
+
+      <div class="url-status-row">
+        <div class="url-status-left">
+          <span id="sourceBadge" class="pill-badge pill-teal hidden"></span>
+          <span id="parseStatus">Paste a link or edit parameters below to build share links.</span>
+        </div>
+        <span id="urlLengthInfo"></span>
+      </div>
+
+      <div id="urlMessage" class="alert-banner hidden" role="status"></div>
+    </section>
+
+    <div class="inspector-grid">
+      <!-- Editable Metadata Card -->
+      <section class="card" aria-labelledby="metadataHeading">
+        <div class="card-header-row">
+          <div>
+            <h2 id="metadataHeading">Decoded Metadata</h2>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" id="copyMetaBtn" class="btn btn-sm">Copy Metadata</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="metaPrompt">Prompt</label>
+          <textarea id="metaPrompt" class="field-control" rows="4" placeholder="Positive prompt..."></textarea>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="metaNegativePrompt">Negative Prompt</label>
+          <textarea id="metaNegativePrompt" class="field-control" rows="2" placeholder="Negative prompt..."></textarea>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="metaModels">Models (comma-separated)</label>
+          <input id="metaModels" type="text" class="field-control" placeholder="e.g. Nova Anime XL, Delibrate">
+        </div>
+
+        <div class="field-row-2">
+          <div>
+            <label class="field-label" for="metaStyleName">Style Name</label>
+            <input id="metaStyleName" type="text" class="field-control" placeholder="Optional style name">
+          </div>
+          <div>
+            <label class="field-label" for="metaStyleId">Style ID</label>
+            <input id="metaStyleId" type="text" class="field-control mono" placeholder="Optional style ID">
+          </div>
+        </div>
+
+        <div class="field-row-3">
+          <div>
+            <label class="field-label" for="metaWidth">Width</label>
+            <input id="metaWidth" type="number" min="0" step="8" class="field-control" placeholder="512">
+          </div>
+          <div>
+            <label class="field-label" for="metaHeight">Height</label>
+            <input id="metaHeight" type="number" min="0" step="8" class="field-control" placeholder="512">
+          </div>
+          <div>
+            <label class="field-label" for="metaSteps">Steps</label>
+            <input id="metaSteps" type="number" min="0" step="1" class="field-control" placeholder="20">
+          </div>
+        </div>
+
+        <div class="field-row-3">
+          <div>
+            <label class="field-label" for="metaCfg">CFG Scale</label>
+            <input id="metaCfg" type="number" min="0" step="0.1" class="field-control" placeholder="7">
+          </div>
+          <div>
+            <label class="field-label" for="metaClipSkip">Clip Skip</label>
+            <input id="metaClipSkip" type="number" min="0" step="1" class="field-control" placeholder="1">
+          </div>
+          <div>
+            <label class="field-label" for="metaImageCount">Batch Count (n)</label>
+            <input id="metaImageCount" type="number" min="1" step="1" class="field-control" placeholder="1">
+          </div>
+        </div>
+
+        <div class="field-row-3">
+          <div>
+            <label class="field-label" for="metaSampler">Sampler</label>
+            <input id="metaSampler" type="text" list="samplerOptions" class="field-control mono" placeholder="k_euler">
+            <datalist id="samplerOptions">
+              <option value="k_euler"></option>
+              <option value="k_euler_a"></option>
+              <option value="k_dpmpp_2m"></option>
+              <option value="k_dpmpp_sde"></option>
+              <option value="k_dpmpp_2s_a"></option>
+              <option value="k_dpm_2"></option>
+              <option value="k_dpm_2_a"></option>
+              <option value="k_dpm_adaptive"></option>
+              <option value="k_dpm_fast"></option>
+              <option value="k_heun"></option>
+              <option value="k_lms"></option>
+              <option value="dpmsolver"></option>
+              <option value="lcm"></option>
+              <option value="DDIM"></option>
+            </datalist>
+          </div>
+          <div>
+            <label class="field-label" for="metaScheduler">Scheduler</label>
+            <input id="metaScheduler" type="text" list="schedulerOptions" class="field-control mono" placeholder="karras / normal">
+            <datalist id="schedulerOptions">
+              <option value="normal"></option>
+              <option value="karras"></option>
+              <option value="exponential"></option>
+              <option value="sgm_uniform"></option>
+              <option value="simple"></option>
+              <option value="ddim_uniform"></option>
+              <option value="beta"></option>
+              <option value="ays"></option>
+              <option value="ays_sdxl"></option>
+              <option value="ays_sd15"></option>
+              <option value="ays_flux"></option>
+            </datalist>
+          </div>
+          <div>
+            <label class="field-label" for="metaSeed">Seed</label>
+            <input id="metaSeed" type="text" class="field-control mono" placeholder="Random / seed">
+          </div>
+        </div>
+
+        <div class="check-grid">
+          <label class="check-item"><input id="metaKarras" type="checkbox"> <span>Karras</span></label>
+          <label class="check-item"><input id="metaHiresFix" type="checkbox"> <span>Hires-Fix</span></label>
+          <label class="check-item"><input id="metaTiling" type="checkbox"> <span>Tiling</span></label>
+          <label class="check-item"><input id="metaTransparent" type="checkbox"> <span>Transparent</span></label>
+          <label class="check-item"><input id="metaOverridesStyleLoras" type="checkbox"> <span>Overrides Style LoRAs</span></label>
+        </div>
+
+        <div class="field-row-2">
+          <div>
+            <label class="field-label" for="metaPostProcessing">Post-Processing (comma-separated)</label>
+            <input id="metaPostProcessing" type="text" class="field-control mono" placeholder="e.g. GFPGAN, RealESRGAN_x4plus">
+          </div>
+          <div>
+            <label class="field-label" for="metaFaceFixerStrength">Face Fixer Strength</label>
+            <input id="metaFaceFixerStrength" type="number" min="0" max="1" step="0.05" class="field-control" placeholder="Optional (0.0 - 1.0)">
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-header">
+            <span class="subcard-title">LoRAs</span>
+            <button type="button" id="addLoraBtn" class="btn btn-sm">+ Add LoRA</button>
+          </div>
+          <div id="loraList" class="attachment-list"></div>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-header">
+            <span class="subcard-title">Textual Inversions / Embeddings (TIs)</span>
+            <button type="button" id="addTiBtn" class="btn btn-sm">+ Add TI</button>
+          </div>
+          <div id="tiList" class="attachment-list"></div>
+        </div>
+
+        <details id="advancedFlagsDetails" class="advanced-details">
+          <summary>Safety &amp; Worker Preferences (NSFW, Trusted Workers, Prompt Filter...)</summary>
+          <div class="field-row-3">
+            <div>
+              <label class="field-label" for="metaNsfw">NSFW</label>
+              <select id="metaNsfw" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaCensorNsfw">Censor NSFW</label>
+              <select id="metaCensorNsfw" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaTrustedWorkers">Trusted Workers</label>
+              <select id="metaTrustedWorkers" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaSlowWorkers">Slow Workers</label>
+              <select id="metaSlowWorkers" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaExtraSlowWorkers">Extra Slow Workers</label>
+              <select id="metaExtraSlowWorkers" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaAllowDowngrade">Allow Downgrade</label>
+              <select id="metaAllowDowngrade" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="metaReplacementFilter">Replacement Filter</label>
+              <select id="metaReplacementFilter" class="field-control">
+                <option value="">Unset</option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </select>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- JSON Request Payload Card -->
+      <section class="card" aria-labelledby="jsonHeading">
+        <div class="card-header-row">
+          <h2 id="jsonHeading">JSON Request Payload</h2>
+          <div class="card-header-actions">
+            <div class="segmented" role="tablist" aria-label="JSON view mode">
+              <button type="button" id="jsonModeColorBtn" class="segmented-btn active" role="tab" aria-selected="true">Colorized</button>
+              <button type="button" id="jsonModeEditBtn" class="segmented-btn" role="tab" aria-selected="false">Edit JSON</button>
+            </div>
+            <button type="button" id="formatJsonBtn" class="btn btn-sm">Format</button>
+            <button type="button" id="copyJsonBtn" class="btn btn-sm btn-primary">Copy JSON</button>
+          </div>
+        </div>
+
+        <div class="json-validation-bar">
+          <span id="jsonValidationBadge" class="pill-badge pill-teal">Synced</span>
+          <span id="jsonValidationHint" class="empty-hint">Switch to Edit JSON or double-click preview to edit raw JSON.</span>
+        </div>
+
+        <pre id="jsonColorView" class="json-pre" tabindex="0" aria-label="Syntax-colorized JSON request payload"></pre>
+        <textarea id="jsonEditor" class="json-editor hidden" spellcheck="false" aria-label="Editable JSON request payload"></textarea>
+      </section>
+    </div>
+
+    <!-- Shared Link Converter Card -->
+    <section class="card" aria-labelledby="converterHeading">
+      <div class="card-header-row">
+        <div>
+          <h2 id="converterHeading">Shared Link Converter</h2>
+        </div>
+        <div class="card-header-actions">
+          <button type="button" id="copyActiveLinkBtn" class="btn btn-sm btn-primary">Copy Selected Link</button>
+        </div>
+      </div>
+
+      <div id="activeConverterBox" class="active-share-box hidden">
+        <div class="active-share-head">
+          <div>
+            <strong id="activeFormatTitle">horndogcop.github.io</strong>
+            <span id="activeFormatMeta" class="pill-badge pill-teal"></span>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" id="applyAddressBtn" class="btn btn-sm">Sync Page URL</button>
+            <a id="openActiveLinkBtn" class="btn btn-sm" href="#" target="_blank" rel="noopener noreferrer">Open Link</a>
+          </div>
+        </div>
+        <input id="activeLinkOutput" type="text" readonly class="converter-url-box" aria-label="Selected converted share URL">
+        <ul id="activeLinkWarnings" class="converter-warnings hidden"></ul>
+      </div>
+
+      <div id="converterEmptyHint" class="empty-hint">
+        Decode a URL or fill in generation parameters above to convert across <code>horndogcop.github.io</code>, <code>aihorde.net</code>, <code>StableUI</code>, and <code>ArtBot v2</code>.
+      </div>
+
+      <div id="converterGrid" class="converter-grid hidden"></div>
+    </section>
+
+    <footer class="footer">
+      <span>Canonical Inspector URL: <code>https://horndogcop.github.io/HordeSlop-Studio/inspector/</code></span>
+      <span>App Links Signature: <a href="../.well-known/assetlinks.json"><code>/.well-known/assetlinks.json</code></a></span>
+    </footer>
   </main>
+
+  <script src="./codecs.js"></script>
+  <script src="./inspector.js"></script>
 </body>
 </html>
