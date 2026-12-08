@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -62,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -72,9 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import net.hordeslop.studio.BuildConfig
-import net.hordeslop.studio.R
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
@@ -496,25 +492,12 @@ fun SettingsScreen(
                     {
                         SettingsActionRowCard(
                             title = "App Icon",
-                            subtitle = if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) {
-                                "Robot (Default)"
-                            } else {
-                                "Haidra Logo"
-                            },
+                            subtitle = settings.launcherIcon.settingsLabel,
                             trailingText = "Change",
                             cardTestTag = SettingsTestTags.APP_ICON_ROW,
                             onClick = { showLauncherIconModal = true },
                             leadingContent = {
-                                if (settings.launcherIcon == LauncherIconChoice.ROBOT_PLACEHOLDER) {
-                                    Icon(Icons.Outlined.Android, contentDescription = null, tint = HordeColors.TealSoft)
-                                } else {
-                                    AsyncImage(
-                                        model = R.drawable.ic_haidra_logo,
-                                        contentDescription = "Haidra Logo",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
+                                LauncherIconPreview(choice = settings.launcherIcon, size = 24.dp)
                             },
                         )
                     },

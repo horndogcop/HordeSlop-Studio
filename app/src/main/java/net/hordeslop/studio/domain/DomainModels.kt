@@ -65,10 +65,32 @@ enum class MultiModelDispatchMode(val storageKey: String, val label: String) {
     }
 }
 
-enum class LauncherIconChoice(val storageKey: String, val aliasClassSuffix: String) {
-    ROBOT_PLACEHOLDER("robot_placeholder", ".LauncherRobot"),
-    HORDE_HAIDRA("horde_haidra", ".LauncherHaidra"),
+enum class LauncherIconChoice(
+    val storageKey: String,
+    val aliasClassSuffix: String,
+    val displayName: String,
+    val subtitle: String,
+) {
+    ROBOT_PLACEHOLDER("robot_placeholder", ".LauncherRobot", "Robot", "Default"),
+    HORDE_HAIDRA("horde_haidra", ".LauncherHaidra", "Haidra", "Logo"),
+    CRYSTAL_ORB("crystal_orb", ".LauncherCrystalOrb", "Crystal Orb", "Glowing"),
+    SLIME_CUBE("slime_cube", ".LauncherSlimeCube", "Slime Cube", "Purple"),
+    SLIME_PENCIL("slime_pencil", ".LauncherSlimePencil", "Slime Pencil", "Playful"),
+    SKULL_BUCKET("skull_bucket", ".LauncherSkullBucket", "Skull Bucket", "Cyan"),
+    SLIME_MOUNTAIN("slime_mountain", ".LauncherSlimeMountain", "Prism Slime", "Neon"),
+    SLIME_CAMERA("slime_camera", ".LauncherSlimeCamera", "Slime Camera", "Retro"),
+    RAINBOW_CLOUD("rainbow_cloud", ".LauncherRainbowCloud", "Cloud Frame", "Pastel"),
+    SUNSET_GEAR("sunset_gear", ".LauncherSunsetGear", "Sunset Gear", "Gradient"),
+    PAINT_FRAME("paint_frame", ".LauncherPaintFrame", "Paint Frame", "Drips"),
+    MAGIC_CAULDRON("magic_cauldron", ".LauncherMagicCauldron", "Cauldron", "Violet"),
     ;
+
+    val settingsLabel: String
+        get() = when (this) {
+            ROBOT_PLACEHOLDER -> "Robot (Default)"
+            HORDE_HAIDRA -> "Haidra Logo"
+            else -> displayName
+        }
 
     companion object {
         fun fromKey(key: String?): LauncherIconChoice =

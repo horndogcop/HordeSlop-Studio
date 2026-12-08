@@ -17,6 +17,7 @@ class IssueFixesTest {
 
     @Test
     fun launcherIconComponentNamesResolveAgainstManifestNamespace() {
+        assertEquals(12, LauncherIconChoice.entries.size)
         assertEquals(
             "net.hordeslop.studio.LauncherRobot",
             LauncherIconManager.componentClassName(LauncherIconChoice.ROBOT_PLACEHOLDER),
@@ -25,6 +26,27 @@ class IssueFixesTest {
             "net.hordeslop.studio.LauncherHaidra",
             LauncherIconManager.componentClassName(LauncherIconChoice.HORDE_HAIDRA),
         )
+        assertEquals(
+            "net.hordeslop.studio.LauncherCrystalOrb",
+            LauncherIconManager.componentClassName(LauncherIconChoice.CRYSTAL_ORB),
+        )
+        assertEquals(
+            "net.hordeslop.studio.LauncherMagicCauldron",
+            LauncherIconManager.componentClassName(LauncherIconChoice.MAGIC_CAULDRON),
+        )
+        assertEquals(
+            LauncherIconChoice.entries.size,
+            LauncherIconChoice.entries.map { it.storageKey }.toSet().size,
+        )
+        assertEquals(
+            LauncherIconChoice.entries.size,
+            LauncherIconChoice.entries.map { LauncherIconManager.componentClassName(it) }.toSet().size,
+        )
+        LauncherIconChoice.entries.forEach { choice ->
+            assertEquals(choice, LauncherIconChoice.fromKey(choice.storageKey))
+            assertTrue(choice.aliasClassSuffix.startsWith(".Launcher"))
+        }
+        assertEquals(LauncherIconChoice.ROBOT_PLACEHOLDER, LauncherIconChoice.fromKey("unknown_key"))
     }
 
     @Test

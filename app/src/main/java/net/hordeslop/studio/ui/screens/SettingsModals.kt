@@ -1,12 +1,15 @@
 package net.hordeslop.studio.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,10 +31,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -143,17 +153,87 @@ internal fun ImportDatabaseDialog(
 }
 
 @Composable
+internal fun LauncherIconPreview(
+    choice: LauncherIconChoice,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    when (choice) {
+        LauncherIconChoice.ROBOT_PLACEHOLDER -> {
+            Icon(
+                imageVector = Icons.Outlined.Android,
+                contentDescription = null,
+                tint = HordeColors.TealSoft,
+                modifier = modifier.size(size),
+            )
+        }
+        LauncherIconChoice.HORDE_HAIDRA -> {
+            AsyncImage(
+                model = R.drawable.ic_haidra_logo,
+                contentDescription = "Haidra Logo",
+                contentScale = ContentScale.Fit,
+                modifier = modifier.size(size),
+            )
+        }
+        else -> {
+            val (bgRes, fgRes) = when (choice) {
+                LauncherIconChoice.CRYSTAL_ORB -> R.drawable.ic_launcher_crystal_orb_bg to R.drawable.ic_launcher_crystal_orb
+                LauncherIconChoice.SLIME_CUBE -> R.drawable.ic_launcher_slime_cube_bg to R.drawable.ic_launcher_slime_cube
+                LauncherIconChoice.SLIME_PENCIL -> R.drawable.ic_launcher_slime_pencil_bg to R.drawable.ic_launcher_slime_pencil
+                LauncherIconChoice.SKULL_BUCKET -> R.drawable.ic_launcher_skull_bucket_bg to R.drawable.ic_launcher_skull_bucket
+                LauncherIconChoice.SLIME_MOUNTAIN -> R.drawable.ic_launcher_slime_mountain_bg to R.drawable.ic_launcher_slime_mountain
+                LauncherIconChoice.SLIME_CAMERA -> R.drawable.ic_launcher_slime_camera_bg to R.drawable.ic_launcher_slime_camera
+                LauncherIconChoice.RAINBOW_CLOUD -> R.drawable.ic_launcher_rainbow_cloud_bg to R.drawable.ic_launcher_rainbow_cloud
+                LauncherIconChoice.SUNSET_GEAR -> R.drawable.ic_launcher_sunset_gear_bg to R.drawable.ic_launcher_sunset_gear
+                LauncherIconChoice.PAINT_FRAME -> R.drawable.ic_launcher_paint_frame_bg to R.drawable.ic_launcher_paint_frame
+                LauncherIconChoice.MAGIC_CAULDRON -> R.drawable.ic_launcher_magic_cauldron_bg to R.drawable.ic_launcher_magic_cauldron
+                LauncherIconChoice.ROBOT_PLACEHOLDER,
+                LauncherIconChoice.HORDE_HAIDRA -> return
+            }
+            val shape = RoundedCornerShape(size * 0.24f)
+            Box(
+                modifier = modifier
+                    .size(size)
+                    .clip(shape)
+                    .border(0.5.dp, HordeColors.BorderSubtle, shape),
+            ) {
+                Image(
+                    painter = painterResource(bgRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Image(
+                    painter = painterResource(fgRes),
+                    contentDescription = choice.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(scaleX = 1.45f, scaleY = 1.45f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun LauncherIconDialog(
     selectedChoice: LauncherIconChoice,
     onSelectChoice: (LauncherIconChoice) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val rows = LauncherIconChoice.entries.chunked(3)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = HordeColors.CardSurface,
         title = { Text("App Icon", color = HordeColors.TextPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -168,64 +248,55 @@ internal fun LauncherIconDialog(
                         modifier = Modifier.padding(10.dp),
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HordeTooltipBox(
-                        tooltip = "Use the default Robot launcher icon",
-                        modifier = Modifier.weight(1f),
+                rows.forEach { rowChoices ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    if (selectedChoice == LauncherIconChoice.ROBOT_PLACEHOLDER) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable { onSelectChoice(LauncherIconChoice.ROBOT_PLACEHOLDER) },
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                        rowChoices.forEach { choice ->
+                            val selected = selectedChoice == choice
+                            HordeTooltipBox(
+                                tooltip = "Use ${choice.displayName} launcher icon",
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Icon(Icons.Outlined.Android, null, tint = HordeColors.TealSoft, modifier = Modifier.size(32.dp))
-                                Text("Robot", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                                Text("Default", fontSize = 10.sp, color = HordeColors.TextMuted)
-                            }
-                        }
-                    }
-
-                    HordeTooltipBox(
-                        tooltip = "Use the Haidra logo launcher icon",
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    if (selectedChoice == LauncherIconChoice.HORDE_HAIDRA) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable { onSelectChoice(LauncherIconChoice.HORDE_HAIDRA) },
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AsyncImage(
-                                    model = R.drawable.ic_haidra_logo,
-                                    contentDescription = "Haidra Logo",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(32.dp),
-                                )
-                                Text("Haidra", fontSize = 12.sp, color = HordeColors.TextPrimary)
-                                Text("Logo", fontSize = 10.sp, color = HordeColors.TextMuted)
+                                Surface(
+                                    color = HordeColors.SubCardSurface,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("launcher_icon_option_${choice.storageKey}")
+                                        .border(
+                                            if (selected) 1.5.dp else 1.dp,
+                                            if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable { onSelectChoice(choice) },
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        LauncherIconPreview(choice = choice, size = 40.dp)
+                                        Text(
+                                            text = choice.displayName,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = HordeColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        Text(
+                                            text = choice.subtitle,
+                                            fontSize = 10.sp,
+                                            color = HordeColors.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
