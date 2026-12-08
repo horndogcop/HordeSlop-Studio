@@ -432,7 +432,8 @@ class ModelReferenceRepository(
         val locks = resolveLockedFields(
             parameterPolicy = dto.parameterPolicy,
             hasModels = dto.models.isNotEmpty(),
-            hasSize = w != null && h != null && w > 0 && h > 0,
+            hasWidth = w != null && w > 0,
+            hasHeight = h != null && h > 0,
         )
 
         // API styles use only their own primary preview from allowlisted hosts (never repo previews)
@@ -499,7 +500,8 @@ class ModelReferenceRepository(
         fun resolveLockedFields(
             parameterPolicy: JsonObject?,
             hasModels: Boolean,
-            hasSize: Boolean = true,
+            hasWidth: Boolean,
+            hasHeight: Boolean,
         ): Set<StyleFieldLock> {
             val policy = parameterPolicy ?: return emptySet()
             val override = policy["override"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
@@ -523,11 +525,28 @@ class ModelReferenceRepository(
                 locks += StyleFieldLock.SCHEDULER
             }
             if ("clip_skip" !in overridable) locks += StyleFieldLock.CLIP_SKIP
-            if (hasSize && "width" !in overridable && "height" !in overridable) {
+            val sizeOverridable = "size" in overridable
+            val widthLocked = hasWidth && "width" !in overridable && !sizeOverridable
+            val heightLocked = hasHeight && "height" !in overridable && !sizeOverridable
+            if (widthLocked) locks += StyleFieldLock.WIDTH
+            if (heightLocked) locks += StyleFieldLock.HEIGHT
+            if (widthLocked && heightLocked) {
+                @Suppress("DEPRECATION")
                 locks += StyleFieldLock.SIZE
             }
             return locks
         }
+
+        fun resolveLockedFields(
+            parameterPolicy: JsonObject?,
+            hasModels: Boolean,
+            hasSize: Boolean = true,
+        ): Set<StyleFieldLock> = resolveLockedFields(
+            parameterPolicy = parameterPolicy,
+            hasModels = hasModels,
+            hasWidth = hasSize,
+            hasHeight = hasSize,
+        )
 
         fun matchesCurrentUserCreator(creator: String?, currentUsername: String?): Boolean {
             val c = creator?.trim()?.lowercase().orEmpty()
