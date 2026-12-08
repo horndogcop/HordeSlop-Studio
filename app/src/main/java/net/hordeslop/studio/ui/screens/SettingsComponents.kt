@@ -123,6 +123,10 @@ object SettingsTestTags {
     const val HORDE_RATE_LIMIT_LABEL = "horde_rate_limit_label"
     const val HORDE_RATE_LIMIT_VALUE = "horde_rate_limit_value"
     const val HORDE_RATE_LIMIT_SLIDER = "horde_rate_limit_slider"
+    const val HORDE_MAX_CONCURRENT_CARD = "horde_max_concurrent_card"
+    const val HORDE_MAX_CONCURRENT_LABEL = "horde_max_concurrent_label"
+    const val HORDE_MAX_CONCURRENT_VALUE = "horde_max_concurrent_value"
+    const val HORDE_MAX_CONCURRENT_SLIDER = "horde_max_concurrent_slider"
     const val OPEN_SUPPORTED_LINKS_ROW = "open_supported_links_row"
     const val HORDE_BACKGROUND_COLLECTOR_CARD = "horde_background_collector_card"
 
@@ -168,6 +172,7 @@ data class SettingsCallbacks(
     val saveHordeApiKey: (String) -> Unit,
     val saveApiBaseUrl: (String) -> Unit,
     val setGlobalRateLimitSeconds: (Int) -> Unit,
+    val setMaxConcurrentRequests: (Int) -> Unit = {},
     val setBackgroundCollectorAutoMode: (BackgroundCollectorAutoMode) -> Unit = {},
     val setNavLayout: (NavLayoutMode) -> Unit,
     val setGenerateButtonPlacement: (GenerateButtonPlacement) -> Unit,
@@ -207,6 +212,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     saveHordeApiKey = ::saveHordeApiKey,
     saveApiBaseUrl = ::saveApiBaseUrl,
     setGlobalRateLimitSeconds = ::setGlobalRateLimitSeconds,
+    setMaxConcurrentRequests = ::setMaxConcurrentRequests,
     setBackgroundCollectorAutoMode = ::setBackgroundCollectorAutoMode,
     setNavLayout = ::setNavLayout,
     setGenerateButtonPlacement = ::setGenerateButtonPlacement,

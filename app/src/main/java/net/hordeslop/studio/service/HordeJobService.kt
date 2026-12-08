@@ -96,15 +96,27 @@ class HordeJobService : Service() {
                     continue
                 }
 
-                updateProgressNotification("${activeRunnable.size} active request(s)")
+                val (localJobs, serverJobs) = activeRunnable.partition {
+                    it.status == JobStatus.LOCAL_QUEUED.name
+                }
+                val progressText = if (localJobs.isNotEmpty() && serverJobs.isNotEmpty()) {
+                    "${serverJobs.size} active · ${localJobs.size} queued locally"
+                } else {
+                    "${activeRunnable.size} active request(s)"
+                }
+                updateProgressNotification(progressText)
 
-                for (job in activeRunnable) {
+                for (job in serverJobs) {
                     if (!isActive) break
-                    val notif = if (job.status == JobStatus.LOCAL_QUEUED.name) {
-                        runCatching { repo.dispatchLocalQueuedJob(job) }.getOrNull()
-                    } else {
-                        runCatching { repo.pollVisibleRunnableJob(job) }.getOrNull()
+                    val notif = runCatching { repo.pollVisibleRunnableJob(job) }.getOrNull()
+                    if (notif != null) {
+                        postResultNotification(notif.title, notif.body)
                     }
+                }
+                for (job in localJobs) {
+                    if (!isActive) break
+                    if (!runCatching { repo.hasAvailableDispatchSlot() }.getOrDefault(true)) break
+                    val notif = runCatching { repo.dispatchLocalQueuedJob(job) }.getOrNull()
                     if (notif != null) {
                         postResultNotification(notif.title, notif.body)
                     }

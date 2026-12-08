@@ -1915,6 +1915,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.settingsStore.setGlobalRateLimitSeconds(clamped) }
     }
 
+    fun setMaxConcurrentRequests(maxRequests: Int) {
+        val clamped = ConcurrentRequestPolicy.clampLimit(maxRequests)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(maxConcurrentRequests = clamped),
+        )
+        viewModelScope.launch { repo.settingsStore.setMaxConcurrentRequests(clamped) }
+    }
+
     fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
         viewModelScope.launch { repo.settingsStore.setBackgroundCollectorAutoMode(mode) }
     }

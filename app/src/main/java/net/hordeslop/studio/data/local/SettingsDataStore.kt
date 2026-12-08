@@ -22,6 +22,7 @@ import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -58,6 +59,7 @@ data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
+    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.UNLIMITED,
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
@@ -98,6 +100,7 @@ class SettingsDataStore(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
+        val MAX_CONCURRENT_REQUESTS = intPreferencesKey("max_concurrent_requests")
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
@@ -181,6 +184,9 @@ class SettingsDataStore(private val context: Context) {
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
+            maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(
+                prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.UNLIMITED,
+            ),
             galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
@@ -358,6 +364,12 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
     }
 
+    suspend fun setMaxConcurrentRequests(maxRequests: Int) {
+        editPrefs {
+            it[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(maxRequests)
+        }
+    }
+
     suspend fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
         editPrefs { it[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = mode.storageKey }
     }
@@ -416,6 +428,7 @@ class SettingsDataStore(private val context: Context) {
                 prefs.remove(Keys.ADVANCED_COLLAPSED)
             }
             prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
+            prefs[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(merged.maxConcurrentRequests)
             prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
             prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
             prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode

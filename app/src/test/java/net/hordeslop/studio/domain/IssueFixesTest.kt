@@ -783,6 +783,7 @@ class IssueFixesTest {
             stylesRepoUrls = listOf("https://styles.example.com/styles.json"),
             preventMediaIndexing = true,
             globalRateLimitSeconds = 10,
+            maxConcurrentRequests = 3,
             galleryColumns = 4,
             showGalleryPromptOverlay = false,
             galleryPagedMode = true,
@@ -803,6 +804,7 @@ class IssueFixesTest {
                 stylesRepoUrls = listOf("https://styles.example.com/styles.json"),
                 preventMediaIndexing = true,
                 globalRateLimitSeconds = 10,
+                maxConcurrentRequests = 3,
                 galleryColumns = 4,
                 showGalleryPromptOverlay = false,
                 galleryPagedMode = true,
@@ -832,6 +834,7 @@ class IssueFixesTest {
         assertEquals(listOf("https://styles.example.com/styles.json"), settings.stylesRepoUrls)
         assertEquals(true, settings.preventMediaIndexing)
         assertEquals(10, settings.globalRateLimitSeconds)
+        assertEquals(3, settings.maxConcurrentRequests)
         assertEquals(4, settings.galleryColumns)
         assertEquals(false, settings.showGalleryPromptOverlay)
         assertEquals(true, settings.galleryPagedMode)
@@ -1067,6 +1070,21 @@ class IssueFixesTest {
             assertTrue(e.message?.contains("globalRateLimitSeconds") == true)
         }
 
+        // Out-of-range maxConcurrentRequests
+        try {
+            net.hordeslop.studio.data.local.DatabaseBackupCodec.validateBackupBundle(
+                baseBundle.copy(
+                    formatVersion = 2,
+                    appSettings = net.hordeslop.studio.data.local.AppSettingsBackupDto(
+                        maxConcurrentRequests = 99,
+                    ),
+                ),
+            )
+            assertTrue("Expected exception for maxConcurrentRequests=99", false)
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message?.contains("maxConcurrentRequests") == true)
+        }
+
         // Out-of-range galleryColumns
         try {
             net.hordeslop.studio.data.local.DatabaseBackupCodec.validateBackupBundle(
@@ -1262,6 +1280,7 @@ class IssueFixesTest {
             stylesRepoUrls = listOf("https://styles.example.com/a.json", "https://styles.example.com/b.json"),
             preventMediaIndexing = true,
             globalRateLimitSeconds = 12,
+            maxConcurrentRequests = 2,
             galleryColumns = 5,
             showGalleryPromptOverlay = false,
             galleryPagedMode = true,
@@ -1310,6 +1329,7 @@ class IssueFixesTest {
         )
         assertEquals(true, merged.preventMediaIndexing)
         assertEquals(12, merged.globalRateLimitSeconds)
+        assertEquals(2, merged.maxConcurrentRequests)
         assertEquals(5, merged.galleryColumns)
         assertEquals(false, merged.showGalleryPromptOverlay)
         assertEquals(true, merged.galleryPagedMode)

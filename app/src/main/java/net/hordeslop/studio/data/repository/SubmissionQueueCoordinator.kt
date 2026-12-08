@@ -274,6 +274,14 @@ object SubmissionQueueCoordinator {
         return plan.jobs
     }
 
+    fun countInFlightServerRequests(jobs: List<ActiveJobEntity>): Int =
+        jobs.count { job ->
+            val status = JobStatus.fromStorage(job.status)
+            !status.isTerminal &&
+                status != JobStatus.LOCAL_QUEUED &&
+                job.requestId.isNotBlank()
+        }
+
     private fun splitCombinedPrompt(
         rawCombined: String?,
         fallbackPrompt: String,
