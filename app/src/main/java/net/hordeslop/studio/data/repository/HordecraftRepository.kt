@@ -192,9 +192,13 @@ class HordecraftRepository(
             null
         }
 
-        val hasOfficialRepo = settings.stylesRepoUrls.any { ModelReferenceRepository.isOfficialStylesRepoUrl(it) }
+        val normalizedRepoUrls = settings.stylesRepoUrls
+            .map { ModelReferenceRepository.normalizeStylesRepoUrl(it) }
+            .filter { it.isNotBlank() }
+        val hasPrimaryOfficialRepo = normalizedRepoUrls.firstOrNull()
+            ?.let { ModelReferenceRepository.isOfficialStylesRepoUrl(it) } == true
         val previewsDeferred = async {
-            if (hasOfficialRepo) {
+            if (hasPrimaryOfficialRepo) {
                 runCatching { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
             } else {
                 emptyMap()
@@ -226,7 +230,7 @@ class HordecraftRepository(
         }
 
         val previewsMap = previewsDeferred.await()
-        val (repoStyles, repoCategoriesMap) = runCatching {
+        val (repoStyles, _) = runCatching {
             modelRefRepo.loadRepoStylesFromUrls(
                 repoUrls = settings.stylesRepoUrls,
                 previewsMap = previewsMap,
@@ -240,7 +244,6 @@ class HordecraftRepository(
             val liveMapped = liveApiDtos.map {
                 modelRefRepo.mapApiStyle(
                     dto = it,
-                    repoCategories = repoCategoriesMap,
                     currentUsername = resolvedUsername,
                 )
             }
@@ -2798,7 +2801,8 @@ class HordecraftRepository(
             val sorted = combined.sortedWith(
                 compareByDescending<HordeStyle> { it.isUserCreated }
                     .thenBy { it.name.lowercase() }
-                    .thenByDescending { it.inApi },
+                    .thenByDescending { it.inApi }
+                    .thenBy { it.id.lowercase() },
             )
             return listOf(rawStyle) + sorted
         }

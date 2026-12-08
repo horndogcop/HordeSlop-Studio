@@ -178,13 +178,42 @@ data class StyleExampleDto(
     val primary: Boolean = false,
 )
 
+object StyleExampleListSerializer : KSerializer<List<StyleExampleDto>> {
+    private val delegate = ListSerializer(StyleExampleDto.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun serialize(encoder: Encoder, value: List<StyleExampleDto>) {
+        delegate.serialize(encoder, value)
+    }
+
+    override fun deserialize(decoder: Decoder): List<StyleExampleDto> {
+        val jsonDecoder = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        return when (val elem = jsonDecoder.decodeJsonElement()) {
+            is JsonArray -> elem.mapNotNull { item ->
+                runCatching {
+                    jsonDecoder.json.decodeFromJsonElement(StyleExampleDto.serializer(), item)
+                }.getOrNull()
+            }
+            is JsonObject -> listOfNotNull(
+                runCatching {
+                    jsonDecoder.json.decodeFromJsonElement(StyleExampleDto.serializer(), elem)
+                }.getOrNull(),
+            )
+            else -> emptyList()
+        }
+    }
+}
+
 @Serializable
 data class HordeStyleDto(
     val id: String = "",
     val name: String = "",
     val prompt: String = "{p}###{np}",
     val models: List<String> = emptyList(),
+    @Serializable(with = StyleExampleListSerializer::class)
     val examples: List<StyleExampleDto> = emptyList(),
+    @Serializable(with = StyleExampleListSerializer::class)
+    val previews: List<StyleExampleDto> = emptyList(),
     val creator: String? = null,
     val tags: List<String> = emptyList(),
     @SerialName("parameter_policy") val parameterPolicy: JsonObject? = null,
