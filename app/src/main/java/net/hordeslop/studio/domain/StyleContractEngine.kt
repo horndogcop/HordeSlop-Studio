@@ -431,13 +431,13 @@ object StyleContractEngine {
                         )
                         add(
                             buildJsonObject {
-                                if (lora.modelVersionId > 0L) {
-                                    put("name", lora.modelVersionId.toString())
-                                    put("is_version", true)
-                                } else if (lora.modelId > 0L) {
+                                if (lora.useModelId && lora.modelId > 0L) {
                                     put("name", lora.modelId.toString())
                                     put("is_version", false)
-                                } else {
+                                } else if (lora.modelVersionId > 0L) {
+                                    put("name", lora.modelVersionId.toString())
+                                    put("is_version", true)
+                                } else if (lora.modelId <= 0L && lora.name.toLongOrNull() == null && lora.name.isNotBlank()) {
                                     put("name", lora.name)
                                     put("is_version", false)
                                 }
@@ -586,6 +586,118 @@ object StyleContractEngine {
 
     fun normalizeSubmissionPayload(payload: JsonObject): JsonObject =
         stripInvalidNegativePromptField(normalizeCensorNsfwPayload(payload))
+
+    private val INTERNAL_PROVENANCE_AND_WRAPPER_KEYS = setOf(
+        "studio_style",
+        "studio_loras",
+        "generator",
+        "request_id",
+        "generation_id",
+        "generation_response",
+        "raw_request_metadata",
+        "model",
+    )
+
+    fun prepareApiSubmissionPayload(payload: JsonObject): JsonObject {
+        val cleaned = JsonObject(payload.filterKeys { it !in INTERNAL_PROVENANCE_AND_WRAPPER_KEYS })
+        return normalizeSubmissionPayload(cleaned)
+    }
+
+    fun attachStudioProvenance(
+        payload: JsonObject,
+        spec: StudioSubmissionSpec,
+        chunk: GenerationChunk,
+    ): JsonObject {
+        val effectiveStyles = spec.activeStyles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+        val resolvedStyle = chunk.styleId?.let { cid ->
+            effectiveStyles.firstOrNull { it.id.equals(cid, ignoreCase = true) }
+        } ?: effectiveStyles.firstOrNull()
+            ?: spec.activeStyle?.takeIf { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+
+        val studioStyleObj = if (resolvedStyle != null || !chunk.styleId.isNullOrBlank() || !chunk.styleName.isNullOrBlank()) {
+            buildJsonObject {
+                val sid = resolvedStyle?.id ?: chunk.styleId
+                val sname = resolvedStyle?.name ?: chunk.styleName
+                if (!sid.isNullOrBlank()) put("id", sid)
+                if (!sname.isNullOrBlank()) put("name", sname)
+                if (resolvedStyle != null) {
+                    put("source", resolvedStyle.source)
+                    put("in_api", resolvedStyle.inApi)
+                    put("in_repo", resolvedStyle.inRepo)
+                    resolvedStyle.model?.let { put("model", it) }
+                    put("prompt_template", resolvedStyle.promptTemplate)
+                    put("negative_template", resolvedStyle.negativeTemplate)
+                    resolvedStyle.rawPromptTemplate?.let { put("raw_prompt_template", it) }
+                    resolvedStyle.steps?.let { put("steps", it) }
+                    resolvedStyle.cfg?.let { put("cfg", it) }
+                    resolvedStyle.clipSkip?.let { put("clip_skip", it) }
+                    resolvedStyle.sampler?.let { put("sampler", it) }
+                    resolvedStyle.scheduler?.let { put("scheduler", it) }
+                    resolvedStyle.width?.let { put("width", it) }
+                    resolvedStyle.height?.let { put("height", it) }
+                    if (resolvedStyle.lockedFields.isNotEmpty()) {
+                        put("locked_fields", JsonArray(resolvedStyle.lockedFields.map { JsonPrimitive(it.name) }))
+                    }
+                }
+                val rawP = chunk.rawPrompt ?: spec.prompt
+                val rawN = chunk.rawNegativePrompt ?: spec.negativePrompt
+                put("raw_prompt", rawP)
+                put("raw_negative_prompt", rawN)
+            }
+        } else {
+            null
+        }
+
+        val studioLorasArr = if (spec.loras.isNotEmpty() && chunk.styleId?.let { PseudoModels.fromStyleId(it) } == null) {
+            buildJsonArray {
+                for (lora in spec.loras.take(HordeConstants.MAX_ATTACHED_LORAS)) {
+                    val requestName = when {
+                        lora.useModelId && lora.modelId > 0L -> lora.modelId.toString()
+                        lora.modelVersionId > 0L -> lora.modelVersionId.toString()
+                        else -> lora.name
+                    }
+                    add(
+                        buildJsonObject {
+                            put("name", lora.name)
+                            put("request_name", requestName)
+                            if (lora.modelId > 0L) put("model_id", lora.modelId)
+                            if (lora.modelVersionId > 0L) put("model_version_id", lora.modelVersionId)
+                            if (lora.versionName.isNotBlank()) put("version_name", lora.versionName)
+                            if (lora.baseModel.isNotBlank()) put("base_model", lora.baseModel)
+                            put("use_model_id", lora.useModelId)
+                            put("strength_model", lora.strengthModel)
+                            put("strength_clip", lora.strengthClip)
+                            if (lora.trainedWords.isNotEmpty()) {
+                                put("trained_words", JsonArray(lora.trainedWords.map(::JsonPrimitive)))
+                            }
+                        },
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
+        if (studioStyleObj == null && studioLorasArr == null) {
+            return payload
+        }
+        return buildJsonObject {
+            payload.forEach { (k, v) ->
+                if (k != "studio_style" && k != "studio_loras") {
+                    put(k, v)
+                }
+            }
+            if (!payload.containsKey("generator")) {
+                put("generator", "HordeSlop Studio")
+            }
+            if (studioStyleObj != null) {
+                put("studio_style", studioStyleObj)
+            }
+            if (studioLorasArr != null) {
+                put("studio_loras", studioLorasArr)
+            }
+        }
+    }
 
     fun stripInvalidNegativePromptField(payload: JsonObject): JsonObject {
         val existingParams = payload["params"] as? JsonObject
@@ -736,7 +848,7 @@ object StyleContractEngine {
     private val I2I_KEYS = setOf("source_image", "source_mask", "extra_source_images", "source_processing")
 
     fun sanitizePayloadForCurl(payload: JsonObject): JsonObject =
-        JsonObject(payload.filterKeys { it !in I2I_KEYS })
+        JsonObject(payload.filterKeys { it !in I2I_KEYS && it !in INTERNAL_PROVENANCE_AND_WRAPPER_KEYS })
 
     fun buildCurlCommand(
         apiBaseUrl: String,

@@ -40,6 +40,7 @@ private data class HistoryDedupeKey(
 )
 
 object SubmissionQueueCoordinator {
+    private val provenanceJson = Json { prettyPrint = true }
 
     fun planStudioSubmission(
         spec: StudioSubmissionSpec,
@@ -68,6 +69,9 @@ object SubmissionQueueCoordinator {
             val resolvedWidth = chunk.width ?: spec.width
             val resolvedHeight = chunk.height ?: spec.height
 
+            val provenancePayload = StyleContractEngine.attachStudioProvenance(chunk.payload, spec, chunk)
+            val provenanceJsonString = provenanceJson.encodeToString(JsonObject.serializer(), provenancePayload)
+
             jobs += ActiveJobEntity(
                 id = "local_${idGenerator()}",
                 requestId = "",
@@ -88,7 +92,7 @@ object SubmissionQueueCoordinator {
                 scheduler = resolvedScheduler,
                 width = resolvedWidth,
                 height = resolvedHeight,
-                submittedPayloadJson = chunk.payloadJsonString,
+                submittedPayloadJson = provenanceJsonString,
                 errorMessage = null,
                 createdAtMillis = nowMillis + idx,
                 styleId = chunk.styleId,
@@ -128,7 +132,7 @@ object SubmissionQueueCoordinator {
                     scheduler = resolvedScheduler,
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
-                    requestJson = chunk.payloadJsonString,
+                    requestJson = provenanceJsonString,
                     styleId = chunk.styleId,
                     rawPrompt = chunk.rawPrompt,
                     rawNegativePrompt = chunk.rawNegativePrompt,
@@ -187,6 +191,23 @@ object SubmissionQueueCoordinator {
             val resolvedRawPrompt = fallbackSpecStyle?.let { spec.prompt }
             val resolvedRawNegPrompt = fallbackSpecStyle?.let { spec.negativePrompt }
 
+            val provenancePayload = if (payload.containsKey("studio_style") || payload.containsKey("studio_loras")) {
+                payload
+            } else {
+                val syntheticChunk = GenerationChunk(
+                    models = modelsFromPayload,
+                    count = countFromPayload,
+                    payload = payload,
+                    payloadJsonString = "",
+                    styleName = resolvedStyleName,
+                    styleId = resolvedStyleId,
+                    rawPrompt = resolvedRawPrompt,
+                    rawNegativePrompt = resolvedRawNegPrompt,
+                )
+                StyleContractEngine.attachStudioProvenance(payload, spec, syntheticChunk)
+            }
+            val encodedPayloadJson = json.encodeToString(JsonObject.serializer(), provenancePayload)
+
             jobs += ActiveJobEntity(
                 id = "local_${idGenerator()}",
                 requestId = "",
@@ -207,7 +228,7 @@ object SubmissionQueueCoordinator {
                 scheduler = resolvedScheduler,
                 width = resolvedWidth,
                 height = resolvedHeight,
-                submittedPayloadJson = json.encodeToString(JsonObject.serializer(), payload),
+                submittedPayloadJson = encodedPayloadJson,
                 errorMessage = null,
                 createdAtMillis = nowMillis + idx,
                 styleId = resolvedStyleId,
@@ -247,7 +268,7 @@ object SubmissionQueueCoordinator {
                     scheduler = resolvedScheduler,
                     timestampMillis = nowMillis + historyEntries.size,
                     isFavorite = false,
-                    requestJson = json.encodeToString(JsonObject.serializer(), payload),
+                    requestJson = encodedPayloadJson,
                     styleId = resolvedStyleId,
                     rawPrompt = resolvedRawPrompt,
                     rawNegativePrompt = resolvedRawNegPrompt,

@@ -89,6 +89,7 @@ class WebpStorageManager(private val context: Context) {
         styleName: String? = null,
         rawPrompt: String? = null,
         rawNegativePrompt: String? = null,
+        generatorName: String = "HordeSlop Studio",
     ): StoredWebpResult = withContext(Dispatchers.IO) {
         val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
         try {
@@ -116,6 +117,7 @@ class WebpStorageManager(private val context: Context) {
                     styleName = styleName,
                     rawPrompt = rawPrompt,
                     rawNegativePrompt = rawNegativePrompt,
+                    generatorName = generatorName,
                 )
             } else {
                 tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
@@ -422,6 +424,7 @@ class WebpStorageManager(private val context: Context) {
         styleName: String? = null,
         rawPrompt: String? = null,
         rawNegativePrompt: String? = null,
+        generatorName: String = "HordeSlop Studio",
     ) {
         try {
             val commentJson = buildEmbeddedMetadataJson(
@@ -444,10 +447,11 @@ class WebpStorageManager(private val context: Context) {
                 styleName = styleName,
                 rawPrompt = rawPrompt,
                 rawNegativePrompt = rawNegativePrompt,
+                generatorName = generatorName,
             )
-            val serializedComment = commentJson.toString()
+            val serializedComment = escapeNonAsciiForJson(commentJson.toString())
             val exif = ExifInterface(file.absolutePath)
-            exif.setAttribute(ExifInterface.TAG_SOFTWARE, "HordeSlop Studio")
+            exif.setAttribute(ExifInterface.TAG_SOFTWARE, generatorName)
             exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, prompt)
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, serializedComment)
             exif.saveAttributes()
@@ -565,6 +569,7 @@ class WebpStorageManager(private val context: Context) {
                         styleName = image.styleName,
                         rawPrompt = image.rawPrompt,
                         rawNegativePrompt = image.rawNegativePrompt,
+                        generatorName = "HordeSlop Studio",
                     )
                     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile) to "image/webp"
                 }
@@ -842,6 +847,26 @@ class WebpStorageManager(private val context: Context) {
             isLenient = true
         }
 
+        internal fun escapeNonAsciiForJson(jsonText: String): String {
+            var hasNonAscii = false
+            for (ch in jsonText) {
+                if (ch.code > 0x7F) {
+                    hasNonAscii = true
+                    break
+                }
+            }
+            if (!hasNonAscii) return jsonText
+            return buildString(jsonText.length + 32) {
+                for (ch in jsonText) {
+                    if (ch.code <= 0x7F) {
+                        append(ch)
+                    } else {
+                        append(String.format("\\u%04x", ch.code))
+                    }
+                }
+            }
+        }
+
         internal fun buildEmbeddedMetadataJson(
             generationId: String,
             requestId: String,
@@ -862,6 +887,7 @@ class WebpStorageManager(private val context: Context) {
             styleName: String? = null,
             rawPrompt: String? = null,
             rawNegativePrompt: String? = null,
+            generatorName: String = "HordeSlop Studio",
         ): JsonObject {
             val hasStyleProvenance = !styleId.isNullOrBlank() ||
                 !styleName.isNullOrBlank() ||
@@ -907,7 +933,7 @@ class WebpStorageManager(private val context: Context) {
                         if (k != "params") put(k, v)
                     }
                     if (!normalizedRequest.containsKey("generator")) {
-                        put("generator", "HordeSlop Studio")
+                        put("generator", generatorName.ifBlank { "HordeSlop Studio" })
                     }
                     if (requestId.isNotBlank() && !normalizedRequest.containsKey("request_id")) {
                         put("request_id", requestId)
@@ -938,7 +964,7 @@ class WebpStorageManager(private val context: Context) {
                 "$prompt ### $negativePrompt"
             }
             return buildJsonObject {
-                put("generator", "HordeSlop Studio")
+                put("generator", generatorName.ifBlank { "HordeSlop Studio" })
                 if (requestId.isNotBlank()) put("request_id", requestId)
                 if (generationId.isNotBlank()) put("generation_id", generationId)
                 put("prompt", combinedPrompt)

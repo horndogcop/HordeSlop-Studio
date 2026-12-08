@@ -2883,15 +2883,28 @@ fun LoraDetailDialog(
     onOpenCivitaiUrl: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(lora.id, lora.modelId) { mutableStateOf(lora) }
-    LaunchedEffect(lora.versions, lora.previews, lora.description, lora.trainedWords) {
+    var draft by remember(lora.id, lora.modelId, lora.modelVersionId) { mutableStateOf(lora) }
+    LaunchedEffect(
+        lora.name,
+        lora.modelId,
+        lora.versionName,
+        lora.versions,
+        lora.previews,
+        lora.description,
+        lora.trainedWords,
+    ) {
         if (lora.versions.size > draft.versions.size ||
             (draft.previews.isEmpty() && lora.previews.isNotEmpty()) ||
             (draft.description.isBlank() && lora.description.isNotBlank()) ||
             (draft.trainedWords.isEmpty() && lora.trainedWords.isNotEmpty()) ||
-            (draft.baseModel.isBlank() && lora.baseModel.isNotBlank())
+            (draft.baseModel.isBlank() && lora.baseModel.isNotBlank()) ||
+            (draft.modelId <= 0L && lora.modelId > 0L) ||
+            ((draft.name.isBlank() || draft.name.toLongOrNull() != null) && lora.name.isNotBlank() && lora.name.toLongOrNull() == null)
         ) {
             draft = draft.copy(
+                modelId = if (draft.modelId > 0L) draft.modelId else lora.modelId,
+                name = if (draft.name.isBlank() || draft.name.toLongOrNull() != null) lora.name else draft.name,
+                versionName = if (draft.versionName.isBlank() || draft.versionName.startsWith("v${draft.modelVersionId}")) lora.versionName else draft.versionName,
                 versions = lora.versions.ifEmpty { draft.versions },
                 previews = lora.previews.ifEmpty { draft.previews },
                 description = draft.description.ifBlank { lora.description },
@@ -2927,6 +2940,7 @@ fun LoraDetailDialog(
             versionName = v.name,
             baseModel = v.baseModel,
             trainedWords = v.trainedWords.ifEmpty { draft.trainedWords },
+            useModelId = false,
         )
     }
 
@@ -3053,8 +3067,13 @@ fun LoraDetailDialog(
 
             // Active version summary + size
             val sizeSuffix = activeVersionSizeLabel?.let { " · $it" } ?: ""
+            val versionSummary = if (draft.useModelId && draft.modelId > 0L) {
+                "Model ID: ${draft.modelId} (${draft.baseModel})$sizeSuffix"
+            } else {
+                "Version: ${draft.versionName} (${draft.baseModel}) · v${draft.modelVersionId}$sizeSuffix"
+            }
             Text(
-                text = "Version: ${draft.versionName} (${draft.baseModel}) · v${draft.modelVersionId}$sizeSuffix",
+                text = versionSummary,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 color = if (activeIsOversized) HordeColors.AmberText else HordeColors.TextSecondary,
