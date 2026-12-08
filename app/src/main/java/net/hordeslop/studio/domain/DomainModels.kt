@@ -991,6 +991,65 @@ object HordeConstants {
     const val MAX_IMAGES_PER_REQUEST = 20
     const val MAX_ATTACHED_LORAS = 5
     const val MAX_ATTACHED_TIS = 5
+    const val MAX_REPLACEMENT_FILTER_PROMPT_CHARS = 7000
+    const val DEFAULT_FACE_FIXER_STRENGTH = 0.75f
+    const val POST_PROCESSOR_STRIP_BACKGROUND = "strip_background"
+
+    val FACE_FIXER_POST_PROCESSORS = listOf(
+        "GFPGAN",
+        "CodeFormers",
+        "GFPGANv1.3",
+        "RestoreFormer",
+    )
+
+    val UPSCALER_POST_PROCESSORS = listOf(
+        "RealESRGAN_x4plus",
+        "RealESRGAN_x2plus",
+        "RealESRGAN_x4plus_anime_6B",
+        "NMKD_Siax",
+        "4x_AnimeSharp",
+        "4xNomos8kSC",
+        "4xLSDIRplus",
+        "4xNomosWebPhoto_RealPLKSR",
+        "4xNomos2_realplksr_dysample",
+        "4xNomos2_hq_dat2",
+        "2xModernSpanimationV1",
+    )
+
+    fun supportsHiresFix(model: HordeModel): Boolean {
+        val b = model.baseline.lowercase()
+        val n = model.name.lowercase()
+        return b.contains("sd 1") || b.contains("sd 2") || b.contains("sdxl") ||
+            b.contains("pony") || b.contains("illustrious") || b.contains("noob") ||
+            b.contains("stable_diffusion_1") || b.contains("stable diffusion 1") ||
+            b.contains("stable_diffusion_xl") || b.contains("stable diffusion xl") ||
+            b.contains("stable_cascade") || b == "stable_diffusion" ||
+            n.contains("sd 1") || n.contains("sd 2") || n.contains("sdxl") ||
+            n.contains("pony") || n.contains("illustrious") || n.contains("noob")
+    }
+
+    private val ANIMA_MODEL_REGEX = Regex("""(?:^|[^a-z0-9])anima(?:$|[^a-z0-9])""")
+
+    fun supportsTransparentGeneration(model: HordeModel): Boolean {
+        val b = model.baseline.lowercase()
+        val n = model.name.lowercase()
+        if (b.contains("flux") || b.contains("sd 2") || b.contains("sd2") ||
+            b.contains("stable diffusion 2") || b.contains("stable_diffusion_2") ||
+            b.contains("sd 3") || b.contains("sd3") || b.contains("cascade") ||
+            b.contains("qwen") || b.contains("z_image") || b.contains("zimage") ||
+            b.contains("z-image") || b.contains("krea") || b.contains("moss") ||
+            ANIMA_MODEL_REGEX.containsMatchIn("$b $n")
+        ) {
+            return false
+        }
+        return b.contains("sd 1") || b.contains("sd1") || b.contains("1.5") ||
+            b.contains("stable diffusion 1") || b.contains("stable_diffusion_1") ||
+            b == "stable_diffusion" || b.contains("sdxl") ||
+            b.contains("stable_diffusion_xl") || b.contains("stable diffusion xl") ||
+            b.contains("pony") || b.contains("illustrious") || b.contains("noob") ||
+            n.contains("sd 1") || n.contains("sdxl") || n.contains("pony") ||
+            n.contains("illustrious") || n.contains("noob")
+    }
 
     val OFFICIAL_SCHEDULERS = listOf(
         "karras",
@@ -1348,6 +1407,8 @@ data class CollapsibleSectionsState(
     val studioModelsCollapsed: Boolean = false,
     val studioSamplingCollapsed: Boolean = false,
     val studioAdvancedCollapsed: Boolean = true,
+    val studioPostProcessingCollapsed: Boolean = true,
+    val studioHordeSettingsCollapsed: Boolean = true,
     val studioLorasCollapsed: Boolean = true,
     val studioInlineFavoritesCollapsed: Boolean = true,
     val studioQueueCollapsed: Boolean = false,

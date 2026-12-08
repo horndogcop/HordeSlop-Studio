@@ -1,5 +1,6 @@
 package net.hordeslop.studio.domain
 
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -36,6 +37,16 @@ data class StudioSubmissionSpec(
     val loras: List<AttachedLora>,
     val tis: List<AttachedTi>,
     val hiresFix: Boolean = false,
+    val transparent: Boolean = false,
+    val faceFixer: String? = null,
+    val faceFixerStrength: Float = HordeConstants.DEFAULT_FACE_FIXER_STRENGTH,
+    val upscaler: String? = null,
+    val stripBackground: Boolean = false,
+    val trustedWorkers: Boolean = false,
+    val slowWorkers: Boolean = true,
+    val extraSlowWorkers: Boolean = false,
+    val allowDowngrade: Boolean = true,
+    val replacementFilter: Boolean = true,
     val sizeLockEnabled: Boolean = false,
     val hasManualSizeOverride: Boolean = false,
     val availableModels: List<HordeModel> = emptyList(),
@@ -255,6 +266,7 @@ object StyleContractEngine {
                                 width = SizeMathEngine.snapTo64(picked.suggestedWidth),
                                 height = SizeMathEngine.snapTo64(picked.suggestedHeight),
                                 hiresFix = false,
+                                transparent = false,
                                 loras = emptyList(),
                                 tis = emptyList(),
                                 sizeLockEnabled = false,
@@ -281,6 +293,7 @@ object StyleContractEngine {
                                 width = SizeMathEngine.snapTo64(defaults.width),
                                 height = SizeMathEngine.snapTo64(defaults.height),
                                 hiresFix = false,
+                                transparent = false,
                                 loras = emptyList(),
                                 tis = emptyList(),
                                 sizeLockEnabled = false,
@@ -382,6 +395,29 @@ object StyleContractEngine {
             if (spec.hiresFix) {
                 put("hires_fix", true)
             }
+            val selectedModelObjs = chunkModels.mapNotNull { modelName ->
+                spec.availableModels.firstOrNull { it.name.equals(modelName, ignoreCase = true) }
+            }
+            val supportsTransparent = if (selectedModelObjs.isNotEmpty()) {
+                selectedModelObjs.all { HordeConstants.supportsTransparentGeneration(it) }
+            } else {
+                true
+            }
+            if (spec.transparent && supportsTransparent) {
+                put("transparent", true)
+            }
+            val postProcessing = buildList {
+                spec.faceFixer?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                spec.upscaler?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                if (spec.stripBackground) add(HordeConstants.POST_PROCESSOR_STRIP_BACKGROUND)
+            }
+            if (postProcessing.isNotEmpty()) {
+                put("post_processing", JsonArray(postProcessing.map(::JsonPrimitive)))
+            }
+            if (!spec.faceFixer.isNullOrBlank()) {
+                val roundedStrength = (spec.faceFixerStrength.coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                put("facefixer_strength", roundedStrength)
+            }
 
             if (spec.loras.isNotEmpty()) {
                 val loraArray: JsonArray = buildJsonArray {
@@ -475,10 +511,62 @@ object StyleContractEngine {
                     )
                 }
             }
+            val expandedPromptLength = maxExpandedPromptLength(
+                prompt = spec.prompt,
+                negativePrompt = spec.negativePrompt,
+                activeStyles = effectiveStyles,
+                multiStyleEnabled = false,
+            )
+            val effectiveReplacementFilter = spec.replacementFilter &&
+                expandedPromptLength <= HordeConstants.MAX_REPLACEMENT_FILTER_PROMPT_CHARS
             put("nsfw", resolveEffectiveNsfw(spec.nsfw, spec.censorNsfw))
             put("censor_nsfw", spec.censorNsfw)
+            put("trusted_workers", spec.trustedWorkers)
+            put("slow_workers", spec.slowWorkers)
+            put("extra_slow_workers", spec.extraSlowWorkers)
+            put("allow_downgrade", spec.allowDowngrade)
+            put("replacement_filter", effectiveReplacementFilter)
             put("params", params)
         }
+    }
+
+    fun expandPromptWithStyles(
+        prompt: String,
+        negativePrompt: String,
+        activeStyles: List<HordeStyle>,
+    ): String {
+        val effectiveStyles = activeStyles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+        if (effectiveStyles.isEmpty()) {
+            val pos = prompt.trim()
+            val neg = negativePrompt.trim()
+            return if (neg.isBlank()) pos else "$pos ### $neg"
+        }
+        var curPos = prompt
+        var curNeg = negativePrompt
+        for (st in effectiveStyles) {
+            val expanded = expandClientStylePrompt(st, curPos, curNeg)
+            if (expanded.contains("###")) {
+                val parts = expanded.split("###", limit = 2)
+                curPos = parts[0].trim()
+                curNeg = parts[1].trim()
+            } else {
+                curPos = expanded.trim()
+            }
+        }
+        return if (curNeg.isBlank()) curPos else "$curPos ### $curNeg"
+    }
+
+    fun maxExpandedPromptLength(
+        prompt: String,
+        negativePrompt: String,
+        activeStyles: List<HordeStyle>,
+        multiStyleEnabled: Boolean,
+    ): Int {
+        val nonEmpty = activeStyles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+        if (multiStyleEnabled && nonEmpty.size > 1) {
+            return nonEmpty.maxOf { st -> expandPromptWithStyles(prompt, negativePrompt, listOf(st)).length }
+        }
+        return expandPromptWithStyles(prompt, negativePrompt, nonEmpty).length
     }
 
     fun resolveEffectiveNsfw(nsfw: Boolean, censorNsfw: Boolean): Boolean =

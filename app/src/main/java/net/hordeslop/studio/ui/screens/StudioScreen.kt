@@ -625,27 +625,52 @@ fun StudioScreen(
                             }
                         }
                         val supportsHiresFix = remember(studio.primaryModel) {
-                            val b = studio.primaryModel.baseline.lowercase()
-                            val n = studio.primaryModel.name.lowercase()
-                            b.contains("sd 1") || b.contains("sd 2") || b.contains("sdxl") ||
-                                b.contains("pony") || b.contains("illustrious") || b.contains("noob") ||
-                                n.contains("sd 1") || n.contains("sd 2") || n.contains("sdxl") ||
-                                n.contains("pony") || n.contains("illustrious") || n.contains("noob")
+                            HordeConstants.supportsHiresFix(studio.primaryModel)
                         }
-                        if (supportsHiresFix) {
+                        val supportsTransparent = remember(studio.primaryModel) {
+                            HordeConstants.supportsTransparentGeneration(studio.primaryModel)
+                        }
+                        if (supportsHiresFix || supportsTransparent) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (isPseudoLocked) 0.5f else 1f)
-                                    .clickable(enabled = !isPseudoLocked) { vm.updateHiresFix(!studio.hiresFix) },
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Checkbox(
-                                    checked = studio.hiresFix,
-                                    enabled = !isPseudoLocked,
-                                    onCheckedChange = vm::updateHiresFix,
-                                )
-                                Text("Hires-Fix", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                                if (supportsHiresFix) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .alpha(if (isPseudoLocked) 0.5f else 1f)
+                                            .clickable(enabled = !isPseudoLocked) { vm.updateHiresFix(!studio.hiresFix) },
+                                    ) {
+                                        Checkbox(
+                                            checked = studio.hiresFix,
+                                            enabled = !isPseudoLocked,
+                                            onCheckedChange = vm::updateHiresFix,
+                                        )
+                                        Text("Hires-Fix", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                                    }
+                                }
+                                // TODO: Move Transparent generation to a dedicated Workflows section with QR codes.
+                                if (supportsTransparent) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .alpha(if (isPseudoLocked) 0.5f else 1f)
+                                            .testTag("studio_transparent_checkbox_row")
+                                            .clickable(enabled = !isPseudoLocked) { vm.updateTransparent(!studio.transparent) },
+                                    ) {
+                                        Checkbox(
+                                            checked = studio.transparent,
+                                            enabled = !isPseudoLocked,
+                                            onCheckedChange = vm::updateTransparent,
+                                        )
+                                        Text("Transparent", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                                    }
+                                } else if (supportsHiresFix) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                         OutlinedButton(
@@ -655,6 +680,170 @@ fun StudioScreen(
                             Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Copy API request as curl", fontSize = 12.sp)
+                        }
+                    }
+                    HorizontalDivider(color = HordeColors.BorderSubtle)
+                    // Collapsible Post-Processing Section
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_header_post_processing")
+                            .clickable {
+                                vm.updateCollapsibleSections {
+                                    it.copy(studioPostProcessingCollapsed = !it.studioPostProcessingCollapsed)
+                                }
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Post-Processing", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                        Icon(
+                            if (sections.studioPostProcessingCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                            contentDescription = null,
+                            tint = HordeColors.TextSecondary,
+                        )
+                    }
+                    if (!sections.studioPostProcessingCollapsed) {
+                        DropdownFieldRow(
+                            label = "Face Fixer",
+                            selected = studio.faceFixer ?: "None",
+                            options = listOf("None") + HordeConstants.FACE_FIXER_POST_PROCESSORS,
+                            enabled = true,
+                            onSelect = { selected ->
+                                vm.updateFaceFixer(if (selected == "None") null else selected)
+                            },
+                        )
+                        LogFloatSliderRow(
+                            label = "Face Fixer Strength",
+                            value = studio.faceFixerStrength,
+                            sliderPosition = studio.faceFixerStrength.coerceIn(0f, 1f),
+                            onSliderChange = { pos ->
+                                vm.updateFaceFixerStrength((pos * 20f).roundToInt() / 20f)
+                            },
+                            onManualChange = vm::updateFaceFixerStrength,
+                            decimals = 2,
+                            zone = SliderZone.NORMAL,
+                            enabled = true,
+                        )
+                        DropdownFieldRow(
+                            label = "Upscaler",
+                            selected = studio.upscaler ?: "None",
+                            options = listOf("None") + HordeConstants.UPSCALER_POST_PROCESSORS,
+                            enabled = true,
+                            onSelect = { selected ->
+                                vm.updateUpscaler(if (selected == "None") null else selected)
+                            },
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("studio_strip_background_row")
+                                .clickable { vm.updateStripBackground(!studio.stripBackground) },
+                        ) {
+                            Checkbox(
+                                checked = studio.stripBackground,
+                                onCheckedChange = vm::updateStripBackground,
+                            )
+                            Text("Strip Background", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                        }
+                    }
+                    HorizontalDivider(color = HordeColors.BorderSubtle)
+                    // Collapsible Horde Settings Section
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_header_horde_settings")
+                            .clickable {
+                                vm.updateCollapsibleSections {
+                                    it.copy(studioHordeSettingsCollapsed = !it.studioHordeSettingsCollapsed)
+                                }
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Horde Settings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                        Icon(
+                            if (sections.studioHordeSettingsCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                            contentDescription = null,
+                            tint = HordeColors.TextSecondary,
+                        )
+                    }
+                    if (!sections.studioHordeSettingsCollapsed) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("studio_trusted_workers_row")
+                                    .clickable { vm.updateTrustedWorkers(!studio.trustedWorkers) },
+                            ) {
+                                Checkbox(
+                                    checked = studio.trustedWorkers,
+                                    onCheckedChange = vm::updateTrustedWorkers,
+                                )
+                                Text("Trusted Workers Only", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("studio_slow_workers_row")
+                                    .clickable { vm.updateSlowWorkers(!studio.slowWorkers) },
+                            ) {
+                                Checkbox(
+                                    checked = studio.slowWorkers,
+                                    onCheckedChange = vm::updateSlowWorkers,
+                                )
+                                Text("Allow Slow Workers", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("studio_extra_slow_workers_row")
+                                    .clickable { vm.updateExtraSlowWorkers(!studio.extraSlowWorkers) },
+                            ) {
+                                Checkbox(
+                                    checked = studio.extraSlowWorkers,
+                                    onCheckedChange = vm::updateExtraSlowWorkers,
+                                )
+                                Text("Allow Extra Slow Workers", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("studio_allow_downgrade_row")
+                                    .clickable { vm.updateAllowDowngrade(!studio.allowDowngrade) },
+                            ) {
+                                Checkbox(
+                                    checked = studio.allowDowngrade,
+                                    onCheckedChange = vm::updateAllowDowngrade,
+                                )
+                                Text("Allow Downgrade", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("studio_prompt_filter_row")
+                                .clickable { vm.updateReplacementFilter(!studio.replacementFilter) },
+                        ) {
+                            Checkbox(
+                                checked = studio.replacementFilter,
+                                onCheckedChange = vm::updateReplacementFilter,
+                            )
+                            Text("Prompt Filter", fontSize = 12.sp, color = HordeColors.TextSecondary)
                         }
                     }
                 }

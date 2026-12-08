@@ -73,6 +73,16 @@ data class StudioUiState(
     val toastMessage: String? = null,
     val clipSkipInAdvanced: Boolean = true,
     val hiresFix: Boolean = false,
+    val transparent: Boolean = false,
+    val faceFixer: String? = null,
+    val faceFixerStrength: Float = HordeConstants.DEFAULT_FACE_FIXER_STRENGTH,
+    val upscaler: String? = null,
+    val stripBackground: Boolean = false,
+    val trustedWorkers: Boolean = false,
+    val slowWorkers: Boolean = true,
+    val extraSlowWorkers: Boolean = false,
+    val allowDowngrade: Boolean = true,
+    val replacementFilter: Boolean = true,
     val liveRemoteGenerations: List<LiveRemoteGeneration> = emptyList(),
     val liveRemoteTextIds: List<String> = emptyList(),
     val liveRemoteAlchemyIds: List<String> = emptyList(),
@@ -181,6 +191,30 @@ data class StudioUiState(
 
     fun withRecomputedClipSkipLocation(): StudioUiState =
         copy(clipSkipInAdvanced = shouldMoveClipSkipToAdvanced(primaryModel, clipSkip, activeStyle))
+
+    fun enforcingReplacementFilterLimit(
+        previousFilterEnabled: Boolean = replacementFilter,
+    ): StudioUiState {
+        if (!replacementFilter) return this
+        val expandedLen = StyleContractEngine.maxExpandedPromptLength(
+            prompt = prompt,
+            negativePrompt = negativePrompt,
+            activeStyles = activeStyles,
+            multiStyleEnabled = multiStyleEnabled,
+        )
+        return if (expandedLen > HordeConstants.MAX_REPLACEMENT_FILTER_PROMPT_CHARS) {
+            copy(
+                replacementFilter = false,
+                toastMessage = if (previousFilterEnabled) {
+                    "Prompt filter disabled automatically (prompt exceeds 7000 characters)"
+                } else {
+                    toastMessage
+                },
+            )
+        } else {
+            this
+        }
+    }
 
     fun applyingParsedMetadata(
         meta: ParsedImageMetadata,
@@ -362,6 +396,8 @@ data class StudioUiState(
             explicitHeight = live.height,
             explicitImageCount = live.imageCount.takeIf { it > 0 },
             explicitHiresFix = live.hiresFix,
+            explicitTrustedWorkers = live.trustedWorkers,
+            explicitSlowWorkers = live.slowWorkers,
             explicitNsfw = live.nsfw,
             explicitCensorNsfw = live.censorNsfw,
             explicitLoras = fallbackLoras,
@@ -391,6 +427,8 @@ data class StudioUiState(
         explicitHeight: Int? = null,
         explicitImageCount: Int? = null,
         explicitHiresFix: Boolean? = null,
+        explicitTrustedWorkers: Boolean? = null,
+        explicitSlowWorkers: Boolean? = null,
         explicitNsfw: Boolean? = null,
         explicitCensorNsfw: Boolean? = null,
         explicitLoras: List<ParsedLoraSpec>? = null,
@@ -569,6 +607,34 @@ data class StudioUiState(
         val rawHires = (paramsObj?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
             ?: (parsedPayload?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
             ?: explicitHiresFix
+        val rawTransparent = (paramsObj?.get("transparent") as? JsonPrimitive)?.booleanOrNull
+            ?: (parsedPayload?.get("transparent") as? JsonPrimitive)?.booleanOrNull
+        val rawPostProcessing = ((paramsObj?.get("post_processing") as? JsonArray)
+            ?: (parsedPayload?.get("post_processing") as? JsonArray))
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
+        val rawFaceFixer = rawPostProcessing?.firstOrNull { pp ->
+            HordeConstants.FACE_FIXER_POST_PROCESSORS.any { it.equals(pp, ignoreCase = true) }
+        }?.let { matched ->
+            HordeConstants.FACE_FIXER_POST_PROCESSORS.first { it.equals(matched, ignoreCase = true) }
+        }
+        val rawUpscaler = rawPostProcessing?.firstOrNull { pp ->
+            HordeConstants.UPSCALER_POST_PROCESSORS.any { it.equals(pp, ignoreCase = true) }
+        }?.let { matched ->
+            HordeConstants.UPSCALER_POST_PROCESSORS.first { it.equals(matched, ignoreCase = true) }
+        }
+        val rawStripBackground = rawPostProcessing?.any {
+            it.equals(HordeConstants.POST_PROCESSOR_STRIP_BACKGROUND, ignoreCase = true)
+        }
+        val rawFaceFixerStrength = ((paramsObj?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull
+            ?: (parsedPayload?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull)
+            ?.coerceIn(0f, 1f)
+        val rawTrustedWorkers = (parsedPayload?.get("trusted_workers") as? JsonPrimitive)?.booleanOrNull
+            ?: explicitTrustedWorkers
+        val rawSlowWorkers = (parsedPayload?.get("slow_workers") as? JsonPrimitive)?.booleanOrNull
+            ?: explicitSlowWorkers
+        val rawExtraSlowWorkers = (parsedPayload?.get("extra_slow_workers") as? JsonPrimitive)?.booleanOrNull
+        val rawAllowDowngrade = (parsedPayload?.get("allow_downgrade") as? JsonPrimitive)?.booleanOrNull
+        val rawReplacementFilter = (parsedPayload?.get("replacement_filter") as? JsonPrimitive)?.booleanOrNull
         val rawCensorNsfw = explicitCensorNsfw ?: (parsedPayload?.get("censor_nsfw") as? JsonPrimitive)?.booleanOrNull
         val rawNsfw = explicitNsfw ?: (parsedPayload?.get("nsfw") as? JsonPrimitive)?.booleanOrNull
 
@@ -668,12 +734,24 @@ data class StudioUiState(
             hasManualSizeOverride = manualOverride,
             imageCount = rawCount?.coerceIn(1, 100) ?: imageCount,
             hiresFix = rawHires ?: if (hasPayloadBody || resetMissingFlags) false else hiresFix,
+            transparent = rawTransparent ?: if (hasPayloadBody || resetMissingFlags) false else transparent,
+            faceFixer = if (rawPostProcessing != null) rawFaceFixer else if (hasPayloadBody || resetMissingFlags) null else faceFixer,
+            faceFixerStrength = rawFaceFixerStrength ?: if (hasPayloadBody || resetMissingFlags) HordeConstants.DEFAULT_FACE_FIXER_STRENGTH else faceFixerStrength,
+            upscaler = if (rawPostProcessing != null) rawUpscaler else if (hasPayloadBody || resetMissingFlags) null else upscaler,
+            stripBackground = rawStripBackground ?: if (hasPayloadBody || resetMissingFlags) false else stripBackground,
+            trustedWorkers = rawTrustedWorkers ?: if (hasPayloadBody || resetMissingFlags) false else trustedWorkers,
+            slowWorkers = rawSlowWorkers ?: if (hasPayloadBody || resetMissingFlags) true else slowWorkers,
+            extraSlowWorkers = rawExtraSlowWorkers ?: if (hasPayloadBody || resetMissingFlags) false else extraSlowWorkers,
+            allowDowngrade = rawAllowDowngrade ?: if (hasPayloadBody || resetMissingFlags) true else allowDowngrade,
+            replacementFilter = rawReplacementFilter ?: if (hasPayloadBody || resetMissingFlags) true else replacementFilter,
             nsfw = rawNsfw ?: nsfw,
             censorNsfw = rawCensorNsfw ?: censorNsfw,
             loras = nextLoras,
             tis = nextTis,
             toastMessage = toastMessage,
-        ).withResolvedStyleSize().withRecomputedClipSkipLocation()
+        ).withResolvedStyleSize().withRecomputedClipSkipLocation().enforcingReplacementFilterLimit(
+            previousFilterEnabled = rawReplacementFilter ?: if (hasPayloadBody || resetMissingFlags) true else replacementFilter,
+        )
     }
 
     companion object {
@@ -1013,8 +1091,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updatePrompt(value: String) = _studio.update { it.copy(prompt = value) }
-    fun updateNegativePrompt(value: String) = _studio.update { it.copy(negativePrompt = value) }
+    fun updatePrompt(value: String) = _studio.update { state ->
+        state.copy(prompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+    }
+    fun updateNegativePrompt(value: String) = _studio.update { state ->
+        state.copy(negativePrompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+    }
     fun updateSeed(value: String) = _studio.update { it.copy(seed = value) }
     fun updateSteps(value: Int) = _studio.update { it.copy(steps = value.coerceIn(1, 100)) }
     fun updateCfg(value: Float) = _studio.update { it.copy(cfg = value.coerceIn(1f, 30f)) }
@@ -1025,6 +1107,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateNsfw(value: Boolean) = _studio.update { it.copy(nsfw = value) }
     fun updateCensorNsfw(value: Boolean) = _studio.update { it.copy(censorNsfw = value) }
     fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value) }
+    fun updateTransparent(value: Boolean) = _studio.update { it.copy(transparent = value) }
+    fun updateFaceFixer(value: String?) = _studio.update {
+        it.copy(faceFixer = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) })
+    }
+    fun updateFaceFixerStrength(value: Float) = _studio.update {
+        it.copy(faceFixerStrength = value.coerceIn(0f, 1f))
+    }
+    fun updateUpscaler(value: String?) = _studio.update {
+        it.copy(upscaler = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) })
+    }
+    fun updateStripBackground(value: Boolean) = _studio.update { it.copy(stripBackground = value) }
+    fun updateTrustedWorkers(value: Boolean) = _studio.update { it.copy(trustedWorkers = value) }
+    fun updateSlowWorkers(value: Boolean) = _studio.update { it.copy(slowWorkers = value) }
+    fun updateExtraSlowWorkers(value: Boolean) = _studio.update { it.copy(extraSlowWorkers = value) }
+    fun updateAllowDowngrade(value: Boolean) = _studio.update { it.copy(allowDowngrade = value) }
+    fun updateReplacementFilter(value: Boolean) = _studio.update { state ->
+        if (value) {
+            val expandedLen = StyleContractEngine.maxExpandedPromptLength(
+                prompt = state.prompt,
+                negativePrompt = state.negativePrompt,
+                activeStyles = state.activeStyles,
+                multiStyleEnabled = state.multiStyleEnabled,
+            )
+            if (expandedLen > HordeConstants.MAX_REPLACEMENT_FILTER_PROMPT_CHARS) {
+                return@update state.copy(
+                    replacementFilter = false,
+                    toastMessage = "Prompt filter disabled automatically (prompt exceeds 7000 characters)",
+                )
+            }
+        }
+        state.copy(replacementFilter = value)
+    }
     fun updateImageCount(value: Int) = _studio.update { it.copy(imageCount = value.coerceIn(1, 100)) }
     fun updateDispatchMode(mode: MultiModelDispatchMode) = _studio.update { it.copy(dispatchMode = mode) }
 
@@ -1124,6 +1238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     width = snappedW,
                     height = snappedH,
                     hiresFix = false,
+                    transparent = false,
                     hasManualSizeOverride = false,
                     lastRandomPickedModel = picked.name,
                 ).withRecomputedClipSkipLocation()
@@ -1151,6 +1266,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     width = defaults.width,
                     height = defaults.height,
                     hiresFix = false,
+                    transparent = false,
                     hasManualSizeOverride = false,
                 ).withRecomputedClipSkipLocation()
             }
@@ -1202,6 +1318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedStyleId = trimmed.firstOrNull() ?: "none",
                 selectedStyleIds = trimmed,
             ).withResolvedStyleSize(previousState = state)
+                .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
         }
     }
 
@@ -1230,8 +1347,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 state.selectedModels
             }
+            val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
             val hasStyleSize = style.width != null && style.height != null && style.width > 0 && style.height > 0
             state.copy(
+                styles = updatedStyles,
                 selectedStyleId = nextIds.firstOrNull() ?: "none",
                 selectedStyleIds = nextIds,
                 selectedModels = nextModels,
@@ -1241,7 +1360,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scheduler = if (adding) style.scheduler ?: state.scheduler else state.scheduler,
                 clipSkip = if (adding) style.clipSkip ?: state.clipSkip else state.clipSkip,
                 hasManualSizeOverride = if (adding && hasStyleSize) false else state.hasManualSizeOverride,
-            ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+            ).withResolvedStyleSize(previousState = state)
+                .withRecomputedClipSkipLocation()
+                .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
         }
     }
 
@@ -1297,7 +1418,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             state.selectedModels
         }
+        val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
         return state.copy(
+            styles = updatedStyles,
             selectedStyleId = style.id,
             selectedStyleIds = listOf(style.id),
             selectedModels = nextModels,
@@ -1311,7 +1434,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectStyle(style: HordeStyle) {
-        _studio.update { state -> applySingleStyleToState(state, style) }
+        _studio.update { state ->
+            applySingleStyleToState(state, style)
+                .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+        }
     }
 
     fun resetAllParametersToDefaults() {
@@ -1321,6 +1447,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prompt = TemplatePrompts.pickRandomTemplatePrompt(exclude = state.prompt),
                 negativePrompt = "",
                 seed = "",
+                hiresFix = false,
+                transparent = false,
+                faceFixer = null,
+                faceFixerStrength = HordeConstants.DEFAULT_FACE_FIXER_STRENGTH,
+                upscaler = null,
+                stripBackground = false,
+                trustedWorkers = false,
+                slowWorkers = true,
+                extraSlowWorkers = false,
+                allowDowngrade = true,
+                replacementFilter = true,
                 nsfw = false,
                 censorNsfw = true,
                 imageCount = 1,
@@ -1341,7 +1478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _studio.update { state ->
             state.copy(
                 prompt = TemplatePrompts.pickRandomTemplatePrompt(exclude = state.prompt),
-            )
+            ).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
         }
     }
 
@@ -1576,6 +1713,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loras = st.loras,
             tis = st.tis,
             hiresFix = st.hiresFix,
+            transparent = st.transparent,
+            faceFixer = st.faceFixer,
+            faceFixerStrength = st.faceFixerStrength,
+            upscaler = st.upscaler,
+            stripBackground = st.stripBackground,
+            trustedWorkers = st.trustedWorkers,
+            slowWorkers = st.slowWorkers,
+            extraSlowWorkers = st.extraSlowWorkers,
+            allowDowngrade = st.allowDowngrade,
+            replacementFilter = st.replacementFilter,
             sizeLockEnabled = st.sizeLockEnabled,
             hasManualSizeOverride = st.hasManualSizeOverride,
             availableModels = st.models,
@@ -2277,7 +2424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         tis = nextTis,
                         prompt = updatedPrompt,
                         toastMessage = "Applied embedding favorite '${validated.name}'",
-                    )
+                    ).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
                 }
             }
         }
