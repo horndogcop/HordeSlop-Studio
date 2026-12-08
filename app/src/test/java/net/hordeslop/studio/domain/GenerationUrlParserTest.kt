@@ -848,6 +848,23 @@ class GenerationUrlParserTest {
         assertEquals(64, aiHordeRes.metadata.width)
         assertEquals(64, aiHordeRes.metadata.height)
         assertEquals(1, aiHordeRes.metadata.clipSkip)
+
+        val horndogcopAiHorde = aiHordeFixture.replace(
+            "https://aihorde.net/generate/image",
+            "https://horndogcop.github.io/HordeSlop-Studio/inspector/",
+        )
+        val horndogcopRes = GenerationUrlParser.parseString(horndogcopAiHorde)!!
+        assertTrue(horndogcopRes.hasMetadata)
+        assertEquals("Test", horndogcopRes.metadata.prompt)
+        assertEquals("stable_diffusion", horndogcopRes.metadata.model)
+
+        val horndogcopPlain = GenerationUrlParser.parseString(
+            "https://horndogcop.github.io/HordeSlop-Studio/inspector/?prompt=cobalt%20fox&steps=20",
+        )!!
+        assertTrue(horndogcopPlain.hasMetadata)
+        assertEquals("HordeSlop Studio", horndogcopPlain.metadata.generatorSource)
+        assertEquals("cobalt fox", horndogcopPlain.metadata.prompt)
+        assertEquals(20, horndogcopPlain.metadata.steps)
     }
 
     private fun compressBytes(input: ByteArray, nowrap: Boolean): ByteArray {

@@ -22,6 +22,10 @@ enum class ShareParameterFormat(
     val displayName: String,
     val subtitle: String,
 ) {
+    HORNDOGCOP_GITHUB_IO(
+        displayName = "horndogcop.github.io",
+        subtitle = "horndogcop.github.io/HordeSlop-Studio/inspector/ (shortest format)",
+    ),
     ARTBOT_V2(
         displayName = "ArtBot v2",
         subtitle = "artbot.site/create?share=... (LZ-String)",
@@ -55,6 +59,7 @@ object GenerationShareEncoder {
         isLenient = true
     }
 
+    const val HORNDOGCOP_INSPECTOR_BASE_URL = "https://horndogcop.github.io/HordeSlop-Studio/inspector/"
     private const val ARTBOT_BASE_URL = "https://artbot.site/create"
     private const val STABLE_UI_BASE_URL = "https://aqualxx.github.io/stable-ui/"
     private const val AI_HORDE_STUDIO_URL = "https://aihorde.net/generate/image"
@@ -134,6 +139,7 @@ object GenerationShareEncoder {
 
         return runCatching {
             when (format) {
+                ShareParameterFormat.HORNDOGCOP_GITHUB_IO -> encodeHorndogcopInspector(extracted)
                 ShareParameterFormat.ARTBOT_V2 -> encodeArtBotV2(extracted)
                 ShareParameterFormat.STABLE_UI -> encodeStableUi(extracted)
                 ShareParameterFormat.AI_HORDE -> encodeAiHorde(extracted)
@@ -145,6 +151,37 @@ object GenerationShareEncoder {
                     ?: "Unable to encode ${format.displayName} share link.",
             )
         }
+    }
+
+    private fun encodeHorndogcopInspector(data: ExtractedParameters): ParameterShareEncodeResult {
+        val candidates = listOf(
+            encodeAiHorde(data),
+            encodeStableUi(data),
+            encodeArtBotV2(data),
+        )
+        val rebasedSuccesses = candidates
+            .filterIsInstance<ParameterShareEncodeResult.Success>()
+            .mapNotNull { candidate ->
+                val query = candidate.url.substringAfter('?', "")
+                if (query.isBlank()) {
+                    null
+                } else {
+                    ParameterShareEncodeResult.Success(
+                        format = ShareParameterFormat.HORNDOGCOP_GITHUB_IO,
+                        url = "$HORNDOGCOP_INSPECTOR_BASE_URL?$query",
+                        warnings = candidate.warnings,
+                    )
+                }
+            }
+        val shortest = rebasedSuccesses.minByOrNull { it.url.length }
+        if (shortest != null) {
+            return shortest
+        }
+        val firstFailure = candidates.filterIsInstance<ParameterShareEncodeResult.Failure>().firstOrNull()
+        return ParameterShareEncodeResult.Failure(
+            format = ShareParameterFormat.HORNDOGCOP_GITHUB_IO,
+            message = firstFailure?.message ?: "Unable to encode horndogcop.github.io share link.",
+        )
     }
 
     private fun extractParameters(image: SavedImage): ExtractedParameters {
