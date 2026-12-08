@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "net.hordeslop.studio",
+      "sha256_cert_fingerprints": [
+        "5F:16:C6:21:F2:DE:1D:6E:AF:16:66:19:EC:15:DE:C1:17:6B:EF:EF:12:4C:4D:18:27:C6:3D:DD:E7:27:BD:7B"
+      ]
+    }
+  }
+]

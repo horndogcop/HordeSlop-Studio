@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HordeSlop Studio — Native Android Client for AI Horde</title>
+  <meta name="description" content="HordeSlop Studio is a native Android app for creating AI images through AI Horde, plus a browser-based Prompt Inspector and Shared Link Converter.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <span>HordeSlop Studio</span>
+        <span class="brand-badge">Android + Web Tools</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-link active" href="./">Overview (README)</a>
+        <a class="nav-link" href="./inspector/">Prompt Inspector &amp; Link Converter</a>
+        <a class="nav-link" href="https://github.com/horndogcop/HordeSlop-Studio/releases" target="_blank" rel="noopener noreferrer">Releases (APK)</a>
+        <a class="nav-link" href="https://github.com/horndogcop/HordeSlop-Studio" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>HordeSlop Studio</h1>
+      <p>
+        HordeSlop Studio is a feature-packed Android app for creating AI images through
+        <a href="https://aihorde.net" target="_blank" rel="noopener noreferrer">AI Horde</a>,
+        a free, crowd-sourced network of <del>Stable Diffusion and Flux</del> workers provided by volunteers worldwide.
+        <span class="human-note">(we have more than that, but we also have text workers)</span>
+      </p>
+      <p>
+        You don't need a high-end graphics card, a subscription, or an account to get started.
+        Just type an idea and generate images right on your phone or tablet.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="./inspector/">Open Prompt Inspector &amp; Link Converter</a>
+        <a class="btn" href="https://github.com/horndogcop/HordeSlop-Studio/releases" target="_blank" rel="noopener noreferrer">Download Latest APK</a>
+        <a class="btn" href="https://github.com/horndogcop/HordeSlop-Studio" target="_blank" rel="noopener noreferrer">View Source on GitHub</a>
+      </div>
+    </section>
+
+    <aside class="notice">
+      <strong>AI Notice ("Vibeslopped"):</strong> All code and writing in this app are 100% <strong>vibeslopped</strong> by AI:
+      <ul>
+        <li><code>models/gemini-4-hydrogen</code>, <code>Gemini 3.5 flash lite</code>, <code>Gemini flash latest</code> via Google AI Studio</li>
+        <li>Grok (via grok.com)</li>
+        <li>Claude (via duck.ai)</li>
+        <li class="human-note">Human-written notes are in italics. They are mostly corrections.</li>
+      </ul>
+    </aside>
+
+    <section class="card">
+      <h2>Getting Started</h2>
+      <ol>
+        <li>
+          <strong>Open the app</strong>: You start in anonymous mode immediately—no registration, <del>credit card</del>, or setup required.
+          <ul><li class="human-note">technically true, you don't need a credit card. but you also don't need a credit card to use horde at all.</li></ul>
+        </li>
+        <li><strong>Type your prompt</strong>: Describe whatever you want to see (e.g., <code>"an astronaut walking through a neon rainforest at twilight"</code>).</li>
+        <li><strong>Tap Generate</strong>: Your request is sent to the volunteer network, and your image will download automatically when completed.</li>
+        <li>
+          <em>(Optional)</em> <strong>Add an API key</strong>: If you have an AI Horde account, paste your API key in <strong>Settings</strong> to use priority kudos and check your account stats.
+          <ul><li class="human-note">Highly recommended. Just having an account gets you higher priority.</li></ul>
+        </li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h3>The Creation Studio</h3>
+      <ul>
+        <li>
+          <strong>Prompts &amp; Negative Prompts</strong>: Describe what you want to see, and specify what you want to avoid (like <code>"blurry"</code> or <code>"deformed"</code>).
+          <ul><li class="human-note">no shit. thanks for describing the most basic functionality, Gemini</li></ul>
+        </li>
+        <li>
+          <strong>Template Starter Prompts</strong>: Tap the prompt chips to load creative starting prompts or randomize ideas when you need inspiration.
+          <ul><li class="human-note">I do believe I've got hundreds by now.</li></ul>
+        </li>
+        <li>
+          <strong>Prompt History &amp; Favorites</strong>: Easily look back at your past prompt ideas, search your history, and star your favorites for quick reuse.
+          <ul><li class="human-note">This needs work, currently it restores all your settings, not just the prompt. if you wanted to do that, you'd do it from the gallery. I'm also not sure it's not using a second database of generations for this...</li></ul>
+        </li>
+        <li><strong>Fullscreen Prompt Editor</strong>: Expand the text box into an uncluttered fullscreen view to write detailed descriptions comfortably.</li>
+        <li><strong>Import from Web &amp; Apps</strong>: Paste generation links from <strong>aihorde.net</strong>, <strong>ArtBot</strong>, or <strong>StableUI</strong> (or tap shared links from other apps) to instantly load all generation settings into Studio.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Models &amp; Community Styles</h3>
+      <ul>
+        <li>
+          <strong>Browse Active Models</strong>: View all live AI Horde models (SD 1.5, SDXL, Flux, Pony, Illustrious, and more) with real-time worker counts, queue depth, estimated wait times, and sample previews.
+          <ul><li class="human-note">Also supported: pseudo-models where the app itself picks a model based on a baseline. This is a feature I've wanted for Horde, as it allows you to use sane settings and not receive a pony model with clip skip 1 at 512x512...</li></ul>
+        </li>
+        <li><strong>Multi-Model Generations</strong>: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.</li>
+        <li><strong>Saved Model Defaults</strong>: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.</li>
+        <li>
+          <strong>Community Styles</strong>: Browse hundreds of community art styles<del> and lighting presets</del>. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply multiple styles<del> together</del>.
+          <ul><li class="human-note">hundreds? lol. multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.</li></ul>
+        </li>
+        <li><strong>Automatic Style Sizing</strong>: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Fine-Tuned Controls</h3>
+      <ul>
+        <li>
+          <strong>Aspect Ratios &amp; Megapixels</strong>: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP). The app automatically snaps dimensions to 64-pixel boundaries for optimal generation.
+          <ul><li class="human-note">I intend to add aspect ratio locking and size changing like ArtBot has</li></ul>
+        </li>
+        <li><strong>Sampling &amp; Guidance</strong>: Fine-tune your generation steps, CFG scale (prompt adherence), Clip Skip, and choose from recommended and advanced samplers and schedulers (including Karras, SGM Uniform, and more).</li>
+        <li><strong>Batch Generations</strong>: Generate batches of 1 to 20 images in a single tap.</li>
+        <li><strong>High-Resolution Fix (Hires Fix)</strong>: Enhance fine details and prevent common composition artifacts when creating higher resolution images.</li>
+        <li>
+          <del><strong>Face Fixers &amp; Post-Processing</strong>: Apply face restoration (GFPGAN) and upscalers (RealESRGAN) to polish final portraits and artwork.</del>
+          <ul><li class="human-note">I don't think this is exposed yet.</li></ul>
+        </li>
+        <li>
+          <del><strong>Tiling</strong>: Create seamless, repeating patterns and textures.</del>
+          <ul><li class="human-note">This is definitely not exposed yet</li></ul>
+        </li>
+        <li><strong>Seed Control</strong>: Re-use an exact seed to recreate a previous composition or randomize it for fresh variations every time.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>LoRAs &amp; Embeddings (Civitai Integration)</h3>
+      <ul>
+        <li><strong>Built-in Civitai Browser</strong>: Search thousands of community LoRAs and Textual Inversions (TIs / embeddings) directly inside the app.</li>
+        <li><strong>Safety &amp; Content Filters</strong>: Toggle SFW and mature content filters with clean preview cards, version selectors, and detailed resource descriptions.</li>
+        <li><strong>Independent Model &amp; CLIP Weights</strong>: Adjust the influence of each LoRA on your image and prompt separately.</li>
+        <li>
+          <strong>Smart Triggers</strong>: <del>Automatically</del> inject official trigger words into your positive prompt, negative prompt, or let the Horde server handle trigger injection automatically.
+          <ul><li class="human-note">it's not automatic</li></ul>
+        </li>
+        <li><strong>Stack &amp; Reorder</strong>: Attach up to 5 LoRAs and 5 embeddings at once and drag to reorder their priority.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Live Generation Queue</h3>
+      <ul>
+        <li>
+          <strong>Real-Time Progress</strong>: Watch queue position, active worker names, estimated wait time, elapsed time, and kudos usage as images generate.
+          <ul><li class="human-note">Not sure if it's really real-time or not. there's some info in the gallery page on pending generations if you change the filter to include all. TBD: retry failures. I think they disappear into nowhere...</li></ul>
+        </li>
+        <li><strong>Background Downloads</strong>: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready.</li>
+        <li>
+          <strong>Queue Controls</strong>: Cancel active or pending jobs, pause downloads, and dismiss finished requests.
+          <ul><li class="human-note">You can also pause the queue, in order to generate from elsewhere. I won't stop you from queueing up 1000 generations in the app. Planned: set max concurrency used by the app, to allow using multiple at once. Need to investigate bringing in outside generations first.</li></ul>
+        </li>
+        <li><strong>One-Tap Retry &amp; Resubmit</strong>: Resubmit failed requests with the same seed or a new seed in one tap.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Built-In Gallery &amp; Fullscreen Viewer</h3>
+      <ul>
+        <li><strong>Customizable Layout</strong>: Browse your saved creations in a responsive grid (1 to 6 columns) or a chronological paged list.</li>
+        <li><strong>Search &amp; Filters</strong>: Quickly filter your gallery by completed images, in-progress jobs, or failed requests, or search directly by prompt text or model name.</li>
+        <li><strong>Fullscreen Viewer</strong>: Swipe smoothly through your creations with high-resolution viewing and zoom.</li>
+        <li><strong>Send Back to Studio</strong>: Load any past generation's exact prompt, negative prompt, model, style, LoRAs, and parameters back into the Studio with a single tap.</li>
+        <li><strong>Reroll on the Fly</strong>: Generate an instant variation of any saved image with a fresh seed.</li>
+        <li>
+          <strong>Human-Readable Metadata</strong>:
+          <ul>
+            <li><del>Inspect embedded image metadata (EXIF, WebP, PNG, ComfyUI, and Automatic1111).</del> <span class="human-note">Webp-only in native format for now. Others to come.</span></li>
+            <li>Clean, organized parameters view showing the exact style, LoRAs, dimensions, steps, samplers, and server flags used—formatted in plain language instead of raw code.</li>
+            <li>Parameters remain collapsed by default so you can read the prompt first and expand details when you want them.</li>
+            <li>Copy a tidy text summary of the generation parameters to your clipboard.</li>
+          </ul>
+        </li>
+        <li><strong>External Image Inspector</strong>: Open any image from your device storage or other apps to inspect its embedded generation metadata, add it to your gallery, or load its settings into Studio.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Sharing &amp; Device Integration</h3>
+      <ul>
+        <li><strong>Privacy-First Sharing</strong>: Share images directly to social media or messaging apps, with the option to keep or strip hidden metadata. Set your preference to always strip, always keep, or ask each time.</li>
+        <li><strong>Clipboard Support</strong>: Copy images or generation summaries straight to your system clipboard for easy pasting into other apps.</li>
+        <li><strong>Share Parameters as Web Links</strong>: Generate shareable web links formatted for <strong>aihorde.net</strong>, <strong>ArtBot</strong>, or <strong>StableUI</strong> so friends can replicate your creations in their browser.</li>
+        <li>
+          <strong>Associate the app as a consumer of URLs for the above services</strong>
+          <ul><li class="human-note"><strong>Not recommended</strong>. must be enabled manually in settings. I personally intentionally don't have a default browser set so I can open links in whatever app/browser I want. I <strong>highly</strong> recommend you don't do this.</li></ul>
+        </li>
+        <li>
+          <strong>Set as Wallpaper</strong>: Set your favorite generated artwork as your phone or tablet's Home Screen, Lock Screen, or both.
+          <ul><li class="human-note">This is not tested. What is tested is that the app will show up in your wallpaper picker.</li></ul>
+        </li>
+        <li><strong>External Storage Management</strong>: Save images in private app storage or export them to your public Pictures/Downloads directory.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Personalization &amp; Settings</h3>
+      <ul>
+        <li><strong>Flexible Navigation</strong>: Choose between a Bottom Navigation Bar, a Navigation Rail (optimized for tablets, foldables, and landscape screens), or <del>Top Tabs</del> <em>menu</em>.</li>
+        <li><strong>Floating or Docked Generate Button</strong>: Position the Generate button right inside the queue, in the bottom bar, or as a floating action button.</li>
+        <li>
+          <strong>Custom App Icons</strong>: Personalize your home screen with a selection of app icons, including the Haidra logo, Retro Robot, and classic themes.
+          <ul><li class="human-note">There are no classic themes. there are no <strong>themes</strong> at all, there's are icons. The robot is default. I added the Haidra logo because it's less generic and the original idea for this app was just a webview wrapper for aihorde.net. A real icon is planned.</li></ul>
+        </li>
+        <li><strong>Memory for Sections</strong>: The app remembers which cards and toolbars you prefer expanded or collapsed across app restarts.</li>
+        <li><strong>Private Gallery Mode</strong>: Enable <code>.nomedia</code> indexing prevention to keep your generated images private from third-party photo gallery apps.</li>
+        <li><strong>Custom Storage Folders</strong>: Use Android's Storage Access Framework (SAF) to save images directly to your preferred folder or SD card. <span class="human-note">Defaults to <strong>Download/HordeSlop Studio</strong>. Also allows using internal app storage, which is <strong>not</strong> recommended, as it gets wiped when you uninstall</span></li>
+        <li>
+          <strong>Custom Style Lists &amp; Endpoints</strong>: Add custom style repository URLs or connect to alternate AI Horde server endpoints.
+          <ul><li class="human-note">I don't expect anyone to care about this. I do.</li></ul>
+        </li>
+        <li>
+          <strong>Backup &amp; Restore</strong>: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
+          <ul><li class="human-note">Everything should restore (not fully tested), but no images will be visible in gallery. I'm not sure if it's even possible to fix this without first requesting the user provide access to the directory first and reading embedded metadata for the images inside.</li></ul>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Notes &amp; Legal</h2>
+      <ul>
+        <li>Dual-licensed under <a href="https://github.com/horndogcop/HordeSlop-Studio/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a> or <a href="https://unlicense.org" target="_blank" rel="noopener noreferrer">The Unlicense</a>.</li>
+        <li>For developer documentation, architecture guides, and build instructions, see <a href="https://github.com/horndogcop/HordeSlop-Studio/blob/main/DEVELOPMENT.md" target="_blank" rel="noopener noreferrer">DEVELOPMENT.md</a>.</li>
+        <li>Issues and feature tracking are maintained on the <a href="https://github.com/users/horndogcop/projects/1" target="_blank" rel="noopener noreferrer">GitHub project roadmap</a>.</li>
+      </ul>
+    </section>
+
+    <footer class="footer">
+      <span>Canonical Inspector URL: <code>https://horndogcop.github.io/HordeSlop-Studio/inspector/</code></span>
+      <span>App Links Signature: <a href="./.well-known/assetlinks.json"><code>/.well-known/assetlinks.json</code></a></span>
+    </footer>
+  </main>
+</body>
+</html>
