@@ -758,7 +758,9 @@
       const req = { ...unpacked.request };
       if (model) req.models = [model];
       const finalStyleKey = named || unpacked.styleKey;
-      const overrides = unpacked.overridesStyleLoras && !!unpacked.styleKey && (!named || named === unpacked.styleKey);
+      const overrides = unpacked.overridesStyleLoras === true && !!unpacked.styleKey && (!named || named === unpacked.styleKey)
+        ? true
+        : null;
       return {
         request: req,
         styleKey: finalStyleKey,
@@ -768,12 +770,12 @@
       };
     }
     if (!model && !named) return null;
-    const simpleReq = { prompt: "" };
+    const simpleReq = {};
     if (model) simpleReq.models = [model];
     return {
       request: simpleReq,
       styleKey: named,
-      overridesStyleLoras: false,
+      overridesStyleLoras: null,
       kind: "simple",
       title,
     };
@@ -867,7 +869,7 @@
     return [];
   }
 
-  function buildNormalizedRequestPayload(state) {
+  function buildNormalizedRequestPayload(state, { forShareLink = false } = {}) {
     const baseRaw = state.rawRequestObject && typeof state.rawRequestObject === "object"
       ? structuredClone(state.rawRequestObject)
       : {};
@@ -875,12 +877,31 @@
       ? { ...baseRaw.params }
       : {};
 
-    for (const k of STRIPPED_AI_HORDE_TOP_KEYS) {
-      delete baseRaw[k];
+    if (forShareLink) {
+      for (const k of STRIPPED_AI_HORDE_TOP_KEYS) {
+        delete baseRaw[k];
+      }
+    } else {
+      delete baseRaw.model;
+      delete baseRaw.style;
+      delete baseRaw.styleId;
+      delete baseRaw.styleid;
+      delete baseRaw.overridesStyleLoras;
     }
 
+    delete baseRaw.negative_prompt;
+    delete baseRaw.negative;
+    delete baseRaw.uc;
+    delete rawParams.negative_prompt;
+    delete rawParams.negative;
+
     const combinedPrompt = combinePrompt(state.prompt, state.negativePrompt);
-    baseRaw.prompt = combinedPrompt;
+    if (combinedPrompt) {
+      baseRaw.prompt = combinedPrompt;
+    } else {
+      delete baseRaw.prompt;
+    }
+
     if (state.models && state.models.length > 0) {
       baseRaw.models = [...state.models];
     } else {
@@ -902,20 +923,21 @@
     if (state.replacementFilter !== null && state.replacementFilter !== undefined) baseRaw.replacement_filter = !!state.replacementFilter;
     else delete baseRaw.replacement_filter;
 
-    delete rawParams.negative_prompt;
     if (state.steps > 0) rawParams.steps = state.steps; else delete rawParams.steps;
     if (state.imageCount && state.imageCount > 0) rawParams.n = state.imageCount; else delete rawParams.n;
     if (state.sampler) rawParams.sampler_name = state.sampler; else delete rawParams.sampler_name;
     if (state.cfg > 0) rawParams.cfg_scale = state.cfg; else delete rawParams.cfg_scale;
     if (state.height > 0) rawParams.height = state.height; else delete rawParams.height;
     if (state.width > 0) rawParams.width = state.width; else delete rawParams.width;
-    if (state.karras !== null && state.karras !== undefined) rawParams.karras = !!state.karras;
-    else if (state.scheduler) rawParams.karras = state.scheduler.toLowerCase() === "karras";
+    if (state.karras === true || state.karras === false) rawParams.karras = state.karras;
     else delete rawParams.karras;
     if (state.scheduler) rawParams.scheduler = state.scheduler; else delete rawParams.scheduler;
-    if (state.hiresFix) rawParams.hires_fix = true; else delete rawParams.hires_fix;
-    if (state.transparent) rawParams.transparent = true; else delete rawParams.transparent;
-    if (state.tiling) rawParams.tiling = true; else delete rawParams.tiling;
+    if (state.hiresFix === true || state.hiresFix === false) rawParams.hires_fix = state.hiresFix;
+    else delete rawParams.hires_fix;
+    if (state.transparent === true || state.transparent === false) rawParams.transparent = state.transparent;
+    else delete rawParams.transparent;
+    if (state.tiling === true || state.tiling === false) rawParams.tiling = state.tiling;
+    else delete rawParams.tiling;
     if (state.clipSkip > 0) rawParams.clip_skip = state.clipSkip; else delete rawParams.clip_skip;
     if (state.seed) rawParams.seed = String(state.seed); else delete rawParams.seed;
     if (state.postProcessing && state.postProcessing.length > 0) {
@@ -943,8 +965,11 @@
     delete baseRaw.styleid;
     if (state.styleId) baseRaw.styleId = state.styleId;
     else delete baseRaw.styleId;
-    if (state.overridesStyleLoras) baseRaw.overridesStyleLoras = true;
-    else delete baseRaw.overridesStyleLoras;
+    if (state.overridesStyleLoras === true || state.overridesStyleLoras === false) {
+      baseRaw.overridesStyleLoras = state.overridesStyleLoras;
+    } else {
+      delete baseRaw.overridesStyleLoras;
+    }
     return baseRaw;
   }
 
@@ -972,17 +997,15 @@
     const steps = toIntOrNull(pObj.steps) || 0;
     const cfg = toFloatOrNull(pObj.cfg_scale ?? pObj.cfg) || 0;
     const sampler = String(pObj.sampler_name ?? pObj.sampler ?? "").trim();
-    let scheduler = String(pObj.scheduler ?? "").trim();
-    const karrasExplicit = toBoolOrNull(pObj.karras);
-    if (!scheduler && karrasExplicit === true) scheduler = "karras";
-    const karras = karrasExplicit !== null ? karrasExplicit : scheduler.toLowerCase() === "karras";
+    const scheduler = String(pObj.scheduler ?? "").trim();
+    const karras = toBoolOrNull(pObj.karras);
     const width = toIntOrNull(pObj.width) || 0;
     const height = toIntOrNull(pObj.height) || 0;
     const clipSkip = toIntOrNull(pObj.clip_skip ?? pObj.clipskip ?? pObj.clip) || 0;
     const seed = pObj.seed !== undefined && pObj.seed !== null ? String(pObj.seed).trim() : "";
-    const hiresFix = toBoolOrNull(pObj.hires_fix ?? obj.hires_fix) === true;
-    const transparent = toBoolOrNull(pObj.transparent ?? obj.transparent) === true;
-    const tiling = toBoolOrNull(pObj.tiling ?? obj.tiling) === true;
+    const hiresFix = toBoolOrNull(pObj.hires_fix ?? obj.hires_fix);
+    const transparent = toBoolOrNull(pObj.transparent ?? obj.transparent);
+    const tiling = toBoolOrNull(pObj.tiling ?? obj.tiling);
     const postProcessing = parsePostProcessing(pObj.post_processing ?? obj.post_processing);
     const faceFixerStrength = toFloatOrNull(pObj.facefixer_strength ?? obj.facefixer_strength);
     const loras = Array.isArray(pObj.loras) ? pObj.loras : (Array.isArray(obj.loras) ? obj.loras : []);
@@ -998,7 +1021,9 @@
 
     const styleId = extras.styleId || (typeof (obj.styleId ?? obj.styleid) === "string" ? (obj.styleId ?? obj.styleid).trim() : null) || null;
     const styleName = extras.styleName || (typeof obj.style === "string" && obj.style.trim() && obj.style.trim().toLowerCase() !== "none" ? obj.style.trim() : null);
-    const overridesStyleLoras = extras.overridesStyleLoras === true || obj.overridesStyleLoras === true;
+    const overridesStyleLoras = extras.overridesStyleLoras !== undefined
+      ? toBoolOrNull(extras.overridesStyleLoras)
+      : toBoolOrNull(obj.overridesStyleLoras);
 
     return {
       source: extras.source || "JSON Payload",
@@ -1101,7 +1126,7 @@
         const sp = splitPrompt(rawPrompt);
         const neg = sp.negativePrompt || String(rootJson.negative_prompt ?? rootJson.negative ?? rootJson.uc ?? "").trim();
         const arrayModel = typeof arr[7] === "string" && arr[7].trim() ? arr[7].trim() : null;
-        const karrasFlag = toBoolOrNull(arr[8]) === true;
+        const karrasFlag = toBoolOrNull(arr[8]);
         const postProc = parsePostProcessing(arr[9]);
         const stylePreset = typeof arr[11] === "string" && arr[11].trim() && arr[11].trim().toLowerCase() !== "none"
           ? arr[11].trim()
@@ -1116,11 +1141,11 @@
           steps: toIntOrNull(arr[4]) || 0,
           cfg: toFloatOrNull(arr[5]) || 0,
           seed: arr[6] !== undefined && arr[6] !== null ? String(arr[6]).trim() : "",
-          scheduler: karrasFlag ? "karras" : "",
+          scheduler: "",
           karras: karrasFlag,
           postProcessing: postProc,
           styleName: stylePreset,
-          hiresFix: toBoolOrNull(arr[13]) === true,
+          hiresFix: toBoolOrNull(arr[13]),
           clipSkip: toIntOrNull(arr[14]) || 0,
           rawRequestObject: null,
         };
@@ -1141,10 +1166,9 @@
     const steps = toIntOrNull(params.steps ?? params.step) ?? jsonState.steps ?? 0;
     const cfg = toFloatOrNull(params.cfg_scale ?? params.cfg ?? params.scale) ?? jsonState.cfg ?? 0;
     const sampler = String(params.sampler ?? params.sampler_name ?? jsonState.sampler ?? "").trim();
-    let scheduler = String(params.scheduler ?? params.schedule ?? jsonState.scheduler ?? "").trim();
+    const scheduler = String(params.scheduler ?? params.schedule ?? jsonState.scheduler ?? "").trim();
     const karrasParam = toBoolOrNull(params.karras);
-    if (!scheduler && karrasParam === true) scheduler = "karras";
-    const karras = karrasParam !== null ? karrasParam : (jsonState.karras ?? scheduler.toLowerCase() === "karras");
+    const karras = karrasParam !== null ? karrasParam : (jsonState.karras ?? null);
     const seed = String(params.seed ?? jsonState.seed ?? "").trim();
 
     let width = toIntOrNull(params.width) ?? jsonState.width ?? 0;
@@ -1161,9 +1185,9 @@
     }
 
     const clipSkip = toIntOrNull(params.clip_skip ?? params.clipskip ?? params.clip) ?? jsonState.clipSkip ?? 0;
-    const hiresFix = toBoolOrNull(params.hires_fix) ?? jsonState.hiresFix ?? false;
-    const transparent = toBoolOrNull(params.transparent) ?? jsonState.transparent ?? false;
-    const tiling = toBoolOrNull(params.tiling) ?? jsonState.tiling ?? false;
+    const hiresFix = toBoolOrNull(params.hires_fix) ?? jsonState.hiresFix ?? null;
+    const transparent = toBoolOrNull(params.transparent) ?? jsonState.transparent ?? null;
+    const tiling = toBoolOrNull(params.tiling) ?? jsonState.tiling ?? null;
     const postProcessing = params.post_processing ? parsePostProcessing(params.post_processing) : (jsonState.postProcessing || []);
     const faceFixerStrength = toFloatOrNull(params.facefixer_strength) ?? jsonState.faceFixerStrength ?? null;
     const nsfw = toBoolOrNull(params.nsfw) ?? jsonState.nsfw ?? null;
@@ -1191,7 +1215,9 @@
 
     const loras = jsonState.loras || [];
     const tis = jsonState.tis || [];
-    const overridesStyleLoras = studioPayload ? studioPayload.overridesStyleLoras : Boolean(jsonState.overridesStyleLoras);
+    const overridesStyleLoras = studioPayload
+      ? (studioPayload.overridesStyleLoras ?? jsonState.overridesStyleLoras ?? null)
+      : (jsonState.overridesStyleLoras ?? null);
 
     const hasMetadata = Boolean(
       prompt ||
@@ -1202,8 +1228,23 @@
       sampler ||
       scheduler ||
       seed ||
-      (width > 0 && height > 0) ||
+      width > 0 ||
+      height > 0 ||
       clipSkip > 0 ||
+      karras !== null ||
+      hiresFix !== null ||
+      transparent !== null ||
+      tiling !== null ||
+      postProcessing.length > 0 ||
+      faceFixerStrength !== null ||
+      nsfw !== null ||
+      censorNsfw !== null ||
+      trustedWorkers !== null ||
+      slowWorkers !== null ||
+      extraSlowWorkers !== null ||
+      allowDowngrade !== null ||
+      replacementFilter !== null ||
+      (imageCount !== null && imageCount > 0) ||
       loras.length > 0 ||
       tis.length > 0 ||
       studioPayload
@@ -1285,15 +1326,27 @@
       state.cfg > 0 ||
       state.clipSkip > 0 ||
       (state.sampler && state.sampler.trim()) ||
-      (state.width > 0 && state.height > 0) ||
+      (state.scheduler && state.scheduler.trim()) ||
+      state.width > 0 ||
+      state.height > 0 ||
       state.styleName ||
       state.styleId ||
       (state.loras && state.loras.length > 0) ||
       (state.tis && state.tis.length > 0) ||
-      state.hiresFix ||
-      state.transparent ||
-      state.tiling ||
-      (state.postProcessing && state.postProcessing.length > 0)
+      (state.karras !== null && state.karras !== undefined) ||
+      (state.hiresFix !== null && state.hiresFix !== undefined) ||
+      (state.transparent !== null && state.transparent !== undefined) ||
+      (state.tiling !== null && state.tiling !== undefined) ||
+      (state.postProcessing && state.postProcessing.length > 0) ||
+      (state.faceFixerStrength !== null && state.faceFixerStrength !== undefined) ||
+      (state.nsfw !== null && state.nsfw !== undefined) ||
+      (state.censorNsfw !== null && state.censorNsfw !== undefined) ||
+      (state.trustedWorkers !== null && state.trustedWorkers !== undefined) ||
+      (state.slowWorkers !== null && state.slowWorkers !== undefined) ||
+      (state.extraSlowWorkers !== null && state.extraSlowWorkers !== undefined) ||
+      (state.allowDowngrade !== null && state.allowDowngrade !== undefined) ||
+      (state.replacementFilter !== null && state.replacementFilter !== undefined) ||
+      (state.imageCount && state.imageCount > 0)
     );
   }
 
@@ -1311,38 +1364,47 @@
     if (state.tis && state.tis.length > 0) {
       warnings.push("ArtBot v2 share links do not include Textual Inversion attachments.");
     }
-    if (state.tiling) warnings.push("ArtBot v2 share links do not preserve tiling.");
-    if (state.transparent) warnings.push("ArtBot v2 share links do not preserve transparent generation.");
-    if (state.scheduler && !/^karras$/i.test(state.scheduler) && !/^normal$/i.test(state.scheduler)) {
-      warnings.push(`ArtBot v2 share links only track Karras; scheduler '${state.scheduler}' was omitted.`);
+    if (state.tiling === true || state.tiling === false) {
+      warnings.push("ArtBot v2 share links do not preserve tiling.");
+    }
+    if (state.transparent === true || state.transparent === false) {
+      warnings.push("ArtBot v2 share links do not preserve transparent generation.");
+    }
+    if (state.scheduler) {
+      warnings.push(`ArtBot v2 share links do not store scheduler '${state.scheduler}'.`);
     }
 
-    const w = state.width > 0 ? state.width : 512;
-    const h = state.height > 0 ? state.height : 512;
-    const orientation = (state.width <= 0 || state.height <= 0)
-      ? "custom"
-      : (h > w ? "portrait" : (w > h ? "landscape" : "square"));
-    const linkData = {
-      prompt: state.prompt || "",
-      negative: state.negativePrompt || "",
-      params: [
-        "v1",
-        h,
-        w,
-        state.sampler || "k_euler",
-        state.steps > 0 ? state.steps : 20,
-        state.cfg > 0 ? state.cfg : 7,
-        state.seed ? String(state.seed) : "",
-        (state.models && state.models[0]) || "",
-        !!state.karras,
-        state.postProcessing || [],
-        [],
-        state.styleName || state.styleId || "none",
-        orientation,
-        !!state.hiresFix,
-        state.clipSkip > 0 ? state.clipSkip : 1,
-      ],
-    };
+    const hasDims = state.width > 0 && state.height > 0;
+    const orientation = hasDims
+      ? (state.height > state.width ? "portrait" : (state.width > state.height ? "landscape" : "square"))
+      : null;
+
+    const paramsArr = [
+      "v1",
+      state.height > 0 ? state.height : null,
+      state.width > 0 ? state.width : null,
+      state.sampler || null,
+      state.steps > 0 ? state.steps : null,
+      state.cfg > 0 ? state.cfg : null,
+      state.seed ? String(state.seed) : null,
+      (state.models && state.models[0]) || null,
+      state.karras === true || state.karras === false ? state.karras : null,
+      state.postProcessing && state.postProcessing.length > 0 ? [...state.postProcessing] : null,
+      null,
+      state.styleName || state.styleId || null,
+      orientation,
+      state.hiresFix === true || state.hiresFix === false ? state.hiresFix : null,
+      state.clipSkip > 0 ? state.clipSkip : null,
+    ];
+    while (paramsArr.length > 1 && paramsArr[paramsArr.length - 1] === null) {
+      paramsArr.pop();
+    }
+
+    const linkData = {};
+    if (state.prompt) linkData.prompt = state.prompt;
+    if (state.negativePrompt) linkData.negative = state.negativePrompt;
+    linkData.params = paramsArr;
+
     const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(linkData));
     if (!compressed) {
       return { ok: false, format: "ARTBOT_V2", label: "ArtBot v2", message: "Unable to compress ArtBot v2 share payload." };
@@ -1367,9 +1429,9 @@
     if (state.loras && state.loras.length > 0) warnings.push("StableUI share links do not support LoRA attachments.");
     if (state.tis && state.tis.length > 0) warnings.push("StableUI share links do not support Textual Inversion attachments.");
     if (state.styleName || state.styleId) warnings.push("StableUI share links do not preserve style references.");
-    if (state.transparent) warnings.push("StableUI share links do not preserve transparent generation.");
-    if (state.scheduler && !/^karras$/i.test(state.scheduler) && !/^normal$/i.test(state.scheduler)) {
-      warnings.push(`StableUI share links only support Karras; scheduler '${state.scheduler}' was omitted.`);
+    if (state.transparent === true || state.transparent === false) warnings.push("StableUI share links do not preserve transparent generation.");
+    if (state.scheduler) {
+      warnings.push(`StableUI share links do not store scheduler '${state.scheduler}'.`);
     }
 
     const entries = [];
@@ -1380,7 +1442,7 @@
     if (state.steps > 0) entries.push(["steps", String(state.steps)]);
     if (state.cfg > 0) entries.push(["cfg_scale", formatNumber(state.cfg)]);
     if (state.sampler) entries.push(["sampler_name", encodeUriComponentStrict(state.sampler)]);
-    if (state.karras) entries.push(["karras", "true"]);
+    if (state.karras === true || state.karras === false) entries.push(["karras", String(state.karras)]);
     if (state.postProcessing && state.postProcessing.length > 0) {
       entries.push(["post_processing", JSON.stringify(state.postProcessing)]);
     }
@@ -1388,9 +1450,9 @@
       entries.push(["model_name", encodeUriComponentStrict(state.models[0])]);
     }
     if (state.seed) entries.push(["seed", encodeUriComponentStrict(String(state.seed))]);
-    if (state.hiresFix) entries.push(["hires_fix", "true"]);
+    if (state.hiresFix === true || state.hiresFix === false) entries.push(["hires_fix", String(state.hiresFix)]);
     if (state.clipSkip > 0) entries.push(["clip_skip", String(state.clipSkip)]);
-    if (state.tiling) entries.push(["tiling", "true"]);
+    if (state.tiling === true || state.tiling === false) entries.push(["tiling", String(state.tiling)]);
 
     if (entries.length === 0) {
       return { ok: false, format: "STABLE_UI", label: "StableUI", message: "No StableUI-compatible parameters to encode." };
@@ -1416,13 +1478,13 @@
       ...state,
       styleName: null,
       styleId: null,
-      overridesStyleLoras: false,
-    });
+      overridesStyleLoras: null,
+    }, { forShareLink: true });
     const bodyObject = {
       v: STUDIO_LINK_VERSION,
       request: reqObj,
     };
-    if (state.overridesStyleLoras) {
+    if (state.overridesStyleLoras === true) {
       if (state.styleId) {
         bodyObject.styleId = state.styleId;
         bodyObject.overridesStyleLoras = true;
@@ -1516,6 +1578,8 @@
       lines.push(`Style: ${[state.styleName, state.styleId ? `(${state.styleId})` : ""].filter(Boolean).join(" ")}`);
     }
     if (state.width > 0 && state.height > 0) lines.push(`Size: ${state.width}x${state.height}`);
+    else if (state.width > 0) lines.push(`Width: ${state.width}`);
+    else if (state.height > 0) lines.push(`Height: ${state.height}`);
     if (state.steps > 0) lines.push(`Steps: ${state.steps}`);
     if (state.cfg > 0) lines.push(`CFG Scale: ${formatNumber(state.cfg)}`);
     if (state.sampler) lines.push(`Sampler: ${state.sampler}`);
@@ -1524,10 +1588,10 @@
     if (state.seed) lines.push(`Seed: ${state.seed}`);
     if (state.imageCount && state.imageCount > 0) lines.push(`Batch Count (n): ${state.imageCount}`);
     const flags = [];
-    if (state.hiresFix) flags.push("Hires-Fix");
-    if (state.transparent) flags.push("Transparent");
-    if (state.tiling) flags.push("Tiling");
-    if (state.karras) flags.push("Karras");
+    if (state.hiresFix !== null && state.hiresFix !== undefined) flags.push(`Hires-Fix=${state.hiresFix}`);
+    if (state.transparent !== null && state.transparent !== undefined) flags.push(`Transparent=${state.transparent}`);
+    if (state.tiling !== null && state.tiling !== undefined) flags.push(`Tiling=${state.tiling}`);
+    if (state.karras !== null && state.karras !== undefined) flags.push(`Karras=${state.karras}`);
     if (state.nsfw !== null) flags.push(`NSFW=${state.nsfw}`);
     if (state.censorNsfw !== null) flags.push(`CensorNSFW=${state.censorNsfw}`);
     if (state.trustedWorkers !== null) flags.push(`TrustedWorkers=${state.trustedWorkers}`);
