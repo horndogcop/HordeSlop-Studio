@@ -1347,8 +1347,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 state.selectedModels
             }
+            val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
             val hasStyleSize = style.width != null && style.height != null && style.width > 0 && style.height > 0
             state.copy(
+                styles = updatedStyles,
                 selectedStyleId = nextIds.firstOrNull() ?: "none",
                 selectedStyleIds = nextIds,
                 selectedModels = nextModels,
@@ -1416,7 +1418,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             state.selectedModels
         }
+        val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
         return state.copy(
+            styles = updatedStyles,
             selectedStyleId = style.id,
             selectedStyleIds = listOf(style.id),
             selectedModels = nextModels,
