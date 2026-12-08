@@ -152,6 +152,176 @@
                 android:resource="@xml/shortcuts" />
         </activity-alias>
 
+        <activity-alias
+            android:name=".LauncherCrystalOrb"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_crystal_orb"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_crystal_orb"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSlimeCube"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slime_cube"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_slime_cube"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSlimePencil"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slime_pencil"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_slime_pencil"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSkullBucket"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_skull_bucket"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_skull_bucket"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSlimeMountain"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slime_mountain"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_slime_mountain"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSlimeCamera"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slime_camera"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_slime_camera"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherRainbowCloud"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_rainbow_cloud"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_rainbow_cloud"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSunsetGear"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sunset_gear"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_sunset_gear"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPaintFrame"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_paint_frame"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_paint_frame"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherMagicCauldron"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_magic_cauldron"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_magic_cauldron"
+            android:targetActivity=".ui.activities.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
         <activity
             android:name=".ui.activities.GalleryActivity"
             android:exported="true"

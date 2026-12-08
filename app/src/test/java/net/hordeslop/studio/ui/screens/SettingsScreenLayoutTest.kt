@@ -582,4 +582,28 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithText("models/gemini-4-hydrogen", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText(BuildConfig.AI_ATTRIBUTION_MODEL, substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun appIconDialogDisplaysAllCustomIconsAndSelectsChoice() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp, height = 1000.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_ICON_ROW).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        net.hordeslop.studio.domain.LauncherIconChoice.entries.forEach { choice ->
+            composeTestRule
+                .onNodeWithTag("launcher_icon_option_${choice.storageKey}")
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
+
+        composeTestRule
+            .onNodeWithTag("launcher_icon_option_${net.hordeslop.studio.domain.LauncherIconChoice.CRYSTAL_ORB.storageKey}")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(net.hordeslop.studio.domain.LauncherIconChoice.CRYSTAL_ORB, recorder.currentSettings.launcherIcon)
+    }
 }
