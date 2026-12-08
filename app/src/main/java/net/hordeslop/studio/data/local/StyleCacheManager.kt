@@ -57,7 +57,12 @@ data class CachedStyleDto(
             clipSkip = clipSkip,
             width = width,
             height = height,
-            lockedFields = lockedFields.mapNotNull { runCatching { StyleFieldLock.valueOf(it) }.getOrNull() }.toSet(),
+            lockedFields = lockedFields.flatMap { raw ->
+                when (raw) {
+                    "SIZE" -> listOf(StyleFieldLock.WIDTH, StyleFieldLock.HEIGHT, @Suppress("DEPRECATION") StyleFieldLock.SIZE)
+                    else -> listOfNotNull(runCatching { StyleFieldLock.valueOf(raw) }.getOrNull())
+                }
+            }.toSet(),
             previewImageUrl = if (inApi) {
                 previewImageUrl?.takeIf { ModelReferenceRepository.isAllowedApiStylePreviewUrl(it) }
                     ?: previewImageUrls.firstOrNull { ModelReferenceRepository.isAllowedApiStylePreviewUrl(it) }

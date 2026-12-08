@@ -51,7 +51,13 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import net.hordeslop.studio.domain.DimensionLockPolicy
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
@@ -329,6 +335,8 @@ fun FullscreenPromptDialog(
 fun SizePickerDialog(
     width: Int,
     height: Int,
+    widthPolicy: DimensionLockPolicy = DimensionLockPolicy.UNSET,
+    heightPolicy: DimensionLockPolicy = DimensionLockPolicy.UNSET,
     onApply: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -340,6 +348,35 @@ fun SizePickerDialog(
 
     val parsedW = SizeMathEngine.snapTo64(draftW.toIntOrNull() ?: width)
     val parsedH = SizeMathEngine.snapTo64(draftH.toIntOrNull() ?: height)
+
+    val isWidthHardLocked = widthPolicy == DimensionLockPolicy.HARD_LOCKED
+    val isHeightHardLocked = heightPolicy == DimensionLockPolicy.HARD_LOCKED
+    val isWidthSoftLocked = widthPolicy == DimensionLockPolicy.SOFT_LOCKED
+    val isHeightSoftLocked = heightPolicy == DimensionLockPolicy.SOFT_LOCKED
+
+    val widthAlpha = when (widthPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> 0.75f
+        DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+        DimensionLockPolicy.UNSET -> 1.0f
+    }
+    val heightAlpha = when (heightPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> 0.75f
+        DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+        DimensionLockPolicy.UNSET -> 1.0f
+    }
+
+    val widthStateDesc = when (widthPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> "Locked by style policy at $parsedW"
+        DimensionLockPolicy.SOFT_LOCKED -> "Style default $parsedW, editable"
+        DimensionLockPolicy.UNSET -> "Width $parsedW"
+    }
+    val heightStateDesc = when (heightPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> "Locked by style policy at $parsedH"
+        DimensionLockPolicy.SOFT_LOCKED -> "Style default $parsedH, editable"
+        DimensionLockPolicy.UNSET -> "Height $parsedH"
+    }
+
+    val swapEnabled = !isWidthHardLocked && !isHeightHardLocked
 
     HordeModalDialog(
         onDismiss = onDismiss,
@@ -376,29 +413,95 @@ fun SizePickerDialog(
             ) {
                 OutlinedTextField(
                     value = draftW,
-                    onValueChange = { draftW = it },
+                    onValueChange = { if (!isWidthHardLocked) draftW = it },
+                    readOnly = isWidthHardLocked,
+                    enabled = !isWidthHardLocked,
                     label = { Text("Width") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
+                    trailingIcon = if (isWidthHardLocked) {
+                        {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = "Width locked",
+                                tint = HordeColors.TextMuted,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .testTag("size_picker_width_lock_icon"),
+                            )
+                        }
+                    } else null,
+                    colors = if (isWidthSoftLocked) {
+                        OutlinedTextFieldDefaults.colors(
+                            unfocusedTextColor = HordeColors.TextSecondary,
+                            focusedTextColor = HordeColors.TextPrimary,
+                            unfocusedBorderColor = HordeColors.BorderSubtle,
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(widthAlpha)
+                        .testTag("size_picker_width_field")
+                        .semantics {
+                            stateDescription = widthStateDesc
+                        },
                 )
                 HordeIconButton(
-                    tooltip = "Swap width and height",
+                    tooltip = if (swapEnabled) "Swap width and height" else "Swap disabled (dimension locked)",
+                    enabled = swapEnabled,
+                    modifier = Modifier.testTag("size_picker_swap_button"),
                     onClick = {
-                        val oldW = draftW
-                        draftW = draftH
-                        draftH = oldW
+                        if (swapEnabled) {
+                            val oldW = draftW
+                            draftW = draftH
+                            draftH = oldW
+                        }
                     },
                 ) {
-                    Icon(Icons.Outlined.SwapHoriz, "Swap dimensions", tint = HordeColors.TealSoft)
+                    Icon(
+                        Icons.Outlined.SwapHoriz,
+                        contentDescription = "Swap dimensions",
+                        tint = if (swapEnabled) HordeColors.TealSoft else HordeColors.TextMuted.copy(alpha = 0.5f),
+                    )
                 }
                 OutlinedTextField(
                     value = draftH,
-                    onValueChange = { draftH = it },
+                    onValueChange = { if (!isHeightHardLocked) draftH = it },
+                    readOnly = isHeightHardLocked,
+                    enabled = !isHeightHardLocked,
                     label = { Text("Height") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
+                    trailingIcon = if (isHeightHardLocked) {
+                        {
+                            Icon(
+                                Icons.Outlined.Lock,
+                                contentDescription = "Height locked",
+                                tint = HordeColors.TextMuted,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .testTag("size_picker_height_lock_icon"),
+                            )
+                        }
+                    } else null,
+                    colors = if (isHeightSoftLocked) {
+                        OutlinedTextFieldDefaults.colors(
+                            unfocusedTextColor = HordeColors.TextSecondary,
+                            focusedTextColor = HordeColors.TextPrimary,
+                            unfocusedBorderColor = HordeColors.BorderSubtle,
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(heightAlpha)
+                        .testTag("size_picker_height_field")
+                        .semantics {
+                            stateDescription = heightStateDesc
+                        },
                 )
             }
 
@@ -442,9 +545,24 @@ fun SizePickerDialog(
                         onClick = {
                             wRatio = preset.wRatio
                             hRatio = preset.hRatio
-                            val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
-                            draftW = w.toString()
-                            draftH = h.toString()
+                            when {
+                                isWidthHardLocked && isHeightHardLocked -> {
+                                    // Both dimensions hard-locked: preserve both
+                                }
+                                isWidthHardLocked -> {
+                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndRatio(parsedW, wRatio, hRatio)
+                                    draftH = newH.toString()
+                                }
+                                isHeightHardLocked -> {
+                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndRatio(parsedH, wRatio, hRatio)
+                                    draftW = newW.toString()
+                                }
+                                else -> {
+                                    val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
+                                    draftW = w.toString()
+                                    draftH = h.toString()
+                                }
+                            }
                         },
                     )
                 }
@@ -465,9 +583,24 @@ fun SizePickerDialog(
                                 wRatio = 1
                                 hRatio = 1
                             }
-                            val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
-                            draftW = w.toString()
-                            draftH = h.toString()
+                            when {
+                                isWidthHardLocked && isHeightHardLocked -> {
+                                    // Both dimensions hard-locked: preserve both
+                                }
+                                isWidthHardLocked -> {
+                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndMp(parsedW, targetMp)
+                                    draftH = newH.toString()
+                                }
+                                isHeightHardLocked -> {
+                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndMp(parsedH, targetMp)
+                                    draftW = newW.toString()
+                                }
+                                else -> {
+                                    val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
+                                    draftW = w.toString()
+                                    draftH = h.toString()
+                                }
+                            }
                         },
                     )
                 }
@@ -1819,6 +1952,10 @@ fun StyleInfoDialog(
         style.clipSkip?.let { add("Clip skip: $it") }
         if (style.width != null && style.height != null) {
             add("Size: ${style.width} × ${style.height}")
+        } else if (style.width != null) {
+            add("Width: ${style.width}")
+        } else if (style.height != null) {
+            add("Height: ${style.height}")
         }
     }
 

@@ -93,7 +93,9 @@ data class StudioUiState(
     val liveRemoteLastUpdatedMillis: Long = 0L,
     val manualWidth: Int = width,
     val manualHeight: Int = height,
-    val hasManualSizeOverride: Boolean = false,
+    val hasManualWidthOverride: Boolean = false,
+    val hasManualHeightOverride: Boolean = false,
+    val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val sizeLockEnabled: Boolean = false,
     val lastRandomPickedModel: String? = null,
     val showKudosModal: Boolean = false,
@@ -141,13 +143,16 @@ data class StudioUiState(
             sizeLockEnabled = sizeLockEnabled,
             manualWidth = manualWidth,
             manualHeight = manualHeight,
-            hasManualOverride = hasManualSizeOverride,
+            hasManualWidthOverride = hasManualWidthOverride || hasManualSizeOverride,
+            hasManualHeightOverride = hasManualHeightOverride || hasManualSizeOverride,
             multiStyleEnabled = multiStyleEnabled,
         )
 
     fun isFieldLocked(lock: StyleFieldLock): Boolean =
         when {
             isPseudoModelLocked && lock != StyleFieldLock.MODEL -> true
+            lock == StyleFieldLock.WIDTH -> resolveSize().isWidthLocked
+            lock == StyleFieldLock.HEIGHT -> resolveSize().isHeightLocked
             lock == StyleFieldLock.SIZE -> resolveSize().isLocked
             else -> activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) && lock in it.lockedFields }
         }
@@ -158,18 +163,23 @@ data class StudioUiState(
     ): StudioUiState {
         var nextManualW = manualWidth
         var nextManualH = manualHeight
+        val widthOverride = hasManualWidthOverride || hasManualSizeOverride
+        val heightOverride = hasManualHeightOverride || hasManualSizeOverride
         val initial = StyleContractEngine.resolveStyleSize(
             selectedStyles = activeStyles,
             sizeLockEnabled = sizeLockEnabled,
             manualWidth = nextManualW,
             manualHeight = nextManualH,
-            hasManualOverride = hasManualSizeOverride,
+            hasManualWidthOverride = widthOverride,
+            hasManualHeightOverride = heightOverride,
             multiStyleEnabled = multiStyleEnabled,
         )
-        if (!initial.hasStyleSize && !hasManualSizeOverride && previousState != null) {
-            val prevHadStyleSize = previousState.resolveSize(sizeLockEnabled).hasStyleSize
-            if (prevHadStyleSize) {
+        if (previousState != null) {
+            val prevResolved = previousState.resolveSize(sizeLockEnabled)
+            if (!initial.hasStyleWidth && !widthOverride && prevResolved.hasStyleWidth) {
                 nextManualW = previousState.width
+            }
+            if (!initial.hasStyleHeight && !heightOverride && prevResolved.hasStyleHeight) {
                 nextManualH = previousState.height
             }
         }
@@ -178,7 +188,8 @@ data class StudioUiState(
             sizeLockEnabled = sizeLockEnabled,
             manualWidth = nextManualW,
             manualHeight = nextManualH,
-            hasManualOverride = hasManualSizeOverride,
+            hasManualWidthOverride = widthOverride,
+            hasManualHeightOverride = heightOverride,
             multiStyleEnabled = multiStyleEnabled,
         )
         return copy(
@@ -525,8 +536,17 @@ data class StudioUiState(
                     val isRepo = (studioStyleObj["in_repo"] as? JsonPrimitive)?.booleanOrNull ?: !isApi
                     val src = (studioStyleObj["source"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                         ?: if (isApi) "Styles API" else "Styles Repo"
-                    val locks = (studioStyleObj["locked_fields"] as? JsonArray)?.mapNotNull { elem ->
-                        (elem as? JsonPrimitive)?.contentOrNull?.let { runCatching { StyleFieldLock.valueOf(it) }.getOrNull() }
+                    val locks = (studioStyleObj["locked_fields"] as? JsonArray)?.flatMap { elem ->
+                        val text = (elem as? JsonPrimitive)?.contentOrNull
+                        when (text) {
+                            "SIZE" -> listOf(
+                                StyleFieldLock.WIDTH,
+                                StyleFieldLock.HEIGHT,
+                                @Suppress("DEPRECATION") StyleFieldLock.SIZE,
+                            )
+                            null -> emptyList()
+                            else -> runCatching { StyleFieldLock.valueOf(text) }.getOrNull()?.let(::listOf).orEmpty()
+                        }
                     }?.toSet().orEmpty()
                     HordeStyle(
                         id = fallbackId,
@@ -835,9 +855,11 @@ data class StudioUiState(
 
         val snappedWidth = rawWidth?.let(SizeMathEngine::snapTo64) ?: manualWidth
         val snappedHeight = rawHeight?.let(SizeMathEngine::snapTo64) ?: manualHeight
-        val manualOverride = matchedStyle?.let { st ->
-            st.width != null && st.height != null && st.width > 0 && st.height > 0 &&
-                (snappedWidth != SizeMathEngine.snapTo64(st.width) || snappedHeight != SizeMathEngine.snapTo64(st.height))
+        val manualWidthOverride = matchedStyle?.let { st ->
+            st.hasValidWidth() && (snappedWidth != SizeMathEngine.snapTo64(st.width!!))
+        } ?: false
+        val manualHeightOverride = matchedStyle?.let { st ->
+            st.hasValidHeight() && (snappedHeight != SizeMathEngine.snapTo64(st.height!!))
         } ?: false
 
         return copy(
@@ -861,7 +883,9 @@ data class StudioUiState(
             } ?: scheduler,
             manualWidth = snappedWidth,
             manualHeight = snappedHeight,
-            hasManualSizeOverride = manualOverride,
+            hasManualWidthOverride = manualWidthOverride,
+            hasManualHeightOverride = manualHeightOverride,
+            hasManualSizeOverride = manualWidthOverride || manualHeightOverride,
             imageCount = rawCount?.coerceIn(1, 100) ?: imageCount,
             hiresFix = rawHires ?: if (hasPayloadBody || resetMissingFlags) false else hiresFix,
             transparent = rawTransparent ?: if (hasPayloadBody || resetMissingFlags) false else transparent,
@@ -1392,14 +1416,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSize(width: Int, height: Int) {
         _studio.update { state ->
-            if (state.resolveSize().isLocked) return@update state
-            val snappedW = SizeMathEngine.snapTo64(width)
-            val snappedH = SizeMathEngine.snapTo64(height)
+            val sizeRes = state.resolveSize()
+            if (sizeRes.isLocked) return@update state
+            val snappedW = if (sizeRes.isWidthLocked) state.width else SizeMathEngine.snapTo64(width)
+            val snappedH = if (sizeRes.isHeightLocked) state.height else SizeMathEngine.snapTo64(height)
             val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
+            val nextWOverride = if (sizeRes.isWidthLocked) state.hasManualWidthOverride else hasNonEmptyStyle
+            val nextHOverride = if (sizeRes.isHeightLocked) state.hasManualHeightOverride else hasNonEmptyStyle
             state.copy(
                 manualWidth = snappedW,
                 manualHeight = snappedH,
-                hasManualSizeOverride = hasNonEmptyStyle,
+                hasManualWidthOverride = nextWOverride,
+                hasManualHeightOverride = nextHOverride,
+                hasManualSizeOverride = nextWOverride || nextHOverride,
+            ).withResolvedStyleSize()
+        }
+    }
+
+    fun updateWidth(width: Int) {
+        _studio.update { state ->
+            val sizeRes = state.resolveSize()
+            if (sizeRes.isWidthLocked) return@update state
+            val snappedW = SizeMathEngine.snapTo64(width)
+            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
+            state.copy(
+                manualWidth = snappedW,
+                hasManualWidthOverride = hasNonEmptyStyle,
+                hasManualSizeOverride = hasNonEmptyStyle || state.hasManualHeightOverride,
+            ).withResolvedStyleSize()
+        }
+    }
+
+    fun updateHeight(height: Int) {
+        _studio.update { state ->
+            val sizeRes = state.resolveSize()
+            if (sizeRes.isHeightLocked) return@update state
+            val snappedH = SizeMathEngine.snapTo64(height)
+            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" }
+            state.copy(
+                manualHeight = snappedH,
+                hasManualHeightOverride = hasNonEmptyStyle,
+                hasManualSizeOverride = state.hasManualWidthOverride || hasNonEmptyStyle,
             ).withResolvedStyleSize()
         }
     }
@@ -1487,6 +1544,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     height = snappedH,
                     hiresFix = false,
                     transparent = false,
+                    hasManualWidthOverride = false,
+                    hasManualHeightOverride = false,
                     hasManualSizeOverride = false,
                     lastRandomPickedModel = picked.name,
                 ).withRecomputedClipSkipLocation()
@@ -1515,6 +1574,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     height = defaults.height,
                     hiresFix = false,
                     transparent = false,
+                    hasManualWidthOverride = false,
+                    hasManualHeightOverride = false,
                     hasManualSizeOverride = false,
                 ).withRecomputedClipSkipLocation()
             }
@@ -1523,16 +1584,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyPrimaryModelDefaults(model: HordeModel) {
         _studio.update { state ->
-            val sizeLocked = state.resolveSize().isLocked
+            val sizeRes = state.resolveSize()
+            val isWidthLocked = sizeRes.isWidthLocked
+            val isHeightLocked = sizeRes.isHeightLocked
             val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+            val nextWOverride = if (!isWidthLocked) hasNonEmptyStyle else state.hasManualWidthOverride
+            val nextHOverride = if (!isHeightLocked) hasNonEmptyStyle else state.hasManualHeightOverride
             state.copy(
                 steps = if (!state.isFieldLocked(StyleFieldLock.STEPS)) model.defaultSteps else state.steps,
                 sampler = if (!state.isFieldLocked(StyleFieldLock.SAMPLER)) model.defaultSampler else state.sampler,
                 scheduler = if (!state.isFieldLocked(StyleFieldLock.SCHEDULER)) model.defaultScheduler else state.scheduler,
                 clipSkip = if (!state.isFieldLocked(StyleFieldLock.CLIP_SKIP)) model.defaultClipSkip else state.clipSkip,
-                manualWidth = if (!sizeLocked) model.suggestedWidth else state.manualWidth,
-                manualHeight = if (!sizeLocked) model.suggestedHeight else state.manualHeight,
-                hasManualSizeOverride = if (!sizeLocked) hasNonEmptyStyle else state.hasManualSizeOverride,
+                manualWidth = if (!isWidthLocked) model.suggestedWidth else state.manualWidth,
+                manualHeight = if (!isHeightLocked) model.suggestedHeight else state.manualHeight,
+                hasManualWidthOverride = nextWOverride,
+                hasManualHeightOverride = nextHOverride,
+                hasManualSizeOverride = nextWOverride || nextHOverride,
             ).withResolvedStyleSize().withRecomputedClipSkipLocation()
         }
     }
@@ -1596,7 +1663,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 state.selectedModels
             }
             val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
-            val hasStyleSize = style.width != null && style.height != null && style.width > 0 && style.height > 0
+            val hasStyleW = style.hasValidWidth()
+            val hasStyleH = style.hasValidHeight()
+            val nextWOverride = if (adding && hasStyleW) false else state.hasManualWidthOverride
+            val nextHOverride = if (adding && hasStyleH) false else state.hasManualHeightOverride
             state.copy(
                 styles = updatedStyles,
                 selectedStyleId = nextIds.firstOrNull() ?: "none",
@@ -1607,7 +1677,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sampler = if (adding) style.sampler ?: state.sampler else state.sampler,
                 scheduler = if (adding) style.scheduler ?: state.scheduler else state.scheduler,
                 clipSkip = if (adding) style.clipSkip ?: state.clipSkip else state.clipSkip,
-                hasManualSizeOverride = if (adding && hasStyleSize) false else state.hasManualSizeOverride,
+                hasManualWidthOverride = nextWOverride,
+                hasManualHeightOverride = nextHOverride,
+                hasManualSizeOverride = nextWOverride || nextHOverride,
             ).withResolvedStyleSize(previousState = state)
                 .withRecomputedClipSkipLocation()
                 .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
@@ -1643,6 +1715,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectedModels = listOf(targetModel.name),
             manualWidth = 512,
             manualHeight = 512,
+            hasManualWidthOverride = false,
+            hasManualHeightOverride = false,
             hasManualSizeOverride = false,
             steps = targetModel.defaultSteps,
             clipSkip = targetModel.defaultClipSkip,
@@ -1667,6 +1741,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.selectedModels
         }
         val updatedStyles = if (state.styles.any { it.id == style.id }) state.styles else state.styles + style
+        val nextWOverride = if (style.hasValidWidth()) false else state.hasManualWidthOverride
+        val nextHOverride = if (style.hasValidHeight()) false else state.hasManualHeightOverride
         return state.copy(
             styles = updatedStyles,
             selectedStyleId = style.id,
@@ -1677,7 +1753,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sampler = style.sampler ?: state.sampler,
             scheduler = style.scheduler ?: state.scheduler,
             clipSkip = style.clipSkip ?: state.clipSkip,
-            hasManualSizeOverride = false,
+            hasManualWidthOverride = nextWOverride,
+            hasManualHeightOverride = nextHOverride,
+            hasManualSizeOverride = nextWOverride || nextHOverride,
         ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
     }
 
@@ -2114,6 +2192,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             allowDowngrade = st.allowDowngrade,
             replacementFilter = st.replacementFilter,
             sizeLockEnabled = st.sizeLockEnabled,
+            hasManualWidthOverride = st.hasManualWidthOverride,
+            hasManualHeightOverride = st.hasManualHeightOverride,
             hasManualSizeOverride = st.hasManualSizeOverride,
             availableModels = st.models,
             lastRandomModel = st.lastRandomPickedModel,

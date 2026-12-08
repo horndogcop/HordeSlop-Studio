@@ -48,7 +48,9 @@ data class StudioSubmissionSpec(
     val allowDowngrade: Boolean = true,
     val replacementFilter: Boolean = true,
     val sizeLockEnabled: Boolean = false,
-    val hasManualSizeOverride: Boolean = false,
+    val hasManualWidthOverride: Boolean = false,
+    val hasManualHeightOverride: Boolean = false,
+    val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val availableModels: List<HordeModel> = emptyList(),
     val lastRandomModel: String? = null,
 )
@@ -56,16 +58,39 @@ data class StudioSubmissionSpec(
 data class StyleSizeResolution(
     val width: Int,
     val height: Int,
-    val styleProvidedWidth: Int?,
-    val styleProvidedHeight: Int?,
-    val winningStyleId: String?,
-    val hasStyleSize: Boolean,
-    val isLocked: Boolean,
-    val isLockedBySetting: Boolean,
-    val isLockedByStylePolicy: Boolean,
-    val isManualOverride: Boolean,
-    val differsFromStyleSize: Boolean,
-    val parameterAlpha: Float,
+    val widthPolicy: DimensionLockPolicy = DimensionLockPolicy.UNSET,
+    val heightPolicy: DimensionLockPolicy = DimensionLockPolicy.UNSET,
+    val styleProvidedWidth: Int? = null,
+    val styleProvidedHeight: Int? = null,
+    val winningWidthStyleId: String? = null,
+    val winningHeightStyleId: String? = null,
+    val winningStyleId: String? = winningWidthStyleId ?: winningHeightStyleId,
+    val hasStyleWidth: Boolean = styleProvidedWidth != null,
+    val hasStyleHeight: Boolean = styleProvidedHeight != null,
+    val hasStyleSize: Boolean = hasStyleWidth || hasStyleHeight,
+    val isWidthLocked: Boolean = widthPolicy == DimensionLockPolicy.HARD_LOCKED,
+    val isHeightLocked: Boolean = heightPolicy == DimensionLockPolicy.HARD_LOCKED,
+    val isLocked: Boolean = isWidthLocked && isHeightLocked,
+    val isAnyLocked: Boolean = isWidthLocked || isHeightLocked,
+    val isLockedBySetting: Boolean = false,
+    val isLockedByStylePolicy: Boolean = false,
+    val isWidthManualOverride: Boolean = false,
+    val isHeightManualOverride: Boolean = false,
+    val isManualOverride: Boolean = isWidthManualOverride || isHeightManualOverride,
+    val differsFromStyleWidth: Boolean = false,
+    val differsFromStyleHeight: Boolean = false,
+    val differsFromStyleSize: Boolean = differsFromStyleWidth || differsFromStyleHeight,
+    val widthAlpha: Float = when (widthPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> 0.75f
+        DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+        DimensionLockPolicy.UNSET -> 1.0f
+    },
+    val heightAlpha: Float = when (heightPolicy) {
+        DimensionLockPolicy.HARD_LOCKED -> 0.75f
+        DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+        DimensionLockPolicy.UNSET -> 1.0f
+    },
+    val parameterAlpha: Float = 1.0f,
 )
 
 data class GenerationChunk(
@@ -89,54 +114,81 @@ data class GenerationChunk(
 object StyleContractEngine {
     private val prettyJson = Json { prettyPrint = true }
 
-    private fun HordeStyle.hasValidDimensions(): Boolean {
-        val w = width
-        val h = height
-        return w != null && h != null && w > 0 && h > 0
-    }
+    fun HordeStyle.hasValidWidth(): Boolean = width != null && width > 0
+    fun HordeStyle.hasValidHeight(): Boolean = height != null && height > 0
+    fun HordeStyle.hasValidDimensions(): Boolean = hasValidWidth() && hasValidHeight()
 
     fun resolveStyleSize(
         selectedStyles: List<HordeStyle>,
         sizeLockEnabled: Boolean,
         manualWidth: Int,
         manualHeight: Int,
-        hasManualOverride: Boolean = true,
+        hasManualWidthOverride: Boolean = true,
+        hasManualHeightOverride: Boolean = true,
         multiStyleEnabled: Boolean = false,
     ): StyleSizeResolution {
         val safeManualW = SizeMathEngine.snapTo64(manualWidth)
         val safeManualH = SizeMathEngine.snapTo64(manualHeight)
         val nonEmptyStyles = selectedStyles.filter { it.id != "none" }
-        val winningStyle = nonEmptyStyles.lastOrNull { it.hasValidDimensions() }
 
-        if (winningStyle == null) {
-            return StyleSizeResolution(
-                width = safeManualW,
-                height = safeManualH,
-                styleProvidedWidth = null,
-                styleProvidedHeight = null,
-                winningStyleId = null,
-                hasStyleSize = false,
-                isLocked = false,
-                isLockedBySetting = false,
-                isLockedByStylePolicy = false,
-                isManualOverride = false,
-                differsFromStyleSize = false,
-                parameterAlpha = 1.0f,
-            )
+        val winningWidthStyle = nonEmptyStyles.lastOrNull { it.hasValidWidth() }
+        val winningHeightStyle = nonEmptyStyles.lastOrNull { it.hasValidHeight() }
+
+        // Width policy resolution
+        val rawStyleW = winningWidthStyle?.width?.let(SizeMathEngine::snapTo64)
+        val hasStyleW = rawStyleW != null
+        val widthPolicyLocked = winningWidthStyle != null && (
+            StyleFieldLock.WIDTH in winningWidthStyle.lockedFields ||
+            @Suppress("DEPRECATION") (StyleFieldLock.SIZE in winningWidthStyle.lockedFields)
+        )
+        val widthSettingLocked = hasStyleW && sizeLockEnabled
+        val widthHardLocked = widthPolicyLocked || widthSettingLocked
+        val widthPolicy = when {
+            !hasStyleW -> DimensionLockPolicy.UNSET
+            widthHardLocked -> DimensionLockPolicy.HARD_LOCKED
+            else -> DimensionLockPolicy.SOFT_LOCKED
+        }
+        val differsW = hasStyleW && safeManualW != rawStyleW
+        val preserveManualW = !widthHardLocked && hasManualWidthOverride && differsW
+        val resolvedW = when {
+            widthHardLocked -> rawStyleW!!
+            preserveManualW -> safeManualW
+            hasStyleW -> rawStyleW!!
+            else -> safeManualW
         }
 
-        val styleW = SizeMathEngine.snapTo64(winningStyle.width!!)
-        val styleH = SizeMathEngine.snapTo64(winningStyle.height!!)
-        val differs = safeManualW != styleW || safeManualH != styleH
-        val lockedByStylePolicy = StyleFieldLock.SIZE in winningStyle.lockedFields
-        val lockedBySetting = sizeLockEnabled
-        val isLocked = lockedBySetting || lockedByStylePolicy
-        val preserveManual = !isLocked && hasManualOverride && differs
-        val resolvedW = if (preserveManual) safeManualW else styleW
-        val resolvedH = if (preserveManual) safeManualH else styleH
+        // Height policy resolution
+        val rawStyleH = winningHeightStyle?.height?.let(SizeMathEngine::snapTo64)
+        val hasStyleH = rawStyleH != null
+        val heightPolicyLocked = winningHeightStyle != null && (
+            StyleFieldLock.HEIGHT in winningHeightStyle.lockedFields ||
+            @Suppress("DEPRECATION") (StyleFieldLock.SIZE in winningHeightStyle.lockedFields)
+        )
+        val heightSettingLocked = hasStyleH && sizeLockEnabled
+        val heightHardLocked = heightPolicyLocked || heightSettingLocked
+        val heightPolicy = when {
+            !hasStyleH -> DimensionLockPolicy.UNSET
+            heightHardLocked -> DimensionLockPolicy.HARD_LOCKED
+            else -> DimensionLockPolicy.SOFT_LOCKED
+        }
+        val differsH = hasStyleH && safeManualH != rawStyleH
+        val preserveManualH = !heightHardLocked && hasManualHeightOverride && differsH
+        val resolvedH = when {
+            heightHardLocked -> rawStyleH!!
+            preserveManualH -> safeManualH
+            hasStyleH -> rawStyleH!!
+            else -> safeManualH
+        }
+
+        val isLocked = widthHardLocked && heightHardLocked
+        val isAnyLocked = widthHardLocked || heightHardLocked
+        val hasStyleSize = hasStyleW || hasStyleH
+        val differs = differsW || differsH
+        val isManual = preserveManualW || preserveManualH
+
         val alpha = when {
             isLocked -> 1.0f
-            preserveManual -> 1.0f
+            isManual -> 1.0f
             multiStyleEnabled && nonEmptyStyles.size > 1 -> 0.90f
             else -> 1.0f
         }
@@ -144,18 +196,58 @@ object StyleContractEngine {
         return StyleSizeResolution(
             width = resolvedW,
             height = resolvedH,
-            styleProvidedWidth = styleW,
-            styleProvidedHeight = styleH,
-            winningStyleId = winningStyle.id,
-            hasStyleSize = true,
+            widthPolicy = widthPolicy,
+            heightPolicy = heightPolicy,
+            styleProvidedWidth = rawStyleW,
+            styleProvidedHeight = rawStyleH,
+            winningWidthStyleId = winningWidthStyle?.id,
+            winningHeightStyleId = winningHeightStyle?.id,
+            winningStyleId = winningHeightStyle?.id ?: winningWidthStyle?.id,
+            hasStyleWidth = hasStyleW,
+            hasStyleHeight = hasStyleH,
+            hasStyleSize = hasStyleSize,
+            isWidthLocked = widthHardLocked,
+            isHeightLocked = heightHardLocked,
             isLocked = isLocked,
-            isLockedBySetting = lockedBySetting,
-            isLockedByStylePolicy = lockedByStylePolicy,
-            isManualOverride = preserveManual,
+            isAnyLocked = isAnyLocked,
+            isLockedBySetting = widthSettingLocked || heightSettingLocked,
+            isLockedByStylePolicy = widthPolicyLocked || heightPolicyLocked,
+            isWidthManualOverride = preserveManualW,
+            isHeightManualOverride = preserveManualH,
+            isManualOverride = isManual,
+            differsFromStyleWidth = differsW,
+            differsFromStyleHeight = differsH,
             differsFromStyleSize = differs,
+            widthAlpha = when (widthPolicy) {
+                DimensionLockPolicy.HARD_LOCKED -> 0.75f
+                DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+                DimensionLockPolicy.UNSET -> 1.0f
+            },
+            heightAlpha = when (heightPolicy) {
+                DimensionLockPolicy.HARD_LOCKED -> 0.75f
+                DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+                DimensionLockPolicy.UNSET -> 1.0f
+            },
             parameterAlpha = alpha,
         )
     }
+
+    fun resolveStyleSize(
+        selectedStyles: List<HordeStyle>,
+        sizeLockEnabled: Boolean,
+        manualWidth: Int,
+        manualHeight: Int,
+        hasManualOverride: Boolean,
+        multiStyleEnabled: Boolean = false,
+    ): StyleSizeResolution = resolveStyleSize(
+        selectedStyles = selectedStyles,
+        sizeLockEnabled = sizeLockEnabled,
+        manualWidth = manualWidth,
+        manualHeight = manualHeight,
+        hasManualWidthOverride = hasManualOverride,
+        hasManualHeightOverride = hasManualOverride,
+        multiStyleEnabled = multiStyleEnabled,
+    )
 
     fun buildSubmissionChunks(
         spec: StudioSubmissionSpec,
@@ -203,7 +295,8 @@ object StyleContractEngine {
                     sizeLockEnabled = spec.sizeLockEnabled,
                     manualWidth = spec.width,
                     manualHeight = spec.height,
-                    hasManualOverride = spec.hasManualSizeOverride,
+                    hasManualWidthOverride = spec.hasManualWidthOverride,
+                    hasManualHeightOverride = spec.hasManualHeightOverride,
                 )
                 spec.copy(
                     activeStyle = styleTarget,
@@ -350,7 +443,8 @@ object StyleContractEngine {
             sizeLockEnabled = spec.sizeLockEnabled,
             manualWidth = spec.width,
             manualHeight = spec.height,
-            hasManualOverride = spec.hasManualSizeOverride || effectiveStyles.size <= 1,
+            hasManualWidthOverride = spec.hasManualWidthOverride || effectiveStyles.size <= 1,
+            hasManualHeightOverride = spec.hasManualHeightOverride || effectiveStyles.size <= 1,
         )
 
         val params = buildJsonObject {
@@ -380,10 +474,14 @@ object StyleContractEngine {
                 if (StyleFieldLock.SCHEDULER !in locked && spec.scheduler != serverStyle.scheduler) {
                     put("scheduler", spec.scheduler)
                 }
-                val serverHasSize = serverStyle.hasValidDimensions()
-                val serverSizeLocked = serverHasSize && sizeRes.isLocked
-                if (!serverSizeLocked && (!serverHasSize || sizeRes.width != serverStyle.width || sizeRes.height != serverStyle.height)) {
+                val serverHasWidth = serverStyle.hasValidWidth()
+                val serverWidthLocked = (StyleFieldLock.WIDTH in locked || @Suppress("DEPRECATION") (StyleFieldLock.SIZE in locked)) || sizeRes.isWidthLocked
+                if (!serverWidthLocked && (!serverHasWidth || sizeRes.width != serverStyle.width)) {
                     put("width", sizeRes.width)
+                }
+                val serverHasHeight = serverStyle.hasValidHeight()
+                val serverHeightLocked = (StyleFieldLock.HEIGHT in locked || @Suppress("DEPRECATION") (StyleFieldLock.SIZE in locked)) || sizeRes.isHeightLocked
+                if (!serverHeightLocked && (!serverHasHeight || sizeRes.height != serverStyle.height)) {
                     put("height", sizeRes.height)
                 }
             }
