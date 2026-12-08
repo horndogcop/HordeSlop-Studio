@@ -295,4 +295,39 @@ class StyleCacheManagerTest {
             StyleCacheManager.repoCacheKey(urlB),
         )
     }
+
+    @Test
+    fun mergeLiveAndCachedStylesPreservesDistinctIdsSharingSameName() {
+        val cached = listOf(
+            HordeStyle(id = "uuid-1", name = "Duplicate", source = "Styles API", categories = listOf("old"), inApi = true),
+            HordeStyle(id = "uuid-2", name = "Duplicate", source = "Styles API", categories = listOf("cached-only"), inApi = true),
+        )
+        val live = listOf(
+            HordeStyle(id = "uuid-1", name = "Duplicate", source = "Styles API", categories = listOf("live-updated"), inApi = true),
+            HordeStyle(id = "uuid-3", name = "Duplicate", source = "Styles API", categories = listOf("live-new"), inApi = true),
+        )
+
+        val merged = ModelReferenceRepository.mergeLiveAndCachedStyles(liveStyles = live, cachedStyles = cached)
+        assertEquals(3, merged.size)
+        assertEquals(listOf("live-updated"), merged.first { it.id == "uuid-1" }.categories)
+        assertEquals(listOf("cached-only"), merged.first { it.id == "uuid-2" }.categories)
+        assertEquals(listOf("live-new"), merged.first { it.id == "uuid-3" }.categories)
+    }
+
+    @Test
+    fun cachedApiStyleStripsDisallowedPreviewUrlsOnRead() {
+        val allowed = "https://raw.githubusercontent.com/Efreak/AI-Horde-Styles/main/preview.webp"
+        val disallowed = "https://example.com/untrusted.webp"
+        val dtoWithUntrusted = CachedStyleDto(
+            id = "api-1",
+            name = "Test",
+            source = "Styles API",
+            previewImageUrl = disallowed,
+            previewImageUrls = listOf(disallowed, allowed),
+            inApi = true,
+        )
+        val style = dtoWithUntrusted.toHordeStyle()
+        assertEquals(listOf(allowed), style.previewImageUrls)
+        assertEquals(allowed, style.previewImageUrl)
+    }
 }

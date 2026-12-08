@@ -246,6 +246,64 @@ class ModelsAndStylesBrowserUiTest {
     }
 
     @Test
+    fun stylesBrowserKeepsDuplicateNamedStylesIndependentWithoutLeakingTagsOrPreviews() {
+        val apiStyleOne = HordeStyle(
+            id = "api-dup-1",
+            name = "SharedStyle",
+            source = "Styles API",
+            categories = listOf("AlphaTag"),
+            previewImageUrl = "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/previews/a.webp",
+            previewImageUrls = listOf("https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/previews/a.webp"),
+            promptTemplate = "{p}, style one",
+            inApi = true,
+        )
+        val apiStyleTwo = HordeStyle(
+            id = "api-dup-2",
+            name = "SharedStyle",
+            source = "Styles API",
+            categories = listOf("BetaTag"),
+            promptTemplate = "{p}, style two",
+            inApi = true,
+        )
+        val secondaryRepoStyle = HordeStyle(
+            id = "repo_1234abcd::SharedStyle",
+            name = "SharedStyle",
+            source = "Styles repo",
+            categories = listOf("RepoCat"),
+            promptTemplate = "{p}, secondary repo style",
+            inRepo = true,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesBrowserContent(
+                    styles = listOf(rawStyle, apiStyleOne, apiStyleTwo, secondaryRepoStyle),
+                    selectable = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_select_control_api-dup-1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_select_control_api-dup-2").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_select_control_repo_1234abcd::SharedStyle").assertIsDisplayed()
+
+        // Subtitle/tags stay isolated to each style card
+        composeTestRule.onNodeWithText("Styles API · AlphaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Styles API · BetaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Styles repo · RepoCat").assertIsDisplayed()
+
+        // Opening info on the second API style shows only its own prompt & tags
+        composeTestRule.onNodeWithText("Styles API · BetaTag").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("{p}, style two").assertIsDisplayed()
+        composeTestRule.onNodeWithText("BetaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
     fun mainHubWideScreenDisplaysModelsStylesTextStylesAndTextInTwoByTwoGrid() {
         val opened = mutableListOf<ActivityDestination>()
 

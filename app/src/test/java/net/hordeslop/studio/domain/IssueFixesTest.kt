@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,31 +95,223 @@ class IssueFixesTest {
     }
 
     @Test
-    fun apiStyleUsesOnlyOwnExamplesAndNeverPreviewRepo() {
+    fun apiStyleUsesOnlyOwnPrimaryAllowlistedPreviewsAndOwnTags() {
         val repo = ModelReferenceRepository(okhttp3.OkHttpClient(), json)
         val noExamplesDto = net.hordeslop.studio.data.remote.HordeStyleDto(
             id = "api-1",
             name = "Watercolor",
             examples = emptyList(),
+            previews = emptyList(),
         )
         val mappedNoExamples = repo.mapApiStyle(noExamplesDto)
         assertTrue(mappedNoExamples.previewImageUrls.isEmpty())
         assertEquals(null, mappedNoExamples.previewImageUrl)
 
-        val withExamplesDto = net.hordeslop.studio.data.remote.HordeStyleDto(
+        val unvalidatedUrl = "https://example.com/primary.webp"
+        val allowedStudioPreview =
+            "https://raw.githubusercontent.com/horndogcop/HordeSlop-Studio/images/painterly.webp"
+        val allowedHaidraNonPrimary =
+            "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/previews/other.webp"
+        val allowedEfreakPreview =
+            "https://raw.githubusercontent.com/Efreak/AI-Horde-Styles/main/previews/efreak.webp"
+
+        val withUnvalidatedPrimaryDto = net.hordeslop.studio.data.remote.HordeStyleDto(
             id = "api-2",
             name = "Painterly",
+            previews = listOf(
+                net.hordeslop.studio.data.remote.StyleExampleDto(id = "1", url = allowedHaidraNonPrimary, primary = false),
+                net.hordeslop.studio.data.remote.StyleExampleDto(id = "2", url = unvalidatedUrl, primary = true),
+            ),
             examples = listOf(
-                net.hordeslop.studio.data.remote.StyleExampleDto(id = "1", url = "https://example.com/secondary.webp", primary = false),
-                net.hordeslop.studio.data.remote.StyleExampleDto(id = "2", url = "https://example.com/primary.webp", primary = true),
+                net.hordeslop.studio.data.remote.StyleExampleDto(
+                    id = "3",
+                    url = "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/../Evil/bad.webp",
+                    primary = true,
+                ),
+            ),
+            tags = listOf("Paint", "  ", "Portrait"),
+        )
+        val mappedUnvalidated = repo.mapApiStyle(withUnvalidatedPrimaryDto)
+        assertTrue(mappedUnvalidated.previewImageUrls.isEmpty())
+        assertEquals(null, mappedUnvalidated.previewImageUrl)
+        assertEquals(listOf("Paint", "Portrait"), mappedUnvalidated.categories)
+
+        val withAllowedPrimaryDto = net.hordeslop.studio.data.remote.HordeStyleDto(
+            id = "api-3",
+            name = "Painterly",
+            previews = listOf(
+                net.hordeslop.studio.data.remote.StyleExampleDto(id = "1", url = allowedHaidraNonPrimary, primary = false),
+                net.hordeslop.studio.data.remote.StyleExampleDto(id = "2", url = allowedStudioPreview, primary = true),
             ),
         )
-        val mappedWithExamples = repo.mapApiStyle(withExamplesDto)
-        assertEquals(
-            listOf("https://example.com/primary.webp", "https://example.com/secondary.webp"),
-            mappedWithExamples.previewImageUrls,
+        val mappedAllowed = repo.mapApiStyle(withAllowedPrimaryDto)
+        assertEquals(listOf(allowedStudioPreview), mappedAllowed.previewImageUrls)
+        assertEquals(allowedStudioPreview, mappedAllowed.previewImageUrl)
+
+        // Verify JSON deserialization supports both array and single-object `previews` payloads
+        val objectPreviewJson = """
+            {
+              "id": "api-4",
+              "name": "Efreak Style",
+              "previews": { "id": "p1", "url": "$allowedEfreakPreview", "primary": true },
+              "tags": ["Stylized"]
+            }
+        """.trimIndent()
+        val decodedObjDto = json.decodeFromString(net.hordeslop.studio.data.remote.HordeStyleDto.serializer(), objectPreviewJson)
+        val mappedObj = repo.mapApiStyle(decodedObjDto)
+        assertEquals(allowedEfreakPreview, mappedObj.previewImageUrl)
+        assertEquals(listOf("Stylized"), mappedObj.categories)
+
+        assertTrue(ModelReferenceRepository.isAllowedApiStylePreviewUrl(allowedStudioPreview))
+        assertTrue(ModelReferenceRepository.isAllowedApiStylePreviewUrl(allowedHaidraNonPrimary))
+        assertTrue(ModelReferenceRepository.isAllowedApiStylePreviewUrl(allowedEfreakPreview))
+        assertFalse(ModelReferenceRepository.isAllowedApiStylePreviewUrl("https://raw.githubusercontent.com/someone/else/img.png"))
+        assertFalse(ModelReferenceRepository.isAllowedApiStylePreviewUrl("https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/../other/img.png"))
+    }
+
+    @Test
+    fun multipleApiStylesWithSameNameRetainIndependentTagsAndPreviews() {
+        val repo = ModelReferenceRepository(okhttp3.OkHttpClient(), json)
+        val firstPreview = "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/previews/cascade_a.webp"
+        val styleA = repo.mapApiStyle(
+            net.hordeslop.studio.data.remote.HordeStyleDto(
+                id = "uuid-cascade-1",
+                name = "cascade+",
+                tags = listOf("tag-one", "anime"),
+                previews = listOf(
+                    net.hordeslop.studio.data.remote.StyleExampleDto(id = "p1", url = firstPreview, primary = true),
+                ),
+            ),
         )
-        assertEquals("https://example.com/primary.webp", mappedWithExamples.previewImageUrl)
+        val styleB = repo.mapApiStyle(
+            net.hordeslop.studio.data.remote.HordeStyleDto(
+                id = "uuid-cascade-2",
+                name = "cascade+",
+                tags = listOf("tag-two"),
+                previews = emptyList(),
+            ),
+        )
+
+        val liveMerged = ModelReferenceRepository.mergeLiveAndCachedStyles(
+            liveStyles = listOf(styleA, styleB),
+            cachedStyles = emptyList(),
+        )
+        val sorted = HordecraftRepository.mergeAndSortStyles(
+            rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None"),
+            repoStyles = emptyList(),
+            apiStyles = liveMerged,
+        ).filter { it.id != "none" }
+
+        assertEquals(2, sorted.size)
+        val first = sorted.first { it.id == "uuid-cascade-1" }
+        val second = sorted.first { it.id == "uuid-cascade-2" }
+        assertEquals(firstPreview, first.previewImageUrl)
+        assertEquals(listOf("tag-one", "anime"), first.categories)
+        assertEquals(null, second.previewImageUrl)
+        assertTrue(second.previewImageUrls.isEmpty())
+        assertEquals(listOf("tag-two"), second.categories)
+    }
+
+    @Test
+    fun secondaryRepoStylesNeverInheritPrimaryRepoPreviewsEvenWithSameName() {
+        kotlinx.coroutines.runBlocking {
+            val primaryUrl = HordeConstants.DEFAULT_STYLES_REPO_URL
+            val secondaryUrl = "https://example.com/custom/styles.json"
+            val officialStylesJson = """
+                {
+                  "Watercolor": { "prompt": "{p}, official watercolor###{np}" },
+                  "OnlyPrimary": { "prompt": "{p}, only primary###{np}" }
+                }
+            """.trimIndent()
+            val officialCatsJson = """{"Artistic":["Watercolor","OnlyPrimary"]}"""
+            val secondaryStylesJson = """
+                {
+                  "Watercolor": { "prompt": "{p}, secondary watercolor###{np}" },
+                  "CustomOnly": { "prompt": "{p}, custom###{np}" }
+                }
+            """.trimIndent()
+            val secondaryCatsJson = """{"CustomCat":["Watercolor","CustomOnly"]}"""
+
+            val client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val url = chain.request().url.toString()
+                    val body = when (url) {
+                        primaryUrl -> officialStylesJson
+                        "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/categories.json" -> officialCatsJson
+                        secondaryUrl -> secondaryStylesJson
+                        "https://example.com/custom/categories.json" -> secondaryCatsJson
+                        else -> "{}"
+                    }
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body.toResponseBody(null))
+                        .build()
+                }
+                .build()
+
+            val cacheRoot = java.io.File(
+                System.getProperty("java.io.tmpdir", "/tmp"),
+                "issue228_repo_cache_${System.nanoTime()}",
+            )
+            try {
+                val cacheManager = net.hordeslop.studio.data.local.StyleCacheManager(
+                    json = json,
+                    baseCacheDir = cacheRoot,
+                )
+                val repo = ModelReferenceRepository(client, json)
+                val previewsMap = mapOf(
+                    "watercolor" to listOf("https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/watercolor.webp"),
+                    "onlyprimary" to listOf("https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/onlyprimary.webp"),
+                )
+
+                val (styles, _) = repo.loadRepoStylesFromUrls(
+                    repoUrls = listOf(primaryUrl, secondaryUrl),
+                    previewsMap = previewsMap,
+                    styleCacheManager = cacheManager,
+                    forceRefresh = true,
+                )
+
+                assertEquals(4, styles.size)
+                val primaryWatercolor = styles.first { it.name == "Watercolor" && it.id == "Watercolor" }
+                val secondaryWatercolor = styles.first { it.name == "Watercolor" && it.id != "Watercolor" }
+
+                assertEquals(
+                    "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/watercolor.webp",
+                    primaryWatercolor.previewImageUrl,
+                )
+                assertEquals(listOf("Artistic"), primaryWatercolor.categories)
+
+                assertEquals(null, secondaryWatercolor.previewImageUrl)
+                assertTrue(secondaryWatercolor.previewImageUrls.isEmpty())
+                assertEquals(listOf("CustomCat"), secondaryWatercolor.categories)
+                assertEquals("{p}, secondary watercolor", secondaryWatercolor.promptTemplate)
+
+                // Reloading from cache must preserve secondary isolation and distinct entries
+                val (cachedStyles, _) = repo.loadRepoStylesFromUrls(
+                    repoUrls = listOf(primaryUrl, secondaryUrl),
+                    previewsMap = previewsMap,
+                    styleCacheManager = cacheManager,
+                    forceRefresh = false,
+                )
+                val cachedSecondaryWatercolor = cachedStyles.first { it.id == secondaryWatercolor.id }
+                assertEquals(null, cachedSecondaryWatercolor.previewImageUrl)
+                assertTrue(cachedSecondaryWatercolor.previewImageUrls.isEmpty())
+
+                // If official repo is configured as a secondary repo (index > 0), previews are also disabled
+                val (secondaryOfficial, _) = repo.loadRepoStylesFromUrls(
+                    repoUrls = listOf(secondaryUrl, primaryUrl),
+                    previewsMap = previewsMap,
+                    styleCacheManager = cacheManager,
+                    forceRefresh = true,
+                )
+                assertTrue(secondaryOfficial.all { it.previewImageUrl == null && it.previewImageUrls.isEmpty() })
+            } finally {
+                cacheRoot.deleteRecursively()
+            }
+        }
     }
 
     @Test

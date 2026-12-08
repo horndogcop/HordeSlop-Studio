@@ -58,8 +58,17 @@ data class CachedStyleDto(
             width = width,
             height = height,
             lockedFields = lockedFields.mapNotNull { runCatching { StyleFieldLock.valueOf(it) }.getOrNull() }.toSet(),
-            previewImageUrl = previewImageUrl,
-            previewImageUrls = previewImageUrls,
+            previewImageUrl = if (inApi) {
+                previewImageUrl?.takeIf { ModelReferenceRepository.isAllowedApiStylePreviewUrl(it) }
+                    ?: previewImageUrls.firstOrNull { ModelReferenceRepository.isAllowedApiStylePreviewUrl(it) }
+            } else {
+                previewImageUrl
+            },
+            previewImageUrls = if (inApi) {
+                previewImageUrls.filter { ModelReferenceRepository.isAllowedApiStylePreviewUrl(it) }
+            } else {
+                previewImageUrls
+            },
             rawPromptTemplate = rawPromptTemplate,
             categories = categories,
             creator = creator,
@@ -131,7 +140,7 @@ class StyleCacheManager(
     private val memoryCache = ConcurrentHashMap<String, StyleCacheBundleDto>()
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
         const val DEFAULT_TTL_MS = HordeConstants.STYLE_CACHE_DEFAULT_TTL_MS
         const val API_CACHE_FILENAME = "api_styles.json"
         private const val API_MEM_KEY = "source_api"

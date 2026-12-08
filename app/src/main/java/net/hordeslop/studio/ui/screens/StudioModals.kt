@@ -1671,6 +1671,16 @@ private fun StylesBrowserBody(
         )
     }
 
+    val styleGridKeys = remember(filteredStyles) {
+        val seen = HashMap<String, Int>(filteredStyles.size)
+        filteredStyles.map { style ->
+            val base = "${style.source}:${style.id}"
+            val count = seen.getOrDefault(base, 0)
+            seen[base] = count + 1
+            if (count == 0) base else "$base#$count"
+        }
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
         modifier = gridModifier
@@ -1678,7 +1688,8 @@ private fun StylesBrowserBody(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        gridItems(filteredStyles, key = { "${it.source}:${it.id}" }) { style ->
+        items(count = filteredStyles.size, key = { styleGridKeys[it] }) { idx ->
+            val style = filteredStyles[idx]
             val active = selectable && style.id in selectedStyleIds
             val previews = style.previewImageUrls.ifEmpty {
                 listOfNotNull(style.previewImageUrl)

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.security.MessageDigest
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
@@ -248,6 +249,7 @@ class ModelReferenceRepository(
         isOfficialRepo: Boolean,
         previewsMap: Map<String, List<String>>,
         categoriesByStyleKey: Map<String, List<String>>,
+        styleIdPrefix: String? = null,
     ): List<HordeStyle> {
         val list = mutableListOf<HordeStyle>()
         val root = json.parseToJsonElement(body).jsonObject
@@ -271,9 +273,10 @@ class ModelReferenceRepository(
 
             val stylePreviews = if (isOfficialRepo) previewsMap[key].orEmpty().distinct() else emptyList()
             val cats = categoriesByStyleKey[key].orEmpty()
+            val resolvedId = if (styleIdPrefix.isNullOrBlank()) styleName else "$styleIdPrefix$styleName"
 
             list += HordeStyle(
-                id = styleName,
+                id = resolvedId,
                 name = styleName,
                 source = "Styles repo",
                 model = modelName,
@@ -304,48 +307,51 @@ class ModelReferenceRepository(
         styleCacheManager: net.hordeslop.studio.data.local.StyleCacheManager? = null,
         forceRefresh: Boolean = false,
     ): Pair<List<HordeStyle>, Map<String, List<String>>> = withContext(Dispatchers.IO) {
-        val stylesByKey = LinkedHashMap<String, HordeStyle>()
+        val allStyles = mutableListOf<HordeStyle>()
         val categoriesByStyleKey = mutableMapOf<String, MutableList<String>>()
 
-        fun applyStyleToMap(st: HordeStyle, isOfficialRepo: Boolean) {
-            val key = st.name.trim().lowercase()
-            val existing = stylesByKey[key]
-            stylesByKey[key] = if (existing == null) {
-                st
-            } else {
-                st.copy(
-                    categories = (existing.categories + st.categories).distinct(),
-                    previewImageUrls = if (isOfficialRepo) {
-                        (st.previewImageUrls + existing.previewImageUrls).distinct()
-                    } else {
-                        emptyList()
-                    },
-                    previewImageUrl = if (isOfficialRepo) {
-                        st.previewImageUrl ?: existing.previewImageUrl
-                    } else {
-                        null
-                    },
+        val normalizedRepos = repoUrls
+            .map { normalizeStylesRepoUrl(it) }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+
+        for ((repoIndex, stylesUrl) in normalizedRepos.withIndex()) {
+            val isPrimaryRepo = repoIndex == 0
+            val isOfficialRepo = isOfficialStylesRepoUrl(stylesUrl)
+            // Secondary repos do not support previews and must never inherit primary repo previews.
+            val allowRepoPreviews = isPrimaryRepo && isOfficialRepo
+            val idPrefix = if (isPrimaryRepo) null else secondaryRepoStyleIdPrefix(stylesUrl)
+
+            fun sanitizeRepoStyle(st: HordeStyle): HordeStyle {
+                val baseName = st.name.ifBlank { st.id }
+                val resolvedId = if (idPrefix == null) baseName else "$idPrefix$baseName"
+                val allowedPreviews = if (allowRepoPreviews) {
+                    val existing = st.previewImageUrls.ifEmpty { listOfNotNull(st.previewImageUrl) }
+                    existing.ifEmpty { previewsMap[st.name.trim().lowercase()].orEmpty() }.distinct()
+                } else {
+                    emptyList()
+                }
+                return st.copy(
+                    id = resolvedId,
+                    source = "Styles repo",
+                    previewImageUrl = allowedPreviews.firstOrNull(),
+                    previewImageUrls = allowedPreviews,
+                    inApi = false,
+                    inRepo = true,
                 )
             }
-        }
-
-        for (rawUrl in repoUrls) {
-            val stylesUrl = normalizeStylesRepoUrl(rawUrl)
-            if (stylesUrl.isBlank()) continue
-            val isOfficialRepo = isOfficialStylesRepoUrl(stylesUrl)
 
             val cachedBundle = styleCacheManager?.getCachedRepoBundle(stylesUrl)
             val isCacheValid = cachedBundle != null && !cachedBundle.isExpired() && !forceRefresh
 
             if (isCacheValid) {
-                val cached = cachedBundle!!
+                val cached = cachedBundle
                 cached.categories.forEach { (styleKey, cats) ->
                     val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
                     cats.forEach { c -> if (c !in target) target += c }
                 }
                 for (dto in cached.styles) {
-                    val st = dto.toHordeStyle()
-                    applyStyleToMap(st, isOfficialRepo)
+                    allStyles += sanitizeRepoStyle(dto.toHordeStyle())
                 }
             } else {
                 val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
@@ -363,23 +369,24 @@ class ModelReferenceRepository(
                             val body = resp.body?.string().orEmpty()
                             repoStyles = parseRepoStylesJson(
                                 body = body,
-                                isOfficialRepo = isOfficialRepo,
-                                previewsMap = previewsMap,
+                                isOfficialRepo = allowRepoPreviews,
+                                previewsMap = if (allowRepoPreviews) previewsMap else emptyMap(),
                                 categoriesByStyleKey = repoCategories.orEmpty(),
+                                styleIdPrefix = idPrefix,
                             )
                         }
                     }
                 }
 
                 if (repoStyles != null) {
-                    val liveStyles = repoStyles!!
+                    val liveStyles = repoStyles.map(::sanitizeRepoStyle)
                     val liveCats = repoCategories.orEmpty()
                     liveCats.forEach { (styleKey, cats) ->
                         val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
                         cats.forEach { c -> if (c !in target) target += c }
                     }
 
-                    val cachedStyles = cachedBundle?.styles?.map { it.toHordeStyle() }.orEmpty()
+                    val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
                     val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
                     val mergedCategories = mergeCategories(liveCats, cachedBundle?.categories.orEmpty())
 
@@ -389,9 +396,7 @@ class ModelReferenceRepository(
                         categories = mergedCategories,
                     )
 
-                    for (st in mergedStyles) {
-                        applyStyleToMap(st, isOfficialRepo)
-                    }
+                    allStyles += mergedStyles
                 } else if (cachedBundle != null) {
                     val cached = cachedBundle
                     cached.categories.forEach { (styleKey, cats) ->
@@ -399,17 +404,16 @@ class ModelReferenceRepository(
                         cats.forEach { c -> if (c !in target) target += c }
                     }
                     for (dto in cached.styles) {
-                        applyStyleToMap(dto.toHordeStyle(), isOfficialRepo)
+                        allStyles += sanitizeRepoStyle(dto.toHordeStyle())
                     }
                 }
             }
         }
-        stylesByKey.values.toList() to categoriesByStyleKey.mapValues { it.value.toList() }
+        allStyles to categoriesByStyleKey.mapValues { it.value.toList() }
     }
 
     fun mapApiStyle(
         dto: HordeStyleDto,
-        repoCategories: Map<String, List<String>> = emptyMap(),
         currentUsername: String? = null,
     ): HordeStyle {
         val parts = dto.prompt.split("###", limit = 2)
@@ -431,14 +435,16 @@ class ModelReferenceRepository(
             hasSize = w != null && h != null && w > 0 && h > 0,
         )
 
-        val key = dto.name.trim().lowercase()
-        // Styles API uses only its own built-in examples (never the styles preview repo).
-        val exampleUrls = dto.examples
-            .sortedByDescending { it.primary }
-            .mapNotNull { it.url?.trim()?.takeIf { u -> u.isNotBlank() } }
+        // API styles use only their own primary preview from allowlisted hosts (never repo previews)
+        // and only their own API tags (never repo categories).
+        val primaryPreviewUrls = (dto.previews + dto.examples)
+            .filter { it.primary }
+            .mapNotNull { it.url?.trim()?.takeIf(::isAllowedApiStylePreviewUrl) }
             .distinct()
-        val combinedCategories = (dto.tags.map { it.trim() }.filter { it.isNotEmpty() } +
-            repoCategories[key].orEmpty()).distinct()
+        val apiTags = dto.tags
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
         return HordeStyle(
             id = dto.id.ifBlank { dto.name },
@@ -455,10 +461,10 @@ class ModelReferenceRepository(
             width = w,
             height = h,
             lockedFields = locks,
-            previewImageUrl = exampleUrls.firstOrNull(),
-            previewImageUrls = exampleUrls,
+            previewImageUrl = primaryPreviewUrls.firstOrNull(),
+            previewImageUrls = primaryPreviewUrls,
             rawPromptTemplate = dto.prompt,
-            categories = combinedCategories,
+            categories = apiTags,
             creator = dto.creator?.trim()?.takeIf { it.isNotEmpty() },
             isUserCreated = matchesCurrentUserCreator(dto.creator, currentUsername),
             inApi = true,
@@ -467,6 +473,29 @@ class ModelReferenceRepository(
     }
 
     companion object {
+        // NOTE: Users can submit a PR with a file to this repo (horndogcop/HordeSlop-Studio)
+        // if they want their style preview repo added to this allowlist.
+        // NOTE: It may be worth adding a setting for users to configure allowed style preview repos.
+        val ALLOWED_API_STYLE_PREVIEW_URL_PREFIXES = listOf(
+            "https://raw.githubusercontent.com/horndogcop/HordeSlop-Studio/images/",
+            "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/",
+            "https://raw.githubusercontent.com/Efreak/AI-Horde-Styles/",
+        )
+
+        fun isAllowedApiStylePreviewUrl(rawUrl: String?): Boolean {
+            val url = rawUrl?.trim().orEmpty()
+            if (url.isEmpty() || url.contains("..") || url.any { it.isWhitespace() }) return false
+            return ALLOWED_API_STYLE_PREVIEW_URL_PREFIXES.any { prefix ->
+                url.startsWith(prefix, ignoreCase = false)
+            }
+        }
+
+        fun secondaryRepoStyleIdPrefix(normalizedRepoUrl: String): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            val digest = md.digest(normalizedRepoUrl.toByteArray(Charsets.UTF_8))
+            val shortHex = digest.take(4).joinToString("") { "%02x".format(it) }
+            return "repo_$shortHex::"
+        }
         fun resolveLockedFields(
             parameterPolicy: JsonObject?,
             hasModels: Boolean,
@@ -568,8 +597,11 @@ class ModelReferenceRepository(
             liveStyles: List<HordeStyle>,
             cachedStyles: List<HordeStyle>,
         ): List<HordeStyle> {
-            val liveKeys = liveStyles.map { it.name.trim().lowercase() }.toSet()
-            val cacheOnly = cachedStyles.filter { it.name.trim().lowercase() !in liveKeys }
+            fun dedupeKey(style: HordeStyle): String =
+                style.id.trim().lowercase().ifEmpty { style.name.trim().lowercase() }
+
+            val liveKeys = liveStyles.map(::dedupeKey).toSet()
+            val cacheOnly = cachedStyles.filter { dedupeKey(it) !in liveKeys }
             return liveStyles + cacheOnly
         }
 
