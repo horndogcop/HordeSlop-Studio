@@ -7,6 +7,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -153,6 +154,7 @@ data class AppSettingsBackupDto(
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val globalRateLimitSeconds: Int = 3,
+    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.UNLIMITED,
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
@@ -220,6 +222,7 @@ object DatabaseBackupCodec {
                 preventMediaIndexing = it.preventMediaIndexing,
                 persistCollapsedSections = it.persistCollapsedSections,
                 globalRateLimitSeconds = it.globalRateLimitSeconds,
+                maxConcurrentRequests = it.maxConcurrentRequests,
                 galleryColumns = it.galleryColumns,
                 showGalleryPromptOverlay = it.showGalleryPromptOverlay,
                 galleryPagedMode = it.galleryPagedMode,
@@ -369,6 +372,7 @@ object DatabaseBackupCodec {
         preventMediaIndexing = dto.preventMediaIndexing,
         persistCollapsedSections = dto.persistCollapsedSections,
         globalRateLimitSeconds = dto.globalRateLimitSeconds.coerceIn(1, 30),
+        maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(dto.maxConcurrentRequests),
         galleryColumns = dto.galleryColumns.coerceIn(1, 6),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
@@ -408,6 +412,9 @@ object DatabaseBackupCodec {
         bundle.appSettings?.let { s ->
             require(s.globalRateLimitSeconds in 1..30) {
                 "Invalid globalRateLimitSeconds in backup: ${s.globalRateLimitSeconds} (must be 1–30)"
+            }
+            require(s.maxConcurrentRequests in 0..HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT) {
+                "Invalid maxConcurrentRequests in backup: ${s.maxConcurrentRequests} (must be 0–${HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT})"
             }
             require(s.galleryColumns in 1..6) {
                 "Invalid galleryColumns in backup: ${s.galleryColumns} (must be 1–6)"

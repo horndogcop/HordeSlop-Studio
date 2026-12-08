@@ -21,27 +21,34 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import androidx.compose.ui.semantics.SemanticsActions
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ShareMetadataPreference
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
+@Config(sdk = [35], qualifiers = "w1000dp-h5500dp-mdpi")
 class SettingsScreenLayoutTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     private class RecordingCallbacks(
         initialSettings: AppSettings = AppSettings(),
@@ -53,6 +60,7 @@ class SettingsScreenLayoutTest {
         var savedApiUrls = mutableListOf<String>()
         var savedCivitaiKeys = mutableListOf<String>()
         var savedRateLimits = mutableListOf<Int>()
+        var savedMaxConcurrent = mutableListOf<Int>()
         var resetStylesCalls = 0
         var clearStylesCacheCalls = 0
         var moveExternalCalls = 0
@@ -74,6 +82,10 @@ class SettingsScreenLayoutTest {
             setGlobalRateLimitSeconds = {
                 savedRateLimits += it
                 currentSettings = currentSettings.copy(globalRateLimitSeconds = it)
+            },
+            setMaxConcurrentRequests = {
+                savedMaxConcurrent += it
+                currentSettings = currentSettings.copy(maxConcurrentRequests = it)
             },
             setBackgroundCollectorAutoMode = {
                 currentSettings = currentSettings.copy(backgroundCollectorAutoMode = it)
@@ -206,7 +218,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp, height = 5000.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 5500.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -350,6 +362,12 @@ class SettingsScreenLayoutTest {
         assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
         assertTrue("Compact links row shares right edge with key card", abs(keyBounds.right - linksBounds.right) <= 2f)
 
+        val maxConcurrentBounds = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
+        val collectorBounds = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
+        assertTrue("Compact Max Concurrent card must stack above Background Collector", maxConcurrentBounds.bottom <= collectorBounds.top + 1f)
+        assertTrue("Compact Max Concurrent card shares left edge with key card", abs(keyBounds.left - maxConcurrentBounds.left) <= 2f)
+        assertTrue("Compact Max Concurrent card shares right edge with key card", abs(keyBounds.right - maxConcurrentBounds.right) <= 2f)
+
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertDoesNotExist()
 
         val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
@@ -388,6 +406,22 @@ class SettingsScreenLayoutTest {
                 rateValue.right <= rateCard.right &&
                 rateSlider.left >= rateCard.left &&
                 rateSlider.right <= rateCard.right,
+        )
+
+        // Max Concurrent Requests sits beside Background Collector and groups label/value/slider
+        val maxConcurrentCard = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
+        val maxConcurrentLabel = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL).boundsInRoot
+        val maxConcurrentValue = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE).boundsInRoot
+        val maxConcurrentSlider = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER).boundsInRoot
+        val collectorCard = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
+        assertTrue("Wide layout places Max Concurrent beside Background Collector", abs(maxConcurrentCard.top - collectorCard.top) <= 2f)
+        assertTrue("Max Concurrent column ends before Background Collector column", maxConcurrentCard.right < collectorCard.left)
+        assertTrue(
+            "Max Concurrent label, value, and slider remain grouped within the same column",
+            maxConcurrentLabel.left >= maxConcurrentCard.left &&
+                maxConcurrentValue.right <= maxConcurrentCard.right &&
+                maxConcurrentSlider.left >= maxConcurrentCard.left &&
+                maxConcurrentSlider.right <= maxConcurrentCard.right,
         )
 
         // Interface & Controls multi-column grids render in left-to-right reading order
@@ -431,6 +465,21 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithTag("server_url_input").performTextReplacement("https://custom.horde.test/api/v2/")
         composeTestRule.onNodeWithTag("apply_server_url_button").performClick()
         assertEquals(listOf("https://custom.horde.test/api/v2/"), recorder.savedApiUrls)
+
+        // Max Concurrent Requests readout displays Unlimited by default and updates when changed
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unlimited").assertIsDisplayed()
+        val setProgress = composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER)
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .config[SemanticsActions.SetProgress]
+            .action
+        assertTrue(setProgress != null)
+        assertEquals(true, setProgress?.invoke(2f))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("2 requests").assertIsDisplayed()
 
         // Background collector auto-start tri-state selector
         assertEquals(BackgroundCollectorAutoMode.NO, recorder.currentSettings.backgroundCollectorAutoMode)

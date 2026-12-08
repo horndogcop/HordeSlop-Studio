@@ -13,6 +13,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -73,6 +75,7 @@ class HordecraftRepository(
 ) {
     private val prettyJson = Json { prettyPrint = true }
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
+    private val dispatchMutex = Mutex()
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settings
 
@@ -1163,22 +1166,50 @@ class HordecraftRepository(
         return entity
     }
 
-    suspend fun dispatchLocalQueuedJob(job: ActiveJobEntity): JobPollNotification? {
+    suspend fun hasAvailableDispatchSlot(): Boolean {
+        val maxConcurrent = ConcurrentRequestPolicy.clampLimit(
+            settingsStore.settings.first().maxConcurrentRequests,
+        )
+        if (maxConcurrent == ConcurrentRequestPolicy.UNLIMITED) return true
+        val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
+            activeJobDao.getTrackedForPolling(),
+        )
+        return ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)
+    }
+
+    suspend fun dispatchLocalQueuedJob(job: ActiveJobEntity): JobPollNotification? = dispatchMutex.withLock {
+        val currentJob = activeJobDao.findById(job.id) ?: return@withLock null
+        if (currentJob.status != JobStatus.LOCAL_QUEUED.name || currentJob.dismissed) {
+            return@withLock null
+        }
+
+        val maxConcurrent = ConcurrentRequestPolicy.clampLimit(
+            settingsStore.settings.first().maxConcurrentRequests,
+        )
+        if (maxConcurrent != ConcurrentRequestPolicy.UNLIMITED) {
+            val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
+                activeJobDao.getTrackedForPolling(),
+            )
+            if (!ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)) {
+                return@withLock null
+            }
+        }
+
         val payload = runCatching {
             StyleContractEngine.normalizeSubmissionPayload(
-                json.parseToJsonElement(job.submittedPayloadJson).jsonObject,
+                json.parseToJsonElement(currentJob.submittedPayloadJson).jsonObject,
             )
         }.getOrElse { err ->
             val msg = err.message ?: "Invalid request payload"
             val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
-                previousStatus = JobStatus.fromStorage(job.status),
-                previousProcessing = job.processing,
+                previousStatus = JobStatus.fromStorage(currentJob.status),
+                previousProcessing = currentJob.processing,
                 nextStatus = JobStatus.FAILED,
-                finished = job.finished,
-                warnings = decodeWarnings(job.warningsJson),
+                finished = currentJob.finished,
+                warnings = decodeWarnings(currentJob.warningsJson),
             )
             activeJobDao.upsert(
-                job.copy(
+                currentJob.copy(
                     status = JobStatus.FAILED.name,
                     processing = 0,
                     waitTimeSeconds = 0,
@@ -1186,7 +1217,7 @@ class HordecraftRepository(
                     warningsJson = encodeWarnings(failedWarnings),
                 ),
             )
-            return JobPollNotification(title = "Generation request failed", body = msg)
+            return@withLock JobPollNotification(title = "Generation request failed", body = msg)
         }
 
         val actualPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), payload)
@@ -1201,7 +1232,7 @@ class HordecraftRepository(
             val warningNotice = noWorkerWarning?.message?.takeIf { it.isNotBlank() }
                 ?: warnings.firstOrNull()?.message?.takeIf { it.isNotBlank() }
             database.withTransaction {
-                val latest = activeJobDao.findById(job.id) ?: return@withTransaction
+                val latest = activeJobDao.findById(currentJob.id) ?: return@withTransaction
                 if (latest.status == JobStatus.FAILED.name || latest.dismissed) {
                     return@withTransaction
                 }
@@ -1210,7 +1241,7 @@ class HordecraftRepository(
                     noWorkerWarning != null -> JobStatus.WAITING_IMPOSSIBLE.name
                     else -> JobStatus.QUEUED.name
                 }
-                activeJobDao.deleteById(job.id)
+                activeJobDao.deleteById(currentJob.id)
                 activeJobDao.upsert(
                     latest.copy(
                         id = resp.id,
@@ -1224,20 +1255,20 @@ class HordecraftRepository(
                     ),
                 )
             }
-            return null
+            return@withLock null
         }
 
         val err = submitResult.exceptionOrNull()
         val message = formatSubmissionError(err)
         val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
-            previousStatus = JobStatus.fromStorage(job.status),
-            previousProcessing = job.processing,
+            previousStatus = JobStatus.fromStorage(currentJob.status),
+            previousProcessing = currentJob.processing,
             nextStatus = JobStatus.FAILED,
-            finished = job.finished,
-            warnings = decodeWarnings(job.warningsJson),
+            finished = currentJob.finished,
+            warnings = decodeWarnings(currentJob.warningsJson),
         )
         activeJobDao.upsert(
-            job.copy(
+            currentJob.copy(
                 status = JobStatus.FAILED.name,
                 processing = 0,
                 waitTimeSeconds = 0,
@@ -1246,7 +1277,7 @@ class HordecraftRepository(
                 warningsJson = encodeWarnings(failedWarnings),
             ),
         )
-        return JobPollNotification(
+        return@withLock JobPollNotification(
             title = "Generation request failed",
             body = message,
         )

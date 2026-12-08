@@ -80,6 +80,7 @@ import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
@@ -431,19 +432,55 @@ fun SettingsScreen(
                     items = listOf(rateLimitSection, supportedLinksSection),
                 )
 
-                SettingsChipGroupCard(
-                    title = "Background Collector",
-                    subtitle = "Automatically enable 30s background polling for outside-client results on launch",
-                    cardTestTag = SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD,
-                ) {
-                    BackgroundCollectorAutoMode.entries.forEach { mode ->
-                        ToggleChipButton(
-                            text = mode.label,
-                            selected = settings.backgroundCollectorAutoMode == mode,
-                            onClick = { callbacks.setBackgroundCollectorAutoMode(mode) },
-                        )
+                val unlimitedConcurrentSliderPos = ConcurrentRequestPolicy.MAX_FINITE_LIMIT + 1
+                var draftMaxConcurrentSliderPos by remember(settings.maxConcurrentRequests) {
+                    mutableIntStateOf(ConcurrentRequestPolicy.toSliderPosition(settings.maxConcurrentRequests))
+                }
+
+                val maxConcurrentSection: @Composable () -> Unit = {
+                    SettingsSliderCard(
+                        label = "Max Concurrent Requests",
+                        valueText = ConcurrentRequestPolicy.formatLabel(
+                            ConcurrentRequestPolicy.fromSliderPosition(draftMaxConcurrentSliderPos),
+                        ),
+                        value = draftMaxConcurrentSliderPos.toFloat(),
+                        onValueChange = {
+                            draftMaxConcurrentSliderPos = it.roundToInt().coerceIn(1, unlimitedConcurrentSliderPos)
+                        },
+                        onValueChangeFinished = {
+                            callbacks.setMaxConcurrentRequests(
+                                ConcurrentRequestPolicy.fromSliderPosition(draftMaxConcurrentSliderPos),
+                            )
+                        },
+                        valueRange = 1f..unlimitedConcurrentSliderPos.toFloat(),
+                        steps = unlimitedConcurrentSliderPos - 2,
+                        helperText = "Cap active server requests so other interfaces (like Discord) keep concurrency slots.",
+                        cardTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_CARD,
+                        labelTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL,
+                        valueTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE,
+                        sliderTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER,
+                    )
+                }
+
+                val backgroundCollectorSection: @Composable () -> Unit = {
+                    SettingsChipGroupCard(
+                        title = "Background Collector",
+                        subtitle = "Automatically enable 30s background polling for outside-client results on launch",
+                        cardTestTag = SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD,
+                    ) {
+                        BackgroundCollectorAutoMode.entries.forEach { mode ->
+                            ToggleChipButton(
+                                text = mode.label,
+                                selected = settings.backgroundCollectorAutoMode == mode,
+                                onClick = { callbacks.setBackgroundCollectorAutoMode(mode) },
+                            )
+                        }
                     }
                 }
+
+                SettingsResponsiveColumns(
+                    items = listOf(maxConcurrentSection, backgroundCollectorSection),
+                )
             }
 
             // 2. Interface & Controls

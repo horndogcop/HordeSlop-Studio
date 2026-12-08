@@ -976,6 +976,40 @@ data class NotificationChannelSpec(
     val activeInMvp: Boolean,
 )
 
+object ConcurrentRequestPolicy {
+    const val UNLIMITED = 0
+    const val MAX_FINITE_LIMIT = 20
+
+    fun clampLimit(maxConcurrentRequests: Int): Int =
+        maxConcurrentRequests.coerceIn(UNLIMITED, MAX_FINITE_LIMIT)
+
+    fun toSliderPosition(maxConcurrentRequests: Int): Int {
+        val clamped = clampLimit(maxConcurrentRequests)
+        return if (clamped == UNLIMITED) MAX_FINITE_LIMIT + 1 else clamped
+    }
+
+    fun fromSliderPosition(position: Int): Int =
+        if (position > MAX_FINITE_LIMIT) UNLIMITED else position.coerceIn(1, MAX_FINITE_LIMIT)
+
+    fun formatLabel(maxConcurrentRequests: Int): String {
+        val clamped = clampLimit(maxConcurrentRequests)
+        return when (clamped) {
+            UNLIMITED -> "Unlimited"
+            1 -> "1 request"
+            else -> "$clamped requests"
+        }
+    }
+
+    fun availableDispatchSlots(maxConcurrentRequests: Int, inFlightServerCount: Int): Int {
+        val clamped = clampLimit(maxConcurrentRequests)
+        if (clamped == UNLIMITED) return Int.MAX_VALUE
+        return (clamped - inFlightServerCount.coerceAtLeast(0)).coerceAtLeast(0)
+    }
+
+    fun canDispatchMore(maxConcurrentRequests: Int, inFlightServerCount: Int): Boolean =
+        availableDispatchSlots(maxConcurrentRequests, inFlightServerCount) > 0
+}
+
 object HordeConstants {
     const val DEFAULT_API_BASE_URL = "https://aihorde.net/api/v2/"
     const val FALLBACK_API_BASE_URL = "https://stablehorde.net/api/v2/"
@@ -989,6 +1023,7 @@ object HordeConstants {
     const val APP_REPO_URL = "https://github.com/horndogcop/hordeslop-studio"
     const val CLIENT_AGENT = "HordeSlopStudio:v${BuildConfig.VERSION_NAME}:horndogcop/hordeslop-studio"
     const val MAX_IMAGES_PER_REQUEST = 20
+    const val MAX_CONCURRENT_REQUESTS_LIMIT = ConcurrentRequestPolicy.MAX_FINITE_LIMIT
     const val MAX_ATTACHED_LORAS = 5
     const val MAX_ATTACHED_TIS = 5
     const val MAX_REPLACEMENT_FILTER_PROMPT_CHARS = 7000
