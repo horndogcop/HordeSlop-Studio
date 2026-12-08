@@ -168,6 +168,57 @@ class HordecraftRepository(
         }
     }
 
+    suspend fun loadCachedModelsSnapshot(): List<HordeModel>? = withContext(Dispatchers.IO) {
+        val savedDefaults = modelDefaultsFlow.first()
+        if (savedDefaults.isEmpty()) return@withContext null
+        val base = modelRefRepo.mergeModels(emptyList(), emptyMap(), savedDefaults)
+        val existingNames = base.mapTo(HashSet()) { it.name }
+        val extras = savedDefaults.values
+            .filter { it.modelName.isNotBlank() && it.modelName !in existingNames }
+            .map { saved ->
+                val isXl = saved.modelName.contains("XL", ignoreCase = true)
+                val isFlux = saved.modelName.contains("Flux", ignoreCase = true)
+                HordeModel(
+                    name = saved.modelName,
+                    baseline = when {
+                        isFlux -> "Flux.1"
+                        isXl -> "SDXL"
+                        else -> "SD 1.5"
+                    },
+                    workers = 0,
+                    queued = 0,
+                    etaSeconds = 0,
+                    defaultSteps = saved.steps,
+                    defaultSampler = saved.sampler,
+                    defaultScheduler = saved.scheduler,
+                    defaultClipSkip = saved.clipSkip,
+                    suggestedMinSteps = 10,
+                    suggestedMaxSteps = 60,
+                    suggestedMinCfg = 1f,
+                    suggestedMaxCfg = 15f,
+                    suggestedWidth = if (isXl || isFlux) 1024 else 512,
+                    suggestedHeight = if (isXl || isFlux) 1024 else 512,
+                )
+            }
+        base + extras
+    }
+
+    suspend fun loadCachedStylesSnapshot(): List<HordeStyle>? = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settings.first()
+        val cachedApiBundle = styleCacheManager.getCachedApiBundle()
+        val apiStyles = cachedApiBundle?.styles?.map { it.toHordeStyle() }.orEmpty()
+        val repoStyles = settings.stylesRepoUrls
+            .map { ModelReferenceRepository.normalizeStylesRepoUrl(it) }
+            .filter { it.isNotBlank() }
+            .flatMap { url ->
+                styleCacheManager.getCachedRepoBundle(url)?.styles?.map { it.toHordeStyle() }.orEmpty()
+            }
+        if (apiStyles.isEmpty() && repoStyles.isEmpty()) return@withContext null
+        val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
+        val merged = mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
+        listOf(merged.first()) + net.hordeslop.studio.domain.PseudoModels.allAsStyles() + merged.drop(1)
+    }
+
     suspend fun fetchModels(): List<HordeModel> {
         val savedDefaults = modelDefaultsFlow.first()
         val refMap = modelRefRepo.loadModelReference()
@@ -512,8 +563,23 @@ class HordecraftRepository(
         )
     }
 
+    private fun markExternalRawRequestJson(rawJson: String): String {
+        val trimmed = rawJson.trim()
+        if (!trimmed.startsWith("{")) return rawJson
+        val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull() ?: return rawJson
+        if (obj.containsKey("generator") || obj.containsKey("studio_style") || obj.containsKey("studio_loras")) {
+            return rawJson
+        }
+        val marked = buildJsonObject {
+            put("generator", "AI Horde (External)")
+            obj.forEach { (k, v) -> put(k, v) }
+        }
+        return prettyJson.encodeToString(JsonObject.serializer(), marked)
+    }
+
     suspend fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
         val existing = activeJobDao.findById(live.requestId)
+        val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
         val total = live.imageCount
             .coerceAtLeast(live.finished + live.processing + live.waiting)
             .coerceAtLeast(1)
@@ -533,7 +599,7 @@ class HordecraftRepository(
                 finished = maxOf(existing.finished, live.finished),
                 processing = live.processing,
                 total = maxOf(existing.total, total),
-                submittedPayloadJson = existing.submittedPayloadJson.ifBlank { live.rawRequestJson },
+                submittedPayloadJson = existing.submittedPayloadJson.ifBlank { externalRawRequestJson },
                 dismissed = false,
                 dismissedAtFinishedCount = 0,
             )
@@ -558,7 +624,7 @@ class HordecraftRepository(
                 scheduler = live.scheduler ?: "normal",
                 width = live.width ?: 512,
                 height = live.height ?: 512,
-                submittedPayloadJson = live.rawRequestJson,
+                submittedPayloadJson = externalRawRequestJson,
                 errorMessage = null,
                 createdAtMillis = System.currentTimeMillis(),
                 dismissed = false,
@@ -689,18 +755,50 @@ class HordecraftRepository(
         modelId: Long,
         preferredVersionId: Long? = null,
     ): AttachedLora? {
-        if (modelId <= 0L) return null
+        val verId = preferredVersionId?.takeIf { it > 0L }
+        if (modelId <= 0L && verId == null) return null
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
-        val dto = runCatching { civitaiApi.getModelById(auth, modelId) }.getOrNull()
-        if (dto != null) {
-            return mapCivitaiLoraDto(dto, preferredVersionId = preferredVersionId)
+
+        // Resolve by version ID first whenever a version ID is known, so we never confuse a
+        // version ID with an unrelated Civitai model ID.
+        if (verId != null) {
+            val v = runCatching { civitaiApi.getModelVersionById(auth, verId) }.getOrNull()
+            if (v != null && (v.id == verId || v.id > 0L)) {
+                val resolvedVersionId = v.id.takeIf { it > 0L } ?: verId
+                val parentId = v.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
+                val parentDto = parentId?.let { pid ->
+                    runCatching { civitaiApi.getModelById(auth, pid) }.getOrNull()
+                        ?.takeIf { dto -> dto.id == pid || dto.modelVersions.any { mv -> mv.id == resolvedVersionId } }
+                }
+                if (parentDto != null) {
+                    return mapCivitaiLoraDto(parentDto, preferredVersionId = resolvedVersionId)
+                }
+                val mappedVersion = mapVersionDto(v.copy(id = resolvedVersionId), modelNsfw = v.model?.nsfw == true)
+                val fallbackName = v.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "LoRA #$resolvedVersionId"
+                return AttachedLora(
+                    id = "lora_${parentId ?: 0L}_$resolvedVersionId",
+                    modelId = parentId ?: 0L,
+                    name = fallbackName,
+                    versionName = v.name.ifBlank { "v$resolvedVersionId" },
+                    modelVersionId = resolvedVersionId,
+                    baseModel = v.baseModel.ifBlank { "SDXL 1.0" },
+                    trainedWords = v.trainedWords.filter { w -> w.isNotBlank() },
+                    versions = listOf(mappedVersion),
+                    previews = mappedVersion.previews,
+                    description = CivitaiModelHelper.formatDescription(v.description),
+                    isNsfw = v.model?.nsfw == true,
+                )
+            }
         }
-        val verId = preferredVersionId?.takeIf { it > 0L } ?: return null
-        val v = runCatching { civitaiApi.getModelVersionById(auth, verId) }.getOrNull() ?: return null
-        val parentId = v.modelId ?: modelId
-        val parentDto = runCatching { civitaiApi.getModelById(auth, parentId) }.getOrNull() ?: return null
-        return mapCivitaiLoraDto(parentDto, preferredVersionId = v.id)
+
+        if (modelId > 0L && verId == null) {
+            val dto = runCatching { civitaiApi.getModelById(auth, modelId) }.getOrNull()
+            if (dto != null && (dto.id == modelId || dto.name.isNotBlank())) {
+                return mapCivitaiLoraDto(dto, preferredVersionId = null)
+            }
+        }
+        return null
     }
 
     suspend fun searchCivitaiTis(
@@ -1195,10 +1293,11 @@ class HordecraftRepository(
             }
         }
 
-        val payload = runCatching {
-            StyleContractEngine.normalizeSubmissionPayload(
-                json.parseToJsonElement(currentJob.submittedPayloadJson).jsonObject,
-            )
+        val (storedPayload, apiPayload) = runCatching {
+            val parsedObj = json.parseToJsonElement(currentJob.submittedPayloadJson).jsonObject
+            val normalizedStored = StyleContractEngine.normalizeSubmissionPayload(parsedObj)
+            val outboundApi = StyleContractEngine.prepareApiSubmissionPayload(normalizedStored)
+            normalizedStored to outboundApi
         }.getOrElse { err ->
             val msg = err.message ?: "Invalid request payload"
             val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
@@ -1220,8 +1319,8 @@ class HordecraftRepository(
             return@withLock JobPollNotification(title = "Generation request failed", body = msg)
         }
 
-        val actualPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), payload)
-        val submitResult = runCatching { hordeApi.submitAsync(payload) }
+        val storedPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), storedPayload)
+        val submitResult = runCatching { hordeApi.submitAsync(apiPayload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
             val warnings = resp.warnings.map { w ->
@@ -1249,7 +1348,7 @@ class HordecraftRepository(
                         status = nextStatus,
                         waitTimeSeconds = 15,
                         queuePosition = 0,
-                        submittedPayloadJson = actualPayloadJson,
+                        submittedPayloadJson = storedPayloadJson,
                         errorMessage = warningNotice,
                         warningsJson = warningsJson,
                     ),
@@ -1272,7 +1371,7 @@ class HordecraftRepository(
                 status = JobStatus.FAILED.name,
                 processing = 0,
                 waitTimeSeconds = 0,
-                submittedPayloadJson = actualPayloadJson,
+                submittedPayloadJson = storedPayloadJson,
                 errorMessage = message,
                 warningsJson = encodeWarnings(failedWarnings),
             ),
@@ -2210,6 +2309,7 @@ class HordecraftRepository(
             styleName = meta.styleName,
             rawPrompt = meta.rawPrompt,
             rawNegativePrompt = meta.rawNegativePrompt,
+            generatorName = meta.generatorSource.ifBlank { "External Image" },
         )
         val entity = SavedImageEntity(
             id = "img_$genId",

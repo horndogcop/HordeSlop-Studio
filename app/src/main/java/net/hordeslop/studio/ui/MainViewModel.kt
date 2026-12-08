@@ -35,6 +35,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 data class StudioUiState(
     val prompt: String = TemplatePrompts.pickRandomTemplatePrompt(),
@@ -264,6 +265,7 @@ data class StudioUiState(
             explicitCensorNsfw = meta.censorNsfw,
             explicitLoras = explicitLoras.takeIf { it.isNotEmpty() },
             explicitTis = meta.tiSpecs.takeIf { it.isNotEmpty() },
+            explicitIsExternal = meta.isExternalSource,
             preserveAttachmentsWhenAbsent = isPartialSimpleLink,
             resetMissingFlags = !isPartialSimpleLink,
             toastMessage = toastMessage,
@@ -273,21 +275,29 @@ data class StudioUiState(
     fun applyingJobParameters(
         job: HordeJob,
         toastMessage: String? = this.toastMessage,
-    ): StudioUiState = applyingGenerationParameters(
-        payloadJson = job.submittedPayloadJson,
-        explicitPrompt = job.prompt,
-        explicitNegativePrompt = job.negativePrompt,
-        explicitModels = job.models.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() },
-        explicitStyleId = job.styleId,
-        explicitStyleName = job.styleName,
-        explicitRawPrompt = job.rawPrompt,
-        explicitRawNegativePrompt = job.rawNegativePrompt,
-        explicitSeed = job.seed,
-        explicitImageCount = job.total.takeIf { it > 0 },
-        preserveAttachmentsWhenAbsent = false,
-        resetMissingFlags = true,
-        toastMessage = toastMessage,
-    )
+    ): StudioUiState {
+        val parsedJobObj = job.submittedPayloadJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val genHeader = (parsedJobObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val isExternalJob = !genHeader.isNullOrBlank() && !genHeader.equals("HordeSlop Studio", ignoreCase = true)
+        return applyingGenerationParameters(
+            payloadJson = job.submittedPayloadJson,
+            explicitPrompt = job.prompt,
+            explicitNegativePrompt = job.negativePrompt,
+            explicitModels = job.models.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() },
+            explicitStyleId = job.styleId,
+            explicitStyleName = job.styleName,
+            explicitRawPrompt = job.rawPrompt,
+            explicitRawNegativePrompt = job.rawNegativePrompt,
+            explicitSeed = job.seed,
+            explicitImageCount = job.total.takeIf { it > 0 },
+            explicitIsExternal = isExternalJob,
+            preserveAttachmentsWhenAbsent = false,
+            resetMissingFlags = true,
+            toastMessage = toastMessage,
+        )
+    }
 
     fun applyingSavedImage(
         image: SavedImage,
@@ -301,10 +311,21 @@ data class StudioUiState(
         val textLoraSpecs = textMeta?.let {
             it.loraSpecs.ifEmpty { it.loras.mapNotNull(ParsedImageMetadata::parseDisplayLora) }
         }?.takeIf { it.isNotEmpty() }
-        val statusModel = runCatching {
-            (Json.parseToJsonElement(image.statusMetadataJson).jsonObject["model"] as? JsonPrimitive)
-                ?.contentOrNull?.trim()?.ifBlank { null }
+        val statusObj = runCatching {
+            Json.parseToJsonElement(image.statusMetadataJson).jsonObject
         }.getOrNull()
+        val statusModel = (statusObj?.get("model") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+        val statusImported = (statusObj?.get("imported") as? JsonPrimitive)?.booleanOrNull == true
+        val reqObj = image.requestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val reqGen = (reqObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val isExternalSaved = when {
+            textMeta != null -> textMeta.isExternalSource
+            !reqGen.isNullOrBlank() -> !reqGen.equals("HordeSlop Studio", ignoreCase = true)
+            statusImported -> true
+            else -> false
+        }
         val fallbackModel = image.model.trim().ifBlank { null } ?: statusModel
 
         return applyingGenerationParameters(
@@ -330,6 +351,7 @@ data class StudioUiState(
             explicitImageCount = textMeta?.imageCount,
             explicitLoras = textLoraSpecs,
             explicitTis = textMeta?.tiSpecs?.takeIf { it.isNotEmpty() },
+            explicitIsExternal = isExternalSaved,
             preserveAttachmentsWhenAbsent = false,
             resetMissingFlags = true,
             toastMessage = toastMessage,
@@ -367,6 +389,7 @@ data class StudioUiState(
             explicitClipSkip = record.clipSkip.takeIf { it > 0 },
             explicitSampler = record.sampler.ifBlank { null },
             explicitScheduler = record.scheduler.ifBlank { null },
+            explicitIsExternal = false,
             preserveAttachmentsWhenAbsent = false,
             resetMissingFlags = true,
             toastMessage = toastMessage,
@@ -381,6 +404,13 @@ data class StudioUiState(
             .takeIf { it.isNotEmpty() }
         val fallbackTis = live.tiNames.mapNotNull(::parseDisplayTi)
             .takeIf { it.isNotEmpty() }
+        val rawObj = live.rawRequestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val genHeader = (rawObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val hasStudioProvenance = rawObj?.get("studio_style") != null ||
+            rawObj?.get("studio_loras") != null ||
+            genHeader.equals("HordeSlop Studio", ignoreCase = true)
         return applyingGenerationParameters(
             payloadJson = live.rawRequestJson,
             explicitPrompt = live.prompt,
@@ -402,6 +432,7 @@ data class StudioUiState(
             explicitCensorNsfw = live.censorNsfw,
             explicitLoras = fallbackLoras,
             explicitTis = fallbackTis,
+            explicitIsExternal = !hasStudioProvenance,
             preserveAttachmentsWhenAbsent = false,
             resetMissingFlags = true,
             toastMessage = toastMessage,
@@ -433,6 +464,7 @@ data class StudioUiState(
         explicitCensorNsfw: Boolean? = null,
         explicitLoras: List<ParsedLoraSpec>? = null,
         explicitTis: List<ParsedTiSpec>? = null,
+        explicitIsExternal: Boolean? = null,
         preserveAttachmentsWhenAbsent: Boolean = false,
         resetMissingFlags: Boolean = false,
         toastMessage: String? = this.toastMessage,
@@ -449,6 +481,7 @@ data class StudioUiState(
                 parsedPayload.containsKey("styleId") ||
                 parsedPayload.containsKey("style_id") ||
                 parsedPayload.containsKey("studio_style") ||
+                parsedPayload.containsKey("studio_loras") ||
                 parsedPayload.containsKey("nsfw") ||
                 parsedPayload.containsKey("censor_nsfw")
             )
@@ -473,7 +506,7 @@ data class StudioUiState(
         val candidateNames = listOfNotNull(cleanExplicitStyleName, studioStyleName, payloadServerStyle).distinct()
         val preferApiStyle = parsedPayload?.get("style") != null
         val eligibleStyles = styles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
-        val matchedStyle = candidateIds.firstNotNullOfOrNull { cid ->
+        val catalogMatchedStyle = candidateIds.firstNotNullOfOrNull { cid ->
             val byId = eligibleStyles.filter { it.id.equals(cid, ignoreCase = true) }
             if (preferApiStyle) byId.firstOrNull { it.inApi || it.source == "Styles API" } ?: byId.firstOrNull()
             else byId.firstOrNull { !it.inApi && it.source != "Styles API" } ?: byId.firstOrNull()
@@ -481,6 +514,58 @@ data class StudioUiState(
             val byName = eligibleStyles.filter { it.name.equals(cname, ignoreCase = true) }
             if (preferApiStyle) byName.firstOrNull { it.inApi || it.source == "Styles API" } ?: byName.firstOrNull()
             else byName.firstOrNull { !it.inApi && it.source != "Styles API" } ?: byName.firstOrNull()
+        }
+        val syntheticFallbackStyle = if (catalogMatchedStyle == null) {
+            val fallbackId = studioStyleId ?: payloadServerStyle ?: cleanExplicitStyleId
+            val fallbackName = studioStyleName ?: cleanExplicitStyleName ?: fallbackId
+            when {
+                studioStyleObj != null && !fallbackId.isNullOrBlank() -> {
+                    val isApi = (studioStyleObj["in_api"] as? JsonPrimitive)?.booleanOrNull
+                        ?: (parsedPayload["style"] != null)
+                    val isRepo = (studioStyleObj["in_repo"] as? JsonPrimitive)?.booleanOrNull ?: !isApi
+                    val src = (studioStyleObj["source"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: if (isApi) "Styles API" else "Styles Repo"
+                    val locks = (studioStyleObj["locked_fields"] as? JsonArray)?.mapNotNull { elem ->
+                        (elem as? JsonPrimitive)?.contentOrNull?.let { runCatching { StyleFieldLock.valueOf(it) }.getOrNull() }
+                    }?.toSet().orEmpty()
+                    HordeStyle(
+                        id = fallbackId,
+                        name = fallbackName ?: fallbackId,
+                        source = src,
+                        model = (studioStyleObj["model"] as? JsonPrimitive)?.contentOrNull,
+                        promptTemplate = (studioStyleObj["prompt_template"] as? JsonPrimitive)?.contentOrNull ?: "{p}",
+                        negativeTemplate = (studioStyleObj["negative_template"] as? JsonPrimitive)?.contentOrNull ?: "{np}",
+                        steps = (studioStyleObj["steps"] as? JsonPrimitive)?.intOrNull,
+                        cfg = (studioStyleObj["cfg"] as? JsonPrimitive)?.floatOrNull,
+                        sampler = (studioStyleObj["sampler"] as? JsonPrimitive)?.contentOrNull,
+                        scheduler = (studioStyleObj["scheduler"] as? JsonPrimitive)?.contentOrNull,
+                        clipSkip = (studioStyleObj["clip_skip"] as? JsonPrimitive)?.intOrNull,
+                        width = (studioStyleObj["width"] as? JsonPrimitive)?.intOrNull,
+                        height = (studioStyleObj["height"] as? JsonPrimitive)?.intOrNull,
+                        lockedFields = locks,
+                        rawPromptTemplate = (studioStyleObj["raw_prompt_template"] as? JsonPrimitive)?.contentOrNull,
+                        inApi = isApi,
+                        inRepo = isRepo,
+                    )
+                }
+                !payloadServerStyle.isNullOrBlank() -> HordeStyle(
+                    id = payloadServerStyle,
+                    name = fallbackName ?: payloadServerStyle,
+                    source = "Styles API",
+                    inApi = true,
+                )
+                else -> null
+            }
+        } else {
+            null
+        }
+        val matchedStyle = catalogMatchedStyle ?: syntheticFallbackStyle
+        val nextStyles = if (syntheticFallbackStyle != null &&
+            styles.none { it.id.equals(syntheticFallbackStyle.id, ignoreCase = true) }
+        ) {
+            styles + syntheticFallbackStyle
+        } else {
+            styles
         }
         val nextStyleId = matchedStyle?.id ?: "none"
         val nextStyleIds = listOf(nextStyleId)
@@ -638,11 +723,31 @@ data class StudioUiState(
         val rawCensorNsfw = explicitCensorNsfw ?: (parsedPayload?.get("censor_nsfw") as? JsonPrimitive)?.booleanOrNull
         val rawNsfw = explicitNsfw ?: (parsedPayload?.get("nsfw") as? JsonPrimitive)?.booleanOrNull
 
+        val rawGenerator = (parsedPayload?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val hasStudioProvenance = studioStyleObj != null ||
+            parsedPayload?.get("studio_loras") != null ||
+            rawGenerator.equals("HordeSlop Studio", ignoreCase = true)
+        val isExternalPayload = explicitIsExternal ?: when {
+            hasStudioProvenance -> false
+            !rawGenerator.isNullOrBlank() -> true
+            else -> false
+        }
+
+        val studioLorasArray = parsedPayload?.get("studio_loras") as? JsonArray
+        val studioLorasList = studioLorasArray?.mapNotNull { it as? JsonObject }.orEmpty()
+        val studioLorasByRequestName = studioLorasList.mapNotNull { obj ->
+            val reqName = (obj["request_name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: (obj["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                ?: (obj["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                ?: return@mapNotNull null
+            reqName to obj
+        }.toMap()
+
         val payloadLoraSpecs = ((paramsObj?.get("loras") as? JsonArray) ?: (parsedPayload?.get("loras") as? JsonArray))
-            ?.mapNotNull { elem ->
-                val obj = elem as? JsonObject ?: return@mapNotNull null
+            ?.mapIndexedNotNull { index, elem ->
+                val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
                 val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-                    ?: return@mapNotNull null
+                    ?: return@mapIndexedNotNull null
                 val strengthModel = (obj["model"] as? JsonPrimitive)?.floatOrNull
                     ?: (obj["strength"] as? JsonPrimitive)?.floatOrNull
                     ?: 0.75f
@@ -650,6 +755,22 @@ data class StudioUiState(
                 val isVersion = (obj["is_version"] as? JsonPrimitive)?.booleanOrNull
                 val injectTrigger = (obj["inject_trigger"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
                 val injectTriggerTarget = (obj["inject_trigger_target"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val studioObj = studioLorasByRequestName[name]
+                    ?: studioLorasList.getOrNull(index)?.takeIf { candidate ->
+                        val verStr = (candidate["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                        val modStr = (candidate["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                        val reqStr = (candidate["request_name"] as? JsonPrimitive)?.contentOrNull
+                        reqStr == name || verStr == name || modStr == name
+                    }
+                val displayName = (studioObj?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val versionName = (studioObj?.get("version_name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val studioModelId = (studioObj?.get("model_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+                val studioVersionId = (studioObj?.get("model_version_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+                val studioBaseModel = (studioObj?.get("base_model") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val studioUseModelId = (studioObj?.get("use_model_id") as? JsonPrimitive)?.booleanOrNull
+                val studioTrainedWords = (studioObj?.get("trained_words") as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { w -> w.isNotEmpty() } }
+                    .orEmpty()
                 ParsedLoraSpec(
                     name = name,
                     strengthModel = strengthModel,
@@ -657,6 +778,13 @@ data class StudioUiState(
                     isVersion = isVersion,
                     injectTrigger = injectTrigger,
                     injectTriggerTarget = injectTriggerTarget,
+                    useModelId = studioUseModelId,
+                    displayName = displayName,
+                    versionName = versionName,
+                    modelId = studioModelId,
+                    modelVersionId = studioVersionId,
+                    baseModel = studioBaseModel,
+                    trainedWords = studioTrainedWords,
                 )
             }.orEmpty()
         val combinedLoraSpecs = when {
@@ -668,8 +796,9 @@ data class StudioUiState(
             combinedLoraSpecs.isNotEmpty() -> resolveAttachedLoras(
                 meta = ParsedImageMetadata(
                     format = "API",
-                    generatorSource = "AI Horde",
+                    generatorSource = rawGenerator ?: "AI Horde",
                     loraSpecs = combinedLoraSpecs,
+                    isExternalSource = isExternalPayload,
                 ),
                 existingLoras = loras,
                 catalogLoras = civitaiResultsLoras,
@@ -716,6 +845,7 @@ data class StudioUiState(
             negativePrompt = nextNegative,
             selectedModels = nextModels,
             multiModelEnabled = nextModels.size > 1,
+            styles = nextStyles,
             selectedStyleId = nextStyleId,
             selectedStyleIds = nextStyleIds,
             multiStyleEnabled = false,
@@ -843,20 +973,67 @@ data class StudioUiState(
             if (specs.isEmpty()) return null
             val pool = existingLoras + catalogLoras
             val resolved = mutableListOf<AttachedLora>()
-            val seenModelIds = mutableSetOf<Long>()
+            val seenKeys = mutableSetOf<String>()
             specs.forEachIndexed { index, spec ->
                 if (resolved.size >= HordeConstants.MAX_ATTACHED_LORAS) return@forEachIndexed
-                val matched = pool.firstOrNull { it.modelVersionId > 0L && it.modelVersionId.toString() == spec.name }
-                    ?: pool.firstOrNull { it.modelId > 0L && it.modelId.toString() == spec.name }
-                    ?: pool.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }
                 val numericId = spec.name.toLongOrNull()?.takeIf { it > 0L }
-                val versionId = when (spec.isVersion) {
-                    false -> 0L
-                    true -> numericId ?: matched?.modelVersionId ?: 0L
-                    null -> matched?.modelVersionId ?: numericId ?: 0L
+                val explicitModelIdRequest = (spec.isVersion == false && numericId != null)
+                val useModelId = explicitModelIdRequest ||
+                    spec.useModelId == true ||
+                    (numericId != null && meta.isExternalSource && spec.isVersion != true)
+
+                val targetVersionId = if (useModelId) {
+                    0L
+                } else {
+                    spec.modelVersionId?.takeIf { it > 0L } ?: numericId ?: 0L
                 }
-                val modelId = matched?.modelId ?: numericId ?: -(index + 1L)
-                if (!seenModelIds.add(modelId)) return@forEachIndexed
+                val targetModelId = if (useModelId) {
+                    spec.modelId?.takeIf { it > 0L } ?: numericId ?: 0L
+                } else {
+                    spec.modelId?.takeIf { it > 0L } ?: 0L
+                }
+
+                val matched = when {
+                    useModelId -> {
+                        pool.firstOrNull { targetModelId > 0L && it.modelId == targetModelId }
+                            ?: spec.displayName?.let { dn -> pool.firstOrNull { it.name.equals(dn, ignoreCase = true) } }
+                    }
+                    targetVersionId > 0L -> {
+                        pool.firstOrNull {
+                            it.modelVersionId == targetVersionId || it.versions.any { v -> v.id == targetVersionId }
+                        }
+                            ?: pool.firstOrNull { targetModelId > 0L && it.modelId == targetModelId }
+                            ?: spec.displayName?.let { dn -> pool.firstOrNull { it.name.equals(dn, ignoreCase = true) } }
+                    }
+                    else -> {
+                        pool.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }
+                    }
+                }
+
+                val versionId = if (useModelId) {
+                    0L
+                } else {
+                    targetVersionId.takeIf { it > 0L } ?: matched?.modelVersionId ?: 0L
+                }
+                val modelId = if (useModelId) {
+                    targetModelId.takeIf { it > 0L } ?: matched?.modelId ?: 0L
+                } else {
+                    matched?.modelId?.takeIf { it > 0L } ?: targetModelId
+                }
+
+                val dedupeKey = when {
+                    useModelId && modelId > 0L -> "m:$modelId"
+                    versionId > 0L -> "v:$versionId"
+                    modelId > 0L -> "m:$modelId"
+                    else -> "n:${spec.name.lowercase()}"
+                }
+                if (!seenKeys.add(dedupeKey)) return@forEachIndexed
+
+                val matchedVersion = if (versionId > 0L) {
+                    matched?.versions?.firstOrNull { it.id == versionId }
+                } else {
+                    null
+                }
                 val triggerMode = when (spec.injectTrigger?.lowercase()) {
                     "all" -> LoraTriggerMode.ALL
                     "any" -> LoraTriggerMode.RANDOM
@@ -876,22 +1053,55 @@ data class StudioUiState(
                     "prompt" -> PromptTarget.PROMPT
                     else -> matched?.triggerTarget ?: PromptTarget.PROMPT
                 }
+                val resolvedName = matched?.name?.takeIf { it.isNotBlank() && it.toLongOrNull() == null }
+                    ?: spec.displayName?.takeIf { it.isNotBlank() }
+                    ?: spec.name
+                val resolvedVersionName = if (useModelId) {
+                    "Model ID"
+                } else {
+                    matchedVersion?.name
+                        ?: matched?.versionName?.takeIf { it.isNotBlank() && !it.startsWith("v$versionId") }
+                        ?: spec.versionName?.takeIf { it.isNotBlank() }
+                        ?: if (versionId > 0L) "v$versionId" else "Imported"
+                }
+                val resolvedBaseModel = matchedVersion?.baseModel?.takeIf { it.isNotBlank() }
+                    ?: matched?.baseModel?.takeIf { it.isNotBlank() }
+                    ?: spec.baseModel?.takeIf { it.isNotBlank() }
+                    ?: fallbackBaseModel
+                val resolvedTrainedWords = matchedVersion?.trainedWords?.ifEmpty { null }
+                    ?: matched?.trainedWords?.ifEmpty { null }
+                    ?: spec.trainedWords
+                val resolvedPreviews = matchedVersion?.previews?.ifEmpty { null }
+                    ?: matched?.previews
+                    ?: emptyList()
+                val resolvedId = if (matched != null &&
+                    matched.modelVersionId == versionId &&
+                    matched.useModelId == useModelId
+                ) {
+                    matched.id
+                } else {
+                    "imported_lora_${index}_${spec.name}"
+                }
+
                 resolved += AttachedLora(
-                    id = matched?.id ?: "imported_lora_${index}_${spec.name}",
+                    id = resolvedId,
                     modelId = modelId,
-                    name = matched?.name ?: spec.name,
-                    versionName = matched?.versionName ?: if (versionId > 0L) "v$versionId" else "Imported",
+                    name = resolvedName,
+                    versionName = resolvedVersionName,
                     modelVersionId = versionId,
                     strengthModel = spec.strengthModel.coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX),
                     strengthClip = spec.strengthClip.coerceIn(SliderMath.STRENGTH_SLIDER_MIN, SliderMath.STRENGTH_SLIDER_MAX),
-                    baseModel = matched?.baseModel ?: fallbackBaseModel,
-                    trainedWords = matched?.trainedWords ?: emptyList(),
+                    baseModel = resolvedBaseModel,
+                    trainedWords = resolvedTrainedWords,
                     useApiTrigger = useApiTrigger,
                     triggerTarget = triggerTarget,
                     triggerMode = triggerMode,
                     selectedTriggers = selectedTriggers,
                     versions = matched?.versions ?: emptyList(),
-                    previews = matched?.previews ?: emptyList(),
+                    previews = resolvedPreviews,
+                    description = matched?.description ?: "",
+                    isNsfw = matched?.isNsfw ?: false,
+                    useModelId = useModelId,
                 )
             }
             return resolved
@@ -968,6 +1178,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        viewModelScope.launch {
+            val cachedModels = runCatching { repo.loadCachedModelsSnapshot() }.getOrNull()
+            val cachedStyles = runCatching { repo.loadCachedStylesSnapshot() }.getOrNull()
+            if (!cachedModels.isNullOrEmpty() || !cachedStyles.isNullOrEmpty()) {
+                _studio.update { state ->
+                    val mergedModels = if (!cachedModels.isNullOrEmpty()) {
+                        val extra = state.models.filter { cur ->
+                            cachedModels.none { it.name.equals(cur.name, ignoreCase = true) }
+                        }
+                        cachedModels + extra
+                    } else {
+                        state.models
+                    }
+                    val mergedStyles = if (!cachedStyles.isNullOrEmpty()) {
+                        val extra = state.styles.filter { cur ->
+                            cur.id != "none" && !PseudoModels.isPseudoStyle(cur) &&
+                                cachedStyles.none { it.id.equals(cur.id, ignoreCase = true) }
+                        }
+                        cachedStyles + extra
+                    } else {
+                        state.styles
+                    }
+                    state.copy(models = mergedModels, styles = mergedStyles)
+                        .withResolvedStyleSize()
+                        .withRecomputedClipSkipLocation()
+                }
+            }
+        }
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
@@ -999,13 +1237,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _studio.update { state ->
                 val nextModels = fetchedModels?.ifEmpty { state.models } ?: state.models
-                val nextSelected = state.selectedModels.filter { sel ->
-                    PseudoModels.isPseudoModelName(sel) || nextModels.any { it.name == sel }
-                }.ifEmpty { listOf(nextModels.first().name) }
+                val nextSelected = state.selectedModels.ifEmpty { listOf(nextModels.first().name) }
+                val nextStyles = if (fetchedStyles != null) {
+                    val preserved = state.styles.filter { cur ->
+                        cur.id != "none" &&
+                            !PseudoModels.isPseudoStyle(cur) &&
+                            (cur.id == state.selectedStyleId || cur.id in state.selectedStyleIds) &&
+                            fetchedStyles.none { it.id.equals(cur.id, ignoreCase = true) }
+                    }
+                    fetchedStyles + preserved
+                } else {
+                    state.styles
+                }
                 state.copy(
                     models = nextModels,
                     selectedModels = nextSelected,
-                    styles = fetchedStyles ?: state.styles,
+                    styles = nextStyles,
                     recommendedSamplers = fetchedSamplers?.first ?: state.recommendedSamplers,
                     allSamplers = fetchedSamplers?.second ?: state.allSamplers,
                     loadingModels = false,
@@ -1089,6 +1336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _studio.update { state ->
             state.applyingLiveGeneration(live, toastMessage = "Applied live request parameters to Studio")
         }
+        hydrateAttachedLoras()
     }
 
     fun updatePrompt(value: String) = _studio.update { state ->
@@ -1486,6 +1734,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _studio.update { state ->
             state.applyingHistoryRecord(record)
         }
+        hydrateAttachedLoras()
     }
 
     fun applySavedImageParameters(image: SavedImage) {
@@ -1494,6 +1743,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.applyingSavedImage(image, toastMessage = message)
         }
         showToast(message)
+        hydrateAttachedLoras()
     }
 
     fun applyParsedImageMetadata(meta: ParsedImageMetadata, toastOverride: String? = null) {
@@ -1502,6 +1752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.applyingParsedMetadata(meta, toastMessage = message)
         }
         showToast(message)
+        hydrateAttachedLoras()
     }
 
     fun applyJobParametersToStudio(job: HordeJob) {
@@ -1510,6 +1761,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.applyingJobParameters(job, toastMessage = message)
         }
         showToast(message)
+        hydrateAttachedLoras()
     }
 
     fun importExternalImage(uri: Uri, meta: ParsedImageMetadata) {
@@ -1526,7 +1778,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun upsertLora(lora: AttachedLora) {
         _studio.update { state ->
-            val existingIdx = state.loras.indexOfFirst { it.modelId == lora.modelId }
+            val existingIdx = state.loras.indexOfFirst { existing ->
+                existing.id == lora.id ||
+                    (lora.modelId > 0L && existing.modelId == lora.modelId && existing.useModelId == lora.useModelId) ||
+                    (lora.modelVersionId > 0L && existing.modelVersionId == lora.modelVersionId && !lora.useModelId)
+            }
             val nextList = if (existingIdx >= 0) {
                 state.loras.toMutableList().apply { set(existingIdx, lora) }
             } else {
@@ -1617,16 +1873,150 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun needsLoraHydration(lora: AttachedLora): Boolean {
+        val hasLookupId = lora.modelVersionId > 0L || lora.modelId > 0L
+        if (!hasLookupId) return false
+        val nameIsPlaceholder = lora.name.isBlank() || lora.name.toLongOrNull() != null
+        val missingModelId = !lora.useModelId && lora.modelId <= 0L && lora.modelVersionId > 0L
+        return nameIsPlaceholder || missingModelId || lora.versions.size <= 1
+    }
+
+    fun hydrateAttachedLoras() {
+        val snapshot = _studio.value.loras.filter(::needsLoraHydration)
+        if (snapshot.isEmpty()) return
+        viewModelScope.launch {
+            val hydratedPairs = coroutineScope {
+                snapshot.map { target ->
+                    async { target to runCatching { hydrateLoraDetails(target) }.getOrNull() }
+                }.mapNotNull { def ->
+                    val (orig, updated) = def.await()
+                    if (updated != null && updated != orig) orig to updated else null
+                }
+            }
+            if (hydratedPairs.isEmpty()) return@launch
+            _studio.update { state ->
+                var changed = false
+                val nextLoras = state.loras.map { current ->
+                    val match = hydratedPairs.firstOrNull { (orig, _) ->
+                        current.id == orig.id ||
+                            (orig.modelVersionId > 0L && current.modelVersionId == orig.modelVersionId && !current.useModelId) ||
+                            (orig.useModelId && orig.modelId > 0L && current.useModelId && current.modelId == orig.modelId)
+                    }
+                    if (match != null) {
+                        val updated = match.second
+                        if (current != updated) {
+                            changed = true
+                            updated.copy(
+                                strengthModel = current.strengthModel,
+                                strengthClip = current.strengthClip,
+                                useApiTrigger = current.useApiTrigger,
+                                triggerTarget = current.triggerTarget,
+                                triggerMode = current.triggerMode,
+                                selectedTriggers = current.selectedTriggers,
+                                useModelId = current.useModelId,
+                            )
+                        } else {
+                            current
+                        }
+                    } else {
+                        current
+                    }
+                }
+                if (changed) state.copy(loras = nextLoras) else state
+            }
+        }
+    }
+
+    suspend fun resolveMetadataLoraNames(meta: ParsedImageMetadata): ParsedImageMetadata {
+        if (meta.loraSpecs.isEmpty()) return meta
+        val pool = _studio.value.loras + _studio.value.civitaiResultsLoras
+        var changed = false
+        val enrichedSpecs = coroutineScope {
+            meta.loraSpecs.map { spec ->
+                async {
+                    if (!spec.displayName.isNullOrBlank()) return@async spec
+                    val numericId = spec.name.toLongOrNull()?.takeIf { it > 0L } ?: return@async spec
+                    val useModelId = spec.useModelId == true ||
+                        spec.isVersion == false ||
+                        (meta.isExternalSource && spec.isVersion != true)
+                    val cached = if (useModelId) {
+                        pool.firstOrNull { it.modelId == numericId }
+                    } else {
+                        pool.firstOrNull {
+                            it.modelVersionId == numericId || it.versions.any { v -> v.id == numericId }
+                        }
+                    }
+                    val resolved = cached ?: runCatching {
+                        repo.fetchCivitaiLoraById(
+                            modelId = if (useModelId) numericId else 0L,
+                            preferredVersionId = if (useModelId) null else numericId,
+                        )
+                    }.getOrNull()
+                    if (resolved != null && resolved.name.isNotBlank() && resolved.name.toLongOrNull() == null) {
+                        changed = true
+                        val matchedVer = if (!useModelId) {
+                            resolved.versions.firstOrNull { it.id == numericId }
+                        } else {
+                            null
+                        }
+                        spec.copy(
+                            displayName = resolved.name,
+                            versionName = spec.versionName ?: matchedVer?.name ?: resolved.versionName,
+                            modelId = spec.modelId ?: resolved.modelId.takeIf { it > 0L },
+                            modelVersionId = spec.modelVersionId ?: if (!useModelId) numericId else null,
+                        )
+                    } else {
+                        spec
+                    }
+                }
+            }.map { it.await() }
+        }
+        if (!changed) return meta
+        val updatedLoras = enrichedSpecs.map { spec ->
+            val w = String.format(java.util.Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
+            val label = spec.displayName?.takeIf { it.isNotBlank() } ?: spec.name
+            "$label ($w)"
+        }
+        return meta.copy(loraSpecs = enrichedSpecs, loras = updatedLoras)
+    }
+
     suspend fun hydrateLoraDetails(lora: AttachedLora): AttachedLora {
-        if (lora.versions.size > 1 || lora.modelId <= 0L) return lora
+        if (lora.modelVersionId <= 0L && lora.modelId <= 0L) return lora
+        if (lora.versions.size > 1 && lora.modelId > 0L && lora.name.isNotBlank() && lora.name.toLongOrNull() == null) {
+            return lora
+        }
         val fetched = repo.fetchCivitaiLoraById(
             modelId = lora.modelId,
-            preferredVersionId = lora.modelVersionId.takeIf { it > 0L },
+            preferredVersionId = if (lora.useModelId) null else lora.modelVersionId.takeIf { it > 0L },
         ) ?: return lora
-        val activeVersion = fetched.versions.firstOrNull { it.id == lora.modelVersionId }
-            ?: fetched.selectedVersion
+        val activeVersion = if (!lora.useModelId && lora.modelVersionId > 0L) {
+            fetched.versions.firstOrNull { it.id == lora.modelVersionId } ?: fetched.selectedVersion
+        } else {
+            null
+        }
+        val resolvedName = if (lora.name.isBlank() || lora.name.toLongOrNull() != null) {
+            fetched.name.ifBlank { lora.name }
+        } else {
+            lora.name
+        }
+        val resolvedModelId = if (lora.modelId > 0L) lora.modelId else fetched.modelId
+        val resolvedVersionId = if (lora.useModelId) {
+            0L
+        } else {
+            lora.modelVersionId.takeIf { it > 0L } ?: fetched.modelVersionId
+        }
+        val resolvedVersionName = if (lora.useModelId) {
+            "Model ID"
+        } else {
+            activeVersion?.name
+                ?: lora.versionName.takeIf { it.isNotBlank() && !it.startsWith("v$resolvedVersionId") }
+                ?: fetched.versionName
+        }
         return lora.copy(
-            versionName = activeVersion?.name ?: lora.versionName.ifBlank { fetched.versionName },
+            modelId = resolvedModelId,
+            name = resolvedName,
+            modelVersionId = resolvedVersionId,
+            versionName = resolvedVersionName,
             baseModel = activeVersion?.baseModel ?: lora.baseModel.ifBlank { fetched.baseModel },
             trainedWords = lora.trainedWords.ifEmpty { activeVersion?.trainedWords ?: fetched.trainedWords },
             versions = fetched.versions.ifEmpty { lora.versions },

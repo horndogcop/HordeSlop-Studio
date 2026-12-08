@@ -251,6 +251,7 @@ data class AttachedLora(
     val previews: List<CivitaiPreview> = emptyList(),
     val description: String = "",
     val isNsfw: Boolean = false,
+    val useModelId: Boolean = false,
 ) {
     val selectedVersion: CivitaiVersion?
         get() = versions.firstOrNull { it.id == modelVersionId }

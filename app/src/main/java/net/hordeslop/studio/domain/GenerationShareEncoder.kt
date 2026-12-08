@@ -79,6 +79,8 @@ object GenerationShareEncoder {
         "style",
         "styleId",
         "styleid",
+        "studio_style",
+        "studio_loras",
         "overridesStyleLoras",
     )
 

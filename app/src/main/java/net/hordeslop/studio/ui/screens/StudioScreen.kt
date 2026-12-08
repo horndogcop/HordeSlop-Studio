@@ -1033,6 +1033,7 @@ fun StudioScreen(
                     // Ordered LoRAs
                     studio.loras.forEachIndexed { idx, lora ->
                         val collapsed = lora.id in sections.collapsedLoraIds
+                        val tagKey = if (lora.modelId > 0L) lora.modelId.toString() else lora.id
                         val isLoraFavorite = assetFavorites.any {
                             it.type == AssetFavoriteType.LORA &&
                                 it.modelId == lora.modelId &&
@@ -1063,7 +1064,7 @@ fun StudioScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .testTag("attached_lora_name_${lora.modelId}")
+                                            .testTag("attached_lora_name_$tagKey")
                                             .clickable(enabled = !isPseudoLocked) {
                                                 loraDetailTarget = lora
                                             },
@@ -1089,7 +1090,7 @@ fun StudioScreen(
                                             },
                                             modifier = Modifier
                                                 .size(28.dp)
-                                                .testTag("studio_lora_collapse_${lora.modelId}"),
+                                                .testTag("studio_lora_collapse_$tagKey"),
                                         ) {
                                             Icon(if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, modifier = Modifier.size(16.dp))
                                         }
@@ -1140,7 +1141,11 @@ fun StudioScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            val versionSuffix = if (lora.modelVersionId > 0L) "v${lora.modelVersionId}" else lora.versionName
+                                            val versionSuffix = when {
+                                                lora.useModelId && lora.modelId > 0L -> "Model ID ${lora.modelId}"
+                                                lora.modelVersionId > 0L -> "v${lora.modelVersionId}"
+                                                else -> lora.versionName
+                                            }
                                             Text(
                                                 text = "${lora.baseModel} · $versionSuffix",
                                                 fontSize = 11.sp,
@@ -1152,7 +1157,7 @@ fun StudioScreen(
                                                 fontSize = 12.sp,
                                                 color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
                                                 modifier = Modifier
-                                                    .testTag("studio_edit_lora_${lora.modelId}")
+                                                    .testTag("studio_edit_lora_$tagKey")
                                                     .clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
                                             )
                                         }
@@ -1162,7 +1167,11 @@ fun StudioScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            val versionSuffix = if (lora.modelVersionId > 0L) " · v${lora.modelVersionId}" else ""
+                                            val versionSuffix = when {
+                                                lora.useModelId && lora.modelId > 0L -> " · Model ID ${lora.modelId}"
+                                                lora.modelVersionId > 0L -> " · v${lora.modelVersionId}"
+                                                else -> ""
+                                            }
                                             Text(
                                                 text = "Model ${String.format(Locale.US, "%.2f", lora.strengthModel)} · Clip ${String.format(Locale.US, "%.2f", lora.strengthClip)}$versionSuffix",
                                                 fontSize = 11.sp,
@@ -1174,7 +1183,7 @@ fun StudioScreen(
                                                 fontSize = 12.sp,
                                                 color = if (isPseudoLocked) HordeColors.TextMuted else HordeColors.TealSoft,
                                                 modifier = Modifier
-                                                    .testTag("studio_edit_lora_${lora.modelId}")
+                                                    .testTag("studio_edit_lora_$tagKey")
                                                     .clickable(enabled = !isPseudoLocked) { loraDetailTarget = lora },
                                             )
                                         }
@@ -1628,7 +1637,7 @@ fun StudioScreen(
 
     loraDetailTarget?.let { target ->
         LaunchedEffect(target.id, target.modelId, target.modelVersionId) {
-            if (target.versions.size <= 1 && target.modelId > 0L) {
+            if (target.versions.size <= 1 && (target.modelVersionId > 0L || target.modelId > 0L)) {
                 val hydrated = vm.hydrateLoraDetails(target)
                 if (hydrated != target && loraDetailTarget?.id == target.id) {
                     loraDetailTarget = hydrated
@@ -1640,7 +1649,11 @@ fun StudioScreen(
                 it.modelId == target.modelId &&
                 it.modelVersionId == target.modelVersionId
         }
-        val isAlreadyAttached = studio.loras.any { it.modelId == target.modelId }
+        val isAlreadyAttached = studio.loras.any {
+            it.id == target.id ||
+                (target.modelId > 0L && it.modelId == target.modelId && it.useModelId == target.useModelId) ||
+                (target.modelVersionId > 0L && it.modelVersionId == target.modelVersionId && !target.useModelId)
+        }
         LoraDetailDialog(
             lora = target,
             selectedModels = studio.selectedModels,

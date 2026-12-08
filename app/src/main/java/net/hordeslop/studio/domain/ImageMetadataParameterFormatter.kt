@@ -35,6 +35,7 @@ object ImageMetadataParameterFormatter {
         "styleId",
         "style_id",
         "studio_style",
+        "studio_loras",
         "nsfw",
         "censor_nsfw",
         "trusted_workers",
@@ -399,10 +400,15 @@ object ImageMetadataParameterFormatter {
         } else {
             "Model ${formatFloat(spec.strengthModel)}, CLIP ${formatFloat(spec.strengthClip)}"
         }
+        val idKindLabel = when {
+            spec.useModelId == true || (spec.isVersion == false && spec.name.toLongOrNull() != null) -> "Model ID"
+            spec.isVersion == true -> "Version ID"
+            else -> null
+        }
         val details = buildList {
             add(weightPart)
-            if (spec.isVersion == true) {
-                add("Version ID")
+            if (idKindLabel != null) {
+                add(idKindLabel)
             }
             val trigger = spec.injectTrigger?.trim()?.takeIf { it.isNotBlank() }
             if (trigger != null) {
@@ -414,7 +420,14 @@ object ImageMetadataParameterFormatter {
                 add("Trigger: $trigger$targetSuffix")
             }
         }.joinToString(" · ")
-        return "${spec.name} — $details"
+        val titlePart = if (!spec.displayName.isNullOrBlank() && spec.displayName != spec.name) {
+            val verPart = spec.versionName?.trim()?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            val numericSuffix = if (spec.name.toLongOrNull() != null) " [${spec.name}]" else ""
+            "${spec.displayName}$verPart$numericSuffix"
+        } else {
+            spec.name
+        }
+        return "$titlePart — $details"
     }
 
     private fun formatTiEntry(spec: ParsedTiSpec): String {

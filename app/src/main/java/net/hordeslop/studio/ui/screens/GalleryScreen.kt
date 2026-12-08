@@ -211,7 +211,8 @@ fun GalleryScreen(
             scope.launch {
                 isExtractingMetadata = true
                 inspectedImageUri = uri
-                inspectedMetadata = ImageMetadataExtractor.extractFromUri(context, uri)
+                val extracted = ImageMetadataExtractor.extractFromUri(context, uri)
+                inspectedMetadata = vm.resolveMetadataLoraNames(extracted)
                 isExtractingMetadata = false
             }
         }
@@ -224,7 +225,8 @@ fun GalleryScreen(
             scope.launch {
                 isExtractingMetadata = true
                 inspectedImageUri = uri
-                inspectedMetadata = ImageMetadataExtractor.extractFromUri(context, uri)
+                val extracted = ImageMetadataExtractor.extractFromUri(context, uri)
+                inspectedMetadata = vm.resolveMetadataLoraNames(extracted)
                 isExtractingMetadata = false
             }
         }
@@ -953,7 +955,7 @@ fun GalleryScreen(
                         val u = Uri.parse(img.fileUri)
                         inspectedImageUri = u
                         val extracted = ImageMetadataExtractor.extractFromUri(context, u)
-                        inspectedMetadata = ImageMetadataExtractor.mergeSavedImageFallback(
+                        val merged = ImageMetadataExtractor.mergeSavedImageFallback(
                             extracted = extracted,
                             requestJson = img.requestJson,
                             styleId = img.styleId,
@@ -961,6 +963,7 @@ fun GalleryScreen(
                             rawPrompt = img.rawPrompt,
                             rawNegativePrompt = img.rawNegativePrompt,
                         )
+                        inspectedMetadata = vm.resolveMetadataLoraNames(merged)
                         isExtractingMetadata = false
                     }
                 },
