@@ -722,7 +722,7 @@ fun StudioScreen(
                             },
                             onManualChange = vm::updateFaceFixerStrength,
                             decimals = 2,
-                            zone = SliderZone.RECOMMENDED,
+                            zone = SliderZone.NORMAL,
                             enabled = true,
                         )
                         DropdownFieldRow(
