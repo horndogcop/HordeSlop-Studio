@@ -174,6 +174,12 @@ enum class TiInjectMode(val apiValue: String) {
     NEGPROMPT("negprompt"),
 }
 
+enum class DimensionLockPolicy {
+    UNSET,
+    SOFT_LOCKED,
+    HARD_LOCKED,
+}
+
 enum class StyleFieldLock {
     MODEL,
     STEPS,
@@ -181,6 +187,9 @@ enum class StyleFieldLock {
     SAMPLER,
     SCHEDULER,
     CLIP_SKIP,
+    WIDTH,
+    HEIGHT,
+    @Deprecated("Use WIDTH and/or HEIGHT")
     SIZE,
 }
 

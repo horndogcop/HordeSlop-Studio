@@ -45,6 +45,34 @@ object SizeMathEngine {
         return snapTo64(idealWidth) to snapTo64(idealHeight)
     }
 
+    fun computeHeightForLockedWidthAndRatio(lockedW: Int, wRatio: Int, hRatio: Int): Int {
+        val safeW = wRatio.coerceAtLeast(1)
+        val safeH = hRatio.coerceAtLeast(1)
+        val idealHeight = snapTo64(lockedW).toDouble() * (safeH.toDouble() / safeW.toDouble())
+        return snapTo64(idealHeight)
+    }
+
+    fun computeWidthForLockedHeightAndRatio(lockedH: Int, wRatio: Int, hRatio: Int): Int {
+        val safeW = wRatio.coerceAtLeast(1)
+        val safeH = hRatio.coerceAtLeast(1)
+        val idealWidth = snapTo64(lockedH).toDouble() * (safeW.toDouble() / safeH.toDouble())
+        return snapTo64(idealWidth)
+    }
+
+    fun computeHeightForLockedWidthAndMp(lockedW: Int, megapixels: Double): Int {
+        val safeW = snapTo64(lockedW).coerceAtLeast(64)
+        val targetPixels = megapixels * 1_000_000.0
+        val idealHeight = targetPixels / safeW.toDouble()
+        return snapTo64(idealHeight)
+    }
+
+    fun computeWidthForLockedHeightAndMp(lockedH: Int, megapixels: Double): Int {
+        val safeH = snapTo64(lockedH).coerceAtLeast(64)
+        val targetPixels = megapixels * 1_000_000.0
+        val idealWidth = targetPixels / safeH.toDouble()
+        return snapTo64(idealWidth)
+    }
+
     fun formatAspectRatioLabel(width: Int, height: Int): String {
         if (width <= 0 || height <= 0) return "1:1"
         fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)

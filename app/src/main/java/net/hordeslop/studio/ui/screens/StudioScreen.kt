@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -211,7 +212,7 @@ fun StudioScreen(
         else -> 1.0f
     }
     val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
-    val sizeLocked = sizeResolution.isLocked || isPseudoLocked
+    val sizeLocked = (sizeResolution.isWidthLocked && sizeResolution.isHeightLocked) || isPseudoLocked
 
     LaunchedEffect(Unit) {
         vm.refreshQueueTracking()
@@ -413,6 +414,7 @@ fun StudioScreen(
                             label = "Size",
                             value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
                             locked = sizeLocked,
+                            lockIcon = sizeResolution.isAnyLocked || isPseudoLocked,
                             onClick = { if (!sizeLocked) showSizeModal = true },
                         )
                     }
@@ -1540,6 +1542,8 @@ fun StudioScreen(
         SizePickerDialog(
             width = sizeResolution.width,
             height = sizeResolution.height,
+            widthPolicy = sizeResolution.widthPolicy,
+            heightPolicy = sizeResolution.heightPolicy,
             onApply = { w, h ->
                 vm.updateSize(w, h)
                 showSizeModal = false
@@ -2271,6 +2275,7 @@ private fun PickerRowButton(
     label: String,
     value: String,
     locked: Boolean,
+    lockIcon: Boolean = locked,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2294,6 +2299,14 @@ private fun PickerRowButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (lockIcon) {
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = "Locked",
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
             if (!locked) {
                 Icon(Icons.Outlined.ChevronRight, null, tint = HordeColors.TextMuted, modifier = Modifier.size(16.dp))
             }
