@@ -221,9 +221,16 @@ class GalleryShareMenuUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.DIALOG).assertIsDisplayed()
+        composeTestRule.onNodeWithText("horndogcop.github.io").assertIsDisplayed()
         composeTestRule.onNodeWithText("ArtBot v2").assertIsDisplayed()
         composeTestRule.onNodeWithText("StableUI").assertIsDisplayed()
         composeTestRule.onNodeWithText("aihorde.net").assertIsDisplayed()
+
+        // Defaults to horndogcop.github.io and emits shortest encoded URL on that host
+        composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).assertIsEnabled().performClick()
+        assertEquals(1, sharedCalls.size)
+        assertEquals(ShareParameterFormat.HORNDOGCOP_GITHUB_IO, sharedCalls[0].second)
+        assertTrue(sharedCalls[0].first.startsWith("https://horndogcop.github.io/HordeSlop-Studio/inspector/?"))
 
         // RadioButton semantics & >= 48dp touch target
         val artBotNode = composeTestRule.onNodeWithTag(ShareParametersDialogTags.FORMAT_ARTBOT_V2).fetchSemanticsNode()
@@ -239,25 +246,25 @@ class GalleryShareMenuUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.WARNINGS_BOX).assertIsDisplayed()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).assertIsEnabled().performClick()
-        assertEquals(1, sharedCalls.size)
-        assertEquals(ShareParameterFormat.ARTBOT_V2, sharedCalls[0].second)
-        assertTrue(sharedCalls[0].first.startsWith("https://artbot.site/create?share="))
+        assertEquals(2, sharedCalls.size)
+        assertEquals(ShareParameterFormat.ARTBOT_V2, sharedCalls[1].second)
+        assertTrue(sharedCalls[1].first.startsWith("https://artbot.site/create?share="))
 
         // Switch to StableUI -> emits stable-ui URL
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.FORMAT_STABLE_UI).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).performClick()
-        assertEquals(2, sharedCalls.size)
-        assertEquals(ShareParameterFormat.STABLE_UI, sharedCalls[1].second)
-        assertTrue(sharedCalls[1].first.startsWith("https://aqualxx.github.io/stable-ui/?share="))
+        assertEquals(3, sharedCalls.size)
+        assertEquals(ShareParameterFormat.STABLE_UI, sharedCalls[2].second)
+        assertTrue(sharedCalls[2].first.startsWith("https://aqualxx.github.io/stable-ui/?share="))
 
         // Switch to aihorde.net -> emits aihorde.net URL
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.FORMAT_AI_HORDE).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).performClick()
-        assertEquals(3, sharedCalls.size)
-        assertEquals(ShareParameterFormat.AI_HORDE, sharedCalls[2].second)
-        assertTrue(sharedCalls[2].first.startsWith("https://aihorde.net/generate/image?r="))
+        assertEquals(4, sharedCalls.size)
+        assertEquals(ShareParameterFormat.AI_HORDE, sharedCalls[3].second)
+        assertTrue(sharedCalls[3].first.startsWith("https://aihorde.net/generate/image?r="))
     }
 
     @Test

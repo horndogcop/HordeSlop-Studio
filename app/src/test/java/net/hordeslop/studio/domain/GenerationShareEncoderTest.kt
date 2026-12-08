@@ -367,4 +367,73 @@ class GenerationShareEncoderTest {
         assertNotNull(parsed)
         assertFalse(parsed!!.hasMetadata)
     }
+
+    @Test
+    fun encodesHorndogcopInspectorUsingShortestSupportedRepresentationAndRoundTrips() {
+        val image = sampleImage(
+            prompt = "misty pine forest at dawn, volumetric light",
+            negativePrompt = "blurry, watermark",
+            requestJson = """
+                {
+                  "prompt": "misty pine forest at dawn, volumetric light ### blurry, watermark",
+                  "models": ["Juggernaut XL"],
+                  "params": {
+                    "steps": 28,
+                    "cfg_scale": 6.5,
+                    "sampler_name": "k_dpmpp_2m",
+                    "scheduler": "karras",
+                    "karras": true,
+                    "clip_skip": 2,
+                    "width": 832,
+                    "height": 1216,
+                    "seed": "987654321"
+                  }
+                }
+            """.trimIndent(),
+        )
+
+        val candidates = listOf(
+            GenerationShareEncoder.encode(image, ShareParameterFormat.AI_HORDE) as ParameterShareEncodeResult.Success,
+            GenerationShareEncoder.encode(image, ShareParameterFormat.STABLE_UI) as ParameterShareEncodeResult.Success,
+            GenerationShareEncoder.encode(image, ShareParameterFormat.ARTBOT_V2) as ParameterShareEncodeResult.Success,
+        )
+        val expectedShortestQueryLength = candidates.minOf { it.url.substringAfter('?').length }
+
+        val result = GenerationShareEncoder.encode(image, ShareParameterFormat.HORNDOGCOP_GITHUB_IO)
+        assertTrue(result is ParameterShareEncodeResult.Success)
+        val success = result as ParameterShareEncodeResult.Success
+        assertEquals(ShareParameterFormat.HORNDOGCOP_GITHUB_IO, success.format)
+        assertTrue(success.url.startsWith(GenerationShareEncoder.HORNDOGCOP_INSPECTOR_BASE_URL + "?"))
+        assertEquals(expectedShortestQueryLength, success.url.substringAfter('?').length)
+
+        val parsed = GenerationUrlParser.parseString(success.url)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.hasMetadata)
+        assertEquals("misty pine forest at dawn, volumetric light", parsed.metadata.prompt)
+        assertEquals("blurry, watermark", parsed.metadata.negativePrompt)
+        assertEquals("Juggernaut XL", parsed.metadata.model)
+        assertEquals(28, parsed.metadata.steps)
+        assertEquals(6.5f, parsed.metadata.cfg ?: 0f, 0.01f)
+        assertEquals(832, parsed.metadata.width)
+        assertEquals(1216, parsed.metadata.height)
+    }
+
+    @Test
+    fun encodesHorndogcopInspectorFallsBackWhenAiHordeExceedsPackedLimit() {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val random = java.util.Random(0)
+        val randomPrompt = CharArray(7_500) { alphabet[random.nextInt(alphabet.length)] }.concatToString()
+        val largeImage = sampleImage(prompt = randomPrompt, negativePrompt = "")
+        val aiHorde = GenerationShareEncoder.encode(largeImage, ShareParameterFormat.AI_HORDE)
+        assertTrue(aiHorde is ParameterShareEncodeResult.Failure)
+
+        val horndogcop = GenerationShareEncoder.encode(largeImage, ShareParameterFormat.HORNDOGCOP_GITHUB_IO)
+        assertTrue(horndogcop is ParameterShareEncodeResult.Success)
+        val success = horndogcop as ParameterShareEncodeResult.Success
+        assertTrue(success.url.startsWith(GenerationShareEncoder.HORNDOGCOP_INSPECTOR_BASE_URL + "?"))
+        val parsed = GenerationUrlParser.parseString(success.url)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.hasMetadata)
+        assertEquals(randomPrompt, parsed.metadata.prompt)
+    }
 }

@@ -396,6 +396,7 @@ object GenerationUrlParser {
             host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
             host.contains("stableui") || host.contains("stable-ui") ||
                 ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"
+            host == "horndogcop.github.io" -> "HordeSlop Studio"
             else -> null
         }
         val generatorSource = payloadSource ?: hostSourceHint ?: "Web Link"

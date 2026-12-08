@@ -228,6 +228,9 @@ class MetadataApplyAndManifestRoutingTest {
             "https://www.artbot.site/about",
             "https://aihorde.net/studio?r=abc",
             "https://www.aihorde.net/news",
+            "https://horndogcop.github.io/HordeSlop-Studio/inspector/?r=abc",
+            "https://horndogcop.github.io/HordeSlop-Studio/inspector?share=abc",
+            "http://horndogcop.github.io/HordeSlop-Studio/inspector/",
         )
         for (url in supportedUrls) {
             assertTrue("Expected ImageGenActivity manifest VIEW filter to match $url", matchesImageGen(url))
@@ -236,6 +239,8 @@ class MetadataApplyAndManifestRoutingTest {
         val excludedUrls = listOf(
             "https://aqualxx.github.io/other-project",
             "https://efreak.github.io/other-project",
+            "https://horndogcop.github.io/other-project",
+            "https://horndogcop.github.io/HordeSlop-Studio/",
             "https://example.org/artbot/create",
             "https://example.com/studio",
         )

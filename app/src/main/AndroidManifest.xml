@@ -106,6 +106,15 @@
                 <data android:host="stableui.net" />
                 <data android:host="www.stableui.net" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="horndogcop.github.io" />
+                <data android:pathPrefix="/HordeSlop-Studio/inspector" />
+            </intent-filter>
         </activity>
 
         <!-- Switchable Launcher Icons -->

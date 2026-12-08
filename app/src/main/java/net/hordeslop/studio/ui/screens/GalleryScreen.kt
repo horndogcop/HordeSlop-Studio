@@ -1137,6 +1137,7 @@ internal object GalleryShareMenuTags {
 
 internal object ShareParametersDialogTags {
     const val DIALOG = "share_parameters_dialog"
+    const val FORMAT_HORNDOGCOP_GITHUB_IO = "share_parameters_format_horndogcop_github_io"
     const val FORMAT_ARTBOT_V2 = "share_parameters_format_artbot_v2"
     const val FORMAT_STABLE_UI = "share_parameters_format_stable_ui"
     const val FORMAT_AI_HORDE = "share_parameters_format_ai_horde"
@@ -1163,7 +1164,7 @@ internal fun ShareParametersFormatDialog(
     onShareUrl: (url: String, format: ShareParameterFormat) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedFormat by remember(image.id) { mutableStateOf(ShareParameterFormat.AI_HORDE) }
+    var selectedFormat by remember(image.id) { mutableStateOf(ShareParameterFormat.HORNDOGCOP_GITHUB_IO) }
     val encodeResult = remember(image, selectedFormat) { encodeForFormat(selectedFormat) }
 
     AlertDialog(
@@ -1177,7 +1178,10 @@ internal fun ShareParametersFormatDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "Choose a generator link format:",
                     fontSize = 13.sp,
@@ -1190,6 +1194,7 @@ internal fun ShareParametersFormatDialog(
                     ShareParameterFormat.entries.forEach { format ->
                         val isSelected = selectedFormat == format
                         val rowTag = when (format) {
+                            ShareParameterFormat.HORNDOGCOP_GITHUB_IO -> ShareParametersDialogTags.FORMAT_HORNDOGCOP_GITHUB_IO
                             ShareParameterFormat.ARTBOT_V2 -> ShareParametersDialogTags.FORMAT_ARTBOT_V2
                             ShareParameterFormat.STABLE_UI -> ShareParametersDialogTags.FORMAT_STABLE_UI
                             ShareParameterFormat.AI_HORDE -> ShareParametersDialogTags.FORMAT_AI_HORDE
