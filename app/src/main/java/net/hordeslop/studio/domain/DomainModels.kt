@@ -239,7 +239,11 @@ data class HordeStyle(
     val isUserCreated: Boolean = false,
     val inApi: Boolean = false,
     val inRepo: Boolean = false,
-)
+) {
+    fun hasValidWidth(): Boolean = width != null && width > 0
+    fun hasValidHeight(): Boolean = height != null && height > 0
+    fun hasValidDimensions(): Boolean = hasValidWidth() && hasValidHeight()
+}
 
 @Serializable
 data class CivitaiVersion(

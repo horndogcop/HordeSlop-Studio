@@ -114,10 +114,6 @@ data class GenerationChunk(
 object StyleContractEngine {
     private val prettyJson = Json { prettyPrint = true }
 
-    fun HordeStyle.hasValidWidth(): Boolean = width != null && width > 0
-    fun HordeStyle.hasValidHeight(): Boolean = height != null && height > 0
-    fun HordeStyle.hasValidDimensions(): Boolean = hasValidWidth() && hasValidHeight()
-
     fun resolveStyleSize(
         selectedStyles: List<HordeStyle>,
         sizeLockEnabled: Boolean,
