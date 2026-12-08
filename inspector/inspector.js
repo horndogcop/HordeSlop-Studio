@@ -101,17 +101,17 @@
       clipSkip: 0,
       sampler: "",
       scheduler: "",
-      karras: false,
+      karras: null,
       width: 0,
       height: 0,
-      hiresFix: false,
-      transparent: false,
-      tiling: false,
+      hiresFix: null,
+      transparent: null,
+      tiling: null,
       postProcessing: [],
       faceFixerStrength: null,
       styleName: null,
       styleId: null,
-      overridesStyleLoras: false,
+      overridesStyleLoras: null,
       loras: [],
       tis: [],
       nsfw: null,
@@ -366,7 +366,8 @@
         modelInput.type = "number";
         modelInput.step = "0.05";
         modelInput.className = "field-control";
-        modelInput.value = lora && lora.model != null ? String(lora.model) : (lora && lora.strength != null ? String(lora.strength) : "1");
+        modelInput.placeholder = "Optional";
+        modelInput.value = lora && lora.model != null ? String(lora.model) : (lora && lora.strength != null ? String(lora.strength) : "");
         modelInput.addEventListener("input", () => {
           const val = parseOptionalFloat(modelInput.value);
           const next = { ...(currentState.loras[idx] || {}) };
@@ -384,7 +385,8 @@
         clipInput.type = "number";
         clipInput.step = "0.05";
         clipInput.className = "field-control";
-        clipInput.value = lora && lora.clip != null ? String(lora.clip) : "1";
+        clipInput.placeholder = "Optional";
+        clipInput.value = lora && lora.clip != null ? String(lora.clip) : "";
         clipInput.addEventListener("input", () => {
           const val = parseOptionalFloat(clipInput.value);
           const next = { ...(currentState.loras[idx] || {}) };
@@ -463,7 +465,8 @@
         strInput.type = "number";
         strInput.step = "0.05";
         strInput.className = "field-control";
-        strInput.value = ti && ti.strength != null ? String(ti.strength) : "1";
+        strInput.placeholder = "Optional";
+        strInput.value = ti && ti.strength != null ? String(ti.strength) : "";
         strInput.addEventListener("input", () => {
           const val = parseOptionalFloat(strInput.value);
           const next = { ...(currentState.tis[idx] || {}) };
@@ -528,11 +531,11 @@
       els.metaSampler.value = currentState.sampler || "";
       els.metaScheduler.value = currentState.scheduler || "";
       els.metaSeed.value = currentState.seed || "";
-      els.metaKarras.checked = Boolean(currentState.karras);
-      els.metaHiresFix.checked = Boolean(currentState.hiresFix);
-      els.metaTiling.checked = Boolean(currentState.tiling);
-      els.metaTransparent.checked = Boolean(currentState.transparent);
-      els.metaOverridesStyleLoras.checked = Boolean(currentState.overridesStyleLoras);
+      els.metaKarras.value = formatTriState(currentState.karras);
+      els.metaHiresFix.value = formatTriState(currentState.hiresFix);
+      els.metaTiling.value = formatTriState(currentState.tiling);
+      els.metaTransparent.value = formatTriState(currentState.transparent);
+      els.metaOverridesStyleLoras.value = formatTriState(currentState.overridesStyleLoras);
       els.metaPostProcessing.value = Array.isArray(currentState.postProcessing) ? currentState.postProcessing.join(", ") : "";
       els.metaFaceFixerStrength.value =
         currentState.faceFixerStrength !== null && currentState.faceFixerStrength !== undefined
@@ -565,8 +568,6 @@
     }
 
     function readMetadataFormIntoState() {
-      const schedulerVal = els.metaScheduler.value.trim();
-      const karrasChecked = els.metaKarras.checked;
       currentState.prompt = els.metaPrompt.value;
       currentState.negativePrompt = els.metaNegativePrompt.value;
       currentState.models = parseCsvList(els.metaModels.value);
@@ -580,13 +581,13 @@
       const count = parsePositiveInt(els.metaImageCount.value);
       currentState.imageCount = count > 0 ? count : null;
       currentState.sampler = els.metaSampler.value.trim();
-      currentState.scheduler = schedulerVal;
-      currentState.karras = karrasChecked;
+      currentState.scheduler = els.metaScheduler.value.trim();
+      currentState.karras = parseTriState(els.metaKarras.value);
       currentState.seed = els.metaSeed.value.trim();
-      currentState.hiresFix = els.metaHiresFix.checked;
-      currentState.tiling = els.metaTiling.checked;
-      currentState.transparent = els.metaTransparent.checked;
-      currentState.overridesStyleLoras = els.metaOverridesStyleLoras.checked;
+      currentState.hiresFix = parseTriState(els.metaHiresFix.value);
+      currentState.tiling = parseTriState(els.metaTiling.value);
+      currentState.transparent = parseTriState(els.metaTransparent.value);
+      currentState.overridesStyleLoras = parseTriState(els.metaOverridesStyleLoras.value);
       currentState.postProcessing = parseCsvList(els.metaPostProcessing.value);
       currentState.faceFixerStrength = parseOptionalFloat(els.metaFaceFixerStrength.value);
       currentState.nsfw = parseTriState(els.metaNsfw.value);
@@ -933,15 +934,8 @@
       el.addEventListener("input", onMetadataEdited);
     });
 
-    els.metaKarras.addEventListener("change", () => {
-      const sched = els.metaScheduler.value.trim();
-      if (!els.metaKarras.checked && sched.toLowerCase() === "karras") {
-        els.metaScheduler.value = "";
-      }
-      onMetadataEdited();
-    });
-
     [
+      els.metaKarras,
       els.metaHiresFix,
       els.metaTiling,
       els.metaTransparent,
@@ -959,14 +953,14 @@
 
     els.addLoraBtn.addEventListener("click", () => {
       if (!Array.isArray(currentState.loras)) currentState.loras = [];
-      currentState.loras.push({ name: "", model: 1, clip: 1 });
+      currentState.loras.push({ name: "" });
       renderLoraRows();
       onMetadataEdited();
     });
 
     els.addTiBtn.addEventListener("click", () => {
       if (!Array.isArray(currentState.tis)) currentState.tis = [];
-      currentState.tis.push({ name: "", strength: 1 });
+      currentState.tis.push({ name: "" });
       renderTiRows();
       onMetadataEdited();
     });
