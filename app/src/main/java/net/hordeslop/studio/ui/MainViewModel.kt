@@ -97,6 +97,7 @@ data class StudioUiState(
     val hasManualHeightOverride: Boolean = false,
     val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val sizeLockEnabled: Boolean = false,
+    val aspectRatioLocked: Boolean = false,
     val lastRandomPickedModel: String? = null,
     val showKudosModal: Boolean = false,
     val showProfileModal: Boolean = false,
@@ -1413,6 +1414,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun updateImageCount(value: Int) = _studio.update { it.copy(imageCount = value.coerceIn(1, 100)) }
     fun updateDispatchMode(mode: MultiModelDispatchMode) = _studio.update { it.copy(dispatchMode = mode) }
+
+    fun setAspectRatioLocked(locked: Boolean) = _studio.update { it.copy(aspectRatioLocked = locked) }
 
     fun updateSize(width: Int, height: Int) {
         _studio.update { state ->

@@ -1544,6 +1544,8 @@ fun StudioScreen(
             height = sizeResolution.height,
             widthPolicy = sizeResolution.widthPolicy,
             heightPolicy = sizeResolution.heightPolicy,
+            aspectRatioLocked = studio.aspectRatioLocked,
+            onAspectRatioLockedChange = vm::setAspectRatioLocked,
             onApply = { w, h ->
                 vm.updateSize(w, h)
                 showSizeModal = false
