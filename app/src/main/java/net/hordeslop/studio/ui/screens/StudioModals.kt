@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.draw.alpha
@@ -2110,16 +2111,24 @@ private fun StylesBrowserHeader(
     onToggleTwoColumns: (Boolean) -> Unit,
     onResetFilters: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = title,
             color = HordeColors.TextPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.CenterVertically)
+                .padding(end = 8.dp)
+                .testTag("styles_browser_title"),
         )
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.align(Alignment.CenterVertically),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (selectable) {
@@ -2134,10 +2143,11 @@ private fun StylesBrowserHeader(
                             role = Role.Checkbox,
                             onValueChange = onToggleMultiStyle,
                         )
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = 4.dp)
+                        .testTag("styles_multistyle_checkbox"),
                 ) {
                     Checkbox(checked = multiStyleEnabled, onCheckedChange = null)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Multistyle", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
@@ -2153,26 +2163,30 @@ private fun StylesBrowserHeader(
                             role = Role.Checkbox,
                             onValueChange = onToggleTwoColumns,
                         )
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 4.dp)
                         .testTag("styles_two_columns_checkbox"),
                 ) {
                     Checkbox(
                         checked = twoColumns,
                         onCheckedChange = null,
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
-            HordeTextButton(
+            HordeIconButton(
                 tooltip = "Reset all filters",
                 enabled = hasActiveFilters,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 onClick = onResetFilters,
                 wrapperModifier = Modifier.align(Alignment.CenterVertically),
                 modifier = Modifier.testTag("styles_reset_filters_button"),
             ) {
-                Text("Reset", fontSize = 12.sp)
+                Icon(
+                    imageVector = Icons.Outlined.RestartAlt,
+                    contentDescription = "Reset all filters",
+                    tint = if (hasActiveFilters) HordeColors.TealPrimary else HordeColors.TextMuted.copy(alpha = 0.5f),
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
