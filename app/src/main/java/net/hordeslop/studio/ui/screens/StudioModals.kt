@@ -583,6 +583,10 @@ fun SizePickerDialog(
 
     HordeModalDialog(
         onDismiss = onDismiss,
+        modifier = Modifier.testTag("size_picker_dialog"),
+        minWidth = 280.dp,
+        maxWidth = 380.dp,
+        widthFraction = 0.90f,
         header = {
             Text(
                 text = "Image Size",
