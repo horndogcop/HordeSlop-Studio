@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -823,38 +824,6 @@ fun SizePickerDialog(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .toggleable(
-                        value = isAspectRatioLocked,
-                        enabled = !anyDimensionHardLocked,
-                        role = Role.Checkbox,
-                        onValueChange = toggleAspectRatioLock,
-                    )
-                    .padding(vertical = 2.dp)
-                    .testTag("size_picker_aspect_ratio_lock"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Checkbox(
-                    checked = isAspectRatioLocked,
-                    onCheckedChange = null,
-                    enabled = !anyDimensionHardLocked,
-                    modifier = Modifier.testTag("size_picker_aspect_ratio_lock_checkbox"),
-                )
-                Text(
-                    text = if (effectiveAspectRatioLocked) {
-                        "Lock aspect ratio (${SizeMathEngine.formatAspectRatioLabel(lockedAspectW, lockedAspectH)})"
-                    } else {
-                        "Lock aspect ratio"
-                    },
-                    fontSize = 13.sp,
-                    color = if (anyDimensionHardLocked) HordeColors.TextMuted else HordeColors.TextPrimary,
-                )
-            }
-
             Text(
                 text = "64px snapped: $parsedW × $parsedH · ${SizeMathEngine.formatAspectRatioLabel(parsedW, parsedH)} · ${SizeMathEngine.formatMegapixels(parsedW, parsedH)}",
                 fontSize = 11.sp,
@@ -888,6 +857,59 @@ fun SizePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (effectiveAspectRatioLocked) HordeColors.TealContainer else HordeColors.ElevatedButton)
+                        .border(
+                            1.dp,
+                            if (effectiveAspectRatioLocked) HordeColors.TealPrimary.copy(alpha = 0.6f) else HordeColors.BorderSubtle,
+                            RoundedCornerShape(8.dp),
+                        )
+                        .alpha(if (anyDimensionHardLocked) 0.5f else 1.0f)
+                        .toggleable(
+                            value = isAspectRatioLocked,
+                            enabled = !anyDimensionHardLocked,
+                            role = Role.Checkbox,
+                            onValueChange = toggleAspectRatioLock,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .semantics {
+                            stateDescription = if (effectiveAspectRatioLocked) {
+                                "Aspect ratio locked at ${SizeMathEngine.formatAspectRatioLabel(lockedAspectW, lockedAspectH)}"
+                            } else {
+                                "Aspect ratio unlocked"
+                            }
+                        }
+                        .testTag("size_picker_aspect_ratio_lock"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (effectiveAspectRatioLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                            contentDescription = "Lock aspect ratio",
+                            tint = when {
+                                anyDimensionHardLocked -> HordeColors.TextMuted
+                                effectiveAspectRatioLocked -> HordeColors.TealSoft
+                                else -> HordeColors.TextSecondary
+                            },
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (effectiveAspectRatioLocked) "Locked" else "Lock",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = when {
+                                anyDimensionHardLocked -> HordeColors.TextMuted
+                                effectiveAspectRatioLocked -> HordeColors.TealSoft
+                                else -> HordeColors.TextSecondary
+                            },
+                        )
+                    }
+                }
                 activeAspectPresets.forEach { preset ->
                     ToggleChipButton(
                         text = preset.label,

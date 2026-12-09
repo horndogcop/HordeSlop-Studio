@@ -51,6 +51,13 @@ class SizePickerDialogAspectRatioLockTest {
             }
         }
 
+        val lockBounds = composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").fetchSemanticsNode().boundsInRoot
+        val firstRatioBounds = composeTestRule.onNodeWithText("1:1").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Lock button must appear at the beginning of the aspect ratios list",
+            lockBounds.right <= firstRatioBounds.left + 1f &&
+                kotlin.math.abs(lockBounds.top - firstRatioBounds.top) <= 4f,
+        )
         composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsOff()
         composeTestRule.onNodeWithTag("size_picker_width_plus").performClick()
         composeTestRule.waitForIdle()
