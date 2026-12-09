@@ -184,17 +184,17 @@ class SizePickerDialogAspectRatioLockTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 768 × 1152 · 2:3 · 0.88 MP").performScrollTo().assertIsDisplayed()
 
-        // Selecting 0.6 MP (768px) preserves 2:3 and resolves to 640 x 960
-        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        // Selecting 0.6 MP preserves 2:3 and resolves to 640 x 960
+        composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 640 × 960 · 2:3 · 0.61 MP").performScrollTo().assertIsDisplayed()
 
-        // Switching to 16:9 while locked and selecting 0.6 MP (768px) preserves 16:9 (1024 x 576)
+        // Switching to 16:9 while locked and selecting 0.6 MP preserves 16:9 (1024 x 576)
         composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("16:9").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 1024 × 576 · 16:9 · 0.59 MP").performScrollTo().assertIsDisplayed()
 
@@ -203,7 +203,7 @@ class SizePickerDialogAspectRatioLockTest {
     }
 
     @Test
-    fun targetResolution768ForThreeToFourUses576x768() {
+    fun targetResolutionZeroPointSixMpUses704x896ForThreeToFourAndCleanLabels() {
         var applied: Pair<Int, Int>? = null
         composeTestRule.setContent {
             HordecraftTheme {
@@ -216,29 +216,34 @@ class SizePickerDialogAspectRatioLockTest {
             }
         }
 
-        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("3:4 (576x768)").performScrollTo().performClick()
+        // All standard aspect ratio chips remain displayed without dimension labels
+        composeTestRule.onNodeWithText("1:1").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("3:4").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("64px snapped: 576 × 768 · 3:4 · 0.44 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("64px snapped: 704 × 896 · 11:14 · 0.63 MP").performScrollTo().assertIsDisplayed()
 
-        // Also verify locked 3:4 preserves 576x768 when switching back to 0.6 MP (768px)
+        // Locking 3:4 at 1 MP preserves 704x896 when switching back to 0.6 MP
+        composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("3:4").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 960 × 1280 · 3:4 · 1.23 MP").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("64px snapped: 576 × 768 · 3:4 · 0.44 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("64px snapped: 704 × 896 · 11:14 · 0.63 MP").performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Apply").performClick()
-        assertEquals(576 to 768, applied)
+        assertEquals(704 to 896, applied)
     }
 
     @Test
-    fun targetResolution768ForTwoToThreeUses640x960() {
+    fun targetResolutionZeroPointSixMpUses640x960ForTwoToThree() {
         var applied: Pair<Int, Int>? = null
         composeTestRule.setContent {
             HordecraftTheme {
@@ -251,9 +256,9 @@ class SizePickerDialogAspectRatioLockTest {
             }
         }
 
-        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("2:3 (640x960)").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("2:3").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 640 × 960 · 2:3 · 0.61 MP").performScrollTo().assertIsDisplayed()
 
