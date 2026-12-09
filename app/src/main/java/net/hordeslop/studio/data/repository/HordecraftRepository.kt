@@ -1268,7 +1268,6 @@ class HordecraftRepository(
         val maxConcurrent = ConcurrentRequestPolicy.clampLimit(
             settingsStore.settings.first().maxConcurrentRequests,
         )
-        if (maxConcurrent == ConcurrentRequestPolicy.UNLIMITED) return true
         val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
             activeJobDao.getTrackedForPolling(),
         )
@@ -1284,13 +1283,11 @@ class HordecraftRepository(
         val maxConcurrent = ConcurrentRequestPolicy.clampLimit(
             settingsStore.settings.first().maxConcurrentRequests,
         )
-        if (maxConcurrent != ConcurrentRequestPolicy.UNLIMITED) {
-            val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
-                activeJobDao.getTrackedForPolling(),
-            )
-            if (!ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)) {
-                return@withLock null
-            }
+        val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
+            activeJobDao.getTrackedForPolling(),
+        )
+        if (!ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)) {
+            return@withLock null
         }
 
         val (storedPayload, apiPayload) = runCatching {

@@ -19,13 +19,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -60,11 +65,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -428,33 +439,109 @@ fun SettingsScreen(
                     items = listOf(rateLimitSection, supportedLinksSection),
                 )
 
-                val unlimitedConcurrentSliderPos = ConcurrentRequestPolicy.MAX_FINITE_LIMIT + 1
-                var draftMaxConcurrentSliderPos by remember(settings.maxConcurrentRequests) {
-                    mutableIntStateOf(ConcurrentRequestPolicy.toSliderPosition(settings.maxConcurrentRequests))
+                val currentMaxConcurrent = ConcurrentRequestPolicy.clampLimit(settings.maxConcurrentRequests)
+                var draftMaxConcurrent by remember {
+                    mutableIntStateOf(currentMaxConcurrent)
+                }
+                var draftMaxConcurrentText by remember {
+                    mutableStateOf(currentMaxConcurrent.toString())
+                }
+                var maxConcurrentInputHadFocus by remember {
+                    mutableStateOf(false)
+                }
+                LaunchedEffect(currentMaxConcurrent) {
+                    if (draftMaxConcurrent != currentMaxConcurrent) {
+                        draftMaxConcurrent = currentMaxConcurrent
+                        draftMaxConcurrentText = currentMaxConcurrent.toString()
+                    }
+                }
+                val commitDraftMaxConcurrentText: () -> Unit = {
+                    val parsed = draftMaxConcurrentText.toIntOrNull()
+                    val resolved = if (parsed != null) {
+                        ConcurrentRequestPolicy.clampLimit(parsed)
+                    } else {
+                        draftMaxConcurrent
+                    }
+                    draftMaxConcurrent = resolved
+                    draftMaxConcurrentText = resolved.toString()
+                    callbacks.setMaxConcurrentRequests(resolved)
                 }
 
                 val maxConcurrentSection: @Composable () -> Unit = {
                     SettingsSliderCard(
                         label = "Max Concurrent Requests",
-                        valueText = ConcurrentRequestPolicy.formatLabel(
-                            ConcurrentRequestPolicy.fromSliderPosition(draftMaxConcurrentSliderPos),
-                        ),
-                        value = draftMaxConcurrentSliderPos.toFloat(),
-                        onValueChange = {
-                            draftMaxConcurrentSliderPos = it.roundToInt().coerceIn(1, unlimitedConcurrentSliderPos)
+                        valueText = ConcurrentRequestPolicy.formatLabel(draftMaxConcurrent),
+                        value = draftMaxConcurrent.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = ConcurrentRequestPolicy.snapToSliderStop(raw)
+                            draftMaxConcurrent = snapped
+                            draftMaxConcurrentText = snapped.toString()
                         },
                         onValueChangeFinished = {
-                            callbacks.setMaxConcurrentRequests(
-                                ConcurrentRequestPolicy.fromSliderPosition(draftMaxConcurrentSliderPos),
-                            )
+                            callbacks.setMaxConcurrentRequests(draftMaxConcurrent)
                         },
-                        valueRange = 1f..unlimitedConcurrentSliderPos.toFloat(),
-                        steps = unlimitedConcurrentSliderPos - 2,
-                        helperText = "Cap active server requests so other interfaces (like Discord) keep concurrency slots.",
+                        valueRange = ConcurrentRequestPolicy.MIN_LIMIT.toFloat()..ConcurrentRequestPolicy.MAX_LIMIT.toFloat(),
+                        steps = 0,
+                        helperText = "Cap active server requests (1–30) so other interfaces (like Discord) keep concurrency slots.",
                         cardTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_CARD,
                         labelTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL,
                         valueTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE,
                         sliderTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER,
+                        trailingInput = {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(56.dp)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(HordeColors.SubCardSurface)
+                                    .border(
+                                        1.dp,
+                                        HordeColors.TealSoft.copy(alpha = 0.65f),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            ) {
+                                BasicTextField(
+                                    value = draftMaxConcurrentText,
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { it.isDigit() }
+                                        draftMaxConcurrentText = digits
+                                        digits.toIntOrNull()?.let { parsed ->
+                                            val clamped = ConcurrentRequestPolicy.clampLimit(parsed)
+                                            draftMaxConcurrent = clamped
+                                            callbacks.setMaxConcurrentRequests(clamped)
+                                        }
+                                    },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(HordeColors.TealSoft),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { commitDraftMaxConcurrentText() },
+                                    ),
+                                    textStyle = TextStyle(
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = HordeColors.TealSoft,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { focusState ->
+                                            if (focusState.isFocused) {
+                                                maxConcurrentInputHadFocus = true
+                                            } else if (maxConcurrentInputHadFocus) {
+                                                maxConcurrentInputHadFocus = false
+                                                commitDraftMaxConcurrentText()
+                                            }
+                                        }
+                                        .testTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT),
+                                )
+                            }
+                        },
                     )
                 }
 

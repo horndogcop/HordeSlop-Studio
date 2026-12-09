@@ -59,7 +59,7 @@ data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
-    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.UNLIMITED,
+    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
@@ -185,7 +185,7 @@ class SettingsDataStore(private val context: Context) {
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
             maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(
-                prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.UNLIMITED,
+                prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.DEFAULT_LIMIT,
             ),
             galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,

@@ -413,15 +413,17 @@ class SettingsScreenLayoutTest {
         val maxConcurrentLabel = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL).boundsInRoot
         val maxConcurrentValue = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE).boundsInRoot
         val maxConcurrentSlider = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER).boundsInRoot
+        val maxConcurrentInput = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT).boundsInRoot
         val collectorCard = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
         assertTrue("Wide layout places Max Concurrent beside Background Collector", abs(maxConcurrentCard.top - collectorCard.top) <= 2f)
         assertTrue("Max Concurrent column ends before Background Collector column", maxConcurrentCard.right < collectorCard.left)
         assertTrue(
-            "Max Concurrent label, value, and slider remain grouped within the same column",
+            "Max Concurrent label, value, slider, and numeric input remain grouped within the same column",
             maxConcurrentLabel.left >= maxConcurrentCard.left &&
                 maxConcurrentValue.right <= maxConcurrentCard.right &&
                 maxConcurrentSlider.left >= maxConcurrentCard.left &&
-                maxConcurrentSlider.right <= maxConcurrentCard.right,
+                maxConcurrentSlider.right < maxConcurrentInput.left &&
+                maxConcurrentInput.right <= maxConcurrentCard.right,
         )
 
         // Interface & Controls multi-column grids render in left-to-right reading order
@@ -466,20 +468,37 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithTag("apply_server_url_button").performClick()
         assertEquals(listOf("https://custom.horde.test/api/v2/"), recorder.savedApiUrls)
 
-        // Max Concurrent Requests readout displays Unlimited by default and updates when changed
+        // Max Concurrent Requests defaults to 30 (no Unlimited option), snaps slider to multiples of 5, and accepts any 1..30 in input field
         composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE)
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Unlimited").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unlimited").assertDoesNotExist()
+        composeTestRule.onNodeWithText("30 requests").assertIsDisplayed()
         val setProgress = composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER)
             .performScrollTo()
             .fetchSemanticsNode()
             .config[SemanticsActions.SetProgress]
             .action
         assertTrue(setProgress != null)
-        assertEquals(true, setProgress?.invoke(2f))
+        // 12f snaps to nearest multiple of 5 (10)
+        assertEquals(true, setProgress?.invoke(12f))
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("2 requests").assertIsDisplayed()
+        composeTestRule.onNodeWithText("10 requests").assertIsDisplayed()
+
+        // Direct numeric input accepts arbitrary integer 1..30 without snapping to 5s
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT)
+            .performScrollTo()
+            .performTextReplacement("17")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("17 requests").assertIsDisplayed()
+        assertEquals(17, recorder.currentSettings.maxConcurrentRequests)
+
+        // Out-of-range numeric input clamps to 30
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT)
+            .performTextReplacement("99")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("30 requests").assertIsDisplayed()
+        assertEquals(30, recorder.currentSettings.maxConcurrentRequests)
 
         // Background collector auto-start tri-state selector
         assertEquals(BackgroundCollectorAutoMode.NO, recorder.currentSettings.backgroundCollectorAutoMode)

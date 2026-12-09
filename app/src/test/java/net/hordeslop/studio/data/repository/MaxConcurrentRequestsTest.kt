@@ -124,7 +124,7 @@ class MaxConcurrentRequestsTest {
         app = RuntimeEnvironment.getApplication() as HordecraftApp
         context = app
         runBlocking {
-            app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.UNLIMITED)
+            app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.DEFAULT_LIMIT)
         }
         database = Room.inMemoryDatabaseBuilder(context, HordecraftDatabase::class.java)
             .allowMainThreadQueries()
@@ -151,7 +151,7 @@ class MaxConcurrentRequestsTest {
     @After
     fun tearDown() {
         runBlocking {
-            app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.UNLIMITED)
+            app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.DEFAULT_LIMIT)
         }
         database.close()
     }
@@ -190,21 +190,38 @@ class MaxConcurrentRequestsTest {
 
     @Test
     fun policyAndInFlightCounterBehaveCorrectly() {
-        assertEquals(0, ConcurrentRequestPolicy.clampLimit(-5))
+        assertEquals(30, HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT)
+        assertEquals(1, ConcurrentRequestPolicy.clampLimit(-5))
+        assertEquals(1, ConcurrentRequestPolicy.clampLimit(0))
         assertEquals(4, ConcurrentRequestPolicy.clampLimit(4))
+        assertEquals(27, ConcurrentRequestPolicy.clampLimit(27))
+        assertEquals(30, ConcurrentRequestPolicy.clampLimit(30))
         assertEquals(HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT, ConcurrentRequestPolicy.clampLimit(99))
 
-        assertEquals(HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT + 1, ConcurrentRequestPolicy.toSliderPosition(0))
-        assertEquals(1, ConcurrentRequestPolicy.toSliderPosition(1))
-        assertEquals(0, ConcurrentRequestPolicy.fromSliderPosition(HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT + 1))
+        assertEquals(listOf(1, 5, 10, 15, 20, 25, 30), ConcurrentRequestPolicy.SLIDER_STOPS)
+        assertEquals(1, ConcurrentRequestPolicy.snapToSliderStop(0f))
+        assertEquals(1, ConcurrentRequestPolicy.snapToSliderStop(1f))
+        assertEquals(1, ConcurrentRequestPolicy.snapToSliderStop(2.9f))
+        assertEquals(5, ConcurrentRequestPolicy.snapToSliderStop(3.1f))
+        assertEquals(10, ConcurrentRequestPolicy.snapToSliderStop(12f))
+        assertEquals(15, ConcurrentRequestPolicy.snapToSliderStop(13f))
+        assertEquals(25, ConcurrentRequestPolicy.snapToSliderStop(24f))
+        assertEquals(30, ConcurrentRequestPolicy.snapToSliderStop(28f))
+        assertEquals(30, ConcurrentRequestPolicy.snapToSliderStop(35f))
+
+        assertEquals(1, ConcurrentRequestPolicy.toSliderPosition(0))
+        assertEquals(12, ConcurrentRequestPolicy.toSliderPosition(12))
+        assertEquals(30, ConcurrentRequestPolicy.fromSliderPosition(99))
         assertEquals(3, ConcurrentRequestPolicy.fromSliderPosition(3))
 
-        assertEquals("Unlimited", ConcurrentRequestPolicy.formatLabel(0))
+        assertEquals("1 request", ConcurrentRequestPolicy.formatLabel(0))
         assertEquals("1 request", ConcurrentRequestPolicy.formatLabel(1))
         assertEquals("5 requests", ConcurrentRequestPolicy.formatLabel(5))
+        assertEquals("30 requests", ConcurrentRequestPolicy.formatLabel(30))
 
-        assertEquals(Int.MAX_VALUE, ConcurrentRequestPolicy.availableDispatchSlots(0, 10))
-        assertTrue(ConcurrentRequestPolicy.canDispatchMore(0, 10))
+        assertEquals(20, ConcurrentRequestPolicy.availableDispatchSlots(30, 10))
+        assertTrue(ConcurrentRequestPolicy.canDispatchMore(30, 29))
+        assertFalse(ConcurrentRequestPolicy.canDispatchMore(30, 30))
         assertEquals(1, ConcurrentRequestPolicy.availableDispatchSlots(3, 2))
         assertEquals(0, ConcurrentRequestPolicy.availableDispatchSlots(2, 3))
         assertFalse(ConcurrentRequestPolicy.canDispatchMore(2, 2))
@@ -227,7 +244,7 @@ class MaxConcurrentRequestsTest {
     }
 
     @Test
-    fun repositoryCapsDispatchedRequestsAndReleasesSlotsOnCompletionOrUnlimited() = runBlocking {
+    fun repositoryCapsDispatchedRequestsAndReleasesSlotsOnCompletionOrRaisingCap() = runBlocking {
         app.container.settingsStore.setMaxConcurrentRequests(2)
         assertEquals(2, app.container.settingsStore.settings.first().maxConcurrentRequests)
 
@@ -279,8 +296,8 @@ class MaxConcurrentRequestsTest {
         assertEquals(3, fakeHordeApi.submitCallCount)
         assertEquals(JobStatus.LOCAL_QUEUED.name, dao.findById("local_4")!!.status)
 
-        // Switching back to Unlimited (0) allows local_4 to dispatch immediately
-        app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.UNLIMITED)
+        // Raising cap to max limit (30) allows local_4 to dispatch immediately
+        app.container.settingsStore.setMaxConcurrentRequests(ConcurrentRequestPolicy.MAX_LIMIT)
         assertTrue(repository.hasAvailableDispatchSlot())
         assertNull(repository.dispatchLocalQueuedJob(dao.findById("local_4")!!))
         assertEquals(4, fakeHordeApi.submitCallCount)
@@ -314,15 +331,21 @@ class MaxConcurrentRequestsTest {
         app.container.settingsStore.setMaxConcurrentRequests(999)
         assertEquals(HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT, app.container.settingsStore.settings.first().maxConcurrentRequests)
 
+        app.container.settingsStore.setMaxConcurrentRequests(0)
+        assertEquals(ConcurrentRequestPolicy.MIN_LIMIT, app.container.settingsStore.settings.first().maxConcurrentRequests)
+
         app.container.settingsStore.setMaxConcurrentRequests(-3)
-        assertEquals(ConcurrentRequestPolicy.UNLIMITED, app.container.settingsStore.settings.first().maxConcurrentRequests)
+        assertEquals(ConcurrentRequestPolicy.MIN_LIMIT, app.container.settingsStore.settings.first().maxConcurrentRequests)
 
         app.container.settingsStore.setMaxConcurrentRequests(4)
         assertEquals(4, app.container.settingsStore.settings.first().maxConcurrentRequests)
+
+        app.container.settingsStore.setMaxConcurrentRequests(27)
+        assertEquals(27, app.container.settingsStore.settings.first().maxConcurrentRequests)
     }
 
     @Test
-    fun legacyBackupWithoutMaxConcurrentRequestsDefaultsToUnlimited() {
+    fun legacyBackupWithoutMaxConcurrentRequestsDefaultsToMaxLimitAndRejectsZero() {
         val legacyJson = """
             {
               "app": "hordeslop-studio",
@@ -339,6 +362,16 @@ class MaxConcurrentRequestsTest {
         """.trimIndent()
         val bundle = DatabaseBackupCodec.decodeJson(legacyJson)
         DatabaseBackupCodec.validateBackupBundle(bundle)
-        assertEquals(0, bundle.appSettings?.maxConcurrentRequests)
+        assertEquals(ConcurrentRequestPolicy.DEFAULT_LIMIT, bundle.appSettings?.maxConcurrentRequests)
+
+        val zeroJson = legacyJson.replace(""globalRateLimitSeconds": 5", ""globalRateLimitSeconds": 5, "maxConcurrentRequests": 0")
+        val zeroBundle = DatabaseBackupCodec.decodeJson(zeroJson)
+        var threw = false
+        try {
+            DatabaseBackupCodec.validateBackupBundle(zeroBundle)
+        } catch (e: IllegalArgumentException) {
+            threw = e.message?.contains("maxConcurrentRequests") == true
+        }
+        assertTrue("Expected validation failure for maxConcurrentRequests=0", threw)
     }
 }
