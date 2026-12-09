@@ -377,7 +377,7 @@ class ModelsAndStylesBrowserUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("model_card_preview_bg_SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_card_preview_bg_SDXL 1.0 Base", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
     }
 
@@ -397,7 +397,7 @@ class ModelsAndStylesBrowserUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("style_card_preview_bg_cyberpunk_style").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_card_preview_bg_cyberpunk_style", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Cyberpunk City").assertIsDisplayed()
     }
 
@@ -429,7 +429,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("enlarged_preview_image").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enlarged_preview_image", useUnmergedTree = true).assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("enlarged_preview_close_button").performClick()
         composeTestRule.waitForIdle()
@@ -464,7 +464,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("enlarged_preview_image").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enlarged_preview_image", useUnmergedTree = true).assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("enlarged_preview_close_button").performClick()
         composeTestRule.waitForIdle()
