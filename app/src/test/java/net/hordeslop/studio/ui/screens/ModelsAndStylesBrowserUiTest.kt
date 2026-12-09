@@ -1,7 +1,10 @@
 package net.hordeslop.studio.ui.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -545,5 +548,114 @@ class ModelsAndStylesBrowserUiTest {
 
         composeTestRule.onNodeWithTag("nav_drawer_item_models").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_drawer_item_styles").assertIsDisplayed()
+    }
+
+    @Test
+    fun stylesBrowserHeaderRendersControlsInlineWithTitleAndIconReset() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(720.dp).height(640.dp)) {
+                    StylesBrowserContent(
+                        styles = listOf(rawStyle, sampleStyle),
+                        selectable = true,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val titleBounds = composeTestRule.onNodeWithTag("styles_browser_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val multistyleBounds = composeTestRule.onNodeWithTag("styles_multistyle_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val columnsBounds = composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val resetBounds = composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        // "2 columns" label should be replaced with "Columns" and text "Reset" replaced with an icon
+        composeTestRule.onNodeWithText("2 columns").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Columns").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Reset").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Reset all filters").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsNotEnabled()
+
+        assertTrue(
+            "Expected Multistyle inline with title (${titleBounds.center.y} vs ${multistyleBounds.center.y})",
+            abs(titleBounds.center.y - multistyleBounds.center.y) <= 12f,
+        )
+        assertTrue(
+            "Expected Columns inline with title (${titleBounds.center.y} vs ${columnsBounds.center.y})",
+            abs(titleBounds.center.y - columnsBounds.center.y) <= 12f,
+        )
+        assertTrue(
+            "Expected Reset icon inline with title (${titleBounds.center.y} vs ${resetBounds.center.y})",
+            abs(titleBounds.center.y - resetBounds.center.y) <= 12f,
+        )
+        assertTrue(titleBounds.right <= multistyleBounds.left)
+        assertTrue(multistyleBounds.right <= columnsBounds.left)
+        assertTrue(columnsBounds.right <= resetBounds.left)
+
+        // Enabling a filter activates the icon Reset button and clicking resets it
+        composeTestRule.onNodeWithTag("styles_filter_api_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsNotEnabled()
+    }
+
+    @Test
+    fun stylesBrowserHeaderCompactWidthKeepsTitleAndControlsInline() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    StylesBrowserContent(
+                        styles = listOf(rawStyle, sampleStyle),
+                        selectable = true,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val titleBounds = composeTestRule.onNodeWithTag("styles_browser_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val multistyleBounds = composeTestRule.onNodeWithTag("styles_multistyle_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val resetBounds = composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected compact Multistyle inline with title (${titleBounds.center.y} vs ${multistyleBounds.center.y})",
+            abs(titleBounds.center.y - multistyleBounds.center.y) <= 12f,
+        )
+        assertTrue(
+            "Expected compact Reset icon inline with title (${titleBounds.center.y} vs ${resetBounds.center.y})",
+            abs(titleBounds.center.y - resetBounds.center.y) <= 12f,
+        )
+        assertTrue(titleBounds.right <= multistyleBounds.left)
+        assertTrue(multistyleBounds.right <= resetBounds.left)
+    }
+
+    @Test
+    fun stylesPickerDialogAndFullscreenBrowserShareCompactInlineHeader() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesPickerDialog(
+                    styles = listOf(rawStyle, sampleStyle),
+                    selectedStyleIds = listOf("none"),
+                    multiStyleEnabled = false,
+                    onToggleMultiStyle = {},
+                    onSelect = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val modalTitle = composeTestRule.onNodeWithTag("styles_browser_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val modalMultistyle = composeTestRule.onNodeWithTag("styles_multistyle_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val modalColumns = composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val modalReset = composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        composeTestRule.onNodeWithText("Columns").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2 columns").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Reset").assertDoesNotExist()
+        assertTrue(abs(modalTitle.center.y - modalMultistyle.center.y) <= 12f)
+        assertTrue(abs(modalTitle.center.y - modalColumns.center.y) <= 12f)
+        assertTrue(abs(modalTitle.center.y - modalReset.center.y) <= 12f)
     }
 }
