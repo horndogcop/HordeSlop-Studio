@@ -8,6 +8,10 @@ data class AspectRatioPreset(val label: String, val wRatio: Int, val hRatio: Int
 data class MegapixelPreset(val label: String, val megapixels: Double)
 
 object SizeMathEngine {
+    const val MIN_DIMENSION = 64
+    const val MAX_STEP_DIMENSION = 3072
+    const val DIMENSION_STEP = 64
+
     val ASPECT_RATIO_PRESETS = listOf(
         AspectRatioPreset("1:1", 1, 1),
         AspectRatioPreset("3:4", 3, 4),
@@ -78,6 +82,80 @@ object SizeMathEngine {
         fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
         val d = gcd(width, height)
         return "${width / d}:${height / d}"
+    }
+
+    fun stepDimension(
+        current: Int,
+        deltaSteps: Int,
+        minDim: Int = MIN_DIMENSION,
+        maxDim: Int = MAX_STEP_DIMENSION,
+    ): Int {
+        val base = (((current.toDouble() / DIMENSION_STEP).roundToInt()) * DIMENSION_STEP)
+            .coerceIn(minDim, maxDim)
+        return (base + deltaSteps * DIMENSION_STEP).coerceIn(minDim, maxDim)
+    }
+
+    fun computeHeightForAspectRatio(
+        newWidth: Int,
+        targetWRatio: Int,
+        targetHRatio: Int,
+        minDim: Int = MIN_DIMENSION,
+        maxDim: Int = MAX_STEP_DIMENSION,
+    ): Int = computeNearestValidDimensionForAspectRatio(
+        changedDimension = newWidth,
+        changedRatioPart = targetWRatio,
+        otherRatioPart = targetHRatio,
+        minDim = minDim,
+        maxDim = maxDim,
+    )
+
+    fun computeWidthForAspectRatio(
+        newHeight: Int,
+        targetWRatio: Int,
+        targetHRatio: Int,
+        minDim: Int = MIN_DIMENSION,
+        maxDim: Int = MAX_STEP_DIMENSION,
+    ): Int = computeNearestValidDimensionForAspectRatio(
+        changedDimension = newHeight,
+        changedRatioPart = targetHRatio,
+        otherRatioPart = targetWRatio,
+        minDim = minDim,
+        maxDim = maxDim,
+    )
+
+    private fun computeNearestValidDimensionForAspectRatio(
+        changedDimension: Int,
+        changedRatioPart: Int,
+        otherRatioPart: Int,
+        minDim: Int = MIN_DIMENSION,
+        maxDim: Int = MAX_STEP_DIMENSION,
+    ): Int {
+        val safeChanged = changedDimension.coerceIn(minDim, maxDim).toDouble()
+        val safeChangedPart = changedRatioPart.coerceAtLeast(1).toDouble()
+        val safeOtherPart = otherRatioPart.coerceAtLeast(1).toDouble()
+        val targetRatio = safeChangedPart / safeOtherPart
+        val idealOther = safeChanged * (safeOtherPart / safeChangedPart)
+
+        val firstMultiple = ((minDim + DIMENSION_STEP - 1) / DIMENSION_STEP) * DIMENSION_STEP
+        var bestCandidate = firstMultiple.coerceIn(minDim, maxDim)
+        var bestLogError = Double.POSITIVE_INFINITY
+        var bestPixelDiff = Double.POSITIVE_INFINITY
+
+        var candidate = firstMultiple
+        while (candidate <= maxDim) {
+            val candidateRatio = safeChanged / candidate.toDouble()
+            val logError = kotlin.math.abs(kotlin.math.ln(candidateRatio / targetRatio))
+            val pixelDiff = kotlin.math.abs(candidate.toDouble() - idealOther)
+            if (logError < bestLogError - 1e-12 ||
+                (kotlin.math.abs(logError - bestLogError) <= 1e-12 && pixelDiff < bestPixelDiff)
+            ) {
+                bestLogError = logError
+                bestPixelDiff = pixelDiff
+                bestCandidate = candidate
+            }
+            candidate += DIMENSION_STEP
+        }
+        return bestCandidate
     }
 
     fun formatMegapixels(width: Int, height: Int): String {

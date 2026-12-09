@@ -1,0 +1,150 @@
+package net.hordeslop.studio.ui.screens
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import net.hordeslop.studio.domain.DimensionLockPolicy
+import net.hordeslop.studio.ui.ComposeCleanupRule
+import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h900dp-mdpi")
+class SizePickerDialogAspectRatioLockTest {
+
+    private val composeTestRule = createComposeRule()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
+
+    @Test
+    fun unlockedStepperChangesSingleDimensionIndependently() {
+        var applied: Pair<Int, Int>? = null
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = 512,
+                    height = 768,
+                    onApply = { w, h -> applied = w to h },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsOff()
+        composeTestRule.onNodeWithTag("size_picker_width_plus").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Apply").performClick()
+        assertEquals(576 to 768, applied)
+    }
+
+    @Test
+    fun lockedAspectRatioAdjustsPartnerDimensionUsingOriginalRatioAndPersistsCheckboxStateAcrossReopen() {
+        var showDialog by mutableStateOf(true)
+        var uiState by mutableStateOf(StudioUiState(width = 512, height = 768, manualWidth = 512, manualHeight = 768))
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                if (showDialog) {
+                    SizePickerDialog(
+                        width = uiState.width,
+                        height = uiState.height,
+                        aspectRatioLocked = uiState.aspectRatioLocked,
+                        onAspectRatioLockedChange = { locked ->
+                            uiState = uiState.copy(aspectRatioLocked = locked)
+                        },
+                        onApply = { w, h ->
+                            uiState = uiState.copy(width = w, height = h, manualWidth = w, manualHeight = h)
+                            showDialog = false
+                        },
+                        onDismiss = { showDialog = false },
+                    )
+                }
+            }
+        }
+
+        // Lock aspect ratio at 512 x 768 (2:3)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(uiState.aspectRatioLocked)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsOn()
+
+        // First +64 on width: 512 -> 576, closest height for 2:3 is 896
+        composeTestRule.onNodeWithTag("size_picker_width_plus").performClick()
+        composeTestRule.waitForIdle()
+        // Second +64 on width: 576 -> 640, original 2:3 ratio yields exact 960
+        composeTestRule.onNodeWithTag("size_picker_width_plus").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Apply").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(640, uiState.width)
+        assertEquals(960, uiState.height)
+        assertTrue(uiState.aspectRatioLocked)
+
+        // Reopen modal: aspect ratio lock checkbox remains checked
+        showDialog = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsDisplayed().assertIsOn()
+
+        // Decrement height: 960 -> 896 -> 768
+        composeTestRule.onNodeWithTag("size_picker_height_minus").performClick()
+        composeTestRule.waitForIdle()
+        // Wait: 896 at 2:3 => width = 576 or 640 (576/896=0.6428 vs 640/896=0.7143; 576 is closer!)
+        composeTestRule.onNodeWithText("Apply").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(576, uiState.width)
+        assertEquals(896, uiState.height)
+
+        // Unlock explicitly
+        showDialog = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(uiState.aspectRatioLocked)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsOff()
+    }
+
+    @Test
+    fun hardLockedDimensionDisablesItsStepperButtonsAndAspectRatioLock() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = 512,
+                    height = 768,
+                    widthPolicy = DimensionLockPolicy.HARD_LOCKED,
+                    heightPolicy = DimensionLockPolicy.UNSET,
+                    onApply = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("size_picker_width_minus").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("size_picker_width_plus").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("size_picker_height_minus").assertIsEnabled()
+        composeTestRule.onNodeWithTag("size_picker_height_plus").assertIsEnabled()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsNotEnabled()
+    }
+}

@@ -43,4 +43,29 @@ class SizeMathEngineTest {
         assertEquals(0, w20 % 64)
         assertEquals(0, h20 % 64)
     }
+
+    @Test
+    fun stepDimensionEnforcesStep64And3072Bounds() {
+        assertEquals(576, SizeMathEngine.stepDimension(512, 1))
+        assertEquals(448, SizeMathEngine.stepDimension(512, -1))
+        assertEquals(64, SizeMathEngine.stepDimension(64, -1))
+        assertEquals(3072, SizeMathEngine.stepDimension(3072, 1))
+        assertEquals(3008, SizeMathEngine.stepDimension(3072, -1))
+    }
+
+    @Test
+    fun lockedAspectRatioComputesNearestValidMultipleOf64Within64To3072() {
+        // 2:3 ratio (512 x 768)
+        assertEquals(896, SizeMathEngine.computeHeightForAspectRatio(576, 512, 768))
+        assertEquals(960, SizeMathEngine.computeHeightForAspectRatio(640, 512, 768))
+        assertEquals(1536, SizeMathEngine.computeHeightForAspectRatio(1024, 512, 768))
+        // Clamped to 3072 max
+        assertEquals(3072, SizeMathEngine.computeHeightForAspectRatio(3072, 512, 768))
+        // Clamped to 64 min
+        assertEquals(64, SizeMathEngine.computeHeightForAspectRatio(64, 1, 1))
+
+        // Reverse direction: height -> width for 2:3
+        assertEquals(640, SizeMathEngine.computeWidthForAspectRatio(960, 512, 768))
+        assertEquals(512, SizeMathEngine.computeWidthForAspectRatio(768, 512, 768))
+    }
 }
