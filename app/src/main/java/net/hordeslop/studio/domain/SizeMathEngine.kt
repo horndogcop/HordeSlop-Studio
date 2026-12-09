@@ -77,11 +77,16 @@ object SizeMathEngine {
         return snapTo64(idealWidth)
     }
 
-    fun formatAspectRatioLabel(width: Int, height: Int): String {
-        if (width <= 0 || height <= 0) return "1:1"
+    fun reduceAspectRatio(width: Int, height: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 1 to 1
         fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
         val d = gcd(width, height)
-        return "${width / d}:${height / d}"
+        return (width / d) to (height / d)
+    }
+
+    fun formatAspectRatioLabel(width: Int, height: Int): String {
+        val (rw, rh) = reduceAspectRatio(width, height)
+        return "$rw:$rh"
     }
 
     fun stepDimension(
@@ -156,6 +161,54 @@ object SizeMathEngine {
             candidate += DIMENSION_STEP
         }
         return bestCandidate
+    }
+
+    fun computeSizeForLockedAspectRatioAndMp(
+        targetWRatio: Int,
+        targetHRatio: Int,
+        megapixels: Double,
+        minDim: Int = MIN_DIMENSION,
+        maxDim: Int = MAX_STEP_DIMENSION,
+    ): Pair<Int, Int> {
+        val safeWR = targetWRatio.coerceAtLeast(1).toDouble()
+        val safeHR = targetHRatio.coerceAtLeast(1).toDouble()
+        val targetRatio = safeWR / safeHR
+        val targetPixels = (megapixels * 1_000_000.0).coerceAtLeast(1.0)
+
+        val firstMultiple = ((minDim + DIMENSION_STEP - 1) / DIMENSION_STEP) * DIMENSION_STEP
+        var bestW = firstMultiple.coerceIn(minDim, maxDim)
+        var bestH = bestW
+        var bestScore = Double.POSITIVE_INFINITY
+        var bestPxDiff = Double.POSITIVE_INFINITY
+
+        var w = firstMultiple
+        while (w <= maxDim) {
+            val idealH = w.toDouble() * (safeHR / safeWR)
+            val baseH = ((idealH / DIMENSION_STEP).roundToInt() * DIMENSION_STEP).coerceIn(minDim, maxDim)
+            val candidateHs = intArrayOf(
+                (baseH - DIMENSION_STEP).coerceIn(minDim, maxDim),
+                baseH,
+                (baseH + DIMENSION_STEP).coerceIn(minDim, maxDim),
+            )
+            for (h in candidateHs) {
+                val candidateRatio = w.toDouble() / h.toDouble()
+                val ratioErr = kotlin.math.abs(kotlin.math.ln(candidateRatio / targetRatio))
+                val px = w.toDouble() * h.toDouble()
+                val pxErr = kotlin.math.abs(kotlin.math.ln(px / targetPixels))
+                val score = 8.0 * ratioErr + pxErr
+                val pxDiff = kotlin.math.abs(px - targetPixels)
+                if (score < bestScore - 1e-12 ||
+                    (kotlin.math.abs(score - bestScore) <= 1e-12 && pxDiff < bestPxDiff)
+                ) {
+                    bestScore = score
+                    bestPxDiff = pxDiff
+                    bestW = w
+                    bestH = h
+                }
+            }
+            w += DIMENSION_STEP
+        }
+        return bestW to bestH
     }
 
     fun formatMegapixels(width: Int, height: Int): String {
