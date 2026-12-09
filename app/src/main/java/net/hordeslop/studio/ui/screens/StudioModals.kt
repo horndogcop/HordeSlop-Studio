@@ -831,23 +831,16 @@ fun SizePickerDialog(
                 color = HordeColors.TealSoft,
             )
 
-            val activeAspectPresets = if (targetMp == 0.589824) {
-                listOf(
-                    AspectRatioPreset("1:1 (768x768)", 1, 1),
-                    AspectRatioPreset("2:3 (640x960)", 2, 3),
-                    AspectRatioPreset("3:4 (576x768)", 3, 4),
-                )
-            } else {
-                SizeMathEngine.ASPECT_RATIO_PRESETS
-            }
+            val activeAspectPresets = SizeMathEngine.ASPECT_RATIO_PRESETS
 
             fun resolveDimensions(wR: Int, hR: Int, mp: Double): Pair<Int, Int> {
                 if (mp == 0.589824) {
                     val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
                     return when {
+                        rw == 1 && rh == 1 -> 768 to 768
                         rw == 2 && rh == 3 -> 640 to 960
-                        rw == 3 && rh == 4 -> 576 to 768
-                        else -> 768 to 768
+                        rw == 3 && rh == 4 -> 704 to 896
+                        else -> SizeMathEngine.computeNearestSizeForRatioAndMp(wR, hR, mp)
                     }
                 }
                 return SizeMathEngine.computeNearestSizeForRatioAndMp(wR, hR, mp)
@@ -971,13 +964,6 @@ fun SizePickerDialog(
                         selected = targetMp == mp.megapixels,
                         onClick = {
                             targetMp = mp.megapixels
-                            if (!effectiveAspectRatioLocked &&
-                                targetMp == 0.589824 &&
-                                !((wRatio == 1 && hRatio == 1) || (wRatio == 2 && hRatio == 3) || (wRatio == 3 && hRatio == 4))
-                            ) {
-                                wRatio = 1
-                                hRatio = 1
-                            }
                             val activeWR = if (effectiveAspectRatioLocked) lockedAspectW else wRatio
                             val activeHR = if (effectiveAspectRatioLocked) lockedAspectH else hRatio
                             when {
