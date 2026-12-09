@@ -364,7 +364,7 @@ class MaxConcurrentRequestsTest {
         DatabaseBackupCodec.validateBackupBundle(bundle)
         assertEquals(ConcurrentRequestPolicy.DEFAULT_LIMIT, bundle.appSettings?.maxConcurrentRequests)
 
-        val zeroJson = legacyJson.replace(""globalRateLimitSeconds": 5", ""globalRateLimitSeconds": 5, "maxConcurrentRequests": 0")
+        val zeroJson = legacyJson.replace("\"globalRateLimitSeconds\": 5", "\"globalRateLimitSeconds\": 5, \"maxConcurrentRequests\": 0")
         val zeroBundle = DatabaseBackupCodec.decodeJson(zeroJson)
         var threw = false
         try {
