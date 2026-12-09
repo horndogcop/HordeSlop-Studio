@@ -68,4 +68,19 @@ class SizeMathEngineTest {
         assertEquals(640, SizeMathEngine.computeWidthForAspectRatio(960, 512, 768))
         assertEquals(512, SizeMathEngine.computeWidthForAspectRatio(768, 512, 768))
     }
+
+    @Test
+    fun lockedAspectRatioAndMpPreservesAspectRatioAcrossTargetResolutions() {
+        assertEquals(384 to 576, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(512, 768, 0.25))
+        assertEquals(768 to 1152, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(512, 768, 1.0))
+        assertEquals(1024 to 1536, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(512, 768, 1.5))
+        assertEquals(1664 to 2496, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(512, 768, 4.0))
+
+        assertEquals(384 to 512, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(3, 4, 0.25))
+        assertEquals(960 to 1280, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(3, 4, 1.0))
+        assertEquals(1344 to 1792, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(3, 4, 2.5))
+
+        assertEquals(1024 to 576, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(16, 9, 0.589824))
+        assertEquals(2048 to 1152, SizeMathEngine.computeSizeForLockedAspectRatioAndMp(16, 9, 2.5))
+    }
 }

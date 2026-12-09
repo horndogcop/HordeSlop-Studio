@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import net.hordeslop.studio.domain.DimensionLockPolicy
 import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.StudioUiState
@@ -113,7 +114,7 @@ class SizePickerDialogAspectRatioLockTest {
         // Reopen modal: aspect ratio lock checkbox remains checked
         showDialog = true
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsDisplayed().assertIsOn()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performScrollTo().assertIsDisplayed().assertIsOn()
 
         // Decrement height: 960 -> 896 -> 768
         composeTestRule.onNodeWithTag("size_picker_height_minus").performClick()
@@ -153,5 +154,51 @@ class SizePickerDialogAspectRatioLockTest {
         composeTestRule.onNodeWithTag("size_picker_height_minus").assertIsEnabled()
         composeTestRule.onNodeWithTag("size_picker_height_plus").assertIsEnabled()
         composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").assertIsNotEnabled()
+    }
+
+    @Test
+    fun lockedAspectRatioAppliesToTargetResolutionsIncludingCustomAnd768Presets() {
+        var applied: Pair<Int, Int>? = null
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = 512,
+                    height = 768,
+                    onApply = { w, h -> applied = w to h },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // Lock 2:3 ratio (512 x 768)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performClick()
+        composeTestRule.waitForIdle()
+
+        // Selecting 0.25 MP preserves exact 2:3 (384 x 576 instead of 384 x 640)
+        composeTestRule.onNodeWithText("0.25 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 384 × 576 · 2:3 · 0.22 MP").performScrollTo().assertIsDisplayed()
+
+        // Selecting 1 MP preserves exact 2:3 (768 x 1152 instead of 832 x 1216)
+        composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 768 × 1152 · 2:3 · 0.88 MP").performScrollTo().assertIsDisplayed()
+
+        // Selecting 0.6 MP (768px) preserves 2:3 and resolves to 512 x 768
+        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 512 × 768 · 2:3 · 0.39 MP").performScrollTo().assertIsDisplayed()
+
+        // Switching to 16:9 while locked and selecting 0.6 MP (768px) preserves 16:9 (1024 x 576)
+        composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("16:9").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 1024 × 576 · 16:9 · 0.59 MP").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Apply").performClick()
+        assertEquals(1024 to 576, applied)
     }
 }

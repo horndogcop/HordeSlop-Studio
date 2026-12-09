@@ -843,13 +843,24 @@ fun SizePickerDialog(
 
             fun resolveDimensions(wR: Int, hR: Int, mp: Double): Pair<Int, Int> {
                 if (mp == 0.589824) {
+                    val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
                     return when {
-                        wR == 2 && hR == 3 -> 512 to 768
-                        wR == 3 && hR == 4 -> 512 to 640
+                        rw == 2 && rh == 3 -> 512 to 768
+                        rw == 3 && rh == 4 -> 512 to 640
                         else -> 768 to 768
                     }
                 }
                 return SizeMathEngine.computeNearestSizeForRatioAndMp(wR, hR, mp)
+            }
+
+            fun resolveLockedDimensions(wR: Int, hR: Int, mp: Double): Pair<Int, Int> {
+                if (mp == 0.589824) {
+                    val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
+                    if ((rw == 1 && rh == 1) || (rw == 2 && rh == 3) || (rw == 3 && rh == 4)) {
+                        return resolveDimensions(rw, rh, mp)
+                    }
+                }
+                return SizeMathEngine.computeSizeForLockedAspectRatioAndMp(wR, hR, mp)
             }
 
             Text("Aspect Ratio", fontSize = 11.sp, color = HordeColors.TextMuted)
@@ -933,6 +944,11 @@ fun SizePickerDialog(
                                     val newW = SizeMathEngine.computeWidthForLockedHeightAndRatio(parsedH, wRatio, hRatio)
                                     draftW = newW.toString()
                                 }
+                                effectiveAspectRatioLocked -> {
+                                    val (w, h) = resolveLockedDimensions(wRatio, hRatio, targetMp)
+                                    draftW = w.toString()
+                                    draftH = h.toString()
+                                }
                                 else -> {
                                     val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
                                     draftW = w.toString()
@@ -977,9 +993,9 @@ fun SizePickerDialog(
                                     draftW = newW.toString()
                                 }
                                 effectiveAspectRatioLocked -> {
-                                    val (w, h) = SizeMathEngine.computeNearestSizeForRatioAndMp(activeWR, activeHR, targetMp)
-                                    draftW = w.coerceIn(SizeMathEngine.MIN_DIMENSION, SizeMathEngine.MAX_STEP_DIMENSION).toString()
-                                    draftH = h.coerceIn(SizeMathEngine.MIN_DIMENSION, SizeMathEngine.MAX_STEP_DIMENSION).toString()
+                                    val (w, h) = resolveLockedDimensions(activeWR, activeHR, targetMp)
+                                    draftW = w.toString()
+                                    draftH = h.toString()
                                 }
                                 else -> {
                                     val (w, h) = resolveDimensions(activeWR, activeHR, targetMp)
