@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Collections
@@ -209,6 +211,7 @@ fun HordeModeScaffold(
                             HordeIconButton(
                                 tooltip = "Open navigation menu",
                                 onClick = { scope.launch { drawerState.open() } },
+                                modifier = Modifier.testTag("top_bar_menu_button"),
                             ) {
                                 Icon(Icons.Outlined.Menu, contentDescription = "Menu", tint = HordeColors.TextSecondary)
                             }
@@ -363,42 +366,45 @@ fun HordeModeScaffold(
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = HordeColors.BarSurface,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
                 ) {
-                    Text(
-                        text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                    HorizontalDivider(color = HordeColors.BorderSubtle)
-                    NAV_ENTRIES.forEach { entry ->
-                        HordeTooltipBox(tooltip = "Open ${entry.dest.label}") {
-                            NavigationDrawerItem(
-                                selected = entry.dest == currentDestination,
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    if (entry.dest != currentDestination) {
-                                        launchActivityForDestination(context, entry.dest)
-                                    }
-                                },
-                                icon = { Icon(entry.icon, contentDescription = entry.dest.label) },
-                                label = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(entry.dest.label)
-                                        if (entry.isStub) {
-                                            Text("Soon", fontSize = 11.sp, color = HordeColors.TextMuted)
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.TextPrimary,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                        HorizontalDivider(color = HordeColors.BorderSubtle)
+                        NAV_ENTRIES.forEach { entry ->
+                            HordeTooltipBox(tooltip = "Open ${entry.dest.label}") {
+                                NavigationDrawerItem(
+                                    selected = entry.dest == currentDestination,
+                                    onClick = {
+                                        scope.launch { drawerState.close() }
+                                        if (entry.dest != currentDestination) {
+                                            launchActivityForDestination(context, entry.dest)
                                         }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .testTag("nav_drawer_item_${entry.dest.routeKey}")
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                                    },
+                                    icon = { Icon(entry.icon, contentDescription = entry.dest.label) },
+                                    label = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(entry.dest.label)
+                                            if (entry.isStub) {
+                                                Text("Soon", fontSize = 11.sp, color = HordeColors.TextMuted)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .testTag("nav_drawer_item_${entry.dest.routeKey}")
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
