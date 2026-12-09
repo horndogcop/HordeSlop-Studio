@@ -154,7 +154,7 @@ data class AppSettingsBackupDto(
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val globalRateLimitSeconds: Int = 3,
-    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.UNLIMITED,
+    val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
@@ -413,8 +413,8 @@ object DatabaseBackupCodec {
             require(s.globalRateLimitSeconds in 1..30) {
                 "Invalid globalRateLimitSeconds in backup: ${s.globalRateLimitSeconds} (must be 1–30)"
             }
-            require(s.maxConcurrentRequests in 0..HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT) {
-                "Invalid maxConcurrentRequests in backup: ${s.maxConcurrentRequests} (must be 0–${HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT})"
+            require(s.maxConcurrentRequests in ConcurrentRequestPolicy.MIN_LIMIT..HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT) {
+                "Invalid maxConcurrentRequests in backup: ${s.maxConcurrentRequests} (must be ${ConcurrentRequestPolicy.MIN_LIMIT}–${HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT})"
             }
             require(s.galleryColumns in 1..6) {
                 "Invalid galleryColumns in backup: ${s.galleryColumns} (must be 1–6)"

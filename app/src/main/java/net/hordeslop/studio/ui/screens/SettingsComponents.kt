@@ -127,6 +127,7 @@ object SettingsTestTags {
     const val HORDE_MAX_CONCURRENT_LABEL = "horde_max_concurrent_label"
     const val HORDE_MAX_CONCURRENT_VALUE = "horde_max_concurrent_value"
     const val HORDE_MAX_CONCURRENT_SLIDER = "horde_max_concurrent_slider"
+    const val HORDE_MAX_CONCURRENT_INPUT = "horde_max_concurrent_input"
     const val OPEN_SUPPORTED_LINKS_ROW = "open_supported_links_row"
     const val HORDE_BACKGROUND_COLLECTOR_CARD = "horde_background_collector_card"
 
@@ -463,6 +464,7 @@ internal fun SettingsSliderCard(
     labelTestTag: String? = null,
     valueTestTag: String? = null,
     sliderTestTag: String? = null,
+    trailingInput: (@Composable () -> Unit)? = null,
 ) {
     SettingsSubCard(
         modifier = modifier.let { if (cardTestTag != null) it.testTag(cardTestTag) else it },
@@ -494,16 +496,36 @@ internal fun SettingsSliderCard(
                 color = HordeColors.TextMuted,
             )
         }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier
-                .fillMaxWidth()
-                .let { if (sliderTestTag != null) it.testTag(sliderTestTag) else it },
-        )
+        if (trailingInput != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Slider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    valueRange = valueRange,
+                    steps = steps,
+                    modifier = Modifier
+                        .weight(1f)
+                        .let { if (sliderTestTag != null) it.testTag(sliderTestTag) else it },
+                )
+                trailingInput()
+            }
+        } else {
+            Slider(
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = valueRange,
+                steps = steps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (sliderTestTag != null) it.testTag(sliderTestTag) else it },
+            )
+        }
     }
 }
 

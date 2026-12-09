@@ -1013,24 +1013,29 @@ data class NotificationChannelSpec(
 )
 
 object ConcurrentRequestPolicy {
-    const val UNLIMITED = 0
-    const val MAX_FINITE_LIMIT = 20
+    const val MIN_LIMIT = 1
+    const val MAX_LIMIT = 30
+    const val MAX_FINITE_LIMIT = MAX_LIMIT
+    const val DEFAULT_LIMIT = MAX_LIMIT
+    val SLIDER_STOPS = listOf(1, 5, 10, 15, 20, 25, 30)
 
     fun clampLimit(maxConcurrentRequests: Int): Int =
-        maxConcurrentRequests.coerceIn(UNLIMITED, MAX_FINITE_LIMIT)
+        maxConcurrentRequests.coerceIn(MIN_LIMIT, MAX_LIMIT)
 
-    fun toSliderPosition(maxConcurrentRequests: Int): Int {
-        val clamped = clampLimit(maxConcurrentRequests)
-        return if (clamped == UNLIMITED) MAX_FINITE_LIMIT + 1 else clamped
+    fun snapToSliderStop(rawValue: Float): Int {
+        val clamped = rawValue.coerceIn(MIN_LIMIT.toFloat(), MAX_LIMIT.toFloat())
+        return SLIDER_STOPS.minByOrNull { kotlin.math.abs(it - clamped) } ?: MIN_LIMIT
     }
 
+    fun toSliderPosition(maxConcurrentRequests: Int): Int =
+        clampLimit(maxConcurrentRequests)
+
     fun fromSliderPosition(position: Int): Int =
-        if (position > MAX_FINITE_LIMIT) UNLIMITED else position.coerceIn(1, MAX_FINITE_LIMIT)
+        clampLimit(position)
 
     fun formatLabel(maxConcurrentRequests: Int): String {
         val clamped = clampLimit(maxConcurrentRequests)
         return when (clamped) {
-            UNLIMITED -> "Unlimited"
             1 -> "1 request"
             else -> "$clamped requests"
         }
@@ -1038,7 +1043,6 @@ object ConcurrentRequestPolicy {
 
     fun availableDispatchSlots(maxConcurrentRequests: Int, inFlightServerCount: Int): Int {
         val clamped = clampLimit(maxConcurrentRequests)
-        if (clamped == UNLIMITED) return Int.MAX_VALUE
         return (clamped - inFlightServerCount.coerceAtLeast(0)).coerceAtLeast(0)
     }
 
@@ -1059,7 +1063,7 @@ object HordeConstants {
     const val APP_REPO_URL = "https://github.com/horndogcop/hordeslop-studio"
     const val CLIENT_AGENT = "HordeSlopStudio:v${BuildConfig.VERSION_NAME}:horndogcop/hordeslop-studio"
     const val MAX_IMAGES_PER_REQUEST = 20
-    const val MAX_CONCURRENT_REQUESTS_LIMIT = ConcurrentRequestPolicy.MAX_FINITE_LIMIT
+    const val MAX_CONCURRENT_REQUESTS_LIMIT = ConcurrentRequestPolicy.MAX_LIMIT
     const val MAX_ATTACHED_LORAS = 5
     const val MAX_ATTACHED_TIS = 5
     const val MAX_REPLACEMENT_FILTER_PROMPT_CHARS = 7000
