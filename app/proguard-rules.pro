@@ -16,3 +16,7 @@
 }
 -dontwarn okhttp3.**
 -dontwarn retrofit2.**
+
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
