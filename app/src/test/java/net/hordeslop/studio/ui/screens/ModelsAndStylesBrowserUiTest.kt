@@ -5,16 +5,26 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.ComposeCleanupRule
+import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -345,5 +355,195 @@ class ModelsAndStylesBrowserUiTest {
             ),
             opened,
         )
+    }
+
+    @Test
+    fun modelCardRendersPreviewBackgroundWhenPreviewsEnabled() {
+        val modelWithPreviews = sampleModel.copy(
+            previewImageUrls = listOf("https://example.com/model_preview_1.webp"),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelBrowserContent(
+                    models = listOf(modelWithPreviews),
+                    showModelPreviews = true,
+                    selectable = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("model_card_preview_bg_SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
+    }
+
+    @Test
+    fun styleCardRendersPreviewBackgroundWhenPreviewsEnabled() {
+        val styleWithPreviews = sampleStyle.copy(
+            previewImageUrls = listOf("https://example.com/style_preview_1.webp"),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesBrowserContent(
+                    styles = listOf(styleWithPreviews),
+                    selectable = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_card_preview_bg_cyberpunk_style").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cyberpunk City").assertIsDisplayed()
+    }
+
+    @Test
+    fun modelInfoDialogShowsAllPreviewsAndClickOpensEnlargedDialog() {
+        val modelWithPreviews = sampleModel.copy(
+            previewImageUrls = listOf(
+                "https://example.com/model_p1.webp",
+                "https://example.com/model_p2.webp",
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelInfoDialog(
+                    model = modelWithPreviews,
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("model_previews_horizontal_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_preview_thumbnail_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_preview_thumbnail_1").assertIsDisplayed()
+
+        // Tap thumbnail opens enlarged preview dialog
+        composeTestRule.onNodeWithTag("model_preview_thumbnail_0").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enlarged_preview_image").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("enlarged_preview_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun styleInfoDialogShowsAllPreviewsAndClickOpensEnlargedDialog() {
+        val styleWithPreviews = sampleStyle.copy(
+            previewImageUrls = listOf(
+                "https://example.com/style_s1.webp",
+                "https://example.com/style_s2.webp",
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StyleInfoDialog(
+                    style = styleWithPreviews,
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_previews_horizontal_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_preview_thumbnail_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_preview_thumbnail_1").assertIsDisplayed()
+
+        // Tap thumbnail opens enlarged preview dialog
+        composeTestRule.onNodeWithTag("style_preview_thumbnail_1").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enlarged_preview_image").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("enlarged_preview_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("enlarged_preview_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun responsiveSearchAndFiltersLayoutWideScreenSharesLine() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(700.dp)) {
+                    ResponsiveSearchAndFilters(
+                        searchField = {
+                            Text("Search Field", modifier = Modifier.testTag("test_search_field"))
+                        },
+                        filterControls = {
+                            Text("Filter Controls", modifier = Modifier.testTag("test_filter_controls"))
+                        },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val wideSearchNode = composeTestRule.onNodeWithTag("test_search_field").assertIsDisplayed().fetchSemanticsNode()
+        val wideFilterNode = composeTestRule.onNodeWithTag("test_filter_controls").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(
+            "On wide screens, search and filters should be on the same horizontal line",
+            abs(wideSearchNode.boundsInRoot.center.y - wideFilterNode.boundsInRoot.center.y) <= 12f,
+        )
+    }
+
+    @Test
+    fun responsiveSearchAndFiltersLayoutNarrowScreenFiltersAbove() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    ResponsiveSearchAndFilters(
+                        searchField = {
+                            Text("Search Field", modifier = Modifier.testTag("test_search_field"))
+                        },
+                        filterControls = {
+                            Text("Filter Controls", modifier = Modifier.testTag("test_filter_controls"))
+                        },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val narrowSearchNode = composeTestRule.onNodeWithTag("test_search_field").assertIsDisplayed().fetchSemanticsNode()
+        val narrowFilterNode = composeTestRule.onNodeWithTag("test_filter_controls").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(
+            "On narrow screens, filters must be on a line above the search field",
+            narrowFilterNode.boundsInRoot.center.y < narrowSearchNode.boundsInRoot.center.y,
+        )
+    }
+
+    @Test
+    fun navigationDrawerMenuIncludesModelsAndStylesItems() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.MAIN,
+                        settings = AppSettings(navLayout = NavLayoutMode.MENU, onboardingCompleted = true),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Scaffold Content")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("top_bar_menu_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("nav_drawer_item_models").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_drawer_item_styles").assertIsDisplayed()
     }
 }

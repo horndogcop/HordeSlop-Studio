@@ -361,7 +361,10 @@ fun HordeModeScaffold(
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                ModalDrawerSheet(drawerContainerColor = HordeColors.BarSurface) {
+                ModalDrawerSheet(
+                    drawerContainerColor = HordeColors.BarSurface,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
                     Text(
                         text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
                         fontSize = 16.sp,
@@ -392,7 +395,9 @@ fun HordeModeScaffold(
                                         }
                                     }
                                 },
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .testTag("nav_drawer_item_${entry.dest.routeKey}")
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }

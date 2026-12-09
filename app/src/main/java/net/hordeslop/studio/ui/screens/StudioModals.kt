@@ -91,7 +91,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -109,6 +113,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -251,6 +256,151 @@ fun HistoryFavoritesDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun OutlinedText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = HordeColors.TextPrimary,
+    outlineColor: Color = Color.Black,
+    strokeWidth: Float = 3f,
+    hasOutline: Boolean = true,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    if (!hasOutline) {
+        Text(
+            text = text,
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+    } else {
+        Box(modifier = modifier) {
+            Text(
+                text = text,
+                color = outlineColor,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = maxLines,
+                overflow = overflow,
+                style = LocalTextStyle.current.copy(
+                    drawStyle = Stroke(
+                        width = strokeWidth,
+                        join = StrokeJoin.Round,
+                    ),
+                ),
+            )
+            Text(
+                text = text,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = maxLines,
+                overflow = overflow,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ResponsiveSearchAndFilters(
+    modifier: Modifier = Modifier,
+    searchField: @Composable () -> Unit,
+    filterControls: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val isWide = maxWidth >= 580.dp
+        if (isWide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    searchField()
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    filterControls()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    filterControls()
+                }
+                searchField()
+            }
+        }
+    }
+}
+
+@Composable
+fun EnlargedPreviewDialog(
+    title: String,
+    previewUrl: String,
+    onDismiss: () -> Unit,
+) {
+    HordeModalDialog(
+        modifier = Modifier.testTag("enlarged_preview_dialog"),
+        onDismiss = onDismiss,
+        maxWidth = 720.dp,
+        header = {
+            Text(
+                text = title,
+                color = HordeColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        footer = {
+            HordeTextButton(
+                tooltip = "Close enlarged preview",
+                onClick = onDismiss,
+                modifier = Modifier.testTag("enlarged_preview_close_button"),
+            ) {
+                Text("Close", color = HordeColors.TealSoft)
+            }
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onDismiss() },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = previewUrl,
+                contentDescription = "$title enlarged preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .testTag("enlarged_preview_image"),
+            )
         }
     }
 }
@@ -784,8 +934,13 @@ fun ModelBrowserContent(
     val filteredPseudoModels = remember(effectiveFilter, selectable) {
         if (selectable) effectiveFilter.filterPseudoModels() else emptyList()
     }
-    val filtered = remember(models, effectiveFilter) {
-        effectiveFilter.filterModels(models)
+    val filtered = remember(models, effectiveFilter, selectable) {
+        val matches = effectiveFilter.filterModels(models)
+        if (!selectable) {
+            matches.filter { !PseudoModels.isPseudoModelName(it.name) }
+        } else {
+            matches
+        }
     }
 
     inspectedModel?.let { model ->
@@ -991,45 +1146,41 @@ private fun ModelBrowserBody(
     onApplyModel: (HordeModel) -> Unit,
     onTapModel: (HordeModel) -> Unit,
 ) {
-    PickerSearchField(
-        query = activeFilter.query,
-        placeholder = "Search models...",
-        searchTestTag = "models_search_input",
-        clearTestTag = "models_search_clear_button",
-        onQueryChange = { next -> onUpdateFilter { it.copy(query = next) } },
-    )
-
-    if (selectable || availableCategories.isNotEmpty()) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    ResponsiveSearchAndFilters(
+        searchField = {
+            PickerSearchField(
+                query = activeFilter.query,
+                placeholder = "Search models...",
+                searchTestTag = "models_search_input",
+                clearTestTag = "models_search_clear_button",
+                onQueryChange = { next -> onUpdateFilter { it.copy(query = next) } },
+            )
+        },
+        filterControls = {
             if (selectable) {
                 PickerFilterCheckbox(
                     label = "Models",
                     checked = activeFilter.filterModels,
                     testTag = "models_filter_standard_checkbox",
-                    modifier = Modifier.align(Alignment.CenterVertically),
                     onCheckedChange = { checked -> onUpdateFilter { it.copy(filterModels = checked) } },
                 )
                 PickerFilterCheckbox(
                     label = "Pseudo-models",
                     checked = activeFilter.filterPseudo,
                     testTag = "models_filter_pseudo_checkbox",
-                    modifier = Modifier.align(Alignment.CenterVertically),
                     onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
                 )
             }
-            PickerCategoryDropdown(
-                selectedCategory = activeFilter.selectedCategory,
-                availableCategories = availableCategories,
-                triggerTestTag = "models_category_dropdown",
-                modifier = Modifier.align(Alignment.CenterVertically),
-                onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
-            )
-        }
-    }
+            if (availableCategories.isNotEmpty()) {
+                PickerCategoryDropdown(
+                    selectedCategory = activeFilter.selectedCategory,
+                    availableCategories = availableCategories,
+                    triggerTestTag = "models_category_dropdown",
+                    onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
+                )
+            }
+        },
+    )
 
     // Shown ONLY when selectable + multimodel is enabled and multiple models are selected
     if (selectable && multiModelEnabled && selectedModels.size > 1) {
@@ -1128,6 +1279,9 @@ private fun ModelBrowserBody(
         gridItems(filteredModels, key = { it.name }) { model ->
             val selected = selectable && model.name in selectedModels
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
+            val hasPreview = showModelPreviews && model.previewImageUrls.isNotEmpty()
+            val previewUrl = model.previewImageUrls.firstOrNull()
+
             Surface(
                 color = HordeColors.SubCardSurface,
                 shape = RoundedCornerShape(12.dp),
@@ -1140,84 +1294,113 @@ private fun ModelBrowserBody(
                     )
                     .clickable { onTapModel(model) },
             ) {
-                Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                model.name,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HordeColors.TextPrimary,
-                                maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (selectable) {
-                            if (multiModelEnabled) {
-                                Checkbox(
-                                    checked = selected,
-                                    onCheckedChange = { onToggleModel(model.name) },
-                                    modifier = Modifier.testTag("model_select_control_${model.name}"),
-                                )
-                            } else {
-                                RadioButton(
-                                    selected = selected,
-                                    onClick = { onToggleModel(model.name) },
-                                    modifier = Modifier.testTag("model_select_control_${model.name}"),
-                                )
-                            }
-                        }
-                    }
-                    if (showModelPreviews && model.previewImageUrls.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (hasPreview) 96.dp else Dp.Unspecified),
+                ) {
+                    if (hasPreview && previewUrl != null) {
                         AsyncImage(
-                            model = model.previewImageUrls.first(),
+                            model = previewUrl,
                             contentDescription = model.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(if (twoColumnsActive) 88.dp else 100.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .testTag("model_card_preview_bg_${model.name}"),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.52f),
+                                            Color.Black.copy(alpha = 0.75f),
+                                        ),
+                                    ),
+                                ),
                         )
                     }
-                    if (selectable) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+
+                    Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HordeTooltipBox(tooltip = "Apply model defaults") {
-                                Text(
-                                    text = "Use defaults",
+                            Column(Modifier.weight(1f)) {
+                                OutlinedText(
+                                    text = model.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (hasPreview) Color.White else HordeColors.TextPrimary,
+                                    outlineColor = Color.Black,
+                                    hasOutline = hasPreview,
+                                    maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                OutlinedText(
+                                    text = "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
                                     fontSize = 11.sp,
-                                    color = HordeColors.TealSoft,
-                                    modifier = Modifier.clickable { onApplyModel(model) },
+                                    color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
+                                    outlineColor = Color.Black,
+                                    hasOutline = hasPreview,
+                                    maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
-                                Text(
-                                    text = "Save ($currentSteps / $currentSampler)",
-                                    fontSize = 11.sp,
-                                    color = HordeColors.TextSecondary,
-                                    modifier = Modifier.clickable { onSaveDefaults(model.name) },
-                                )
+                            if (selectable) {
+                                if (multiModelEnabled) {
+                                    Checkbox(
+                                        checked = selected,
+                                        onCheckedChange = { onToggleModel(model.name) },
+                                        modifier = Modifier.testTag("model_select_control_${model.name}"),
+                                    )
+                                } else {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { onToggleModel(model.name) },
+                                        modifier = Modifier.testTag("model_select_control_${model.name}"),
+                                    )
+                                }
                             }
-                            HordeTooltipBox(tooltip = "Reset to original defaults") {
-                                Text(
-                                    text = "Reset",
-                                    fontSize = 11.sp,
-                                    color = HordeColors.TextMuted,
-                                    modifier = Modifier.clickable { onResetDefaults(model.name) },
-                                )
+                        }
+                        if (selectable) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                HordeTooltipBox(tooltip = "Apply model defaults") {
+                                    OutlinedText(
+                                        text = "Use defaults",
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TealSoft,
+                                        outlineColor = Color.Black,
+                                        hasOutline = hasPreview,
+                                        modifier = Modifier.clickable { onApplyModel(model) },
+                                    )
+                                }
+                                HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
+                                    OutlinedText(
+                                        text = "Save ($currentSteps / $currentSampler)",
+                                        fontSize = 11.sp,
+                                        color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextSecondary,
+                                        outlineColor = Color.Black,
+                                        hasOutline = hasPreview,
+                                        modifier = Modifier.clickable { onSaveDefaults(model.name) },
+                                    )
+                                }
+                                HordeTooltipBox(tooltip = "Reset to original defaults") {
+                                    OutlinedText(
+                                        text = "Reset",
+                                        fontSize = 11.sp,
+                                        color = if (hasPreview) Color.White.copy(alpha = 0.75f) else HordeColors.TextMuted,
+                                        outlineColor = Color.Black,
+                                        hasOutline = hasPreview,
+                                        modifier = Modifier.clickable { onResetDefaults(model.name) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1233,6 +1416,16 @@ fun ModelInfoDialog(
     onDismiss: () -> Unit,
 ) {
     val fullDescription = model.description.ifBlank { model.showcaseText }
+    var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
+
+    enlargedPreviewUrl?.let { url ->
+        EnlargedPreviewDialog(
+            title = model.name,
+            previewUrl = url,
+            onDismiss = { enlargedPreviewUrl = null },
+        )
+    }
+
     HordeModalDialog(
         modifier = Modifier.testTag("model_info_dialog"),
         onDismiss = onDismiss,
@@ -1272,17 +1465,20 @@ fun ModelInfoDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("model_previews_horizontal_row"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    model.previewImageUrls.forEach { url ->
+                    model.previewImageUrls.forEachIndexed { idx, url ->
                         AsyncImage(
                             model = url,
-                            contentDescription = model.name,
+                            contentDescription = "${model.name} preview $idx",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(width = 180.dp, height = 140.dp)
-                                .clip(RoundedCornerShape(10.dp)),
+                                .clip(RoundedCornerShape(10.dp))
+                                .testTag("model_preview_thumbnail_$idx")
+                                .clickable { enlargedPreviewUrl = url },
                         )
                     }
                 }
@@ -1626,50 +1822,45 @@ private fun StylesBrowserBody(
     onSelect: (HordeStyle) -> Unit,
     onTapStyle: (HordeStyle) -> Unit,
 ) {
-    PickerSearchField(
-        query = activeFilter.query,
-        placeholder = "Search styles...",
-        searchTestTag = "styles_search_input",
-        clearTestTag = "styles_search_clear_button",
-        onQueryChange = { next -> onUpdateFilter { it.copy(query = next) } },
-    )
-
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PickerFilterCheckbox(
-            label = "Styles API",
-            checked = activeFilter.filterApi,
-            testTag = "styles_filter_api_checkbox",
-            modifier = Modifier.align(Alignment.CenterVertically),
-            onCheckedChange = { checked -> onUpdateFilter { it.copy(filterApi = checked) } },
-        )
-        PickerFilterCheckbox(
-            label = "Styles repo",
-            checked = activeFilter.filterRepo,
-            testTag = "styles_filter_repo_checkbox",
-            modifier = Modifier.align(Alignment.CenterVertically),
-            onCheckedChange = { checked -> onUpdateFilter { it.copy(filterRepo = checked) } },
-        )
-        if (selectable) {
-            PickerFilterCheckbox(
-                label = "Pseudo-models",
-                checked = activeFilter.filterPseudo,
-                testTag = "styles_filter_pseudo_checkbox",
-                modifier = Modifier.align(Alignment.CenterVertically),
-                onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
+    ResponsiveSearchAndFilters(
+        searchField = {
+            PickerSearchField(
+                query = activeFilter.query,
+                placeholder = "Search styles...",
+                searchTestTag = "styles_search_input",
+                clearTestTag = "styles_search_clear_button",
+                onQueryChange = { next -> onUpdateFilter { it.copy(query = next) } },
             )
-        }
-        PickerCategoryDropdown(
-            selectedCategory = activeFilter.selectedCategory,
-            availableCategories = availableCategories,
-            triggerTestTag = "styles_category_dropdown",
-            modifier = Modifier.align(Alignment.CenterVertically),
-            onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
-        )
-    }
+        },
+        filterControls = {
+            PickerFilterCheckbox(
+                label = "Styles API",
+                checked = activeFilter.filterApi,
+                testTag = "styles_filter_api_checkbox",
+                onCheckedChange = { checked -> onUpdateFilter { it.copy(filterApi = checked) } },
+            )
+            PickerFilterCheckbox(
+                label = "Styles repo",
+                checked = activeFilter.filterRepo,
+                testTag = "styles_filter_repo_checkbox",
+                onCheckedChange = { checked -> onUpdateFilter { it.copy(filterRepo = checked) } },
+            )
+            if (selectable) {
+                PickerFilterCheckbox(
+                    label = "Pseudo-models",
+                    checked = activeFilter.filterPseudo,
+                    testTag = "styles_filter_pseudo_checkbox",
+                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
+                )
+            }
+            PickerCategoryDropdown(
+                selectedCategory = activeFilter.selectedCategory,
+                availableCategories = availableCategories,
+                triggerTestTag = "styles_category_dropdown",
+                onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
+            )
+        },
+    )
 
     val styleGridKeys = remember(filteredStyles) {
         val seen = HashMap<String, Int>(filteredStyles.size)
@@ -1693,7 +1884,9 @@ private fun StylesBrowserBody(
             val active = selectable && style.id in selectedStyleIds
             val previews = style.previewImageUrls.ifEmpty {
                 listOfNotNull(style.previewImageUrl)
-            }.take(if (twoColumnsActive) 1 else 3)
+            }
+            val previewUrl = previews.firstOrNull()
+            val hasPreview = previewUrl != null && style.id != "none"
             val sourceLabel = when {
                 PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
                 style.inApi && style.inRepo -> "Styles API · Repo"
@@ -1724,72 +1917,94 @@ private fun StylesBrowserBody(
                     )
                     .clickable { onTapStyle(style) },
             ) {
-                Row(
-                    modifier = Modifier.padding(cardPadding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (hasPreview) 80.dp else Dp.Unspecified),
                 ) {
-                    if (previews.isNotEmpty() && style.id != "none") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            previews.forEach { previewUrl ->
-                                AsyncImage(
-                                    model = previewUrl,
-                                    contentDescription = style.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(if (twoColumnsActive) 44.dp else 48.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                )
-                            }
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = style.name,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = HordeColors.TextPrimary,
-                                maxLines = if (twoColumnsActive) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (style.isUserCreated) {
-                                Text(
-                                    text = "Yours",
-                                    fontSize = 10.sp,
-                                    color = HordeColors.TealSoft,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(HordeColors.TealContainer)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = subtitle,
-                            fontSize = 11.sp,
-                            color = HordeColors.TextMuted,
-                            maxLines = if (twoColumnsActive) 2 else 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (hasPreview && previewUrl != null) {
+                        AsyncImage(
+                            model = previewUrl,
+                            contentDescription = style.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .testTag("style_card_preview_bg_${style.id}"),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.52f),
+                                            Color.Black.copy(alpha = 0.75f),
+                                        ),
+                                    ),
+                                ),
                         )
                     }
-                    if (selectable) {
-                        if (multiStyleEnabled && style.id != "none") {
-                            Checkbox(
-                                checked = active,
-                                onCheckedChange = { onSelect(style) },
-                                modifier = Modifier.testTag("style_select_control_${style.id}"),
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(cardPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                OutlinedText(
+                                    text = style.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (hasPreview) Color.White else HordeColors.TextPrimary,
+                                    outlineColor = Color.Black,
+                                    hasOutline = hasPreview,
+                                    maxLines = if (twoColumnsActive) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (style.isUserCreated) {
+                                    Text(
+                                        text = "Yours",
+                                        fontSize = 10.sp,
+                                        color = HordeColors.TealSoft,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(HordeColors.TealContainer)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            OutlinedText(
+                                text = subtitle,
+                                fontSize = 11.sp,
+                                color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
+                                outlineColor = Color.Black,
+                                hasOutline = hasPreview,
+                                maxLines = if (twoColumnsActive) 2 else 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            RadioButton(
-                                selected = active,
-                                onClick = { onSelect(style) },
-                                modifier = Modifier.testTag("style_select_control_${style.id}"),
-                            )
+                        }
+                        if (selectable) {
+                            if (multiStyleEnabled && style.id != "none") {
+                                Checkbox(
+                                    checked = active,
+                                    onCheckedChange = { onSelect(style) },
+                                    modifier = Modifier.testTag("style_select_control_${style.id}"),
+                                )
+                            } else {
+                                RadioButton(
+                                    selected = active,
+                                    onClick = { onSelect(style) },
+                                    modifier = Modifier.testTag("style_select_control_${style.id}"),
+                                )
+                            }
                         }
                     }
                 }
@@ -1803,6 +2018,16 @@ fun StyleInfoDialog(
     style: HordeStyle,
     onDismiss: () -> Unit,
 ) {
+    var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
+
+    enlargedPreviewUrl?.let { url ->
+        EnlargedPreviewDialog(
+            title = style.name,
+            previewUrl = url,
+            onDismiss = { enlargedPreviewUrl = null },
+        )
+    }
+
     val sourceLabel = when {
         PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
         style.inApi && style.inRepo -> "Styles API · Repo"
@@ -1861,17 +2086,20 @@ fun StyleInfoDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("style_previews_horizontal_row"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    previews.forEach { url ->
+                    previews.forEachIndexed { idx, url ->
                         AsyncImage(
                             model = url,
-                            contentDescription = style.name,
+                            contentDescription = "${style.name} preview $idx",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(width = 160.dp, height = 130.dp)
-                                .clip(RoundedCornerShape(10.dp)),
+                                .clip(RoundedCornerShape(10.dp))
+                                .testTag("style_preview_thumbnail_$idx")
+                                .clickable { enlargedPreviewUrl = url },
                         )
                     }
                 }
