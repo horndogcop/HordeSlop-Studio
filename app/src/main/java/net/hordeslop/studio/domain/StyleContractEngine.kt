@@ -144,14 +144,15 @@ object StyleContractEngine {
             widthHardLocked -> DimensionLockPolicy.HARD_LOCKED
             else -> DimensionLockPolicy.SOFT_LOCKED
         }
-        val differsW = hasStyleW && safeManualW != rawStyleW
-        val preserveManualW = !widthHardLocked && hasManualWidthOverride && differsW
+        val manualDiffersW = hasStyleW && safeManualW != rawStyleW
+        val preserveManualW = !widthHardLocked && hasManualWidthOverride && manualDiffersW
         val resolvedW = when {
             widthHardLocked -> rawStyleW!!
             preserveManualW -> safeManualW
             hasStyleW -> rawStyleW!!
             else -> safeManualW
         }
+        val differsW = hasStyleW && resolvedW != rawStyleW
 
         // Height policy resolution
         val rawStyleH = winningHeightStyle?.height?.let(SizeMathEngine::snapTo64)
@@ -167,14 +168,15 @@ object StyleContractEngine {
             heightHardLocked -> DimensionLockPolicy.HARD_LOCKED
             else -> DimensionLockPolicy.SOFT_LOCKED
         }
-        val differsH = hasStyleH && safeManualH != rawStyleH
-        val preserveManualH = !heightHardLocked && hasManualHeightOverride && differsH
+        val manualDiffersH = hasStyleH && safeManualH != rawStyleH
+        val preserveManualH = !heightHardLocked && hasManualHeightOverride && manualDiffersH
         val resolvedH = when {
             heightHardLocked -> rawStyleH!!
             preserveManualH -> safeManualH
             hasStyleH -> rawStyleH!!
             else -> safeManualH
         }
+        val differsH = hasStyleH && resolvedH != rawStyleH
 
         val isLocked = widthHardLocked && heightHardLocked
         val isAnyLocked = widthHardLocked || heightHardLocked

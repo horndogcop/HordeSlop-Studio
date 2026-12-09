@@ -1,13 +1,13 @@
 package net.hordeslop.studio.domain
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import net.hordeslop.studio.data.local.StyleCacheManager
+import net.hordeslop.studio.data.local.CachedStyleDto
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
-import net.hordeslop.studio.ui.MultiModelDispatchMode
 import net.hordeslop.studio.ui.StudioUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -378,7 +378,7 @@ class StyleImageSizePolicyTest {
 
     @Test
     fun cachedStyleDeserializationPreservesLocks() {
-        val dtoWithLegacySize = StyleCacheManager.CachedStyleDto(
+        val dtoWithLegacySize = CachedStyleDto(
             id = "cached-legacy",
             name = "Cached Legacy",
             source = "Styles API",
@@ -393,7 +393,7 @@ class StyleImageSizePolicyTest {
         @Suppress("DEPRECATION")
         assertTrue(StyleFieldLock.SIZE in restored.lockedFields)
 
-        val dtoWithExplicitWidth = StyleCacheManager.CachedStyleDto(
+        val dtoWithExplicitWidth = CachedStyleDto(
             id = "cached-w",
             name = "Cached W",
             source = "Styles API",
@@ -406,16 +406,37 @@ class StyleImageSizePolicyTest {
         assertTrue(StyleFieldLock.WIDTH in restoredW.lockedFields)
         assertFalse(StyleFieldLock.HEIGHT in restoredW.lockedFields)
 
-        // ModelReferenceRepository.resolveLockedFields
+        // ModelReferenceRepository.resolveLockedFields: listed override with only height overridable locks width
+        val policyHeightOverridable = buildJsonObject {
+            put("override", "listed")
+            put("overridable", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("height")) })
+        }
         val resolvedLocks = ModelReferenceRepository.resolveLockedFields(
-            rawLocks = listOf("WIDTH"),
+            parameterPolicy = policyHeightOverridable,
+            hasModels = false,
             hasWidth = true,
-            hasHeight = false,
+            hasHeight = true,
         )
         assertTrue(StyleFieldLock.WIDTH in resolvedLocks)
         assertFalse(StyleFieldLock.HEIGHT in resolvedLocks)
         @Suppress("DEPRECATION")
         assertFalse(StyleFieldLock.SIZE in resolvedLocks)
+
+        // Listed override with width-only dimensions on style locks only width
+        val policyEmptyOverridable = buildJsonObject {
+            put("override", "listed")
+            put("overridable", buildJsonArray {})
+        }
+        val resolvedWidthOnlyLocks = ModelReferenceRepository.resolveLockedFields(
+            parameterPolicy = policyEmptyOverridable,
+            hasModels = false,
+            hasWidth = true,
+            hasHeight = false,
+        )
+        assertTrue(StyleFieldLock.WIDTH in resolvedWidthOnlyLocks)
+        assertFalse(StyleFieldLock.HEIGHT in resolvedWidthOnlyLocks)
+        @Suppress("DEPRECATION")
+        assertFalse(StyleFieldLock.SIZE in resolvedWidthOnlyLocks)
     }
 
     @Test
