@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,7 +52,9 @@ fun HordeModalDialog(
     header: @Composable () -> Unit,
     footer: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
+    minWidth: Dp = 0.dp,
     maxWidth: Dp = 640.dp,
+    widthFraction: Float = 0.94f,
     maxHeightFraction: Float = 0.90f,
     minVerticalMargin: Dp = 32.dp,
     dismissOnClickOutside: Boolean = true,
@@ -63,7 +65,9 @@ fun HordeModalDialog(
         header = { _ -> header() },
         footer = footer,
         modifier = modifier,
+        minWidth = minWidth,
         maxWidth = maxWidth,
+        widthFraction = widthFraction,
         maxHeightFraction = maxHeightFraction,
         minVerticalMargin = minVerticalMargin,
         dismissOnClickOutside = dismissOnClickOutside,
@@ -77,6 +81,7 @@ fun HordeAdaptiveModalDialog(
     header: @Composable (ModalDialogMetrics) -> Unit,
     footer: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
+    minWidth: Dp = 0.dp,
     maxWidth: Dp = 640.dp,
     widthFraction: Float = 0.94f,
     horizontalPadding: Dp = 16.dp,
@@ -104,7 +109,14 @@ fun HordeAdaptiveModalDialog(
             val isTablet = availableWidth >= 600.dp
 
             val effectiveWidthFraction = if (twoColumnsActive) 0.98f else widthFraction
-            val effectiveMaxWidth = if (twoColumnsActive) maxOf(maxWidth, 980.dp) else maxWidth
+            val effectiveMaxWidth = minOf(
+                if (twoColumnsActive) maxOf(maxWidth, 980.dp) else maxWidth,
+                availableWidth,
+            )
+            val maxSafeMinWidth = (availableWidth * 0.94f).coerceAtLeast(minOf(availableWidth, 180.dp))
+            val effectiveMinWidth = minOf(minWidth.coerceAtLeast(0.dp), effectiveMaxWidth, maxSafeMinWidth)
+            val targetDialogWidth = (availableWidth * effectiveWidthFraction)
+                .coerceIn(effectiveMinWidth, effectiveMaxWidth)
             val effectiveHorizontalPadding = if (twoColumnsActive) 8.dp else horizontalPadding
             val effectiveVerticalMargin = if (isTablet) maxOf(minVerticalMargin, 56.dp) else minVerticalMargin
             val effectiveMaxHeightFraction = if (isTablet) minOf(maxHeightFraction, 0.80f) else maxHeightFraction
@@ -124,8 +136,7 @@ fun HordeAdaptiveModalDialog(
                 shape = RoundedCornerShape(20.dp),
                 color = HordeColors.CardSurface,
                 modifier = modifier
-                    .fillMaxWidth(effectiveWidthFraction)
-                    .widthIn(max = effectiveMaxWidth)
+                    .width(targetDialogWidth)
                     .heightIn(max = maxDialogHeight)
                     .wrapContentHeight()
                     .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp)),
