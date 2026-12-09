@@ -835,7 +835,7 @@ fun SizePickerDialog(
                 listOf(
                     AspectRatioPreset("1:1 (768x768)", 1, 1),
                     AspectRatioPreset("2:3 (512x768)", 2, 3),
-                    AspectRatioPreset("3:4 (512x640)", 3, 4),
+                    AspectRatioPreset("3:4 (576x768)", 3, 4),
                 )
             } else {
                 SizeMathEngine.ASPECT_RATIO_PRESETS
@@ -846,7 +846,7 @@ fun SizePickerDialog(
                     val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
                     return when {
                         rw == 2 && rh == 3 -> 512 to 768
-                        rw == 3 && rh == 4 -> 512 to 640
+                        rw == 3 && rh == 4 -> 576 to 768
                         else -> 768 to 768
                     }
                 }

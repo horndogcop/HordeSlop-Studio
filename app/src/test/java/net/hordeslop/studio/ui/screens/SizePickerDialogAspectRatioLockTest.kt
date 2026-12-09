@@ -201,4 +201,39 @@ class SizePickerDialogAspectRatioLockTest {
         composeTestRule.onNodeWithText("Apply").performClick()
         assertEquals(1024 to 576, applied)
     }
+
+    @Test
+    fun targetResolution768ForThreeToFourUses576x768() {
+        var applied: Pair<Int, Int>? = null
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = 1024,
+                    height = 1024,
+                    onApply = { w, h -> applied = w to h },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("3:4 (576x768)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 576 × 768 · 3:4 · 0.44 MP").performScrollTo().assertIsDisplayed()
+
+        // Also verify locked 3:4 preserves 576x768 when switching back to 0.6 MP (768px)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 960 × 1280 · 3:4 · 1.23 MP").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 576 × 768 · 3:4 · 0.44 MP").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Apply").performClick()
+        assertEquals(576 to 768, applied)
+    }
 }
