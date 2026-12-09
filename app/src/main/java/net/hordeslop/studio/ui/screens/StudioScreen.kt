@@ -122,6 +122,7 @@ import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -559,14 +560,11 @@ fun StudioScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Bottom,
                             ) {
-                                OutlinedTextField(
-                                    value = studio.seed,
-                                    onValueChange = vm::updateSeed,
+                                SeedInputField(
+                                    seed = studio.seed,
                                     enabled = !isPseudoLocked,
-                                    singleLine = true,
-                                    label = { Text("Seed", fontSize = 12.sp) },
-                                    placeholder = { Text("Blank = random") },
-                                    modifier = Modifier.weight(1f).alpha(if (isPseudoLocked) 0.5f else 1f),
+                                    onSeedChange = vm::updateSeed,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Box(modifier = Modifier.weight(1f).alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                                     DropdownFieldRow(
@@ -579,14 +577,11 @@ fun StudioScreen(
                                 }
                             }
                         } else {
-                            OutlinedTextField(
-                                value = studio.seed,
-                                onValueChange = vm::updateSeed,
+                            SeedInputField(
+                                seed = studio.seed,
                                 enabled = !isPseudoLocked,
-                                singleLine = true,
-                                label = { Text("Seed", fontSize = 12.sp) },
-                                placeholder = { Text("Blank = random") },
-                                modifier = Modifier.fillMaxWidth().alpha(if (isPseudoLocked) 0.5f else 1f),
+                                onSeedChange = vm::updateSeed,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                             Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) (if (isPseudoLocked) 0.5f else 0.7f) else enabledParamAlpha)) {
                                 DropdownFieldRow(
@@ -2620,6 +2615,40 @@ fun ToggleChipButton(
             )
         }
     }
+}
+
+@Composable
+internal fun SeedInputField(
+    seed: String,
+    enabled: Boolean,
+    onSeedChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = seed,
+        onValueChange = onSeedChange,
+        enabled = enabled,
+        singleLine = true,
+        label = { Text("Seed", fontSize = 12.sp) },
+        placeholder = { Text("Blank = random") },
+        trailingIcon = {
+            HordeIconButton(
+                tooltip = "Clear seed",
+                onClick = { onSeedChange("") },
+                enabled = enabled,
+                modifier = Modifier.testTag("studio_seed_clear_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Clear,
+                    contentDescription = "Clear seed",
+                    tint = if (enabled) HordeColors.TextSecondary else HordeColors.TextMuted,
+                )
+            }
+        },
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .testTag("studio_seed_input"),
+    )
 }
 
 private fun pasteClipboardText(context: Context): String? {
