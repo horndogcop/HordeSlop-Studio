@@ -433,7 +433,7 @@ fun UserScreen(
                             vm.showToast("Add a personal API key in Settings to manage workers")
                         }
                     },
-                    onOpenStyles = { vm.showToast("Styles browser (Issue 57) coming soon") },
+                    onOpenStyles = { launchActivityForDestination(context, ActivityDestination.STYLES) },
                     onOpenTeams = { vm.setTeamsModalVisible(true) },
                     onOpenSharedKeys = {
                         if (authMode == AuthMode.USER_KEY) {
