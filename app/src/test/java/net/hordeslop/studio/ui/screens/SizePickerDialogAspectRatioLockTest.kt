@@ -184,10 +184,10 @@ class SizePickerDialogAspectRatioLockTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("64px snapped: 768 × 1152 · 2:3 · 0.88 MP").performScrollTo().assertIsDisplayed()
 
-        // Selecting 0.6 MP (768px) preserves 2:3 and resolves to 512 x 768
+        // Selecting 0.6 MP (768px) preserves 2:3 and resolves to 640 x 960
         composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("64px snapped: 512 × 768 · 2:3 · 0.39 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("64px snapped: 640 × 960 · 2:3 · 0.61 MP").performScrollTo().assertIsDisplayed()
 
         // Switching to 16:9 while locked and selecting 0.6 MP (768px) preserves 16:9 (1024 x 576)
         composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
@@ -235,5 +235,29 @@ class SizePickerDialogAspectRatioLockTest {
 
         composeTestRule.onNodeWithText("Apply").performClick()
         assertEquals(576 to 768, applied)
+    }
+
+    @Test
+    fun targetResolution768ForTwoToThreeUses640x960() {
+        var applied: Pair<Int, Int>? = null
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = 1024,
+                    height = 1024,
+                    onApply = { w, h -> applied = w to h },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("0.6 MP (768px)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("2:3 (640x960)").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 640 × 960 · 2:3 · 0.61 MP").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Apply").performClick()
+        assertEquals(640 to 960, applied)
     }
 }
