@@ -158,11 +158,7 @@ class AppContainer(context: Application) {
             HordeRateLimiterInterceptor(
                 baseUrlProvider = { currentBaseUrl.get() },
                 apiKeyProvider = { currentApiKey.get() },
-                minIntervalMsProvider = {
-                    HordeRateLimiterInterceptor.effectiveMinIntervalMs(
-                        currentSettings.get().globalRateLimitSeconds,
-                    )
-                },
+                minIntervalMsProvider = { 1_100L },
             ),
         )
         .build()
