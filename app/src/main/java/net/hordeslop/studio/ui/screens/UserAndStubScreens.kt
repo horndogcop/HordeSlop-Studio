@@ -1,8 +1,11 @@
 package net.hordeslop.studio.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import net.hordeslop.studio.service.NotificationPermissionHelper
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -288,6 +291,16 @@ fun UserScreen(
     settings: AppSettings,
 ) {
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* handled */ },
+    )
+    val toggleCollector: (Boolean) -> Unit = { enabled ->
+        if (enabled && NotificationPermissionHelper.isPermissionRequired() && !NotificationPermissionHelper.hasRuntimePermission(context)) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        vm.setBackgroundCollectorEnabled(enabled)
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var inspectedItem by remember { mutableStateOf<LiveRemoteGeneration?>(null) }
 
@@ -497,7 +510,7 @@ fun UserScreen(
                                 RoundedCornerShape(10.dp),
                             )
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { vm.setBackgroundCollectorEnabled(!collectorEnabled) },
+                            .clickable { toggleCollector(!collectorEnabled) },
                     ) {
                         Row(
                             modifier = Modifier
@@ -533,7 +546,7 @@ fun UserScreen(
                             }
                             Switch(
                                 checked = collectorEnabled,
-                                onCheckedChange = vm::setBackgroundCollectorEnabled,
+                                onCheckedChange = toggleCollector,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color(0xFF020617),
                                     checkedTrackColor = HordeColors.TealPrimary,

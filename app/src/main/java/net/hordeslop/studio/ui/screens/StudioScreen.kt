@@ -2,6 +2,8 @@ package net.hordeslop.studio.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,6 +122,7 @@ import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
+import net.hordeslop.studio.service.NotificationPermissionHelper
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -142,6 +145,16 @@ fun StudioScreen(
     val config = LocalConfiguration.current
     val isWideLayout = config.screenWidthDp >= 600
     val isTablet = config.screenWidthDp >= 720
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* state handled by system settings/helper */ },
+    )
+    val requestNotificationPermissionIfNeeded = {
+        if (NotificationPermissionHelper.isPermissionRequired() && !NotificationPermissionHelper.hasRuntimePermission(context)) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
     val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
@@ -228,10 +241,13 @@ fun StudioScreen(
             onGenerate = {
                 if (studio.prompt.isBlank()) {
                     vm.showToast("Enter a prompt first")
-                } else if (settings.showRawRequestReview) {
-                    pendingRawReviewPayloads = vm.prepareRawSubmissionPayloads()
                 } else {
-                    vm.submitGenerate()
+                    requestNotificationPermissionIfNeeded()
+                    if (settings.showRawRequestReview) {
+                        pendingRawReviewPayloads = vm.prepareRawSubmissionPayloads()
+                    } else {
+                        vm.submitGenerate()
+                    }
                 }
             },
             isWideLayout = isWideLayout,
@@ -1810,6 +1826,7 @@ fun StudioScreen(
             onCopyCurl = vm::copyJsonRequestAsCurl,
             onConfirmSend = { editedChunks ->
                 pendingRawReviewPayloads = null
+                requestNotificationPermissionIfNeeded()
                 vm.submitRawGenerationPayloads(editedChunks)
             },
             onDismiss = { pendingRawReviewPayloads = null },

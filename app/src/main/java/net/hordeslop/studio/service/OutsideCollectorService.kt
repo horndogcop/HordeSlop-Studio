@@ -46,14 +46,16 @@ class OutsideCollectorService : Service() {
         }
 
         val notif = buildCollectorNotification("Watching for outside-client requests every 30s")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID_COLLECTOR,
-                notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIF_ID_COLLECTOR, notif)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID_COLLECTOR,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIF_ID_COLLECTOR, notif)
+            }
         }
         appContainer().backgroundCollectorEnabled.value = true
         ensureCollectorLoop()
@@ -137,27 +139,33 @@ class OutsideCollectorService : Service() {
     }
 
     private fun updateCollectorNotification(text: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID_COLLECTOR, buildCollectorNotification(text))
+        if (!NotificationPermissionHelper.canPostNotifications(this)) return
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_COLLECTOR, buildCollectorNotification(text))
+        }
     }
 
     private fun postDiscoveryNotification(adoptedCount: Int) {
-        val openIntent = buildIntentForDestination(this, ActivityDestination.IMAGE_GEN)
-        val pendingOpen = PendingIntent.getActivity(
-            this,
-            202,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
-            .setSmallIcon(R.drawable.ic_launcher_robot)
-            .setContentTitle("Collected outside request(s)")
-            .setContentText("Picked up $adoptedCount outside-client generation(s) into Queue")
-            .setContentIntent(pendingOpen)
-            .setAutoCancel(true)
-            .build()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID_COLLECTOR_EVENT, notif)
+        if (!NotificationPermissionHelper.canPostNotifications(this)) return
+        runCatching {
+            val openIntent = buildIntentForDestination(this, ActivityDestination.IMAGE_GEN)
+            val pendingOpen = PendingIntent.getActivity(
+                this,
+                202,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
+                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setContentTitle("Collected outside request(s)")
+                .setContentText("Picked up $adoptedCount outside-client generation(s) into Queue")
+                .setContentIntent(pendingOpen)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_COLLECTOR_EVENT, notif)
+        }
     }
 
     override fun onDestroy() {

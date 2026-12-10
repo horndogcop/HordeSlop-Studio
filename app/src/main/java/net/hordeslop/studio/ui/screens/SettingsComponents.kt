@@ -162,6 +162,7 @@ object SettingsTestTags {
     const val DB_EXPORT_BUTTON = "database_export_button"
     const val DB_IMPORT_BUTTON = "database_import_button"
 
+    const val NOTIFICATIONS_SYSTEM_PERMISSION_ROW = "notifications_system_permission_row"
     const val NOTIFICATIONS_GRID = "notifications_channels_grid"
     const val LEGAL_GRID = "legal_actions_grid"
     const val OPEN_OSS_LICENSES_ROW = "open_oss_licenses_row"
