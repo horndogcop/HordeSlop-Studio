@@ -1327,9 +1327,11 @@ class HordecraftRepository(
             val noWorkerWarning = warnings.firstOrNull { it.code.equals("NoAvailableWorker", ignoreCase = true) }
             val warningNotice = noWorkerWarning?.message?.takeIf { it.isNotBlank() }
                 ?: warnings.firstOrNull()?.message?.takeIf { it.isNotBlank() }
+            var shouldCancelRemote = false
             database.withTransaction {
-                val latest = activeJobDao.findById(currentJob.id) ?: return@withTransaction
-                if (latest.status == JobStatus.FAILED.name || latest.dismissed) {
+                val latest = activeJobDao.findById(currentJob.id)
+                if (latest == null || latest.status == JobStatus.FAILED.name || latest.dismissed) {
+                    shouldCancelRemote = true
                     return@withTransaction
                 }
                 val nextStatus = when {
@@ -1351,6 +1353,9 @@ class HordecraftRepository(
                     ),
                 )
             }
+            if (shouldCancelRemote) {
+                runCatching { hordeApi.cancelGeneration(resp.id) }
+            }
             return@withLock null
         }
 
@@ -1363,20 +1368,32 @@ class HordecraftRepository(
             finished = currentJob.finished,
             warnings = decodeWarnings(currentJob.warningsJson),
         )
-        activeJobDao.upsert(
-            currentJob.copy(
-                status = JobStatus.FAILED.name,
-                processing = 0,
-                waitTimeSeconds = 0,
-                submittedPayloadJson = storedPayloadJson,
-                errorMessage = message,
-                warningsJson = encodeWarnings(failedWarnings),
-            ),
-        )
-        return@withLock JobPollNotification(
-            title = "Generation request failed",
-            body = message,
-        )
+        var shouldNotify = true
+        database.withTransaction {
+            val latest = activeJobDao.findById(currentJob.id)
+            if (latest == null || latest.status == JobStatus.FAILED.name || latest.dismissed) {
+                shouldNotify = false
+                return@withTransaction
+            }
+            activeJobDao.upsert(
+                latest.copy(
+                    status = JobStatus.FAILED.name,
+                    processing = 0,
+                    waitTimeSeconds = 0,
+                    submittedPayloadJson = storedPayloadJson,
+                    errorMessage = message,
+                    warningsJson = encodeWarnings(failedWarnings),
+                ),
+            )
+        }
+        return@withLock if (shouldNotify) {
+            JobPollNotification(
+                title = "Generation request failed",
+                body = message,
+            )
+        } else {
+            null
+        }
     }
 
     suspend fun checkJobProgress(jobId: String): GenerationCheckDto = hordeApi.checkGeneration(jobId)
