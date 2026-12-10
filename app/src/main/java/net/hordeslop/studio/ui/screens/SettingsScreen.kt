@@ -41,10 +41,17 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import net.hordeslop.studio.service.NotificationPermissionHelper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -131,6 +138,27 @@ fun SettingsScreen(
     onOpenExternalUrl: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+
+    var hasNotificationPermission by remember {
+        mutableStateOf(NotificationPermissionHelper.canPostNotifications(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        hasNotificationPermission = NotificationPermissionHelper.canPostNotifications(context)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationPermission = NotificationPermissionHelper.canPostNotifications(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     var draftHordeKey by remember(settings.hordeApiKey) { mutableStateOf(settings.hordeApiKey) }
     var showHordeKey by remember { mutableStateOf(false) }
@@ -1201,6 +1229,36 @@ fun SettingsScreen(
                     )
                 },
             ) {
+                val isPermissionRequired = NotificationPermissionHelper.isPermissionRequired()
+                val runtimeGranted = NotificationPermissionHelper.hasRuntimePermission(context)
+                val allEnabled = hasNotificationPermission
+
+                SettingsActionRowCard(
+                    title = "System Notifications",
+                    subtitle = when {
+                        allEnabled -> "Allowed · Progress and alerts appear in status bar"
+                        isPermissionRequired && !runtimeGranted -> "Permission required on Android 13+ · Tap to grant"
+                        else -> "Blocked in system settings · Tap to open settings"
+                    },
+                    trailingText = if (allEnabled) "Allowed" else if (isPermissionRequired && !runtimeGranted) "Grant" else "Blocked",
+                    leadingContent = {
+                        Icon(
+                            imageVector = if (allEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                            contentDescription = "System notifications status",
+                            tint = if (allEnabled) HordeColors.TealSoft else HordeColors.AmberText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    cardTestTag = SettingsTestTags.NOTIFICATIONS_SYSTEM_PERMISSION_ROW,
+                    onClick = {
+                        if (isPermissionRequired && !runtimeGranted) {
+                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            NotificationPermissionHelper.openNotificationSettings(context)
+                        }
+                    },
+                )
+
                 val channelItems: List<@Composable () -> Unit> = HordeConstants.NOTIFICATION_CHANNELS.map { ch ->
                     {
                         SettingsActionRowCard(

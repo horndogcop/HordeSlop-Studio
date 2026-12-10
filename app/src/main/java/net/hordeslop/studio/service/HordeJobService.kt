@@ -56,14 +56,16 @@ class HordeJobService : Service() {
             }
             else -> {
                 val notif = buildProgressNotification("Checking queue...")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIF_ID_ONGOING,
-                        notif,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                    )
-                } else {
-                    startForeground(NOTIF_ID_ONGOING, notif)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIF_ID_ONGOING,
+                            notif,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                        )
+                    } else {
+                        startForeground(NOTIF_ID_ONGOING, notif)
+                    }
                 }
                 ensurePollingLoop()
             }
@@ -147,27 +149,33 @@ class HordeJobService : Service() {
     }
 
     private fun updateProgressNotification(text: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID_ONGOING, buildProgressNotification(text))
+        if (!NotificationPermissionHelper.canPostNotifications(this)) return
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_ONGOING, buildProgressNotification(text))
+        }
     }
 
     private fun postResultNotification(title: String, body: String) {
-        val galleryIntent = buildIntentForDestination(this, ActivityDestination.GALLERY)
-        val pendingGallery = PendingIntent.getActivity(
-            this,
-            101,
-            galleryIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
-            .setSmallIcon(R.drawable.ic_launcher_robot)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(pendingGallery)
-            .setAutoCancel(true)
-            .build()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
+        if (!NotificationPermissionHelper.canPostNotifications(this)) return
+        runCatching {
+            val galleryIntent = buildIntentForDestination(this, ActivityDestination.GALLERY)
+            val pendingGallery = PendingIntent.getActivity(
+                this,
+                101,
+                galleryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
+                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setContentIntent(pendingGallery)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
+        }
     }
 
     override fun onDestroy() {
