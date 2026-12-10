@@ -1,3 +1,14 @@
+
+inline fun <T> runCatchingCancellable(block: () -> T): Result<T> {
+    return try {
+        Result.success(block())
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
+}
+
 package net.hordeslop.studio.data.repository
 
 import android.content.Context
@@ -222,7 +233,7 @@ class HordecraftRepository(
     suspend fun fetchModels(): List<HordeModel> {
         val savedDefaults = modelDefaultsFlow.first()
         val refMap = modelRefRepo.loadModelReference()
-        val live = runCatching { hordeApi.getModels("image") }.getOrDefault(emptyList())
+        val live = runCatchingCancellable { hordeApi.getModels("image") }.getOrDefault(emptyList())
         return modelRefRepo.mergeModels(live, refMap, savedDefaults)
     }
 
@@ -241,7 +252,7 @@ class HordecraftRepository(
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
         val settings = settingsStore.settings.first()
         val resolvedUsername = knownUsername ?: if (AuthMode.inferFromKey(settings.hordeApiKey) == AuthMode.USER_KEY) {
-            runCatching { hordeApi.findUser().username }.getOrNull()
+            runCatchingCancellable { hordeApi.findUser().username }.getOrNull()
         } else {
             null
         }
@@ -253,7 +264,7 @@ class HordecraftRepository(
             ?.let { ModelReferenceRepository.isOfficialStylesRepoUrl(it) } == true
         val previewsDeferred = async {
             if (hasPrimaryOfficialRepo) {
-                runCatching { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
+                runCatchingCancellable { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
             } else {
                 emptyMap()
             }
@@ -314,7 +325,7 @@ class HordecraftRepository(
     }
 
     suspend fun fetchSamplers(): Pair<List<String>, List<String>> {
-        val doc = runCatching { hordeApi.getSamplerConstraints() }.getOrNull()
+        val doc = runCatchingCancellable { hordeApi.getSamplerConstraints() }.getOrNull()
         val samplersObj = doc?.get("samplers")?.let { runCatching { it.jsonObject }.getOrNull() }
         if (samplersObj.isNullOrEmpty()) {
             return HordeConstants.RECOMMENDED_SAMPLERS to
@@ -1290,7 +1301,7 @@ class HordecraftRepository(
             return@withLock null
         }
 
-        val (storedPayload, apiPayload) = runCatching {
+        val (storedPayload, apiPayload) = runCatchingCancellable {
             val parsedObj = json.parseToJsonElement(currentJob.submittedPayloadJson).jsonObject
             val normalizedStored = StyleContractEngine.normalizeSubmissionPayload(parsedObj)
             val outboundApi = StyleContractEngine.prepareApiSubmissionPayload(normalizedStored)
@@ -1317,7 +1328,7 @@ class HordecraftRepository(
         }
 
         val storedPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), storedPayload)
-        val submitResult = runCatching { hordeApi.submitAsync(apiPayload) }
+        val submitResult = runCatchingCancellable { hordeApi.submitAsync(apiPayload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
             val warnings = resp.warnings.map { w ->
