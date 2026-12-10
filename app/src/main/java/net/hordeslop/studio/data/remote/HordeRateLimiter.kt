@@ -53,21 +53,23 @@ class HordeRateLimiterInterceptor(
     }
 
     private val lock = Any()
-    private var lastRequestElapsedMs: Long = 0L
+    private var nextAvailableSlotMs: Long = 0L
 
     private fun paceRequest() {
         val minIntervalMs = minIntervalMsProvider().coerceAtLeast(1_100L)
+        val waitMs: Long
         synchronized(lock) {
             val now = elapsedRealtimeProvider()
-            val waitMs = (lastRequestElapsedMs + minIntervalMs) - now
-            if (lastRequestElapsedMs > 0L && waitMs > 0L) {
-                try {
-                    Thread.sleep(waitMs)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                }
+            val scheduledTime = maxOf(now, nextAvailableSlotMs)
+            nextAvailableSlotMs = scheduledTime + minIntervalMs
+            waitMs = scheduledTime - now
+        }
+        if (waitMs > 0L) {
+            try {
+                Thread.sleep(waitMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
-            lastRequestElapsedMs = elapsedRealtimeProvider()
         }
     }
 
