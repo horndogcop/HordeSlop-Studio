@@ -126,6 +126,8 @@ data class StyleCacheBundleDto(
     @SerialName("expires_at") val expiresAt: Long = fetchedAt + StyleCacheManager.DEFAULT_TTL_MS,
     @SerialName("styles") val styles: List<CachedStyleDto> = emptyList(),
     @SerialName("categories") val categories: Map<String, List<String>> = emptyMap(),
+    @SerialName("etag") val etag: String? = null,
+    @SerialName("categories_etag") val categoriesEtag: String? = null,
 ) {
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean = now > expiresAt
 }
@@ -174,6 +176,7 @@ class StyleCacheManager(
         styles: List<HordeStyle>,
         ttlMs: Long = defaultTtlMs,
         now: Long = System.currentTimeMillis(),
+        etag: String? = null,
     ): StyleCacheBundleDto = withContext(Dispatchers.IO) {
         val bundle = StyleCacheBundleDto(
             schemaVersion = SCHEMA_VERSION,
@@ -183,6 +186,7 @@ class StyleCacheManager(
             expiresAt = now + ttlMs,
             styles = styles.map { CachedStyleDto.fromHordeStyle(it) },
             categories = emptyMap(),
+            etag = etag,
         )
         val file = File(cacheDir, API_CACHE_FILENAME)
         writeMutex.withLock {
@@ -212,6 +216,8 @@ class StyleCacheManager(
         categories: Map<String, List<String>>,
         ttlMs: Long = defaultTtlMs,
         now: Long = System.currentTimeMillis(),
+        etag: String? = null,
+        categoriesEtag: String? = null,
     ): StyleCacheBundleDto = withContext(Dispatchers.IO) {
         val normalized = ModelReferenceRepository.normalizeStylesRepoUrl(repoUrl)
         val memKey = "repo_$normalized"
@@ -223,6 +229,8 @@ class StyleCacheManager(
             expiresAt = now + ttlMs,
             styles = styles.map { CachedStyleDto.fromHordeStyle(it) },
             categories = categories,
+            etag = etag,
+            categoriesEtag = categoriesEtag,
         )
         val file = File(cacheDir, repoCacheKey(repoUrl))
         writeMutex.withLock {

@@ -26,6 +26,7 @@ import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.CivitaiApiService
+import net.hordeslop.studio.data.remote.ConditionalHordeStylesService
 import net.hordeslop.studio.data.remote.HordeApiService
 import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
@@ -333,6 +334,8 @@ class AppContainer(
         .build()
 
     val hordeApi: HordeApiService = hordeRetrofit.create(HordeApiService::class.java)
+    val conditionalStylesApi: ConditionalHordeStylesService =
+        hordeRetrofit.create(ConditionalHordeStylesService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
     val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
@@ -388,6 +391,7 @@ class AppContainer(
         json = json,
         styleCacheManager = styleCacheManager,
         assetFavoriteDao = database.assetFavoriteDao(),
+        conditionalStylesApi = conditionalStylesApi,
     )
 }
 
