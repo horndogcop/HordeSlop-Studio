@@ -42,7 +42,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
     - *Also supported: pseudo-models where the app itself picks a model based on a baseline. This is a feature I've wanted for Horde, as it allows you to use sane settings and not receive a pony model with clip skip 1 at 512x512...*
 - **Multi-Model Generations**: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.
 - **Saved Model Defaults**: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.
-- **Community Styles**: Browse community art styles. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply styles to your prompt. Features a compact header with inline search and category filter chips.
+- **Community Styles**: Browse community art styles. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply styles to your prompt.
     - *hundreds? lol. multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.*
 - **Automatic Style Sizing**: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.
 
@@ -70,7 +70,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Real-Time Progress**: Watch queue position, active worker names, estimated wait time, elapsed time, and kudos usage as images generate.
     - *Not sure if it's really real-time or not. there's some info in the gallery page on pending generations if you change the filter to include all. TBD: retry failures. I think they disappear into nowhere...*
 - **Background Downloads**: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready.
-- **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests. Cancelling an active generation immediately cancels it on the server.
+- **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests.
     - *You can also pause the queue, in order to generate from elsewhere. I won't stop you from queueing up 1000 generations in the app. Planned: set max concurrency used by the app, to allow using multiple at once. Need to investigate bringing in outside generations first.*
 - **One-Tap Retry & Resubmit**: Resubmit failed requests with the same seed or a new seed in one tap.
 
@@ -110,14 +110,6 @@ You don't need a high-end graphics card, a subscription, or an account to get st
     - *I don't expect anyone to care about this. I do.*
 - **Backup & Restore**: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
     - *Settings and history restore cleanly, but image files must be present on your device storage to appear in the gallery.*
-
----
-
-### 🔒 Security & API Keys
-
-- **Local Storage Only**: Your AI Horde and Civitai API keys are stored locally on your device in secure credential storage.
-- **Excluded from Cloud Backups**: API keys are excluded from Android cloud auto-backups and device-to-device transfer backups to protect your credentials.
-- **Export Warning**: If you export a manual JSON backup, be aware that your settings and keys are included—store exported backups securely.
 
 ---
 
