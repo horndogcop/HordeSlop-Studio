@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.WebpStorageManager
@@ -291,6 +292,9 @@ class AppContainer(
     }
 
     init {
+        appScope.launch {
+            DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
+        }
         appScope.launch {
             settingsSourceFlow.collect { s ->
                 onStoreSettingsEmission(s)
