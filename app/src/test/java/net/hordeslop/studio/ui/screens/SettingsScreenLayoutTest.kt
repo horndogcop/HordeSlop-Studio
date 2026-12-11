@@ -129,7 +129,7 @@ class SettingsScreenLayoutTest {
                 currentSettings = currentSettings.copy(shareMetadataPreference = pref)
             },
             moveAllInternalImagesToExternal = { moveExternalCalls++ },
-            exportDatabase = { _: Uri -> },
+            exportDatabase = { _: Uri, _: Boolean -> },
             importDatabase = { _: Uri, _: Boolean -> },
             setAiNoticeDismissed = { currentSettings = currentSettings.copy(aiNoticeDismissed = it) },
         )

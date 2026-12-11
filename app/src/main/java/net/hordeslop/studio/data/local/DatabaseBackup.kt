@@ -2,6 +2,8 @@ package net.hordeslop.studio.data.local
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import net.hordeslop.studio.domain.HordeJson
@@ -133,7 +135,8 @@ data class AssetFavoriteBackupDto(
  * Portability policy:
  * - INCLUDED: layout/UI prefs, gallery settings, style repo URLs, rate limit, generation button
  *   placement, model preview toggle, gallery overlays, queue/review flags.
- * - EXCLUDED (secrets): hordeApiKey, civitaiApiKey — never written to a backup.
+ * - OPTIONAL SECRETS (explicit opt-in only): hordeApiKey, civitaiApiKey — excluded by default
+ *   unless the user explicitly confirms including API keys during backup creation.
  * - EXCLUDED (device-bound): safTreeUri, launcherIcon, useSeparateActivities, onboardingCompleted,
  *   aiNoticeDismissed, collapsibleSections — omitted; safe defaults are used on restore.
  * - EXCLUDED (device-bound storage): storageMode, safFolderLabel, keepImagesInInternalStorage —
@@ -163,6 +166,12 @@ data class AppSettingsBackupDto(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val hordeApiKey: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val civitaiApiKey: String? = null,
 )
 
 @Serializable
@@ -186,6 +195,10 @@ data class DatabaseSyncCounts(
     val assetFavoritesCount: Int = 0,
     /** True if a portable settings section was present in the backup and applied successfully. */
     val settingsApplied: Boolean = false,
+    /** True if API keys were explicitly included in an exported backup. */
+    val apiKeysIncluded: Boolean = false,
+    /** True if API keys stored in an imported backup were restored. */
+    val apiKeysRestored: Boolean = false,
 ) {
     val totalCount: Int
         get() = promptHistoryCount + modelDefaultsCount + savedImagesCount + activeJobsCount + assetFavoritesCount
@@ -202,6 +215,7 @@ object DatabaseBackupCodec {
         activeJobs: List<ActiveJobEntity>,
         assetFavorites: List<AssetFavoriteEntity> = emptyList(),
         settings: AppSettings? = null,
+        includeApiKeys: Boolean = false,
         exportedAtMillis: Long = System.currentTimeMillis(),
     ): DatabaseBackupBundle = DatabaseBackupBundle(
         exportedAtMillis = exportedAtMillis,
@@ -227,6 +241,18 @@ object DatabaseBackupCodec {
                 embedMetadataOnSave = it.embedMetadataOnSave,
                 shareMetadataPreference = it.shareMetadataPreference.storageKey,
                 civitaiLinkPreference = it.civitaiLinkPreference.storageKey,
+                hordeApiKey = if (includeApiKeys) {
+                    it.hordeApiKey.trim().takeIf { key ->
+                        key.isNotEmpty() && key != HordeConstants.ANONYMOUS_KEY
+                    }
+                } else {
+                    null
+                },
+                civitaiApiKey = if (includeApiKeys) {
+                    it.civitaiApiKey.trim().takeIf { key -> key.isNotEmpty() }
+                } else {
+                    null
+                },
             )
         },
         promptHistory = promptHistory.map {
@@ -353,9 +379,12 @@ object DatabaseBackupCodec {
     /**
      * Convert a decoded [AppSettingsBackupDto] into an [AppSettings] patch that can be applied
      * via [SettingsDataStore]. Returns the target settings with portable fields merged over
-     * [current]. Device-bound and secret fields in [current] are preserved unchanged.
+     * [current]. Device-bound fields in [current] are preserved unchanged; API keys are only
+     * replaced when the backup explicitly includes non-blank keys.
      */
     fun mergeSettings(dto: AppSettingsBackupDto, current: AppSettings): AppSettings = current.copy(
+        hordeApiKey = dto.hordeApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: current.hordeApiKey,
+        civitaiApiKey = dto.civitaiApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: current.civitaiApiKey,
         apiBaseUrl = HordeConstants.normalizeBaseUrl(dto.apiBaseUrl),
         navLayout = NavLayoutMode.fromKey(dto.navLayout),
         generateButtonPlacement = GenerateButtonPlacement.fromKey(dto.generateButtonPlacement),

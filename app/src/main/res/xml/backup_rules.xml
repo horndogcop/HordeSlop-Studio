@@ -3,4 +3,5 @@
     <include domain="database" path="." />
     <include domain="sharedpref" path="." />
     <include domain="file" path="datastore" />
+    <exclude domain="file" path="datastore/hordeslop_studio_credentials.preferences_pb" />
 </full-backup-content>

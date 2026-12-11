@@ -133,6 +133,7 @@ fun SettingsScreen(
     onOpenSupportedLinks: (() -> Unit)? = null,
     onPickStorageFolder: (() -> Unit)? = null,
     onExportDatabase: (() -> Unit)? = null,
+    onLaunchExportPicker: ((Boolean) -> Unit)? = null,
     onImportDatabase: (() -> Unit)? = null,
     onOpenNotificationChannel: ((String) -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
@@ -177,6 +178,9 @@ fun SettingsScreen(
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
     var draftRepoUrl by remember { mutableStateOf("") }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var includeApiKeysOnExport by remember { mutableStateOf(false) }
+    var pendingExportIncludeApiKeys by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var replaceExistingOnImport by remember { mutableStateOf(false) }
 
@@ -199,7 +203,7 @@ fun SettingsScreen(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) {
-            callbacks.exportDatabase(uri)
+            callbacks.exportDatabase(uri, pendingExportIncludeApiKeys)
         }
     }
 
@@ -1148,7 +1152,7 @@ fun SettingsScreen(
                 bodyTestTag = SettingsTestTags.BODY_DATABASE,
             ) {
                 Text(
-                    text = "Back up or restore prompt history, favorites, model defaults, and gallery metadata.",
+                    text = "Back up or restore prompt history, favorites, model defaults, and gallery metadata. API keys are excluded by default.",
                     fontSize = 12.sp,
                     color = HordeColors.TextMuted,
                 )
@@ -1161,7 +1165,8 @@ fun SettingsScreen(
                                 if (onExportDatabase != null) {
                                     onExportDatabase()
                                 } else {
-                                    exportDbLauncher.launch("hordeslop-studio-database.json")
+                                    includeApiKeysOnExport = false
+                                    showExportDialog = true
                                 }
                             },
                             shape = SettingsLayoutSpec.InputShape,
@@ -1361,6 +1366,24 @@ fun SettingsScreen(
                     callbacks.saveStylesRepoUrls(list)
                 }
                 editingRepoIndex = null
+            },
+        )
+    }
+
+    if (showExportDialog) {
+        ExportDatabaseDialog(
+            includeApiKeys = includeApiKeysOnExport,
+            onIncludeApiKeysChange = { includeApiKeysOnExport = it },
+            onDismiss = { showExportDialog = false },
+            onConfirmExport = {
+                val includeKeys = includeApiKeysOnExport
+                pendingExportIncludeApiKeys = includeKeys
+                showExportDialog = false
+                if (onLaunchExportPicker != null) {
+                    onLaunchExportPicker(includeKeys)
+                } else {
+                    exportDbLauncher.launch("hordeslop-studio-database.json")
+                }
             },
         )
     }

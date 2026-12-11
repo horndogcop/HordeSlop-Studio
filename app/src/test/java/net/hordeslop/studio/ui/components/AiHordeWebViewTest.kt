@@ -245,7 +245,7 @@ class AiHordeWebViewTest {
             setKeepImagesInInternalStorage = {},
             setPreventMediaIndexing = {},
             moveAllInternalImagesToExternal = {},
-            exportDatabase = {},
+            exportDatabase = { _, _ -> },
             importDatabase = { _, _ -> },
             setAiNoticeDismissed = {},
         )
