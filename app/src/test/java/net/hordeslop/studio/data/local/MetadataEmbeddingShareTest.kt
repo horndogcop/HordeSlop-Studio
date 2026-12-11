@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
 class MetadataEmbeddingShareTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val composeTestRule = createCleanComposeRule()
 
     private lateinit var context: Context
     private lateinit var storageManager: WebpStorageManager

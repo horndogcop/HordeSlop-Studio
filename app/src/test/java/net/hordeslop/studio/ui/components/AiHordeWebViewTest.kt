@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -17,7 +17,6 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.UserStatsSummary
-import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.screens.SettingsCallbacks
 import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.theme.HordecraftTheme
@@ -27,7 +26,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -37,11 +35,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
 class AiHordeWebViewTest {
 
-    private val cleanupRule = ComposeCleanupRule()
-    private val composeRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: RuleChain = RuleChain.outerRule(cleanupRule).around(composeRule)
+    val composeRule = createCleanComposeRule()
 
     @org.junit.Before
     fun clearProviderCache() {

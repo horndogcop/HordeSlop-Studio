@@ -2,7 +2,7 @@ package net.hordeslop.studio.ui.screens
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -10,13 +10,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.WorkerMessageItem
-import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -25,12 +23,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
 class WorkerMessagesLayoutTest {
 
-    private val composeTestRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: RuleChain = RuleChain
-        .outerRule(ComposeCleanupRule())
-        .around(composeTestRule)
+    val composeTestRule = createCleanComposeRule()
 
     @Test
     fun workerMessagesAndComposerStayWithinPhoneScreenBounds() {
