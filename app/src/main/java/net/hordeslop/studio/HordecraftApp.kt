@@ -3,6 +3,11 @@ package net.hordeslop.studio
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -172,7 +177,7 @@ class AppContainer(
         )
         .build()
 
-    private val rawOkHttp = OkHttpClient.Builder()
+    val rawOkHttp = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
@@ -250,7 +255,7 @@ class AppContainer(
     )
 }
 
-class HordecraftApp : Application() {
+class HordecraftApp : Application(), ImageLoaderFactory {
     private val startedActivityCount = AtomicInteger(0)
 
     lateinit var container: AppContainer
@@ -289,4 +294,20 @@ class HordecraftApp : Application() {
         NotificationChannels.createAll(this)
         container = AppContainer(this)
     }
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .okHttpClient(container.rawOkHttp)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(HordeConstants.IMAGE_MEMORY_CACHE_MAX_PERCENT)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, HordeConstants.IMAGE_DISK_CACHE_DIR_NAME))
+                    .maxSizeBytes(HordeConstants.IMAGE_DISK_CACHE_MAX_BYTES)
+                    .build()
+            }
+            .build()
 }
