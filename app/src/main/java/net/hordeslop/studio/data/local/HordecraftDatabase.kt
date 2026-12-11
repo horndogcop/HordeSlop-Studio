@@ -384,6 +384,9 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs ORDER BY createdAtMillis DESC")
     suspend fun getAll(): List<ActiveJobEntity>
 
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs")
+    suspend fun getAllSummaries(): List<ActiveJobSummary>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(job: ActiveJobEntity)
 

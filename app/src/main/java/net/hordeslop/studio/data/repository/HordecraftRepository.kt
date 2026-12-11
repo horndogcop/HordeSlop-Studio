@@ -519,7 +519,7 @@ class HordecraftRepository(
             )
         }
 
-        val trackedRequestIds = activeJobDao.getAll()
+        val trackedRequestIds = activeJobDao.getVisibleSummaries()
             .filter { !it.dismissed }
             .flatMap { listOf(it.id, it.requestId) }
             .filter { it.isNotBlank() }
@@ -642,7 +642,7 @@ class HordecraftRepository(
                 adoptedRequestIds = emptyList(),
             )
         }
-        val existingIds = activeJobDao.getAll()
+        val existingIds = activeJobDao.getAllSummaries()
             .flatMap { listOf(it.id, it.requestId) }
             .filter { it.isNotBlank() }
             .toSet()
@@ -2002,7 +2002,7 @@ class HordecraftRepository(
         return t?.message ?: "Network error"
     }
 
-    suspend fun getTrackedJobsForPolling(): List<ActiveJobEntity> = activeJobDao.getTrackedForPolling()
+    suspend fun getTrackedJobsForPolling(): List<net.hordeslop.studio.data.local.ActiveJobSummary> = activeJobDao.getTrackedForPollingSummaries()
 
     suspend fun updateJobRecord(job: ActiveJobEntity) = activeJobDao.upsert(job)
 
