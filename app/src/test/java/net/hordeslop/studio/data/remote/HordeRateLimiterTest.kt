@@ -1,6 +1,8 @@
 package net.hordeslop.studio.data.remote
 
 import net.hordeslop.studio.domain.HordeConstants
+import okhttp3.Call
+import okhttp3.Connection
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -12,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(RobolectricTestRunner::class)
@@ -68,20 +71,19 @@ class HordeRateLimiterTest {
         )
 
         val requestTimes = mutableListOf<Long>()
-        val chain = Interceptor.Chain { request ->
+        val request = Request.Builder()
+            .url("https://aihorde.net/api/v2/status/heartbeat")
+            .build()
+        val chain = FakeChain(request) { req ->
             requestTimes.add(virtualClockMs.get())
             Response.Builder()
-                .request(request)
+                .request(req)
                 .protocol(Protocol.HTTP_1_1)
                 .code(200)
                 .message("OK")
                 .body("{}".toResponseBody("application/json".toMediaType()))
                 .build()
         }
-
-        val request = Request.Builder()
-            .url("https://aihorde.net/api/v2/status/heartbeat")
-            .build()
 
         // First request executes immediately at 10_000ms
         interceptor.intercept(chain)
@@ -100,5 +102,30 @@ class HordeRateLimiterTest {
         virtualClockMs.set(17_000L)
         interceptor.intercept(chain)
         assertEquals(17_000L, requestTimes[2])
+    }
+
+    private class FakeChain(
+        private val request: Request,
+        private val onProceed: (Request) -> Response,
+    ) : Interceptor.Chain {
+        override fun request(): Request = request
+
+        override fun proceed(request: Request): Response = onProceed(request)
+
+        override fun connection(): Connection? = null
+
+        override fun call(): Call = throw UnsupportedOperationException("Not supported in test")
+
+        override fun connectTimeoutMillis(): Int = 0
+
+        override fun withConnectTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
+
+        override fun readTimeoutMillis(): Int = 0
+
+        override fun withReadTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
+
+        override fun writeTimeoutMillis(): Int = 0
+
+        override fun withWriteTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
     }
 }
