@@ -7,7 +7,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -33,11 +32,30 @@ class HordeJobService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        val initialText = when (action) {
+            ACTION_PAUSE -> "Queue paused"
+            ACTION_RESUME -> "Resuming queue..."
+            ACTION_CANCEL_JOB -> "Cancelling request..."
+            else -> "Checking queue..."
+        }
+        val startedForeground = ForegroundServiceStarter.startForegroundCompat(
+            service = this,
+            notificationId = NOTIF_ID_ONGOING,
+            notification = buildProgressNotification(initialText),
+            foregroundServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+        if (!startedForeground) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (action) {
             ACTION_PAUSE -> {
                 scope.launch {
                     appContainer().repository.pauseQueue()
                     updateProgressNotification("Queue paused")
+                    ensurePollingLoop()
                 }
             }
             ACTION_RESUME -> {
@@ -48,25 +66,14 @@ class HordeJobService : Service() {
             }
             ACTION_CANCEL_JOB -> {
                 val jobId = intent.getStringExtra(EXTRA_JOB_ID)
-                if (!jobId.isNullOrBlank()) {
-                    scope.launch {
+                scope.launch {
+                    if (!jobId.isNullOrBlank()) {
                         runCatching { appContainer().repository.cancelJobWithPartialRecovery(jobId) }
                     }
+                    ensurePollingLoop()
                 }
             }
             else -> {
-                val notif = buildProgressNotification("Checking queue...")
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIF_ID_ONGOING,
-                            notif,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                        )
-                    } else {
-                        startForeground(NOTIF_ID_ONGOING, notif)
-                    }
-                }
                 ensurePollingLoop()
             }
         }
@@ -192,30 +199,26 @@ class HordeJobService : Service() {
         const val ACTION_CANCEL_JOB = "net.hordeslop.studio.action.CANCEL_JOB"
         const val EXTRA_JOB_ID = "extra_job_id"
 
-        fun startPolling(context: Context) {
+        fun startPolling(context: Context): Boolean {
             val intent = Intent(context, HordeJobService::class.java).setAction(ACTION_START_OR_POLL)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            return ForegroundServiceStarter.startForegroundServiceSafely(context, intent)
         }
 
-        fun sendPause(context: Context) {
-            context.startService(Intent(context, HordeJobService::class.java).setAction(ACTION_PAUSE))
+        fun sendPause(context: Context): Boolean {
+            val intent = Intent(context, HordeJobService::class.java).setAction(ACTION_PAUSE)
+            return ForegroundServiceStarter.startForegroundServiceSafely(context, intent)
         }
 
-        fun sendResume(context: Context) {
-            startPolling(context)
-            context.startService(Intent(context, HordeJobService::class.java).setAction(ACTION_RESUME))
+        fun sendResume(context: Context): Boolean {
+            val intent = Intent(context, HordeJobService::class.java).setAction(ACTION_RESUME)
+            return ForegroundServiceStarter.startForegroundServiceSafely(context, intent)
         }
 
-        fun cancelJob(context: Context, jobId: String) {
-            context.startService(
-                Intent(context, HordeJobService::class.java)
-                    .setAction(ACTION_CANCEL_JOB)
-                    .putExtra(EXTRA_JOB_ID, jobId),
-            )
+        fun cancelJob(context: Context, jobId: String): Boolean {
+            val intent = Intent(context, HordeJobService::class.java)
+                .setAction(ACTION_CANCEL_JOB)
+                .putExtra(EXTRA_JOB_ID, jobId)
+            return ForegroundServiceStarter.startForegroundServiceSafely(context, intent)
         }
     }
 }

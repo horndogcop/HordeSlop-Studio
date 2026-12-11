@@ -1,6 +1,8 @@
 package net.hordeslop.studio
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +25,7 @@ import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
+import net.hordeslop.studio.service.ForegroundServiceStarter
 import net.hordeslop.studio.service.NotificationChannels
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.ui.StudioUiState
@@ -31,9 +34,15 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-class AppContainer(context: Application) {
+class AppContainer(
+    context: Application,
+    private val isAppInForeground: () -> Boolean = {
+        ForegroundServiceStarter.isAppInForeground(context)
+    },
+) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val json = Json {
@@ -143,8 +152,8 @@ class AppContainer(context: Application) {
                         lastEnabled = s.backgroundCollectorLastEnabled,
                     )
                     backgroundCollectorEnabled.value = shouldStart
-                    if (shouldStart) {
-                        runCatching { OutsideCollectorService.start(context) }
+                    if (shouldStart && isAppInForeground()) {
+                        OutsideCollectorService.start(context, requireForeground = true)
                     }
                 }
             }
@@ -242,11 +251,40 @@ class AppContainer(context: Application) {
 }
 
 class HordecraftApp : Application() {
+    private val startedActivityCount = AtomicInteger(0)
+
     lateinit var container: AppContainer
         private set
 
+    fun hasStartedActivity(): Boolean = startedActivityCount.get() > 0
+
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+                override fun onActivityStarted(activity: Activity) {
+                    if (startedActivityCount.getAndIncrement() == 0 && ::container.isInitialized) {
+                        if (container.backgroundCollectorEnabled.value && !OutsideCollectorService.isRunning) {
+                            OutsideCollectorService.start(activity, requireForeground = true)
+                        }
+                    }
+                }
+
+                override fun onActivityResumed(activity: Activity) = Unit
+
+                override fun onActivityPaused(activity: Activity) = Unit
+
+                override fun onActivityStopped(activity: Activity) {
+                    startedActivityCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
+                }
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
         net.hordeslop.studio.domain.TemplatePrompts.loadFromContext(this)
         NotificationChannels.createAll(this)
         container = AppContainer(this)

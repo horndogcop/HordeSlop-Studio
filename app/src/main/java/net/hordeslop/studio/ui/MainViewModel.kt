@@ -1234,8 +1234,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
-        if (app.container.backgroundCollectorEnabled.value) {
-            runCatching { OutsideCollectorService.start(app) }
+        if (app.container.backgroundCollectorEnabled.value && !OutsideCollectorService.isRunning) {
+            OutsideCollectorService.start(app, requireForeground = true)
         }
     }
 
@@ -2553,7 +2553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.settingsStore.setBackgroundCollectorLastEnabled(enabled)
         }
         if (enabled) {
-            runCatching { OutsideCollectorService.start(app) }
+            OutsideCollectorService.start(app, requireForeground = true)
             showToast("Background collector enabled (polling every 30s)")
         } else {
             OutsideCollectorService.stop(app)
