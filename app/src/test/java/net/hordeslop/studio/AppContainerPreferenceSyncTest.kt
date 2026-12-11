@@ -37,7 +37,7 @@ class AppContainerPreferenceSyncTest {
     private lateinit var app: HordecraftApp
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp(): Unit = runBlocking {
         app = ApplicationProvider.getApplicationContext()
         app.container.settingsStore.setPersistCollapsedSections(true, CollapsibleSectionsState())
         app.container.settingsStore.setStylesPickerFilter(StylesPickerFilterState())
@@ -51,7 +51,7 @@ class AppContainerPreferenceSyncTest {
     }
 
     @After
-    fun tearDown() = runBlocking {
+    fun tearDown(): Unit = runBlocking {
         app.container.settingsStore.setPersistCollapsedSections(true, CollapsibleSectionsState())
         app.container.settingsStore.setLockStyleSize(false)
         app.container.settingsStore.setUseSeparateActivities(true)
@@ -70,7 +70,7 @@ class AppContainerPreferenceSyncTest {
     }
 
     @Test
-    fun coordinator_mutationsBeforeInitialEmission_preservedAndWrittenBackToStore() = runBlocking {
+    fun coordinator_mutationsBeforeInitialEmission_preservedAndWrittenBackToStore(): Unit = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val persisted = CopyOnWriteArrayList<StylesPickerFilterState>()
@@ -108,7 +108,7 @@ class AppContainerPreferenceSyncTest {
     }
 
     @Test
-    fun coordinator_lateStoreEmissions_doNotOverwriteInFlightAdjustments() = runBlocking {
+    fun coordinator_lateStoreEmissions_doNotOverwriteInFlightAdjustments(): Unit = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val gate = CompletableDeferred<Unit>()
@@ -149,7 +149,7 @@ class AppContainerPreferenceSyncTest {
     }
 
     @Test
-    fun appContainer_mutationsBeforeDelayedInitialDataStoreEmission_preservedAndPersisted() = runBlocking {
+    fun appContainer_mutationsBeforeDelayedInitialDataStoreEmission_preservedAndPersisted(): Unit = runBlocking {
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val fakeStoreFlow = MutableSharedFlow<AppSettings>(extraBufferCapacity = 8)
         val container = AppContainer(
@@ -207,7 +207,7 @@ class AppContainerPreferenceSyncTest {
     }
 
     @Test
-    fun appContainer_persistCollapsedSectionsEnabled_immediatelyPersistsInMemoryAndSurvivesLateEmission() =
+    fun appContainer_persistCollapsedSectionsEnabled_immediatelyPersistsInMemoryAndSurvivesLateEmission(): Unit =
         runBlocking {
             val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val fakeStoreFlow = MutableSharedFlow<AppSettings>(extraBufferCapacity = 8)
@@ -256,7 +256,7 @@ class AppContainerPreferenceSyncTest {
         }
 
     @Test
-    fun appContainer_lateDataStoreEmissions_doNotOverwriteInFlightSettingsAdjustments() = runBlocking {
+    fun appContainer_lateDataStoreEmissions_doNotOverwriteInFlightSettingsAdjustments(): Unit = runBlocking {
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val fakeStoreFlow = MutableSharedFlow<AppSettings>(extraBufferCapacity = 8)
         val container = AppContainer(
