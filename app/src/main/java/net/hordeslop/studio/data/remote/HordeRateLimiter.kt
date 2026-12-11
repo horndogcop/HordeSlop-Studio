@@ -16,6 +16,9 @@ class HordeRateLimiterInterceptor(
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
 ) : Interceptor {
 
+    val currentMinIntervalMs: Long
+        get() = minIntervalMsProvider().coerceAtLeast(1_100L)
+
     companion object {
         fun effectiveMinIntervalMs(seconds: Int): Long {
             val clamped = seconds.coerceIn(1, 30)
@@ -56,7 +59,7 @@ class HordeRateLimiterInterceptor(
     private var nextAvailableSlotMs: Long = 0L
 
     private fun paceRequest() {
-        val minIntervalMs = minIntervalMsProvider().coerceAtLeast(1_100L)
+        val minIntervalMs = currentMinIntervalMs
         val waitMs: Long
         synchronized(lock) {
             val now = elapsedRealtimeProvider()
