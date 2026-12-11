@@ -33,6 +33,7 @@ import net.hordeslop.studio.data.local.ActiveJobEntity
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.AssetFavoriteDao
 import net.hordeslop.studio.data.local.AssetFavoriteEntity
+import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.DatabaseBackupCodec.toEntity
 import net.hordeslop.studio.data.local.DatabaseSyncCounts
@@ -2151,15 +2152,16 @@ class HordecraftRepository(
 
     suspend fun importDatabaseFromUri(uri: Uri, replaceExisting: Boolean): DatabaseSyncCounts =
         withContext(Dispatchers.IO) {
+            DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("Unable to open backup file")
             val bundle = if (DatabaseBackupCodec.isSqliteDatabaseBytes(bytes)) {
-                val tempDb = File.createTempFile("hordeslop_import_", ".db", context.cacheDir)
+                val tempDb = DatabaseBackupCache.createTempFile(context.cacheDir)
                 try {
                     tempDb.writeBytes(bytes)
                     DatabaseBackupCodec.readSqliteFile(tempDb)
                 } finally {
-                    tempDb.delete()
+                    DatabaseBackupCache.deleteWithSidecars(tempDb)
                 }
             } else {
                 DatabaseBackupCodec.decodeJson(bytes.toString(Charsets.UTF_8))
