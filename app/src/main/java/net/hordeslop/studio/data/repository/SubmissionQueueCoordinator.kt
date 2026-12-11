@@ -297,6 +297,7 @@ object SubmissionQueueCoordinator {
     }
 
 
+    @JvmName("countInFlightServerRequestSummaries")
     fun countInFlightServerRequests(jobs: List<ActiveJobSummary>): Int =
         jobs.count { job ->
             val status = JobStatus.fromStorage(job.status)
