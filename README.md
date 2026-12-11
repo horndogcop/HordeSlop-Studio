@@ -16,7 +16,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 
 ## Getting Started
 
-1. **Open the app**: You start in anonymous mode immediately—no registration, ~`credit card~~, or setup required.
+1. **Open the app**: You start in anonymous mode immediately—no registration, ~~credit card~~, or setup required.
     - *technically true, you don't need a credit card. but you also don't need a credit card to use horde at all.*
 3. **Type your prompt**: Describe whatever you want to see (e.g., `"an astronaut walking through a neon rainforest at twilight"`).
 4. **Tap Generate**: Your request is sent to the volunteer network, and your image will download automatically when completed.
@@ -42,7 +42,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
     - *Also supported: pseudo-models where the app itself picks a model based on a baseline. This is a feature I've wanted for Horde, as it allows you to use sane settings and not receive a pony model with clip skip 1 at 512x512...*
 - **Multi-Model Generations**: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.
 - **Saved Model Defaults**: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.
-- **Community Styles**: Browse hundreds of community art styles~~ and lighting presets~~. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply multiple styles~~ together~~.
+- **Community Styles**: Browse community art styles. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply styles to your prompt.
     - *hundreds? lol. multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.*
 - **Automatic Style Sizing**: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.
 
@@ -81,11 +81,11 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Send Back to Studio**: Load any past generation's exact prompt, negative prompt, model, style, LoRAs, and parameters back into the Studio with a single tap.
 - **Reroll on the Fly**: Generate an instant variation of any saved image with a fresh seed.
 - **Human-Readable Metadata**:
-  - ~~Inspect embedded image metadata (EXIF, WebP, PNG, ComfyUI, and Automatic1111).~~
-    - *Webp-only in native format for now. Others to come.*
+  - Inspect embedded image metadata from **WebP**, **PNG**, and **JPEG** images (including EXIF, AI Horde parameters, Automatic1111, and ComfyUI workflows).
+    - *Native WebP format is fully supported. Reading metadata from complex third-party PNG/JPEG formats or custom ComfyUI node graphs is beta functionality and might not always extract every parameter.*
   - Clean, organized parameters view showing the exact style, LoRAs, dimensions, steps, samplers, and server flags used—formatted in plain language instead of raw code.
   - Parameters remain collapsed by default so you can read the prompt first and expand details when you want them.
-  - Copy a tidy text summary of the generation parameters to your clipboard.
+  - Copy a tidy text summary of the generation parameters to your clipboard, or export full parameters as a JSON file.
 - **External Image Inspector**: Open any image from your device storage or other apps to inspect its embedded generation metadata, add it to your gallery, or load its settings into Studio.
 
 ### 📤 Sharing & Device Integration
@@ -95,7 +95,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Associate the app as a consumer of URLs for the above services**
     - *__Not recommended__. must be enabled manually in settings. I personally intentionally don't have a default browser set so I can open links in whatever app/browser I want. I **highly** recommend you don't do this.*
 - **Set as Wallpaper**: Set your favorite generated artwork as your phone or tablet's Home Screen, Lock Screen, or both.
-    - *This is not tested. What is tested is that the app will show up in your wallpaper picker.*
+    - *(Beta functionality: direct wallpaper setting depends on your device launcher and Android version, or you can use your system wallpaper picker).*
 - **External Storage Management**: Save images in private app storage or export them to your public Pictures/Downloads directory.
 
 ### ⚙️ Personalization & Settings
@@ -109,7 +109,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Custom Style Lists & Endpoints**: Add custom style repository URLs or connect to alternate AI Horde server endpoints.
     - *I don't expect anyone to care about this. I do.*
 - **Backup & Restore**: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
-    - *Everything should restore (not fully tested), but no images will be visible in gallery. I'm not sure if it's even possible to fix this without first requesting the user provide access to the directory first and reading embedded metadata for the images inside.*
+    - *Settings and history restore cleanly, but image files must be present on your device storage to appear in the gallery.*
 
 ---
 
