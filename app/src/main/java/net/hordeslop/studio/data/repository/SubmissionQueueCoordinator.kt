@@ -1,8 +1,9 @@
 package net.hordeslop.studio.data.repository
 
 import java.util.UUID
-import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.HordeJson
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
@@ -41,7 +42,7 @@ private data class HistoryDedupeKey(
 )
 
 object SubmissionQueueCoordinator {
-    private val provenanceJson = Json { prettyPrint = true }
+    private val provenanceJson = HordeJson.pretty
 
     fun planStudioSubmission(
         spec: StudioSubmissionSpec,

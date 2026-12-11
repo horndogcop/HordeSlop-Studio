@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import net.hordeslop.studio.domain.stringOrNull
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
@@ -538,21 +538,16 @@ object WorkerMessageDtoSerializer : KSerializer<WorkerMessageDto> {
             message = element.contentOrNull.orEmpty(),
         )
         is JsonObject -> WorkerMessageDto(
-            id = element.primitiveStringOrNull("id").orEmpty(),
-            workerId = element.primitiveStringOrNull("worker_id"),
-            message = element.primitiveStringOrNull("message").orEmpty(),
-            origin = element.primitiveStringOrNull("origin"),
-            expiry = element.primitiveStringOrNull("expiry"),
-            created = element.primitiveStringOrNull("created"),
+            id = element.stringOrNull("id").orEmpty(),
+            workerId = element.stringOrNull("worker_id"),
+            message = element.stringOrNull("message").orEmpty(),
+            origin = element.stringOrNull("origin"),
+            expiry = element.stringOrNull("expiry"),
+            created = element.stringOrNull("created"),
         )
         else -> WorkerMessageDto()
     }
 
-    private fun JsonObject.primitiveStringOrNull(key: String): String? {
-        val el = this[key] as? JsonPrimitive ?: return null
-        if (el is JsonNull) return null
-        return el.contentOrNull
-    }
 }
 
 object WorkerMessageListSerializer : KSerializer<List<WorkerMessageDto>> {

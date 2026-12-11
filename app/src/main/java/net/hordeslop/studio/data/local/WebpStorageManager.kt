@@ -23,7 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.HordeJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -842,10 +842,7 @@ class WebpStorageManager(private val context: Context) {
         prepareShareableContent(uriString)?.first
 
     companion object {
-        private val parserJson = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-        }
+        private val parserJson = HordeJson.lenient
 
         internal fun escapeNonAsciiForJson(jsonText: String): String {
             var hasNonAscii = false

@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.HordecraftDatabase
@@ -36,6 +35,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.service.ForegroundServiceStarter
@@ -77,12 +77,7 @@ class AppContainer(
         }
     }
 
-    val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        isLenient = true
-        coerceInputValues = true
-    }
+    val json = HordeJson.app
 
     val database = HordecraftDatabase.build(context)
     val storageManager = WebpStorageManager(context)

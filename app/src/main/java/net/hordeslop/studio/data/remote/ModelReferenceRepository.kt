@@ -6,9 +6,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -16,11 +17,11 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.runCatchingCancellable
@@ -786,5 +787,4 @@ class ModelReferenceRepository(
         }
     }
 
-    private fun JsonElement.jsonPrimitiveOrNull() = runCatching { this.jsonPrimitive }.getOrNull()
 }

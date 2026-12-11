@@ -19,8 +19,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.HordeJson
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
@@ -76,7 +77,7 @@ class HordecraftRepository(
     private val assetFavoriteDao: AssetFavoriteDao = database.assetFavoriteDao(),
     private val conditionalStylesApi: ConditionalHordeStylesService? = null,
 ) {
-    private val prettyJson = Json { prettyPrint = true }
+    private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
     private val dispatchMutex = Mutex()
 

@@ -1,6 +1,5 @@
 package net.hordeslop.studio.domain
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -20,10 +19,7 @@ data class FormattedMetadataParameter(
 )
 
 object ImageMetadataParameterFormatter {
-    private val lenientJson = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
+    private val lenientJson = HordeJson.lenient
 
     private val INTERNAL_ROOT_KEYS = setOf(
         "prompt",
@@ -604,22 +600,9 @@ object ImageMetadataParameterFormatter {
         }
     }
 
-    private fun parseJsonObjectOrNull(raw: String?): JsonObject? {
-        val trimmed = raw?.trim()?.takeIf { it.startsWith("{") } ?: return null
-        return runCatching { lenientJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
-    }
+    private fun parseJsonObjectOrNull(raw: String?): JsonObject? = HordeJson.parseObjectOrNull(raw, lenientJson)
 
-    private fun JsonObject.stringOrNull(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-
-    private fun JsonObject.boolOrNull(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
-
-    private fun JsonObject.intOrNull(key: String): Int? =
-        (this[key] as? JsonPrimitive)?.intOrNull
-
-    private fun JsonObject.floatOrNull(key: String): Float? =
-        (this[key] as? JsonPrimitive)?.floatOrNull
+    private fun JsonObject.stringOrNull(key: String): String? = nonBlankStringOrNull(key)
 
     private fun enabledLabel(enabled: Boolean): String = if (enabled) "Enabled" else "Disabled"
 

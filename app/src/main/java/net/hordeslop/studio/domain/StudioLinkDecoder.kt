@@ -3,7 +3,6 @@ package net.hordeslop.studio.domain
 import com.hordeslop.lzstring4kotlin.LZString
 import java.io.ByteArrayOutputStream
 import java.util.zip.Inflater
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,10 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 object StudioLinkDecoder {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
+    private val json = HordeJson.lenient
 
     private const val STUDIO_LINK_VERSION = 1
     const val STUDIO_LINK_MAX_PARAM_CHARS = 4096
@@ -248,12 +244,7 @@ object StudioLinkDecoder {
         return current
     }
 
-    private fun parseJsonObjectIfValid(text: String): JsonObject? {
-        if (!text.startsWith("{")) return null
-        return runCatching {
-            json.parseToJsonElement(text) as? JsonObject
-        }.getOrNull()
-    }
+    private fun parseJsonObjectIfValid(text: String): JsonObject? = HordeJson.parseObjectOrNull(text, json)
 
     private fun looksLikeQueryString(text: String): Boolean {
         if (!text.contains('=')) return false
