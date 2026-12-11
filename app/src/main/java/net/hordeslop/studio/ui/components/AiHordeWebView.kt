@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.ImageFormatDetector
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.ui.theme.HordeColors
 import org.json.JSONObject
@@ -513,12 +514,7 @@ object AiHordeDownloadHelper {
         val rawMime = meta.removePrefix("data:").substringBefore(';').trim().takeIf { it.isNotBlank() }
             ?: fallbackMime?.takeIf { it.isNotBlank() }
             ?: "image/png"
-        val ext = when {
-            rawMime.contains("webp", ignoreCase = true) -> "webp"
-            rawMime.contains("jpeg", ignoreCase = true) || rawMime.contains("jpg", ignoreCase = true) -> "jpg"
-            rawMime.contains("gif", ignoreCase = true) -> "gif"
-            else -> "png"
-        }
+        val ext = ImageFormatDetector.extensionForMimeType(rawMime, defaultExtension = "png")
         return DecodedDataUri(bytes = bytes, mimeType = rawMime, extension = ext)
     }
 

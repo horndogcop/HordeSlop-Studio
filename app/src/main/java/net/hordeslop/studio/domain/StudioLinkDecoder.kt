@@ -1,8 +1,6 @@
 package net.hordeslop.studio.domain
 
 import com.hordeslop.lzstring4kotlin.LZString
-import java.io.ByteArrayOutputStream
-import java.util.zip.Inflater
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -254,196 +252,17 @@ object StudioLinkDecoder {
         return true
     }
 
-    fun fromBase64Url(text: String): ByteArray? {
-        if (text.isEmpty() || text.length > STUDIO_LINK_MAX_PARAM_CHARS) return null
-        return decodeBase64Strict(
-            text = text,
-            allowStandard = false,
-            allowUrlSafe = true,
-            allowPadding = false,
-            allowUnpadded = true,
-        )
-    }
+    fun fromBase64Url(text: String): ByteArray? =
+        PayloadCodec.fromBase64Url(text, maxChars = STUDIO_LINK_MAX_PARAM_CHARS)
 
     fun decodeBase64Any(text: String): ByteArray? =
-        decodeBase64Strict(
-            text = text,
-            allowStandard = true,
-            allowUrlSafe = true,
-            allowPadding = true,
-            allowUnpadded = true,
-        )
+        PayloadCodec.decodeBase64Any(text)
 
-    fun inflateDeflateBytes(bytes: ByteArray, maxBytes: Int = MAX_UNPACKED_BYTES): ByteArray? {
-        if (bytes.isEmpty()) return null
-        val rawResult = inflateWithWrap(bytes, nowrap = true, maxBytes = maxBytes)
-        if (rawResult != null && rawResult.isNotEmpty()) {
-            return rawResult
-        }
-        val zlibResult = inflateWithWrap(bytes, nowrap = false, maxBytes = maxBytes)
-        return zlibResult?.takeIf { it.isNotEmpty() }
-    }
+    fun inflateDeflateBytes(bytes: ByteArray, maxBytes: Int = MAX_UNPACKED_BYTES): ByteArray? =
+        PayloadCodec.inflateRawOrZlib(bytes, maxBytes = maxBytes)
 
-    private fun inflateWithWrap(bytes: ByteArray, nowrap: Boolean, maxBytes: Int): ByteArray? {
-        val inflater = Inflater(nowrap)
-        return try {
-            inflater.setInput(bytes)
-            val buffer = ByteArray(1024)
-            val baos = ByteArrayOutputStream()
-            while (!inflater.finished()) {
-                val count = inflater.inflate(buffer)
-                if (count == 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) {
-                        return null
-                    }
-                }
-                baos.write(buffer, 0, count)
-                if (baos.size() > maxBytes) {
-                    return null
-                }
-            }
-            if (inflater.remaining > 0) {
-                return null
-            }
-            baos.toByteArray()
-        } catch (_: Throwable) {
-            null
-        } finally {
-            inflater.end()
-        }
-    }
-
-    private fun decodeBase64Bytes(input: String): ByteArray? =
-        decodeBase64Strict(
-            text = input,
-            allowStandard = true,
-            allowUrlSafe = false,
-            allowPadding = true,
-            allowUnpadded = false,
-        )
-
-    private fun decodeBase64Strict(
-        text: String,
-        allowStandard: Boolean,
-        allowUrlSafe: Boolean,
-        allowPadding: Boolean,
-        allowUnpadded: Boolean,
-    ): ByteArray? {
-        if (text.isEmpty()) return null
-        var sawStd = false
-        var sawUrl = false
-        var firstPadIdx = -1
-
-        for (i in 0 until text.length) {
-            val ch = text[i]
-            if (ch == '=') {
-                if (!allowPadding) return null
-                if (firstPadIdx == -1) {
-                    firstPadIdx = i
-                }
-            } else {
-                if (firstPadIdx != -1) return null
-                when (ch) {
-                    in 'A'..'Z', in 'a'..'z', in '0'..'9' -> Unit
-                    '+', '/' -> {
-                        if (!allowStandard) return null
-                        sawStd = true
-                    }
-                    '-', '_' -> {
-                        if (!allowUrlSafe) return null
-                        sawUrl = true
-                    }
-                    else -> return null
-                }
-            }
-        }
-
-        if (sawStd && sawUrl) return null
-
-        if (firstPadIdx != -1) {
-            if (text.length % 4 != 0) return null
-            val padCount = text.length - firstPadIdx
-            if (padCount > 2) return null
-        } else if (!allowUnpadded && text.length % 4 != 0) {
-            return null
-        }
-
-        val dataLen = if (firstPadIdx != -1) firstPadIdx else text.length
-        if (dataLen == 0 || dataLen % 4 == 1) return null
-
-        val out = ByteArrayOutputStream(((dataLen + 3) / 4) * 3)
-        val fullGroupsEnd = (dataLen / 4) * 4
-        var i = 0
-        while (i < fullGroupsEnd) {
-            val c0 = base64Index(text[i])
-            val c1 = base64Index(text[i + 1])
-            val c2 = base64Index(text[i + 2])
-            val c3 = base64Index(text[i + 3])
-            out.write((c0 shl 2) or (c1 shr 4))
-            out.write(((c1 and 0x0F) shl 4) or (c2 shr 2))
-            out.write(((c2 and 0x03) shl 6) or c3)
-            i += 4
-        }
-
-        when (dataLen - fullGroupsEnd) {
-            2 -> {
-                val c0 = base64Index(text[i])
-                val c1 = base64Index(text[i + 1])
-                if ((c1 and 0x0F) != 0) return null
-                out.write((c0 shl 2) or (c1 shr 4))
-            }
-            3 -> {
-                val c0 = base64Index(text[i])
-                val c1 = base64Index(text[i + 1])
-                val c2 = base64Index(text[i + 2])
-                if ((c2 and 0x03) != 0) return null
-                out.write((c0 shl 2) or (c1 shr 4))
-                out.write(((c1 and 0x0F) shl 4) or (c2 shr 2))
-            }
-        }
-
-        return out.toByteArray()
-    }
-
-    private fun base64Index(ch: Char): Int = when (ch) {
-        in 'A'..'Z' -> ch - 'A'
-        in 'a'..'z' -> ch - 'a' + 26
-        in '0'..'9' -> ch - '0' + 52
-        '+', '-' -> 62
-        '/', '_' -> 63
-        else -> -1
-    }
-
-    fun percentDecode(input: String, decodePlusAsSpace: Boolean): String {
-        val out = ByteArrayOutputStream(input.length)
-        var i = 0
-        while (i < input.length) {
-            val ch = input[i]
-            when {
-                ch == '%' && i + 2 < input.length -> {
-                    val hi = Character.digit(input[i + 1], 16)
-                    val lo = Character.digit(input[i + 2], 16)
-                    if (hi >= 0 && lo >= 0) {
-                        out.write((hi shl 4) or lo)
-                        i += 3
-                    } else {
-                        out.write(ch.code)
-                        i++
-                    }
-                }
-                ch == '+' && decodePlusAsSpace -> {
-                    out.write(' '.code)
-                    i++
-                }
-                else -> {
-                    val bytes = ch.toString().toByteArray(Charsets.UTF_8)
-                    out.write(bytes)
-                    i++
-                }
-            }
-        }
-        return String(out.toByteArray(), Charsets.UTF_8)
-    }
+    fun percentDecode(input: String, decodePlusAsSpace: Boolean): String =
+        PayloadCodec.percentDecode(input, decodePlusAsSpace = decodePlusAsSpace)
 
     fun sanitizeUrlForUriCreate(url: String): String {
         val sanitizedHash = url.replace("###", "%23%23%23")

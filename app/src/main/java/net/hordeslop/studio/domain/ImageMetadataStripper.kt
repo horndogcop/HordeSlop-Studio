@@ -18,43 +18,15 @@ object ImageMetadataStripper {
     fun stripMetadata(bytes: ByteArray): ByteArray {
         if (bytes.size < 12) return bytes
         return when {
-            isWebp(bytes) -> stripWebpMetadata(bytes)
-            isPng(bytes) -> stripPngMetadata(bytes)
-            isJpeg(bytes) -> stripJpegMetadata(bytes)
+            ImageFormatDetector.isWebp(bytes) -> stripWebpMetadata(bytes)
+            ImageFormatDetector.isPng(bytes) -> stripPngMetadata(bytes)
+            ImageFormatDetector.isJpeg(bytes) -> stripJpegMetadata(bytes)
             else -> bytes
         }
     }
 
-    private fun isWebp(bytes: ByteArray): Boolean =
-        bytes.size >= 12 &&
-            bytes[0] == 'R'.code.toByte() &&
-            bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() &&
-            bytes[3] == 'F'.code.toByte() &&
-            bytes[8] == 'W'.code.toByte() &&
-            bytes[9] == 'E'.code.toByte() &&
-            bytes[10] == 'B'.code.toByte() &&
-            bytes[11] == 'P'.code.toByte()
-
-    private fun isPng(bytes: ByteArray): Boolean =
-        bytes.size >= 8 &&
-            bytes[0] == 0x89.toByte() &&
-            bytes[1] == 0x50.toByte() &&
-            bytes[2] == 0x4E.toByte() &&
-            bytes[3] == 0x47.toByte() &&
-            bytes[4] == 0x0D.toByte() &&
-            bytes[5] == 0x0A.toByte() &&
-            bytes[6] == 0x1A.toByte() &&
-            bytes[7] == 0x0A.toByte()
-
-    private fun isJpeg(bytes: ByteArray): Boolean =
-        bytes.size >= 3 &&
-            bytes[0] == 0xFF.toByte() &&
-            bytes[1] == 0xD8.toByte() &&
-            bytes[2] == 0xFF.toByte()
-
     private fun hasWebpMetadataChunks(bytes: ByteArray): Boolean {
-        if (!isWebp(bytes)) return false
+        if (!ImageFormatDetector.isWebp(bytes)) return false
         var offset = 12
         while (offset + 8 <= bytes.size) {
             val tag = String(bytes, offset, 4, Charsets.US_ASCII)
@@ -73,7 +45,7 @@ object ImageMetadataStripper {
     }
 
     private fun hasPngMetadataChunks(bytes: ByteArray): Boolean {
-        if (!isPng(bytes)) return false
+        if (!ImageFormatDetector.isPng(bytes)) return false
         var offset = 8
         while (offset + 8 <= bytes.size) {
             val length = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int

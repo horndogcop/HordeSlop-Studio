@@ -17,12 +17,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.Locale
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 
 data class ParsedLoraSpec(
     val name: String,
@@ -134,43 +131,15 @@ object ImageMetadataExtractor {
         }
 
         return when {
-            isPng(bytes) -> extractPng(bytes)
-            isWebp(bytes) -> extractWebp(bytes)
-            isJpeg(bytes) -> extractJpeg(bytes)
+            ImageFormatDetector.isPng(bytes) -> extractPng(bytes)
+            ImageFormatDetector.isWebp(bytes) -> extractWebp(bytes)
+            ImageFormatDetector.isJpeg(bytes) -> extractJpeg(bytes)
             else -> {
                 // Try fallback Exif on arbitrary stream
                 val exifMeta = extractExifFallback(bytes)
                 exifMeta ?: ParsedImageMetadata(format = "Unknown", generatorSource = "None")
             }
         }
-    }
-
-    private fun isPng(bytes: ByteArray): Boolean {
-        return bytes.size >= 8 &&
-            bytes[0] == 0x89.toByte() &&
-            bytes[1] == 0x50.toByte() &&
-            bytes[2] == 0x4E.toByte() &&
-            bytes[3] == 0x47.toByte() &&
-            bytes[4] == 0x0D.toByte() &&
-            bytes[5] == 0x0A.toByte() &&
-            bytes[6] == 0x1A.toByte() &&
-            bytes[7] == 0x0A.toByte()
-    }
-
-    private fun isJpeg(bytes: ByteArray): Boolean {
-        return bytes.size >= 3 &&
-            bytes[0] == 0xFF.toByte() &&
-            bytes[1] == 0xD8.toByte() &&
-            bytes[2] == 0xFF.toByte()
-    }
-
-    private fun isWebp(bytes: ByteArray): Boolean {
-        if (bytes.size < 12) return false
-        val riff = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
-        val webp = bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
-            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
-        return riff && webp
     }
 
     // ==========================================
@@ -323,21 +292,8 @@ object ImageMetadataExtractor {
         }
     }
 
-    private fun decompressZlib(bytes: ByteArray, offset: Int, length: Int): String? {
-        return runCatching {
-            val inflater = Inflater()
-            inflater.setInput(bytes, offset, length)
-            val bos = ByteArrayOutputStream(length * 2)
-            val buf = ByteArray(1024)
-            while (!inflater.finished()) {
-                val count = inflater.inflate(buf)
-                if (count == 0 && inflater.needsInput()) break
-                bos.write(buf, 0, count)
-            }
-            inflater.end()
-            bos.toString("UTF-8")
-        }.getOrNull()
-    }
+    private fun decompressZlib(bytes: ByteArray, offset: Int, length: Int): String? =
+        PayloadCodec.inflateZlibUtf8(bytes = bytes, offset = offset, length = length)
 
     // ==========================================
     // WebP Parsing (RIFF subchunks & EXIF)

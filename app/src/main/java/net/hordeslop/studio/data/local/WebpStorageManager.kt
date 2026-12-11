@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.ImageFormatDetector
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -375,16 +376,7 @@ class WebpStorageManager(private val context: Context) {
     }
 
     private fun ensureWebpBytes(rawBytes: ByteArray): ByteArray {
-        val isWebpHeader = rawBytes.size >= 12 &&
-            rawBytes[0] == 'R'.code.toByte() &&
-            rawBytes[1] == 'I'.code.toByte() &&
-            rawBytes[2] == 'F'.code.toByte() &&
-            rawBytes[3] == 'F'.code.toByte() &&
-            rawBytes[8] == 'W'.code.toByte() &&
-            rawBytes[9] == 'E'.code.toByte() &&
-            rawBytes[10] == 'B'.code.toByte() &&
-            rawBytes[11] == 'P'.code.toByte()
-        if (isWebpHeader) return rawBytes
+        if (ImageFormatDetector.isWebp(rawBytes)) return rawBytes
 
         val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
             ?: return rawBytes
@@ -683,49 +675,7 @@ class WebpStorageManager(private val context: Context) {
     }
 
     internal fun detectImageMimeType(uriString: String? = null, bytes: ByteArray? = null): String {
-        if (bytes != null) {
-            if (bytes.size >= 12 &&
-                bytes[0] == 'R'.code.toByte() &&
-                bytes[1] == 'I'.code.toByte() &&
-                bytes[2] == 'F'.code.toByte() &&
-                bytes[3] == 'F'.code.toByte() &&
-                bytes[8] == 'W'.code.toByte() &&
-                bytes[9] == 'E'.code.toByte() &&
-                bytes[10] == 'B'.code.toByte() &&
-                bytes[11] == 'P'.code.toByte()
-            ) {
-                return "image/webp"
-            }
-            if (bytes.size >= 8 &&
-                bytes[0] == 0x89.toByte() &&
-                bytes[1] == 'P'.code.toByte() &&
-                bytes[2] == 'N'.code.toByte() &&
-                bytes[3] == 'G'.code.toByte() &&
-                bytes[4] == 0x0D.toByte() &&
-                bytes[5] == 0x0A.toByte() &&
-                bytes[6] == 0x1A.toByte() &&
-                bytes[7] == 0x0A.toByte()
-            ) {
-                return "image/png"
-            }
-            if (bytes.size >= 3 &&
-                bytes[0] == 0xFF.toByte() &&
-                bytes[1] == 0xD8.toByte() &&
-                bytes[2] == 0xFF.toByte()
-            ) {
-                return "image/jpeg"
-            }
-            if (bytes.size >= 6 &&
-                bytes[0] == 'G'.code.toByte() &&
-                bytes[1] == 'I'.code.toByte() &&
-                bytes[2] == 'F'.code.toByte() &&
-                bytes[3] == '8'.code.toByte() &&
-                (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
-                bytes[5] == 'a'.code.toByte()
-            ) {
-                return "image/gif"
-            }
-        }
+        ImageFormatDetector.detectFromBytes(bytes)?.let { return it.mimeType }
 
         if (!uriString.isNullOrBlank()) {
             val uri = runCatching { Uri.parse(uriString) }.getOrNull()
@@ -735,24 +685,15 @@ class WebpStorageManager(private val context: Context) {
                     return resolved
                 }
             }
-            val pathLower = (uri?.lastPathSegment ?: uri?.path ?: uriString).lowercase()
-            when {
-                pathLower.endsWith(".png") -> return "image/png"
-                pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") -> return "image/jpeg"
-                pathLower.endsWith(".gif") -> return "image/gif"
-                pathLower.endsWith(".webp") -> return "image/webp"
-            }
+            val candidatePath = uri?.lastPathSegment ?: uri?.path ?: uriString
+            ImageFormatDetector.detectFromPathOrName(candidatePath)?.let { return it.mimeType }
         }
 
         return "image/webp"
     }
 
-    private fun extensionForMimeType(mimeType: String): String = when (mimeType.lowercase()) {
-        "image/png" -> "png"
-        "image/jpeg", "image/jpg" -> "jpg"
-        "image/gif" -> "gif"
-        else -> "webp"
-    }
+    private fun extensionForMimeType(mimeType: String): String =
+        ImageFormatDetector.extensionForMimeType(mimeType)
 
     private fun shareTempFileName(generationId: String, suffix: String, extension: String = "webp"): String {
         val safeId = generationId.ifBlank { "image" }.take(12).replace(Regex("[^A-Za-z0-9_-]"), "_")

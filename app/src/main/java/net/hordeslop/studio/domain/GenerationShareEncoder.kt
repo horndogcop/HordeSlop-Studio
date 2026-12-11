@@ -1,10 +1,8 @@
 package net.hordeslop.studio.domain
 
 import com.hordeslop.lzstring4kotlin.LZString
-import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.util.Locale
-import java.util.zip.Deflater
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -462,8 +460,8 @@ object GenerationShareEncoder {
         }
 
         val queryString = entries.joinToString("&") { (k, v) -> "$k=$v" }
-        val deflated = deflateRaw(queryString.toByteArray(Charsets.UTF_8))
-        val encoded = encodeBase64(deflated, urlSafe = false, padding = true)
+        val deflated = PayloadCodec.deflateRaw(queryString.toByteArray(Charsets.UTF_8))
+        val encoded = PayloadCodec.encodeBase64(deflated, urlSafe = false, padding = true)
 
         return ParameterShareEncodeResult.Success(
             format = ShareParameterFormat.STABLE_UI,
@@ -581,8 +579,8 @@ object GenerationShareEncoder {
             }
         }
 
-        val packed = encodeBase64(
-            deflateRaw(bodyObject.toString().toByteArray(Charsets.UTF_8)),
+        val packed = PayloadCodec.encodeBase64(
+            PayloadCodec.deflateRaw(bodyObject.toString().toByteArray(Charsets.UTF_8)),
             urlSafe = true,
             padding = false,
         )
@@ -608,27 +606,6 @@ object GenerationShareEncoder {
         )
     }
 
-    private fun deflateRaw(bytes: ByteArray): ByteArray {
-        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
-        return try {
-            deflater.setInput(bytes)
-            deflater.finish()
-            val buffer = ByteArray(1024)
-            val baos = ByteArrayOutputStream()
-            while (!deflater.finished()) {
-                val count = deflater.deflate(buffer)
-                if (count > 0) {
-                    baos.write(buffer, 0, count)
-                } else if (deflater.needsInput()) {
-                    break
-                }
-            }
-            baos.toByteArray()
-        } finally {
-            deflater.end()
-        }
-    }
-
     private fun encodeUriComponent(value: String): String =
         URLEncoder.encode(value, "UTF-8")
             .replace("+", "%20")
@@ -637,43 +614,6 @@ object GenerationShareEncoder {
             .replace("%27", "'")
             .replace("%28", "(")
             .replace("%29", ")")
-
-    private fun encodeBase64(
-        bytes: ByteArray,
-        urlSafe: Boolean,
-        padding: Boolean,
-    ): String {
-        if (bytes.isEmpty()) return ""
-        val alphabet = if (urlSafe) {
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-        } else {
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        }
-        val sb = StringBuilder(((bytes.size + 2) / 3) * 4)
-        var i = 0
-        while (i < bytes.size) {
-            val b0 = bytes[i].toInt() and 0xFF
-            val hasB1 = i + 1 < bytes.size
-            val hasB2 = i + 2 < bytes.size
-            val b1 = if (hasB1) bytes[i + 1].toInt() and 0xFF else 0
-            val b2 = if (hasB2) bytes[i + 2].toInt() and 0xFF else 0
-
-            sb.append(alphabet[b0 ushr 2])
-            sb.append(alphabet[((b0 and 0x03) shl 4) or (b1 ushr 4)])
-            if (hasB1) {
-                sb.append(alphabet[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
-            } else if (padding) {
-                sb.append('=')
-            }
-            if (hasB2) {
-                sb.append(alphabet[b2 and 0x3F])
-            } else if (padding) {
-                sb.append('=')
-            }
-            i += 3
-        }
-        return sb.toString()
-    }
 
     private fun formatNumber(value: Float): String {
         val asInt = value.toInt()
