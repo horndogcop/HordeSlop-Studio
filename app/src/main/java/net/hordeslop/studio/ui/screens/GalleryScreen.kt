@@ -135,7 +135,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -952,6 +954,7 @@ fun GalleryScreen(
                 },
                 toastMessage = toastMessage,
                 onClearToast = vm::clearToast,
+                onReportFeedback = vm::reportShareFeedback,
                 onSetWallpaper = { img, flags ->
                     vm.setImageAsWallpaper(img.fileUri, flags)
                 },
@@ -1439,6 +1442,20 @@ internal fun ShareMetadataDialog(
     )
 }
 
+internal suspend fun saveJsonExportToUri(
+    context: Context,
+    uri: Uri,
+    content: String,
+): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+        val out = context.contentResolver.openOutputStream(uri)
+            ?: error("Unable to open output stream")
+        out.use { stream ->
+            stream.write(content.toByteArray(Charsets.UTF_8))
+        }
+    }
+}
+
 @Composable
 internal fun GalleryViewerModal(
     images: List<SavedImage>,
@@ -1465,6 +1482,7 @@ internal fun GalleryViewerModal(
     onInspectMetadata: (SavedImage) -> Unit,
     onDelete: (SavedImage, Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onReportFeedback: (String) -> Unit = {},
 ) {
     GalleryViewerModal(
         items = images.map { GalleryViewerItem.ImageResult(it) },
@@ -1494,6 +1512,7 @@ internal fun GalleryViewerModal(
         onDelete = onDelete,
         onDeleteError = {},
         onDismiss = onDismiss,
+        onReportFeedback = onReportFeedback,
     )
 }
 
@@ -1526,6 +1545,7 @@ internal fun GalleryViewerModal(
     onDelete: (SavedImage, Boolean) -> Unit,
     onDeleteError: (HordeJob) -> Unit = {},
     onDismiss: () -> Unit,
+    onReportFeedback: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -1565,14 +1585,16 @@ internal fun GalleryViewerModal(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val content = jsonToSave ?: return@rememberLauncherForActivityResult
+        jsonToSave = null
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
-                }
+            scope.launch {
+                val result = saveJsonExportToUri(context, uri, content)
+                result.fold(
+                    onSuccess = { onReportFeedback("Saved JSON to file") },
+                    onFailure = { err -> onReportFeedback("Export failed: ${err.message ?: "Unable to write file"}") },
+                )
             }
         }
-        jsonToSave = null
     }
 
     @Composable
