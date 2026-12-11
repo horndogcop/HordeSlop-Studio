@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 class HordeScaffoldHeaderTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val composeTestRule = createCleanComposeRule()
 
     @Test
     fun debugBuildDisplaysRightAlignedBuildMetadataInPageHeader() {

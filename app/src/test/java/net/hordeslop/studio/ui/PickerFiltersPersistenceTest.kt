@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,7 +36,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -46,12 +45,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w800dp-h1280dp-mdpi")
 class PickerFiltersPersistenceTest {
 
-    private val composeTestRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: RuleChain = RuleChain
-        .outerRule(ComposeCleanupRule())
-        .around(composeTestRule)
+    val composeTestRule = createCleanComposeRule()
 
     private lateinit var app: HordecraftApp
 

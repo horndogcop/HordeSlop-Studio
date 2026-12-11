@@ -3,7 +3,7 @@ package net.hordeslop.studio.ui.screens
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,14 +26,12 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.UserStatsSummary
-import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -42,12 +40,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class ModelsAndStylesBrowserUiTest {
 
-    private val composeTestRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: RuleChain = RuleChain
-        .outerRule(ComposeCleanupRule())
-        .around(composeTestRule)
+    val composeTestRule = createCleanComposeRule()
 
     private val sampleModel = HordeModel(
         name = "SDXL 1.0 Base",

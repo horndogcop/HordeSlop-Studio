@@ -2,8 +2,6 @@ package net.hordeslop.studio
 
 import android.content.Context
 import android.net.Uri
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLEncoder
@@ -24,33 +22,12 @@ import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.data.local.SavedImageEntity
 import net.hordeslop.studio.data.local.StyleCacheManager
 import net.hordeslop.studio.data.local.WebpStorageManager
-import net.hordeslop.studio.data.remote.ActiveModelDto
-import net.hordeslop.studio.data.remote.AsyncRequestResponseDto
-import net.hordeslop.studio.data.remote.CivitaiApiService
-import net.hordeslop.studio.data.remote.CivitaiImagesResponseDto
 import net.hordeslop.studio.data.remote.CivitaiModelDto
 import net.hordeslop.studio.data.remote.CivitaiModelVersionDto
-import net.hordeslop.studio.data.remote.CivitaiSearchResponseDto
 import net.hordeslop.studio.data.remote.CivitaiVersionParentModelDto
-import net.hordeslop.studio.data.remote.DeletedTeamDto
-import net.hordeslop.studio.data.remote.DeletedWorkerDto
+import net.hordeslop.studio.data.remote.AsyncRequestResponseDto
 import net.hordeslop.studio.data.remote.GenerationCheckDto
 import net.hordeslop.studio.data.remote.GenerationStatusDto
-import net.hordeslop.studio.data.remote.HordeApiService
-import net.hordeslop.studio.data.remote.HordePerformanceDto
-import net.hordeslop.studio.data.remote.HordeStyleDto
-import net.hordeslop.studio.data.remote.HordeUserDto
-import net.hordeslop.studio.data.remote.KudosTransferredDto
-import net.hordeslop.studio.data.remote.ModelReferenceRepository
-import net.hordeslop.studio.data.remote.ModifyTeamDto
-import net.hordeslop.studio.data.remote.ModifyUserDto
-import net.hordeslop.studio.data.remote.ModifyWorkerDto
-import net.hordeslop.studio.data.remote.SharedKeyDto
-import net.hordeslop.studio.data.remote.SimpleResponseDto
-import net.hordeslop.studio.data.remote.TeamDetailsDto
-import net.hordeslop.studio.data.remote.WorkerDetailsDto
-import net.hordeslop.studio.data.remote.WorkerMessageDto
-import net.hordeslop.studio.data.remote.WorkerPageDto
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.data.repository.SubmissionQueueCoordinator
 import net.hordeslop.studio.domain.AttachedLora
@@ -72,9 +49,11 @@ import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.testing.FakeCivitaiApiService
+import net.hordeslop.studio.testing.FakeHordeApiService
+import net.hordeslop.studio.testing.TestRepositoryHarness
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,21 +70,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class Issue243MetadataBugsTest {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        isLenient = true
-    }
-
-    private lateinit var app: HordecraftApp
-    private lateinit var context: Context
-    private lateinit var database: HordecraftDatabase
+    private lateinit var harness: TestRepositoryHarness
     private lateinit var fakeHordeApi: RecordingHordeApiService
-    private lateinit var fakeCivitaiApi: FakeCivitaiApiService
-    private lateinit var storageManager: WebpStorageManager
-    private lateinit var repository: HordecraftRepository
+    private lateinit var fakeCivitaiApi: RecordingCivitaiApiService
+    private val app: HordecraftApp get() = harness.app
+    private val context: Context get() = harness.context
+    private val json: Json get() = harness.json
+    private val database: HordecraftDatabase get() = harness.database
+    private val storageManager: WebpStorageManager get() = harness.storageManager
+    private val repository: HordecraftRepository get() = harness.repository
 
-    private class RecordingHordeApiService : HordeApiService {
+    private class RecordingHordeApiService : FakeHordeApiService() {
         val submittedPayloads = mutableListOf<JsonObject>()
         var failNextSubmit = false
 
@@ -122,51 +97,14 @@ class Issue243MetadataBugsTest {
         override suspend fun getGenerationStatus(id: String): GenerationStatusDto = GenerationStatusDto(done = false)
         override suspend fun getImageRequestParameters(id: String): JsonObject = JsonObject(emptyMap())
         override suspend fun cancelGeneration(id: String): GenerationStatusDto = GenerationStatusDto(done = true)
-        override suspend fun getModels(type: String): List<ActiveModelDto> = emptyList()
-        override suspend fun getImageStyles(page: Int): List<HordeStyleDto> = emptyList()
-        override suspend fun getSamplerConstraints(): JsonObject = JsonObject(emptyMap())
-        override suspend fun getPerformance(): HordePerformanceDto = HordePerformanceDto()
-        override suspend fun findUser(): HordeUserDto = HordeUserDto()
-        override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(id = id)
-        override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto = getUser(id)
-        override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto()
-        override suspend fun deleteUser(id: Long): SimpleResponseDto = SimpleResponseDto()
-        override suspend fun transferKudos(body: JsonObject): KudosTransferredDto = KudosTransferredDto()
-        override suspend fun createSharedKey(body: JsonObject): SharedKeyDto = SharedKeyDto()
-        override suspend fun getSharedKey(id: String): SharedKeyDto = SharedKeyDto()
-        override suspend fun updateSharedKey(id: String, body: JsonObject): SharedKeyDto = SharedKeyDto(id = id)
-        override suspend fun deleteSharedKey(id: String): SimpleResponseDto = SimpleResponseDto()
-        override suspend fun getMyWorkers(limit: Int?, cursor: String?): WorkerPageDto = WorkerPageDto()
-        override suspend fun getWorkers(type: String?, name: String?): List<WorkerDetailsDto> = emptyList()
-        override suspend fun getWorker(id: String): WorkerDetailsDto = WorkerDetailsDto(id = id)
-        override suspend fun updateWorker(id: String, body: JsonObject): ModifyWorkerDto = ModifyWorkerDto()
-        override suspend fun deleteWorker(id: String): DeletedWorkerDto = DeletedWorkerDto(deletedId = id)
-        override suspend fun getWorkerMessages(userId: Long?, workerId: String?, validity: String?, page: Int?): List<WorkerMessageDto> = emptyList()
-        override suspend fun postWorkerMessage(body: JsonObject): WorkerMessageDto = WorkerMessageDto()
-        override suspend fun deleteWorkerMessage(id: String): SimpleResponseDto = SimpleResponseDto()
-        override suspend fun getTeams(): List<TeamDetailsDto> = emptyList()
-        override suspend fun getTeam(id: String): TeamDetailsDto = TeamDetailsDto(id = id)
-        override suspend fun createTeam(body: JsonObject): ModifyTeamDto = ModifyTeamDto()
-        override suspend fun updateTeam(id: String, body: JsonObject): ModifyTeamDto = ModifyTeamDto(id = id)
-        override suspend fun deleteTeam(id: String): DeletedTeamDto = DeletedTeamDto(deletedId = id)
     }
 
-    private class FakeCivitaiApiService : CivitaiApiService {
+    private class RecordingCivitaiApiService : FakeCivitaiApiService() {
         val modelsById = mutableMapOf<Long, CivitaiModelDto>()
         val versionsById = mutableMapOf<Long, CivitaiModelVersionDto>()
         val requestedModelIds = mutableListOf<Long>()
         val requestedVersionIds = mutableListOf<Long>()
         var throwOnModelLookupIds = mutableSetOf<Long>()
-
-        override suspend fun searchModels(
-            authHeader: String?,
-            query: String?,
-            type: String,
-            baseModels: List<String>?,
-            limit: Int,
-            sort: String,
-            nsfw: Boolean,
-        ): CivitaiSearchResponseDto = CivitaiSearchResponseDto()
 
         override suspend fun getModelById(authHeader: String?, id: Long): CivitaiModelDto {
             requestedModelIds += id
@@ -178,14 +116,6 @@ class Issue243MetadataBugsTest {
             requestedVersionIds += id
             return versionsById[id] ?: CivitaiModelVersionDto()
         }
-
-        override suspend fun getImages(
-            authHeader: String?,
-            imageId: Long?,
-            modelVersionId: Long?,
-            limit: Int,
-            nsfw: String?,
-        ): CivitaiImagesResponseDto = CivitaiImagesResponseDto()
     }
 
     private fun createValidWebpBytes(): ByteArray = byteArrayOf(
@@ -218,36 +148,14 @@ class Issue243MetadataBugsTest {
 
     @Before
     fun setUp() {
-        app = ApplicationProvider.getApplicationContext()
-        context = app
-        database = Room.inMemoryDatabaseBuilder(context, HordecraftDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
         fakeHordeApi = RecordingHordeApiService()
-        fakeCivitaiApi = FakeCivitaiApiService()
-        storageManager = WebpStorageManager(context)
-        val okHttp = OkHttpClient()
-        repository = HordecraftRepository(
-            context = context,
-            database = database,
-            settingsStore = app.container.settingsStore,
-            promptHistoryDao = database.promptHistoryDao(),
-            modelDefaultsDao = database.modelDefaultsDao(),
-            savedImageDao = database.savedImageDao(),
-            activeJobDao = database.activeJobDao(),
-            hordeApi = fakeHordeApi,
-            civitaiApi = fakeCivitaiApi,
-            modelRefRepo = ModelReferenceRepository(okHttp, json),
-            storageManager = storageManager,
-            downloadOkHttpClient = okHttp,
-            json = json,
-            assetFavoriteDao = database.assetFavoriteDao(),
-        )
+        fakeCivitaiApi = RecordingCivitaiApiService()
+        harness = TestRepositoryHarness(hordeApi = fakeHordeApi, civitaiApi = fakeCivitaiApi)
     }
 
     @After
     fun tearDown() {
-        database.close()
+        harness.close()
     }
 
     @Test

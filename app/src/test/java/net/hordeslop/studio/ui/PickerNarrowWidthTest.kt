@@ -1,7 +1,7 @@
 package net.hordeslop.studio.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
@@ -13,7 +13,6 @@ import net.hordeslop.studio.ui.screens.StylesPickerDialog
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -22,12 +21,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w360dp-h760dp-mdpi")
 class PickerNarrowWidthTest {
 
-    private val composeTestRule = createComposeRule()
-
     @get:Rule
-    val ruleChain: RuleChain = RuleChain
-        .outerRule(ComposeCleanupRule())
-        .around(composeTestRule)
+    val composeTestRule = createCleanComposeRule()
 
     @Test
     fun twoColumnOptionIsUnavailableAndForcedSingleColumnOnNarrowScreens() {

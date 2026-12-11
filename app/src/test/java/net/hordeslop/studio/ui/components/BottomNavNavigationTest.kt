@@ -18,7 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
 class BottomNavNavigationTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val composeTestRule = createCleanComposeRule()
 
     private fun navTabMatcher(label: String): SemanticsMatcher =
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText(label)
