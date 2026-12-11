@@ -303,6 +303,7 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setCollapsibleSections(state: CollapsibleSectionsState) {
         editPrefs { prefs ->
+            if (prefs[Keys.PERSIST_COLLAPSED_SECTIONS] == false) return@editPrefs
             prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(state)
             prefs[Keys.ADVANCED_COLLAPSED] = state.studioAdvancedCollapsed
         }

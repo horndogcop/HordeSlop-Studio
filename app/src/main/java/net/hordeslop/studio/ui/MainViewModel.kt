@@ -1155,11 +1155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as HordecraftApp
     private val repo = app.container.repository
 
-    val settings: StateFlow<AppSettings> = repo.settingsFlow.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        AppSettings(),
-    )
+    val settings: StateFlow<AppSettings> = app.container.settings
 
     val history: StateFlow<List<PromptRecord>> = repo.historyFlow.stateIn(
         viewModelScope,
@@ -1192,13 +1188,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
-    val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections.asStateFlow()
-    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter.asStateFlow()
-    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter.asStateFlow()
+    val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections
+    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter
+    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter
 
     init {
         viewModelScope.launch {
-            repo.settingsFlow.collect { s ->
+            settings.collect { s ->
                 _studio.update { state ->
                     state.withResolvedStyleSize(sizeLockEnabled = s.lockStyleSize)
                 }
@@ -2491,14 +2487,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUseSeparateActivities(enabled: Boolean) {
-        app.container.currentSettings.set(
-            app.container.currentSettings.get().copy(useSeparateActivities = enabled),
-        )
-        viewModelScope.launch {
-            repo.settingsStore.setUseSeparateActivities(enabled)
-            if (!enabled) {
-                app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
-            }
+        app.container.setUseSeparateActivities(enabled)
+        if (!enabled) {
+            app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
         }
     }
 
@@ -2519,29 +2510,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLockStyleSize(enabled: Boolean) {
-        app.container.currentSettings.set(
-            app.container.currentSettings.get().copy(lockStyleSize = enabled),
-        )
+        app.container.setLockStyleSize(enabled)
         _studio.update { state ->
             state.withResolvedStyleSize(sizeLockEnabled = enabled)
         }
-        viewModelScope.launch { repo.settingsStore.setLockStyleSize(enabled) }
     }
 
     fun setGlobalRateLimitSeconds(seconds: Int) {
-        val clamped = seconds.coerceIn(1, 30)
-        app.container.currentSettings.set(
-            app.container.currentSettings.get().copy(globalRateLimitSeconds = clamped),
-        )
-        viewModelScope.launch { repo.settingsStore.setGlobalRateLimitSeconds(clamped) }
+        app.container.setGlobalRateLimitSeconds(seconds)
     }
 
     fun setMaxConcurrentRequests(maxRequests: Int) {
-        val clamped = ConcurrentRequestPolicy.clampLimit(maxRequests)
-        app.container.currentSettings.set(
-            app.container.currentSettings.get().copy(maxConcurrentRequests = clamped),
-        )
-        viewModelScope.launch { repo.settingsStore.setMaxConcurrentRequests(clamped) }
+        app.container.setMaxConcurrentRequests(maxRequests)
     }
 
     fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
@@ -2549,10 +2529,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setBackgroundCollectorEnabled(enabled: Boolean) {
-        app.container.backgroundCollectorEnabled.value = enabled
-        viewModelScope.launch {
-            repo.settingsStore.setBackgroundCollectorLastEnabled(enabled)
-        }
+        app.container.setBackgroundCollectorEnabled(enabled)
         if (enabled) {
             OutsideCollectorService.start(app, requireForeground = true)
             showToast("Background collector enabled (polling every 30s)")
@@ -2664,12 +2641,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCollapsibleSections(
         transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
     ) {
-        val updated = app.container.updateCollapsibleSections(transform)
-        if (app.container.currentSettings.get().persistCollapsedSections) {
-            viewModelScope.launch {
-                repo.settingsStore.setCollapsibleSections(updated)
-            }
-        }
+        app.container.updateCollapsibleSections(transform)
     }
 
     fun toggleSettingsSection(key: SettingsSectionKey) {
@@ -2677,16 +2649,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPersistCollapsedSections(enabled: Boolean) {
-        app.container.currentSettings.set(
-            app.container.currentSettings.get().copy(persistCollapsedSections = enabled),
-        )
-        val snapshot = app.container.collapsibleSections.value
-        viewModelScope.launch {
-            repo.settingsStore.setPersistCollapsedSections(
-                enabled = enabled,
-                currentInMemoryState = snapshot,
-            )
-        }
+        app.container.setPersistCollapsedSections(enabled)
     }
 
     fun setAdvancedCollapsed(collapsed: Boolean) {
