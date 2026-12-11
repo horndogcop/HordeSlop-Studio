@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -108,11 +107,7 @@ data class ParsedImageMetadata(
 }
 
 object ImageMetadataExtractor {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        prettyPrint = false
-    }
+    private val json = HordeJson.lenient
 
     fun parseRawMetadataText(rawText: String): ParsedImageMetadata? {
         val trimmed = rawText.trim()

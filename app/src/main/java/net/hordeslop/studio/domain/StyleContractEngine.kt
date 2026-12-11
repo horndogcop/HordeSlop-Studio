@@ -3,7 +3,6 @@ package net.hordeslop.studio.domain
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -112,7 +111,7 @@ data class GenerationChunk(
 )
 
 object StyleContractEngine {
-    private val prettyJson = Json { prettyPrint = true }
+    private val prettyJson = HordeJson.pretty
 
     fun resolveStyleSize(
         selectedStyles: List<HordeStyle>,

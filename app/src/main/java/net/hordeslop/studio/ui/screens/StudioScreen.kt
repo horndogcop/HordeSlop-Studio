@@ -112,6 +112,7 @@ import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
@@ -1932,7 +1933,7 @@ private fun RawRequestReviewDialog(
                     onClick = {
                         val invalidIdx = drafts.indexOfFirst { raw ->
                             runCatching {
-                                kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
+                                HordeJson.pretty.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
                             }.isFailure
                         }
                         if (invalidIdx >= 0) {

@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
@@ -114,10 +114,7 @@ class SettingsDataStore(private val context: Context) {
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
     }
 
-    private val sectionsJson = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    private val sectionsJson = HordeJson.app
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)

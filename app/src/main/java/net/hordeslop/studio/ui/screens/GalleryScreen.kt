@@ -154,6 +154,7 @@ import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ImageMetadataExtractor
 import net.hordeslop.studio.domain.ImageMetadataParameterFormatter
 import net.hordeslop.studio.domain.JobStatus
@@ -2799,7 +2800,7 @@ private fun buildErrorServerResponseJson(job: HordeJob): String {
             )
         }
     }
-    return Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload)
+    return HordeJson.pretty.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload)
 }
 
 @Composable

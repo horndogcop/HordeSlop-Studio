@@ -4,7 +4,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
@@ -193,11 +193,7 @@ data class DatabaseSyncCounts(
 
 object DatabaseBackupCodec {
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
-    private val backupJson = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        prettyPrint = true
-    }
+    private val backupJson = HordeJson.prettyBackup
 
     fun buildBundle(
         promptHistory: List<PromptHistoryEntity>,

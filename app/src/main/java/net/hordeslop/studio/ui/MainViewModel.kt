@@ -27,16 +27,8 @@ import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.service.HordeJobService
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.domain.StyleContractEngine
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 
 data class StudioUiState(
     val prompt: String = TemplatePrompts.pickRandomTemplatePrompt(),
@@ -289,10 +281,8 @@ data class StudioUiState(
         job: HordeJob,
         toastMessage: String? = this.toastMessage,
     ): StudioUiState {
-        val parsedJobObj = job.submittedPayloadJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
-            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        }
-        val genHeader = (parsedJobObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val parsedJobObj = HordeJson.parseObjectOrNull(job.submittedPayloadJson)
+        val genHeader = parsedJobObj?.stringOrNull("generator")?.trim()
         val isExternalJob = !genHeader.isNullOrBlank() && !genHeader.equals("HordeSlop Studio", ignoreCase = true)
         return applyingGenerationParameters(
             payloadJson = job.submittedPayloadJson,
@@ -324,15 +314,11 @@ data class StudioUiState(
         val textLoraSpecs = textMeta?.let {
             it.loraSpecs.ifEmpty { it.loras.mapNotNull(ParsedImageMetadata::parseDisplayLora) }
         }?.takeIf { it.isNotEmpty() }
-        val statusObj = runCatching {
-            Json.parseToJsonElement(image.statusMetadataJson).jsonObject
-        }.getOrNull()
-        val statusModel = (statusObj?.get("model") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-        val statusImported = (statusObj?.get("imported") as? JsonPrimitive)?.booleanOrNull == true
-        val reqObj = image.requestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
-            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        }
-        val reqGen = (reqObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val statusObj = HordeJson.parseObjectOrNull(image.statusMetadataJson)
+        val statusModel = statusObj?.nonBlankStringOrNull("model")
+        val statusImported = statusObj?.boolOrNull("imported") == true
+        val reqObj = HordeJson.parseObjectOrNull(image.requestJson)
+        val reqGen = reqObj?.stringOrNull("generator")?.trim()
         val isExternalSaved = when {
             textMeta != null -> textMeta.isExternalSource
             !reqGen.isNullOrBlank() -> !reqGen.equals("HordeSlop Studio", ignoreCase = true)
@@ -417,10 +403,8 @@ data class StudioUiState(
             .takeIf { it.isNotEmpty() }
         val fallbackTis = live.tiNames.mapNotNull(::parseDisplayTi)
             .takeIf { it.isNotEmpty() }
-        val rawObj = live.rawRequestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
-            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        }
-        val genHeader = (rawObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val rawObj = HordeJson.parseObjectOrNull(live.rawRequestJson)
+        val genHeader = rawObj?.stringOrNull("generator")?.trim()
         val hasStudioProvenance = rawObj?.get("studio_style") != null ||
             rawObj?.get("studio_loras") != null ||
             genHeader.equals("HordeSlop Studio", ignoreCase = true)
@@ -482,10 +466,9 @@ data class StudioUiState(
         resetMissingFlags: Boolean = false,
         toastMessage: String? = this.toastMessage,
     ): StudioUiState {
-        val parsedPayload = payloadJson?.trim()?.takeIf { it.startsWith("{") }?.let { raw ->
-            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        }?.let(StyleContractEngine::stripInvalidNegativePromptField)
-        val paramsObj = parsedPayload?.get("params") as? JsonObject
+        val parsedPayload = HordeJson.parseObjectOrNull(payloadJson)
+            ?.let(StyleContractEngine::stripInvalidNegativePromptField)
+        val paramsObj = parsedPayload?.objectOrNull("params")
         val hasPayloadBody = parsedPayload != null && (
             parsedPayload.containsKey("prompt") ||
                 parsedPayload.containsKey("params") ||
@@ -499,16 +482,16 @@ data class StudioUiState(
                 parsedPayload.containsKey("censor_nsfw")
             )
 
-        val studioStyleObj = parsedPayload?.get("studio_style") as? JsonObject
-        val studioStyleId = (studioStyleObj?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()
+        val studioStyleObj = parsedPayload?.objectOrNull("studio_style")
+        val studioStyleId = studioStyleObj?.stringOrNull("id")?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-        val studioStyleName = (studioStyleObj?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()
+        val studioStyleName = studioStyleObj?.stringOrNull("name")?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-        val studioRawPrompt = (studioStyleObj?.get("raw_prompt") as? JsonPrimitive)?.contentOrNull
-        val studioRawNegativePrompt = (studioStyleObj?.get("raw_negative_prompt") as? JsonPrimitive)?.contentOrNull
+        val studioRawPrompt = studioStyleObj?.stringOrNull("raw_prompt")
+        val studioRawNegativePrompt = studioStyleObj?.stringOrNull("raw_negative_prompt")
 
-        val payloadServerStyle = ((parsedPayload?.get("styleId") ?: parsedPayload?.get("style_id") ?: parsedPayload?.get("style")) as? JsonPrimitive)
-            ?.contentOrNull?.trim()
+        val payloadServerStyle = (parsedPayload?.get("styleId") ?: parsedPayload?.get("style_id") ?: parsedPayload?.get("style"))
+            .primitiveContentOrNull()?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
         val cleanExplicitStyleId = explicitStyleId?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
@@ -533,13 +516,13 @@ data class StudioUiState(
             val fallbackName = studioStyleName ?: cleanExplicitStyleName ?: fallbackId
             when {
                 studioStyleObj != null && !fallbackId.isNullOrBlank() -> {
-                    val isApi = (studioStyleObj["in_api"] as? JsonPrimitive)?.booleanOrNull
+                    val isApi = studioStyleObj.boolOrNull("in_api")
                         ?: (parsedPayload["style"] != null)
-                    val isRepo = (studioStyleObj["in_repo"] as? JsonPrimitive)?.booleanOrNull ?: !isApi
-                    val src = (studioStyleObj["source"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                    val isRepo = studioStyleObj.boolOrNull("in_repo") ?: !isApi
+                    val src = studioStyleObj.stringOrNull("source")?.takeIf { it.isNotBlank() }
                         ?: if (isApi) "Styles API" else "Styles Repo"
-                    val locks = (studioStyleObj["locked_fields"] as? JsonArray)?.flatMap { elem ->
-                        val text = (elem as? JsonPrimitive)?.contentOrNull
+                    val locks = studioStyleObj.arrayOrNull("locked_fields")?.flatMap { elem ->
+                        val text = elem.primitiveContentOrNull()
                         when (text) {
                             "SIZE" -> listOf(
                                 StyleFieldLock.WIDTH,
@@ -554,18 +537,18 @@ data class StudioUiState(
                         id = fallbackId,
                         name = fallbackName ?: fallbackId,
                         source = src,
-                        model = (studioStyleObj["model"] as? JsonPrimitive)?.contentOrNull,
-                        promptTemplate = (studioStyleObj["prompt_template"] as? JsonPrimitive)?.contentOrNull ?: "{p}",
-                        negativeTemplate = (studioStyleObj["negative_template"] as? JsonPrimitive)?.contentOrNull ?: "{np}",
-                        steps = (studioStyleObj["steps"] as? JsonPrimitive)?.intOrNull,
-                        cfg = (studioStyleObj["cfg"] as? JsonPrimitive)?.floatOrNull,
-                        sampler = (studioStyleObj["sampler"] as? JsonPrimitive)?.contentOrNull,
-                        scheduler = (studioStyleObj["scheduler"] as? JsonPrimitive)?.contentOrNull,
-                        clipSkip = (studioStyleObj["clip_skip"] as? JsonPrimitive)?.intOrNull,
-                        width = (studioStyleObj["width"] as? JsonPrimitive)?.intOrNull,
-                        height = (studioStyleObj["height"] as? JsonPrimitive)?.intOrNull,
+                        model = studioStyleObj.stringOrNull("model"),
+                        promptTemplate = studioStyleObj.stringOrNull("prompt_template") ?: "{p}",
+                        negativeTemplate = studioStyleObj.stringOrNull("negative_template") ?: "{np}",
+                        steps = studioStyleObj.intOrNull("steps"),
+                        cfg = studioStyleObj.floatOrNull("cfg"),
+                        sampler = studioStyleObj.stringOrNull("sampler"),
+                        scheduler = studioStyleObj.stringOrNull("scheduler"),
+                        clipSkip = studioStyleObj.intOrNull("clip_skip"),
+                        width = studioStyleObj.intOrNull("width"),
+                        height = studioStyleObj.intOrNull("height"),
                         lockedFields = locks,
-                        rawPromptTemplate = (studioStyleObj["raw_prompt_template"] as? JsonPrimitive)?.contentOrNull,
+                        rawPromptTemplate = studioStyleObj.stringOrNull("raw_prompt_template"),
                         inApi = isApi,
                         inRepo = isRepo,
                     )
@@ -592,7 +575,7 @@ data class StudioUiState(
         val nextStyleId = matchedStyle?.id ?: "none"
         val nextStyleIds = listOf(nextStyleId)
 
-        val payloadPromptRaw = (parsedPayload?.get("prompt") as? JsonPrimitive)?.contentOrNull
+        val payloadPromptRaw = parsedPayload?.stringOrNull("prompt")
         val splitPayloadPrompt = payloadPromptRaw?.let { raw ->
             val idx = raw.indexOf("###")
             if (idx >= 0) {
@@ -634,8 +617,8 @@ data class StudioUiState(
                 basePos.ifBlank { prompt } to baseNeg
         }
 
-        val payloadModels = (parsedPayload?.get("models") as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
+        val payloadModels = parsedPayload?.arrayOrNull("models")
+            ?.mapNotNull { it.nonBlankContentOrNull() }
         val hasExplicitEmptyModels = hasPayloadBody &&
             parsedPayload!!.containsKey("models") &&
             payloadModels.isNullOrEmpty()
@@ -660,8 +643,8 @@ data class StudioUiState(
         val nextPrimaryBaseline = models.firstOrNull { it.name == nextModels.firstOrNull() }?.baseline
             ?: primaryModel.baseline
 
-        val payloadSeed = (paramsObj?.get("seed") as? JsonPrimitive)?.contentOrNull?.trim()
-            ?: (parsedPayload?.get("seed") as? JsonPrimitive)?.contentOrNull?.trim()
+        val payloadSeed = paramsObj?.stringOrNull("seed")?.trim()
+            ?: parsedPayload?.stringOrNull("seed")?.trim()
         val nextSeed = when {
             !explicitSeed.isNullOrBlank() -> explicitSeed.trim()
             !payloadSeed.isNullOrBlank() -> payloadSeed
@@ -669,30 +652,30 @@ data class StudioUiState(
             else -> seed
         }
 
-        val rawSteps = (paramsObj?.get("steps") as? JsonPrimitive)?.intOrNull
-            ?: (parsedPayload?.get("steps") as? JsonPrimitive)?.intOrNull
+        val rawSteps = paramsObj?.intOrNull("steps")
+            ?: parsedPayload?.intOrNull("steps")
             ?: explicitSteps
             ?: matchedStyle?.steps
-        val rawCfg = (paramsObj?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
-            ?: (paramsObj?.get("cfg") as? JsonPrimitive)?.floatOrNull
-            ?: (parsedPayload?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
+        val rawCfg = paramsObj?.floatOrNull("cfg_scale")
+            ?: paramsObj?.floatOrNull("cfg")
+            ?: parsedPayload?.floatOrNull("cfg_scale")
             ?: explicitCfg
             ?: matchedStyle?.cfg
-        val rawClip = (paramsObj?.get("clip_skip") as? JsonPrimitive)?.intOrNull
-            ?: (paramsObj?.get("clipskip") as? JsonPrimitive)?.intOrNull
-            ?: (parsedPayload?.get("clip_skip") as? JsonPrimitive)?.intOrNull
+        val rawClip = paramsObj?.intOrNull("clip_skip")
+            ?: paramsObj?.intOrNull("clipskip")
+            ?: parsedPayload?.intOrNull("clip_skip")
             ?: explicitClipSkip
             ?: matchedStyle?.clipSkip
-        val rawSampler = (paramsObj?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-            ?: (paramsObj?.get("sampler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-            ?: (parsedPayload?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-            ?: (parsedPayload?.get("sampler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+        val rawSampler = paramsObj?.nonBlankStringOrNull("sampler_name")
+            ?: paramsObj?.nonBlankStringOrNull("sampler")
+            ?: parsedPayload?.nonBlankStringOrNull("sampler_name")
+            ?: parsedPayload?.nonBlankStringOrNull("sampler")
             ?: explicitSampler?.trim()?.ifBlank { null }
             ?: matchedStyle?.sampler
-        val rawScheduler = (paramsObj?.get("scheduler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-            ?: (parsedPayload?.get("scheduler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-            ?: if ((paramsObj?.get("karras") as? JsonPrimitive)?.booleanOrNull == true ||
-                (parsedPayload?.get("karras") as? JsonPrimitive)?.booleanOrNull == true
+        val rawScheduler = paramsObj?.nonBlankStringOrNull("scheduler")
+            ?: parsedPayload?.nonBlankStringOrNull("scheduler")
+            ?: if (paramsObj?.boolOrNull("karras") == true ||
+                parsedPayload?.boolOrNull("karras") == true
             ) {
                 "karras"
             } else {
@@ -700,25 +683,25 @@ data class StudioUiState(
             }
             ?: explicitScheduler?.trim()?.ifBlank { null }
             ?: matchedStyle?.scheduler
-        val rawWidth = (paramsObj?.get("width") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
-            ?: (parsedPayload?.get("width") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        val rawWidth = paramsObj?.intOrNull("width")?.takeIf { it > 0 }
+            ?: parsedPayload?.intOrNull("width")?.takeIf { it > 0 }
             ?: explicitWidth?.takeIf { it > 0 }
             ?: matchedStyle?.width
-        val rawHeight = (paramsObj?.get("height") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
-            ?: (parsedPayload?.get("height") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        val rawHeight = paramsObj?.intOrNull("height")?.takeIf { it > 0 }
+            ?: parsedPayload?.intOrNull("height")?.takeIf { it > 0 }
             ?: explicitHeight?.takeIf { it > 0 }
             ?: matchedStyle?.height
-        val rawCount = (paramsObj?.get("n") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
-            ?: (parsedPayload?.get("n") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        val rawCount = paramsObj?.intOrNull("n")?.takeIf { it > 0 }
+            ?: parsedPayload?.intOrNull("n")?.takeIf { it > 0 }
             ?: explicitImageCount?.takeIf { it > 0 }
-        val rawHires = (paramsObj?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
-            ?: (parsedPayload?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
+        val rawHires = paramsObj?.boolOrNull("hires_fix")
+            ?: parsedPayload?.boolOrNull("hires_fix")
             ?: explicitHiresFix
-        val rawTransparent = (paramsObj?.get("transparent") as? JsonPrimitive)?.booleanOrNull
-            ?: (parsedPayload?.get("transparent") as? JsonPrimitive)?.booleanOrNull
-        val rawPostProcessing = ((paramsObj?.get("post_processing") as? JsonArray)
-            ?: (parsedPayload?.get("post_processing") as? JsonArray))
-            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
+        val rawTransparent = paramsObj?.boolOrNull("transparent")
+            ?: parsedPayload?.boolOrNull("transparent")
+        val rawPostProcessing = (paramsObj?.arrayOrNull("post_processing")
+            ?: parsedPayload?.arrayOrNull("post_processing"))
+            ?.mapNotNull { it.nonBlankContentOrNull() }
         val rawFaceFixer = rawPostProcessing?.firstOrNull { pp ->
             HordeConstants.FACE_FIXER_POST_PROCESSORS.any { it.equals(pp, ignoreCase = true) }
         }?.let { matched ->
@@ -732,20 +715,20 @@ data class StudioUiState(
         val rawStripBackground = rawPostProcessing?.any {
             it.equals(HordeConstants.POST_PROCESSOR_STRIP_BACKGROUND, ignoreCase = true)
         }
-        val rawFaceFixerStrength = ((paramsObj?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull
-            ?: (parsedPayload?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull)
+        val rawFaceFixerStrength = (paramsObj?.floatOrNull("facefixer_strength")
+            ?: parsedPayload?.floatOrNull("facefixer_strength"))
             ?.coerceIn(0f, 1f)
-        val rawTrustedWorkers = (parsedPayload?.get("trusted_workers") as? JsonPrimitive)?.booleanOrNull
+        val rawTrustedWorkers = parsedPayload?.boolOrNull("trusted_workers")
             ?: explicitTrustedWorkers
-        val rawSlowWorkers = (parsedPayload?.get("slow_workers") as? JsonPrimitive)?.booleanOrNull
+        val rawSlowWorkers = parsedPayload?.boolOrNull("slow_workers")
             ?: explicitSlowWorkers
-        val rawExtraSlowWorkers = (parsedPayload?.get("extra_slow_workers") as? JsonPrimitive)?.booleanOrNull
-        val rawAllowDowngrade = (parsedPayload?.get("allow_downgrade") as? JsonPrimitive)?.booleanOrNull
-        val rawReplacementFilter = (parsedPayload?.get("replacement_filter") as? JsonPrimitive)?.booleanOrNull
-        val rawCensorNsfw = explicitCensorNsfw ?: (parsedPayload?.get("censor_nsfw") as? JsonPrimitive)?.booleanOrNull
-        val rawNsfw = explicitNsfw ?: (parsedPayload?.get("nsfw") as? JsonPrimitive)?.booleanOrNull
+        val rawExtraSlowWorkers = parsedPayload?.boolOrNull("extra_slow_workers")
+        val rawAllowDowngrade = parsedPayload?.boolOrNull("allow_downgrade")
+        val rawReplacementFilter = parsedPayload?.boolOrNull("replacement_filter")
+        val rawCensorNsfw = explicitCensorNsfw ?: parsedPayload?.boolOrNull("censor_nsfw")
+        val rawNsfw = explicitNsfw ?: parsedPayload?.boolOrNull("nsfw")
 
-        val rawGenerator = (parsedPayload?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
+        val rawGenerator = parsedPayload?.stringOrNull("generator")?.trim()
         val hasStudioProvenance = studioStyleObj != null ||
             parsedPayload?.get("studio_loras") != null ||
             rawGenerator.equals("HordeSlop Studio", ignoreCase = true)
@@ -755,43 +738,43 @@ data class StudioUiState(
             else -> false
         }
 
-        val studioLorasArray = parsedPayload?.get("studio_loras") as? JsonArray
+        val studioLorasArray = parsedPayload?.arrayOrNull("studio_loras")
         val studioLorasList = studioLorasArray?.mapNotNull { it as? JsonObject }.orEmpty()
         val studioLorasByRequestName = studioLorasList.mapNotNull { obj ->
-            val reqName = (obj["request_name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                ?: (obj["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
-                ?: (obj["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+            val reqName = obj.nonBlankStringOrNull("request_name")
+                ?: obj.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
+                ?: obj.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
                 ?: return@mapNotNull null
             reqName to obj
         }.toMap()
 
-        val payloadLoraSpecs = ((paramsObj?.get("loras") as? JsonArray) ?: (parsedPayload?.get("loras") as? JsonArray))
+        val payloadLoraSpecs = (paramsObj?.arrayOrNull("loras") ?: parsedPayload?.arrayOrNull("loras"))
             ?.mapIndexedNotNull { index, elem ->
                 val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val name = obj.nonBlankStringOrNull("name")
                     ?: return@mapIndexedNotNull null
-                val strengthModel = (obj["model"] as? JsonPrimitive)?.floatOrNull
-                    ?: (obj["strength"] as? JsonPrimitive)?.floatOrNull
+                val strengthModel = obj.floatOrNull("model")
+                    ?: obj.floatOrNull("strength")
                     ?: 0.75f
-                val strengthClip = (obj["clip"] as? JsonPrimitive)?.floatOrNull ?: strengthModel
-                val isVersion = (obj["is_version"] as? JsonPrimitive)?.booleanOrNull
-                val injectTrigger = (obj["inject_trigger"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-                val injectTriggerTarget = (obj["inject_trigger_target"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val strengthClip = obj.floatOrNull("clip") ?: strengthModel
+                val isVersion = obj.boolOrNull("is_version")
+                val injectTrigger = obj.nonBlankStringOrNull("inject_trigger")
+                val injectTriggerTarget = obj.nonBlankStringOrNull("inject_trigger_target")
                 val studioObj = studioLorasByRequestName[name]
                     ?: studioLorasList.getOrNull(index)?.takeIf { candidate ->
-                        val verStr = (candidate["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
-                        val modStr = (candidate["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
-                        val reqStr = (candidate["request_name"] as? JsonPrimitive)?.contentOrNull
+                        val verStr = candidate.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
+                        val modStr = candidate.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
+                        val reqStr = candidate.stringOrNull("request_name")
                         reqStr == name || verStr == name || modStr == name
                     }
-                val displayName = (studioObj?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                val versionName = (studioObj?.get("version_name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                val studioModelId = (studioObj?.get("model_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
-                val studioVersionId = (studioObj?.get("model_version_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
-                val studioBaseModel = (studioObj?.get("base_model") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                val studioUseModelId = (studioObj?.get("use_model_id") as? JsonPrimitive)?.booleanOrNull
-                val studioTrainedWords = (studioObj?.get("trained_words") as? JsonArray)
-                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { w -> w.isNotEmpty() } }
+                val displayName = studioObj?.nonBlankStringOrNull("name")
+                val versionName = studioObj?.nonBlankStringOrNull("version_name")
+                val studioModelId = studioObj?.longOrNull("model_id")?.takeIf { it > 0L }
+                val studioVersionId = studioObj?.longOrNull("model_version_id")?.takeIf { it > 0L }
+                val studioBaseModel = studioObj?.nonBlankStringOrNull("base_model")
+                val studioUseModelId = studioObj?.boolOrNull("use_model_id")
+                val studioTrainedWords = studioObj?.arrayOrNull("trained_words")
+                    ?.mapNotNull { it.nonBlankContentOrNull() }
                     .orEmpty()
                 ParsedLoraSpec(
                     name = name,
@@ -830,13 +813,12 @@ data class StudioUiState(
             else -> emptyList()
         }
 
-        val payloadTiSpecs = ((paramsObj?.get("tis") as? JsonArray) ?: (parsedPayload?.get("tis") as? JsonArray))
+        val payloadTiSpecs = (paramsObj?.arrayOrNull("tis") ?: parsedPayload?.arrayOrNull("tis"))
             ?.mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-                    ?: return@mapNotNull null
-                val strength = (obj["strength"] as? JsonPrimitive)?.floatOrNull ?: 1.0f
-                val injectTi = (obj["inject_ti"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
+                val strength = obj.floatOrNull("strength") ?: 1.0f
+                val injectTi = obj.nonBlankStringOrNull("inject_ti")
                 ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
             }.orEmpty()
         val combinedTiSpecs = when {
@@ -935,10 +917,9 @@ data class StudioUiState(
             if (tiArray == null || tiArray.isEmpty()) return emptyList()
             val specs = tiArray.mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
-                    ?: return@mapNotNull null
-                val strength = (obj["strength"] as? JsonPrimitive)?.floatOrNull ?: 1.0f
-                val injectTi = (obj["inject_ti"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
+                val strength = obj.floatOrNull("strength") ?: 1.0f
+                val injectTi = obj.nonBlankStringOrNull("inject_ti")
                 ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
             }
             return resolveAttachedTisFromSpecs(specs, existingTis, catalogTis, fallbackBaseModel)
@@ -2243,7 +2224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun copyJsonRequestAsCurl(requestJsonString: String) {
-        val parsed = runCatching { Json.parseToJsonElement(requestJsonString).jsonObject }.getOrNull()
+        val parsed = HordeJson.parseObjectOrNull(requestJsonString)
         if (parsed == null) {
             showToast("Request JSON unavailable")
             return
