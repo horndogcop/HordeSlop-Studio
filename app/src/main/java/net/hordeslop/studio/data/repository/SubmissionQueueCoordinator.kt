@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.data.local.ActiveJobEntity
+import net.hordeslop.studio.data.local.ActiveJobSummary
 import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.domain.GenerationChunk
 import net.hordeslop.studio.domain.JobStatus
@@ -294,6 +295,15 @@ object SubmissionQueueCoordinator {
         }
         return plan.jobs
     }
+
+
+    fun countInFlightServerRequests(jobs: List<ActiveJobSummary>): Int =
+        jobs.count { job ->
+            val status = JobStatus.fromStorage(job.status)
+            !status.isTerminal &&
+                status != JobStatus.LOCAL_QUEUED &&
+                job.requestId.isNotBlank()
+        }
 
     fun countInFlightServerRequests(jobs: List<ActiveJobEntity>): Int =
         jobs.count { job ->

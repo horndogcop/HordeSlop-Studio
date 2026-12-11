@@ -1269,7 +1269,7 @@ class HordecraftRepository(
             settingsStore.settings.first().maxConcurrentRequests,
         )
         val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
-            activeJobDao.getTrackedForPolling(),
+            activeJobDao.getTrackedForPollingSummaries(),
         )
         return ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)
     }
@@ -1284,7 +1284,7 @@ class HordecraftRepository(
             settingsStore.settings.first().maxConcurrentRequests,
         )
         val inFlightCount = SubmissionQueueCoordinator.countInFlightServerRequests(
-            activeJobDao.getTrackedForPolling(),
+            activeJobDao.getTrackedForPollingSummaries(),
         )
         if (!ConcurrentRequestPolicy.canDispatchMore(maxConcurrent, inFlightCount)) {
             return@withLock null
@@ -2002,7 +2002,7 @@ class HordecraftRepository(
         return t?.message ?: "Network error"
     }
 
-    suspend fun getTrackedJobsForPolling(): List<net.hordeslop.studio.data.local.ActiveJobSummary> = activeJobDao.getTrackedForPollingSummaries()
+    suspend fun getTrackedJobsForPolling(): List<ActiveJobEntity> = activeJobDao.getTrackedForPolling()
 
     suspend fun updateJobRecord(job: ActiveJobEntity) = activeJobDao.upsert(job)
 
