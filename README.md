@@ -42,12 +42,12 @@ You don't need a high-end graphics card, a subscription, or an account to get st
     - *Also supported: pseudo-models where the app itself picks a model based on a baseline. This is a feature I've wanted for Horde, as it allows you to use sane settings and not receive a pony model with clip skip 1 at 512x512...*
 - **Multi-Model Generations**: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.
 - **Saved Model Defaults**: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.
-- **Community Styles**: Browse hundreds of community art styles~~ and lighting presets~~. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply multiple styles~~ together~~.
+- **Community Styles**: Browse hundreds of community art styles~~ and lighting presets~~. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply multiple styles~~ together~~. Features a compact header with inline search and category filter chips, plus HTTP ETag caching for fast, bandwidth-efficient catalog loading.
     - *hundreds? lol. multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.*
 - **Automatic Style Sizing**: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.
 
 ### ⚡ Fine-Tuned Controls
-- **Aspect Ratios & Megapixels**: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP). The app automatically snaps dimensions to 64-pixel boundaries for optimal generation.
+- **Aspect Ratios & Megapixels**: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP). The app automatically snaps dimensions to 64-pixel boundaries for optimal generation, with responsive modal sizing and tablet max-width constraints.
     - *I intend to add aspect ratio locking and size changing like ArtBot has*
 - **Sampling & Guidance**: Fine-tune your generation steps, CFG scale (prompt adherence), Clip Skip, and choose from recommended and advanced samplers and schedulers (including Karras, SGM Uniform, and more).
 - **Batch Generations**: Generate batches of 1 to 20 images in a single tap.
@@ -69,23 +69,23 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 ### 📋 Live Generation Queue
 - **Real-Time Progress**: Watch queue position, active worker names, estimated wait time, elapsed time, and kudos usage as images generate.
     - *Not sure if it's really real-time or not. there's some info in the gallery page on pending generations if you change the filter to include all. TBD: retry failures. I think they disappear into nowhere...*
-- **Background Downloads**: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready.
-- **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests.
+- **Background Downloads**: Switch to other apps while your images generate; the background collector service automatically checks the server and alerts you when your artwork is ready (with runtime notification permissions on Android 13+ and Android 12+ execution guards).
+- **Queue Controls**: Cancel active or pending jobs, pause downloads, and dismiss finished requests. In-flight jobs cancelled during asynchronous submission are immediately cancelled on the server to prevent orphaned generations.
     - *You can also pause the queue, in order to generate from elsewhere. I won't stop you from queueing up 1000 generations in the app. Planned: set max concurrency used by the app, to allow using multiple at once. Need to investigate bringing in outside generations first.*
 - **One-Tap Retry & Resubmit**: Resubmit failed requests with the same seed or a new seed in one tap.
 
 ### 🖼️ Built-In Gallery & Fullscreen Viewer
 - **Customizable Layout**: Browse your saved creations in a responsive grid (1 to 6 columns) or a chronological paged list.
 - **Search & Filters**: Quickly filter your gallery by completed images, in-progress jobs, or failed requests, or search directly by prompt text or model name.
-- **Fullscreen Viewer**: Swipe smoothly through your creations with high-resolution viewing and zoom.
+- **Fullscreen Viewer**: Swipe smoothly through your creations with high-resolution viewing and zoom, with safe page clamping to prevent viewer resets or wedging when deleting items.
 - **Send Back to Studio**: Load any past generation's exact prompt, negative prompt, model, style, LoRAs, and parameters back into the Studio with a single tap.
 - **Reroll on the Fly**: Generate an instant variation of any saved image with a fresh seed.
 - **Human-Readable Metadata**:
-  - ~~Inspect embedded image metadata (EXIF, WebP, PNG, ComfyUI, and Automatic1111).~~
-    - *Webp-only in native format for now. Others to come.*
+  - Inspect embedded image metadata natively across **WebP**, **PNG**, and **JPEG** formats (including EXIF, XMP, ComfyUI, Automatic1111, and AI Horde parameters) with 64-bit bounds validation offloaded to background threads.
+    - *Native container parsing supports WebP, PNG, and JPEG.*
   - Clean, organized parameters view showing the exact style, LoRAs, dimensions, steps, samplers, and server flags used—formatted in plain language instead of raw code.
   - Parameters remain collapsed by default so you can read the prompt first and expand details when you want them.
-  - Copy a tidy text summary of the generation parameters to your clipboard.
+  - Copy a tidy text summary of the generation parameters to your clipboard, or export full parameters JSON asynchronously with in-app banner feedback.
 - **External Image Inspector**: Open any image from your device storage or other apps to inspect its embedded generation metadata, add it to your gallery, or load its settings into Studio.
 
 ### 📤 Sharing & Device Integration
@@ -95,7 +95,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Associate the app as a consumer of URLs for the above services**
     - *__Not recommended__. must be enabled manually in settings. I personally intentionally don't have a default browser set so I can open links in whatever app/browser I want. I **highly** recommend you don't do this.*
 - **Set as Wallpaper**: Set your favorite generated artwork as your phone or tablet's Home Screen, Lock Screen, or both.
-    - *This is not tested. What is tested is that the app will show up in your wallpaper picker.*
+    - *Tested with wallpaper picker activity alias and ACTION_SET_WALLPAPER intent routing.*
 - **External Storage Management**: Save images in private app storage or export them to your public Pictures/Downloads directory.
 
 ### ⚙️ Personalization & Settings
@@ -106,10 +106,10 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Memory for Sections**: The app remembers which cards and toolbars you prefer expanded or collapsed across app restarts.
 - **Private Gallery Mode**: Enable `.nomedia` indexing prevention to keep your generated images private from third-party photo gallery apps.
 - **Custom Storage Folders**: Use Android's Storage Access Framework (SAF) to save images directly to your preferred folder or SD card. *Defaults to __Download/HordeSlop Studio__. Also allows using internal app storage, which is **not** recommended, as it gets wiped when you uninstall*
-- **Custom Style Lists & Endpoints**: Add custom style repository URLs or connect to alternate AI Horde server endpoints.
+- **Custom Style Lists & Endpoints**: Add custom style repository URLs or connect to alternate AI Horde server endpoints. In-memory settings synchronize atomically with network rate limiters and catalog refreshers.
     - *I don't expect anyone to care about this. I do.*
 - **Backup & Restore**: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
-    - *Everything should restore (not fully tested), but no images will be visible in gallery. I'm not sure if it's even possible to fix this without first requesting the user provide access to the directory first and reading embedded metadata for the images inside.*
+    - *API keys are stored in a dedicated credential store excluded from Android Cloud Backups and device transfers, with an explicit security warning when exporting JSON backups containing credentials. Everything else should restore (not fully tested), but no images will be visible in gallery. I'm not sure if it's even possible to fix this without first requesting the user provide access to the directory first and reading embedded metadata for the images inside.*
 
 ---
 
