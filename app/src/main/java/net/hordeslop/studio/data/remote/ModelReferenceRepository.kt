@@ -1,6 +1,8 @@
 package net.hordeslop.studio.data.remote
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -187,33 +189,76 @@ class ModelReferenceRepository(
         }.sortedByDescending { it.workers }
     }
 
+    private sealed interface ConditionalFetch<out T> {
+        data class Success<T>(val data: T, val etag: String?) : ConditionalFetch<T>
+        data class NotModified(val etag: String?) : ConditionalFetch<Nothing>
+        data object Failure : ConditionalFetch<Nothing>
+    }
+
+    private val previewsMutex = Mutex()
+    @Volatile
     private var cachedStylePreviews: Map<String, List<String>>? = null
+    @Volatile
+    private var cachedStylePreviewsEtag: String? = null
 
     suspend fun loadStylePreviews(
         previewsUrl: String = HordeConstants.DEFAULT_STYLES_PREVIEWS_URL,
+        forceRefresh: Boolean = false,
     ): Map<String, List<String>> = withContext(Dispatchers.IO) {
-        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL) {
+        val isDefaultUrl = previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL
+        if (isDefaultUrl && !forceRefresh) {
             cachedStylePreviews?.let { return@withContext it }
         }
-        val result = fetchPreviewsMapFromUrl(previewsUrl)
-        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL && result.isNotEmpty()) {
-            cachedStylePreviews = result
+        previewsMutex.withLock {
+            if (isDefaultUrl && !forceRefresh) {
+                cachedStylePreviews?.let { return@withLock it }
+            }
+            val etagToSend = if (isDefaultUrl) cachedStylePreviewsEtag else null
+            when (val fetched = fetchPreviewsMapFromUrl(previewsUrl, ifNoneMatch = etagToSend)) {
+                is ConditionalFetch.NotModified -> {
+                    if (isDefaultUrl && fetched.etag != null) {
+                        cachedStylePreviewsEtag = fetched.etag
+                    }
+                    cachedStylePreviews.orEmpty()
+                }
+                is ConditionalFetch.Success -> {
+                    if (isDefaultUrl && fetched.data.isNotEmpty()) {
+                        cachedStylePreviews = fetched.data
+                        cachedStylePreviewsEtag = fetched.etag
+                    }
+                    fetched.data
+                }
+                ConditionalFetch.Failure -> {
+                    if (isDefaultUrl) cachedStylePreviews.orEmpty() else emptyMap()
+                }
+            }
         }
-        result
     }
 
     fun clearStylePreviewsCache() {
         cachedStylePreviews = null
+        cachedStylePreviewsEtag = null
     }
 
-    private fun fetchPreviewsMapFromUrl(url: String): Map<String, List<String>> {
-        val result = mutableMapOf<String, List<String>>()
+    private fun fetchPreviewsMapFromUrl(
+        url: String,
+        ifNoneMatch: String? = null,
+    ): ConditionalFetch<Map<String, List<String>>> {
+        var outcome: ConditionalFetch<Map<String, List<String>>> = ConditionalFetch.Failure
         runCatchingCancellable {
-            val req = Request.Builder().url(url).build()
-            rawOkHttpClient.newCall(req).execute().use { resp ->
+            val reqBuilder = Request.Builder().url(url)
+            if (!ifNoneMatch.isNullOrBlank()) {
+                reqBuilder.header("If-None-Match", ifNoneMatch)
+            }
+            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 304) {
+                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
+                    return@use
+                }
                 if (!resp.isSuccessful) return@use
                 val body = resp.body?.string().orEmpty()
                 val root = json.parseToJsonElement(body).jsonObject
+                val result = mutableMapOf<String, List<String>>()
                 for ((styleName, elem) in root) {
                     val obj = elem as? JsonObject ?: continue
                     val urls = listOfNotNull(
@@ -225,9 +270,10 @@ class ModelReferenceRepository(
                         result[styleName.trim().lowercase()] = urls
                     }
                 }
+                outcome = ConditionalFetch.Success(data = result, etag = resp.header("ETag"))
             }
         }
-        return result
+        return outcome
     }
 
     fun parseCategoriesJson(body: String): Map<String, List<String>> {
@@ -248,17 +294,56 @@ class ModelReferenceRepository(
         return result
     }
 
-    private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
-        var result: Map<String, List<String>> = emptyMap()
+    private fun fetchCategoriesMapFromUrl(
+        categoriesUrl: String,
+        ifNoneMatch: String? = null,
+    ): ConditionalFetch<Map<String, List<String>>> {
+        var outcome: ConditionalFetch<Map<String, List<String>>> = ConditionalFetch.Failure
         runCatchingCancellable {
-            val req = Request.Builder().url(categoriesUrl).build()
-            rawOkHttpClient.newCall(req).execute().use { resp ->
+            val reqBuilder = Request.Builder().url(categoriesUrl)
+            if (!ifNoneMatch.isNullOrBlank()) {
+                reqBuilder.header("If-None-Match", ifNoneMatch)
+            }
+            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 304) {
+                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
+                    return@use
+                }
                 if (!resp.isSuccessful) return@use
                 val body = resp.body?.string().orEmpty()
-                result = parseCategoriesJson(body)
+                outcome = ConditionalFetch.Success(
+                    data = parseCategoriesJson(body),
+                    etag = resp.header("ETag"),
+                )
             }
         }
-        return result
+        return outcome
+    }
+
+    private fun fetchRawTextFromUrl(
+        url: String,
+        ifNoneMatch: String? = null,
+    ): ConditionalFetch<String> {
+        var outcome: ConditionalFetch<String> = ConditionalFetch.Failure
+        runCatchingCancellable {
+            val reqBuilder = Request.Builder().url(url)
+            if (!ifNoneMatch.isNullOrBlank()) {
+                reqBuilder.header("If-None-Match", ifNoneMatch)
+            }
+            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 304) {
+                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
+                    return@use
+                }
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                outcome = ConditionalFetch.Success(
+                    data = body,
+                    etag = resp.header("ETag"),
+                )
+            }
+        }
+        return outcome
     }
 
     fun parseRepoStylesJson(
@@ -372,56 +457,103 @@ class ModelReferenceRepository(
                 }
             } else {
                 val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
-                var repoCategories: Map<String, List<String>>? = null
-                var repoStyles: List<HordeStyle>? = null
-
-                runCatchingCancellable {
-                    repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
+                // Batch the repo metadata & styles requests concurrently (bounded to 2 calls).
+                val (categoriesFetch, stylesBodyFetch) = coroutineScope {
+                    val catDeferred = async(Dispatchers.IO) {
+                        fetchCategoriesMapFromUrl(
+                            categoriesUrl = categoriesUrl,
+                            ifNoneMatch = cachedBundle?.categoriesEtag,
+                        )
+                    }
+                    val stylesDeferred = async(Dispatchers.IO) {
+                        fetchRawTextFromUrl(
+                            url = stylesUrl,
+                            ifNoneMatch = cachedBundle?.etag,
+                        )
+                    }
+                    catDeferred.await() to stylesDeferred.await()
                 }
 
-                runCatchingCancellable {
-                    val req = Request.Builder().url(stylesUrl).build()
-                    rawOkHttpClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string().orEmpty()
-                            repoStyles = parseRepoStylesJson(
-                                body = body,
-                                isOfficialRepo = allowRepoPreviews,
-                                previewsMap = if (allowRepoPreviews) previewsMap else emptyMap(),
-                                categoriesByStyleKey = repoCategories.orEmpty(),
-                                styleIdPrefix = idPrefix,
-                            )
+                val resolvedCategories: Map<String, List<String>> = when (categoriesFetch) {
+                    is ConditionalFetch.Success -> categoriesFetch.data
+                    is ConditionalFetch.NotModified -> cachedBundle?.categories.orEmpty()
+                    ConditionalFetch.Failure -> cachedBundle?.categories.orEmpty()
+                }
+                val resolvedCategoriesEtag: String? = when (categoriesFetch) {
+                    is ConditionalFetch.Success -> categoriesFetch.etag
+                    is ConditionalFetch.NotModified -> categoriesFetch.etag ?: cachedBundle?.categoriesEtag
+                    ConditionalFetch.Failure -> cachedBundle?.categoriesEtag
+                }
+
+                when {
+                    stylesBodyFetch is ConditionalFetch.Success -> {
+                        val parsedStyles = parseRepoStylesJson(
+                            body = stylesBodyFetch.data,
+                            isOfficialRepo = allowRepoPreviews,
+                            previewsMap = if (allowRepoPreviews) previewsMap else emptyMap(),
+                            categoriesByStyleKey = resolvedCategories,
+                            styleIdPrefix = idPrefix,
+                        )
+                        val liveStyles = parsedStyles.map(::sanitizeRepoStyle)
+                        resolvedCategories.forEach { (styleKey, cats) ->
+                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                            cats.forEach { c -> if (c !in target) target += c }
                         }
+
+                        val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
+                        val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
+                        val mergedCategories = mergeCategories(resolvedCategories, cachedBundle?.categories.orEmpty())
+
+                        styleCacheManager?.saveCachedRepoBundle(
+                            repoUrl = stylesUrl,
+                            styles = mergedStyles,
+                            categories = mergedCategories,
+                            etag = stylesBodyFetch.etag,
+                            categoriesEtag = resolvedCategoriesEtag,
+                        )
+
+                        allStyles += mergedStyles
                     }
-                }
 
-                if (repoStyles != null) {
-                    val liveStyles = repoStyles.map(::sanitizeRepoStyle)
-                    val liveCats = repoCategories.orEmpty()
-                    liveCats.forEach { (styleKey, cats) ->
-                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                        cats.forEach { c -> if (c !in target) target += c }
+                    stylesBodyFetch is ConditionalFetch.NotModified && cachedBundle != null -> {
+                        val refreshedCategories = if (categoriesFetch is ConditionalFetch.Success) {
+                            mergeCategories(resolvedCategories, cachedBundle.categories)
+                        } else {
+                            cachedBundle.categories
+                        }
+                        refreshedCategories.forEach { (styleKey, cats) ->
+                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                            cats.forEach { c -> if (c !in target) target += c }
+                        }
+                        val reusedStyles = cachedBundle.styles.map { dto ->
+                            val sanitized = sanitizeRepoStyle(dto.toHordeStyle())
+                            if (categoriesFetch is ConditionalFetch.Success) {
+                                val cats = refreshedCategories[sanitized.name.trim().lowercase()]
+                                    ?: sanitized.categories
+                                sanitized.copy(categories = cats)
+                            } else {
+                                sanitized
+                            }
+                        }
+                        styleCacheManager?.saveCachedRepoBundle(
+                            repoUrl = stylesUrl,
+                            styles = reusedStyles,
+                            categories = refreshedCategories,
+                            etag = stylesBodyFetch.etag ?: cachedBundle.etag,
+                            categoriesEtag = resolvedCategoriesEtag,
+                        )
+                        allStyles += reusedStyles
                     }
 
-                    val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
-                    val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
-                    val mergedCategories = mergeCategories(liveCats, cachedBundle?.categories.orEmpty())
-
-                    styleCacheManager?.saveCachedRepoBundle(
-                        repoUrl = stylesUrl,
-                        styles = mergedStyles,
-                        categories = mergedCategories,
-                    )
-
-                    allStyles += mergedStyles
-                } else if (cachedBundle != null) {
-                    val cached = cachedBundle
-                    cached.categories.forEach { (styleKey, cats) ->
-                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                        cats.forEach { c -> if (c !in target) target += c }
-                    }
-                    for (dto in cached.styles) {
-                        allStyles += sanitizeRepoStyle(dto.toHordeStyle())
+                    cachedBundle != null -> {
+                        val cached = cachedBundle
+                        cached.categories.forEach { (styleKey, cats) ->
+                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                            cats.forEach { c -> if (c !in target) target += c }
+                        }
+                        for (dto in cached.styles) {
+                            allStyles += sanitizeRepoStyle(dto.toHordeStyle())
+                        }
                     }
                 }
             }

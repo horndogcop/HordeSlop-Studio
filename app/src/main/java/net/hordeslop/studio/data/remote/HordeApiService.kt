@@ -23,6 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -763,4 +764,12 @@ interface HordeApiService {
 
     @DELETE("teams/{id}")
     suspend fun deleteTeam(@Path("id") id: String): DeletedTeamDto
+}
+
+interface ConditionalHordeStylesService {
+    @GET("styles/image")
+    suspend fun getImageStylesWithResponse(
+        @Query("page") page: Int = 1,
+        @Header("If-None-Match") ifNoneMatch: String? = null,
+    ): Response<List<HordeStyleDto>>
 }

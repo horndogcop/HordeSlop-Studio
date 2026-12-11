@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -73,6 +74,7 @@ class HordecraftRepository(
     val styleCacheManager: net.hordeslop.studio.data.local.StyleCacheManager =
         net.hordeslop.studio.data.local.StyleCacheManager(context, json),
     private val assetFavoriteDao: AssetFavoriteDao = database.assetFavoriteDao(),
+    private val conditionalStylesApi: ConditionalHordeStylesService? = null,
 ) {
     private val prettyJson = Json { prettyPrint = true }
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
@@ -254,7 +256,9 @@ class HordecraftRepository(
             ?.let { ModelReferenceRepository.isOfficialStylesRepoUrl(it) } == true
         val previewsDeferred = async {
             if (hasPrimaryOfficialRepo) {
-                runCatchingCancellable { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
+                runCatchingCancellable {
+                    modelRefRepo.loadStylePreviews(forceRefresh = forceRefresh)
+                }.getOrDefault(emptyMap())
             } else {
                 emptyMap()
             }
@@ -265,24 +269,12 @@ class HordecraftRepository(
 
         val apiDeferred = async {
             if (isApiCacheValid) {
-                null
+                ApiStylesFetchOutcome.UseCached
             } else {
-                var fetchSucceeded = false
-                val collected = mutableListOf<net.hordeslop.studio.data.remote.HordeStyleDto>()
-                try {
-                    for (page in 1..15) {
-                        val batch = hordeApi.getImageStyles(page = page)
-                        if (batch.isEmpty()) break
-                        collected += batch
-                        if (batch.size < 25) break
-                    }
-                    fetchSucceeded = true
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    fetchSucceeded = false
-                }
-                if (fetchSucceeded) collected else null
+                fetchApiStylesOutcome(
+                    cachedEtag = cachedApiBundle?.etag,
+                    canReuseCachedOn304 = cachedApiBundle != null,
+                )
             }
         }
 
@@ -296,24 +288,107 @@ class HordecraftRepository(
             )
         }.getOrDefault(emptyList<HordeStyle>() to emptyMap())
 
-        val liveApiDtos = apiDeferred.await()
-        val apiStyles: List<HordeStyle> = if (liveApiDtos != null) {
-            val liveMapped = liveApiDtos.map {
-                modelRefRepo.mapApiStyle(
-                    dto = it,
-                    currentUsername = resolvedUsername,
-                )
+        val cachedStyles = cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
+        val apiStyles: List<HordeStyle> = when (val apiOutcome = apiDeferred.await()) {
+            is ApiStylesFetchOutcome.Success -> {
+                val liveMapped = apiOutcome.items.map {
+                    modelRefRepo.mapApiStyle(
+                        dto = it,
+                        currentUsername = resolvedUsername,
+                    )
+                }
+                val merged = ModelReferenceRepository.mergeLiveAndCachedStyles(liveMapped, cachedStyles)
+                styleCacheManager.saveCachedApiBundle(merged, etag = apiOutcome.etag)
+                merged
             }
-            val cachedStyles = cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
-            val merged = ModelReferenceRepository.mergeLiveAndCachedStyles(liveMapped, cachedStyles)
-            styleCacheManager.saveCachedApiBundle(merged)
-            merged
-        } else {
-            cachedApiBundle?.styles?.map { it.toHordeStyle(resolvedUsername) }.orEmpty()
+            is ApiStylesFetchOutcome.NotModified -> {
+                styleCacheManager.saveCachedApiBundle(cachedStyles, etag = apiOutcome.etag)
+                cachedStyles
+            }
+            ApiStylesFetchOutcome.UseCached, ApiStylesFetchOutcome.Failure -> cachedStyles
         }
 
         val merged = mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
         listOf(merged.first()) + net.hordeslop.studio.domain.PseudoModels.allAsStyles() + merged.drop(1)
+    }
+
+    private sealed interface ApiStylesFetchOutcome {
+        data object UseCached : ApiStylesFetchOutcome
+        data class NotModified(val etag: String?) : ApiStylesFetchOutcome
+        data class Success(val items: List<HordeStyleDto>, val etag: String?) : ApiStylesFetchOutcome
+        data object Failure : ApiStylesFetchOutcome
+    }
+
+    private suspend fun fetchApiStylesOutcome(
+        cachedEtag: String?,
+        canReuseCachedOn304: Boolean,
+    ): ApiStylesFetchOutcome {
+        val collected = mutableListOf<HordeStyleDto>()
+        try {
+            val page1Items: List<HordeStyleDto>
+            val page1Etag: String?
+            if (conditionalStylesApi != null) {
+                val resp1 = conditionalStylesApi.getImageStylesWithResponse(
+                    page = 1,
+                    ifNoneMatch = if (canReuseCachedOn304) cachedEtag else null,
+                )
+                if (resp1.code() == 304 && canReuseCachedOn304) {
+                    return ApiStylesFetchOutcome.NotModified(
+                        etag = resp1.headers()["ETag"] ?: cachedEtag,
+                    )
+                }
+                if (!resp1.isSuccessful) {
+                    throw HttpException(resp1)
+                }
+                page1Items = resp1.body().orEmpty()
+                page1Etag = resp1.headers()["ETag"]
+            } else {
+                page1Items = hordeApi.getImageStyles(page = 1)
+                page1Etag = null
+            }
+
+            if (page1Items.isEmpty()) {
+                return ApiStylesFetchOutcome.Success(collected, page1Etag)
+            }
+            collected += page1Items
+            if (page1Items.size < STYLE_API_PAGE_SIZE) {
+                return ApiStylesFetchOutcome.Success(collected, page1Etag)
+            }
+
+            for (chunk in (2..MAX_STYLE_API_PAGES).chunked(MAX_STYLE_PAGE_CONCURRENCY)) {
+                val chunkBatches = coroutineScope {
+                    chunk.map { page ->
+                        async {
+                            if (conditionalStylesApi != null) {
+                                val resp = conditionalStylesApi.getImageStylesWithResponse(page = page)
+                                if (!resp.isSuccessful) throw HttpException(resp)
+                                resp.body().orEmpty()
+                            } else {
+                                hordeApi.getImageStyles(page = page)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                var reachedEnd = false
+                for (batch in chunkBatches) {
+                    if (batch.isEmpty()) {
+                        reachedEnd = true
+                        break
+                    }
+                    collected += batch
+                    if (batch.size < STYLE_API_PAGE_SIZE) {
+                        reachedEnd = true
+                        break
+                    }
+                }
+                if (reachedEnd) break
+            }
+            return ApiStylesFetchOutcome.Success(collected, page1Etag)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            return ApiStylesFetchOutcome.Failure
+        }
     }
 
     suspend fun fetchSamplers(): Pair<List<String>, List<String>> {
@@ -2938,6 +3013,10 @@ class HordecraftRepository(
     )
 
     companion object {
+        const val MAX_STYLE_PAGE_CONCURRENCY = 2
+        const val MAX_STYLE_API_PAGES = 15
+        const val STYLE_API_PAGE_SIZE = 25
+
         fun mergeAndSortStyles(
             rawStyle: HordeStyle,
             repoStyles: List<HordeStyle>,
