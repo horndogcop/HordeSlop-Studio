@@ -150,15 +150,7 @@ object ImageMetadataExtractor {
         var imageWidth: Int? = null
         var imageHeight: Int? = null
 
-        var offset = 8 // skip PNG signature
-        while (offset + 8 <= bytes.size) {
-            val length = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
-            val chunkType = String(bytes, offset + 4, 4, Charsets.US_ASCII)
-            val dataOffset = offset + 8
-            val dataEnd = dataOffset + length
-
-            if (dataEnd + 4 > bytes.size || length < 0) break
-
+        ImageContainerScanner.forEachPngChunk(bytes) { chunkType, dataOffset, length, _ ->
             when (chunkType) {
                 "IHDR" -> {
                     if (length >= 8) {
@@ -166,19 +158,11 @@ object ImageMetadataExtractor {
                         imageHeight = ByteBuffer.wrap(bytes, dataOffset + 4, 4).order(ByteOrder.BIG_ENDIAN).int
                     }
                 }
-                "tEXt" -> {
-                    parsePngTextChunk(bytes, dataOffset, length, rawFields)
-                }
-                "zTXt" -> {
-                    parsePngZtxtChunk(bytes, dataOffset, length, rawFields)
-                }
-                "iTXt" -> {
-                    parsePngItxtChunk(bytes, dataOffset, length, rawFields)
-                }
-                "IEND" -> break
+                "tEXt" -> parsePngTextChunk(bytes, dataOffset, length, rawFields)
+                "zTXt" -> parsePngZtxtChunk(bytes, dataOffset, length, rawFields)
+                "iTXt" -> parsePngItxtChunk(bytes, dataOffset, length, rawFields)
             }
-
-            offset = dataEnd + 4 // skip CRC
+            true
         }
 
         // Also check ExifInterface for embedded EXIF in PNG
@@ -304,15 +288,7 @@ object ImageMetadataExtractor {
         var imageHeight: Int? = null
 
         // Scan RIFF chunks
-        var offset = 12 // after "RIFF....WEBP"
-        while (offset + 8 <= bytes.size) {
-            val tag = String(bytes, offset, 4, Charsets.US_ASCII)
-            val length = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            val dataOffset = offset + 8
-            val dataEnd = dataOffset + length
-
-            if (dataEnd > bytes.size || length < 0) break
-
+        ImageContainerScanner.forEachWebpChunk(bytes) { tag, dataOffset, length, _, _ ->
             when (tag) {
                 "VP8 " -> {
                     if (length >= 10) {
@@ -335,16 +311,10 @@ object ImageMetadataExtractor {
                         imageHeight = h
                     }
                 }
-                "EXIF" -> {
-                    parseExifChunk(bytes, dataOffset, length, rawFields)
-                }
-                "XMP " -> {
-                    val xmp = String(bytes, dataOffset, length, Charsets.UTF_8)
-                    rawFields["XMP"] = xmp
-                }
+                "EXIF" -> parseExifChunk(bytes, dataOffset, length, rawFields)
+                "XMP " -> rawFields["XMP"] = String(bytes, dataOffset, length, Charsets.UTF_8)
             }
-
-            offset = dataEnd + (length % 2) // chunks are padded to 2-byte boundary
+            true
         }
 
         // Also run ExifInterface fallback across whole byte stream for WebP
@@ -369,31 +339,20 @@ object ImageMetadataExtractor {
         var imageWidth: Int? = null
         var imageHeight: Int? = null
 
-        // 1. Scan for JPEG COM (0xFF 0xFE) marker and XMP APP1
-        var offset = 2
-        while (offset + 4 <= bytes.size) {
-            if (bytes[offset] == 0xFF.toByte()) {
-                val marker = bytes[offset + 1].toInt() and 0xFF
-                if (marker == 0xDA || marker == 0xD9) break // SOS or EOI, start of scan data
-
-                val len = ((bytes[offset + 2].toInt() and 0xFF) shl 8) or (bytes[offset + 3].toInt() and 0xFF)
-                val payloadOffset = offset + 4
-                val payloadLen = len - 2
-
-                if (payloadOffset + payloadLen <= bytes.size && payloadLen > 0) {
+        // 1. Scan for JPEG COM (0xFF 0xFE) marker and SOF dimensions
+        ImageContainerScanner.forEachJpegSegment(bytes, allowResync = true) { marker, _, payloadOffset, payloadLen, _ ->
+            if (marker == 0xDA || marker == 0xD9) {
+                false // SOS or EOI, start of scan data / end of image
+            } else {
+                if (payloadLen > 0) {
                     if (marker == 0xFE) { // COM (Comment)
-                        val comText = String(bytes, payloadOffset, payloadLen, Charsets.UTF_8)
-                        rawFields["Comment"] = comText
-                    } else if (marker in 0xC0..0xC3) { // SOF0 - SOF3 (dimensions)
-                        if (payloadLen >= 5) {
-                            imageHeight = ((bytes[payloadOffset + 1].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 2].toInt() and 0xFF)
-                            imageWidth = ((bytes[payloadOffset + 3].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 4].toInt() and 0xFF)
-                        }
+                        rawFields["Comment"] = String(bytes, payloadOffset, payloadLen, Charsets.UTF_8)
+                    } else if (marker in 0xC0..0xC3 && payloadLen >= 5) { // SOF0 - SOF3 (dimensions)
+                        imageHeight = ((bytes[payloadOffset + 1].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 2].toInt() and 0xFF)
+                        imageWidth = ((bytes[payloadOffset + 3].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 4].toInt() and 0xFF)
                     }
                 }
-                offset += 2 + len
-            } else {
-                offset++
+                true
             }
         }
 
