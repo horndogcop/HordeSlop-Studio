@@ -92,6 +92,8 @@ class AppContainer(
         get() = currentApiKey.get()
     internal val currentHordeBaseUrl: String
         get() = currentBaseUrl.get()
+    internal val currentHordeRateLimitSeconds: Int
+        get() = currentSettings.get().globalRateLimitSeconds
 
     private val initialSettingsLoaded = CompletableDeferred<Unit>()
     private val settingsSyncLock = Any()
@@ -410,16 +412,20 @@ class AppContainer(
             }
         }
     }
+    val hordeRateLimiter: HordeRateLimiterInterceptor = HordeRateLimiterInterceptor(
+        baseUrlProvider = { currentBaseUrl.get() },
+        apiKeyProvider = { currentApiKey.get() },
+        minIntervalMsProvider = {
+            HordeRateLimiterInterceptor.effectiveMinIntervalMs(
+                currentSettings.get().globalRateLimitSeconds,
+            )
+        },
+    )
+
     private val hordeOkHttp = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
-        .addInterceptor(
-            HordeRateLimiterInterceptor(
-                baseUrlProvider = { currentBaseUrl.get() },
-                apiKeyProvider = { currentApiKey.get() },
-                minIntervalMsProvider = { 1_100L },
-            ),
-        )
+        .addInterceptor(hordeRateLimiter)
         .build()
 
     val rawOkHttp = OkHttpClient.Builder()

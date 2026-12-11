@@ -214,4 +214,27 @@ class ApiKeyAndBaseUrlSyncTest {
             s.hordeApiKey == "vm-onboarding-key" && s.onboardingCompleted
         }
     }
+
+    @Test
+    fun appContainer_globalRateLimit_dynamicallyUpdatesHordeRateLimiter(): Unit = runBlocking {
+        app.container.setGlobalRateLimitSeconds(3)
+        assertEquals(3_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(3, app.container.currentHordeRateLimitSeconds)
+
+        app.container.setGlobalRateLimitSeconds(1)
+        assertEquals(1_100L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(1, app.container.currentHordeRateLimitSeconds)
+
+        app.container.setGlobalRateLimitSeconds(15)
+        assertEquals(15_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(15, app.container.currentHordeRateLimitSeconds)
+
+        app.container.setGlobalRateLimitSeconds(99) // Clamped to 30
+        assertEquals(30_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(30, app.container.currentHordeRateLimitSeconds)
+
+        // Reset back to default
+        app.container.setGlobalRateLimitSeconds(3)
+        assertEquals(3_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
+    }
 }
