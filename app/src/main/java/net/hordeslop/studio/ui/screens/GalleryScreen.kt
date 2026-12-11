@@ -245,6 +245,7 @@ fun GalleryScreen(
             viewerItemsSnapshot = null
             inspectedJobId = null
             isFullscreen = false
+            fullscreenHudVisible = false
             pageAnchor = null
             vm.clearPendingGallerySearchQuery()
         }
@@ -838,7 +839,14 @@ fun GalleryScreen(
 
     viewerStartIndex?.let { startIndex ->
         val currentViewerList = activeViewerItems ?: viewerEntries
-        if (currentViewerList.isNotEmpty()) {
+        if (currentViewerList.isEmpty()) {
+            LaunchedEffect(startIndex) {
+                viewerStartIndex = null
+                viewerItemsSnapshot = null
+                isFullscreen = false
+                fullscreenHudVisible = false
+            }
+        } else {
             val safeStart = startIndex.coerceIn(0, currentViewerList.lastIndex)
             GalleryViewerModal(
                 items = currentViewerList,
@@ -970,26 +978,28 @@ fun GalleryScreen(
                 },
                 onDelete = { img, deleteFile ->
                     vm.deleteImage(img, deleteFile)
-                    val remaining = viewerItemsSnapshot?.filterNot {
+                    val remaining = (viewerItemsSnapshot ?: viewerEntries).filterNot {
                         it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                    } ?: emptyList()
+                    }
                     viewerItemsSnapshot = remaining
                     if (remaining.isEmpty()) {
                         viewerStartIndex = null
                         viewerItemsSnapshot = null
                         isFullscreen = false
+                        fullscreenHudVisible = false
                     }
                 },
                 onDeleteError = { job ->
                     vm.dismissJob(job.id)
-                    val remaining = viewerItemsSnapshot?.filterNot {
+                    val remaining = (viewerItemsSnapshot ?: viewerEntries).filterNot {
                         it is GalleryViewerItem.ErrorResult && it.job.id == job.id
-                    } ?: emptyList()
+                    }
                     viewerItemsSnapshot = remaining
                     if (remaining.isEmpty()) {
                         viewerStartIndex = null
                         viewerItemsSnapshot = null
                         isFullscreen = false
+                        fullscreenHudVisible = false
                     }
                 },
                 onDismiss = {
@@ -1520,8 +1530,23 @@ internal fun GalleryViewerModal(
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
-    val activeItem = items.getOrNull(pagerState.currentPage) ?: return
+    val safeInitialIndex = if (items.isEmpty()) 0 else initialIndex.coerceIn(0, items.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitialIndex) { items.size }
+
+    LaunchedEffect(items.size, pagerState.currentPage) {
+        if (items.isEmpty()) {
+            onDismiss()
+        } else if (pagerState.currentPage >= items.size) {
+            pagerState.scrollToPage(items.lastIndex)
+        }
+    }
+
+    if (items.isEmpty()) {
+        return
+    }
+
+    val clampedPage = pagerState.currentPage.coerceIn(0, items.lastIndex)
+    val activeItem = items[clampedPage]
     val activeImage = (activeItem as? GalleryViewerItem.ImageResult)?.image
     val activeErrorJob = (activeItem as? GalleryViewerItem.ErrorResult)?.job
     val effectiveFullscreen = isFullscreen && activeImage != null
@@ -1563,7 +1588,10 @@ internal fun GalleryViewerModal(
             HordeIconButton(
                 tooltip = "Close viewer",
                 onClick = onDismiss,
-                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .testTag("gallery_viewer_close_button"),
             ) {
                 Icon(Icons.Outlined.Close, "Close", tint = Color.White)
             }
@@ -1838,7 +1866,11 @@ internal fun GalleryViewerModal(
                     if (activeImage.destinationLabel == "App Storage/images") {
                         OverlayPill("Save to external") { onMoveToExternal(activeImage) }
                     }
-                    OverlayPill("Delete", isDanger = true) {
+                    OverlayPill(
+                        label = "Delete",
+                        isDanger = true,
+                        modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
+                    ) {
                         deleteFileChecked = true
                         deleteConfirmTarget = activeImage
                     }
@@ -1947,9 +1979,10 @@ internal fun GalleryViewerModal(
                 ) {
                     HorizontalPager(
                         state = pagerState,
+                        key = { page -> items.getOrNull(page)?.stableId ?: page },
                         modifier = Modifier.fillMaxSize(),
                     ) { page ->
-                        when (val item = items[page]) {
+                        when (val item = items.getOrNull(page) ?: return@HorizontalPager) {
                             is GalleryViewerItem.ImageResult -> {
                                 val img = item.image
                                 Box(
@@ -1996,7 +2029,7 @@ internal fun GalleryViewerModal(
                                 tooltip = "Previous image",
                                 onClick = {
                                     scope.launch {
-                                        val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
+                                        val prev = if (clampedPage <= 0) items.lastIndex else clampedPage - 1
                                         pagerState.animateScrollToPage(prev)
                                     }
                                 },
@@ -2013,7 +2046,7 @@ internal fun GalleryViewerModal(
                                 tooltip = "Next image",
                                 onClick = {
                                     scope.launch {
-                                        val next = (pagerState.currentPage + 1) % items.size
+                                        val next = (clampedPage + 1) % items.size
                                         pagerState.animateScrollToPage(next)
                                     }
                                 },
@@ -2079,9 +2112,10 @@ internal fun GalleryViewerModal(
                             ) {
                                 HorizontalPager(
                                     state = pagerState,
+                                    key = { page -> items.getOrNull(page)?.stableId ?: page },
                                     modifier = Modifier.fillMaxSize(),
                                 ) { page ->
-                                    when (val item = items[page]) {
+                                    when (val item = items.getOrNull(page) ?: return@HorizontalPager) {
                                         is GalleryViewerItem.ImageResult -> {
                                             val img = item.image
                                             Box(
@@ -2120,7 +2154,7 @@ internal fun GalleryViewerModal(
                                         tooltip = "Previous image",
                                         onClick = {
                                             scope.launch {
-                                                val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
+                                                val prev = if (clampedPage <= 0) items.lastIndex else clampedPage - 1
                                                 pagerState.animateScrollToPage(prev)
                                             }
                                         },
@@ -2138,7 +2172,7 @@ internal fun GalleryViewerModal(
                                         tooltip = "Next image",
                                         onClick = {
                                             scope.launch {
-                                                val next = (pagerState.currentPage + 1) % items.size
+                                                val next = (clampedPage + 1) % items.size
                                                 pagerState.animateScrollToPage(next)
                                             }
                                         },
@@ -2300,6 +2334,7 @@ internal fun GalleryViewerModal(
                         deleteConfirmTarget = null
                         onDelete(target, deleteFileChecked)
                     },
+                    modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON),
                 ) {
                     Text("Delete", color = Color.White)
                 }
@@ -2453,7 +2488,8 @@ private fun GalleryGridCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(HordeColors.CardSurface)
                     .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(14.dp))
-                    .clickable { onImageClick(img) },
+                    .clickable { onImageClick(img) }
+                    .testTag("gallery_grid_card_${img.id}"),
             ) {
                 AsyncImage(
                     model = Uri.parse(img.fileUri),
@@ -2567,7 +2603,8 @@ private fun GalleryJobGridCard(
             .background(HordeColors.CardSurface)
             .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(8.dp)
+            .testTag("gallery_job_card_${job.id}"),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
