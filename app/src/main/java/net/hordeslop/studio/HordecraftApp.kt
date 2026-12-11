@@ -8,10 +8,13 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +66,7 @@ class AppContainer(
         val transform: (AppSettings) -> AppSettings,
         var persistCompleted: Boolean = false,
         var persistedBeforeFirstEmission: Boolean = false,
+        var emissionsSeenAfterPersist: Int = 0,
     )
 
     inner class CurrentSettingsRef {
@@ -84,7 +88,12 @@ class AppContainer(
 
     private val currentBaseUrl = AtomicReference(HordeConstants.DEFAULT_API_BASE_URL)
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
+    internal val currentHordeApiKey: String
+        get() = currentApiKey.get()
+    internal val currentHordeBaseUrl: String
+        get() = currentBaseUrl.get()
 
+    private val initialSettingsLoaded = CompletableDeferred<Unit>()
     private val settingsSyncLock = Any()
     private val settingsWriteMutex = Mutex()
     private val _settings = MutableStateFlow(AppSettings())
@@ -149,12 +158,21 @@ class AppContainer(
         transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
     ): ModelsPickerFilterState = modelsPickerCoordinator.update(transform = transform)
 
-    fun mutateSettingsAndPersist(
+    suspend fun awaitInitialSettingsLoaded() {
+        initialSettingsLoaded.await()
+    }
+
+    suspend fun syncSettingsFromStore() {
+        onStoreSettingsEmission(settingsStore.settings.first())
+    }
+
+    private fun launchSettingsMutation(
         transform: (AppSettings) -> AppSettings,
         persist: suspend (AppSettings) -> Unit,
-    ): AppSettings {
+    ): Pair<AppSettings, CompletableDeferred<Unit>> {
         val mutationId: Long
         val updated: AppSettings
+        val done = CompletableDeferred<Unit>()
         synchronized(settingsSyncLock) {
             mutationId = ++nextSettingsMutationId
             pendingSettingsMutations[mutationId] = PendingSettingsMutation(transform = transform)
@@ -166,23 +184,114 @@ class AppContainer(
             settingsWriteMutex.withLock {
                 try {
                     persist(updated)
-                } finally {
                     synchronized(settingsSyncLock) {
                         val entry = pendingSettingsMutations[mutationId]
                         if (entry != null) {
+                            entry.persistCompleted = true
                             if (!settingsStoreInitialized) {
-                                entry.persistCompleted = true
                                 entry.persistedBeforeFirstEmission = true
-                            } else {
-                                pendingSettingsMutations.remove(mutationId)
                             }
                         }
                     }
+                    done.complete(Unit)
+                } catch (t: Throwable) {
+                    synchronized(settingsSyncLock) {
+                        pendingSettingsMutations.remove(mutationId)
+                    }
+                    if (t is CancellationException) {
+                        done.cancel(t)
+                        throw t
+                    }
+                    done.completeExceptionally(t)
                 }
             }
         }
-        return updated
+        return updated to done
     }
+
+    fun mutateSettingsAndPersist(
+        transform: (AppSettings) -> AppSettings,
+        persist: suspend (AppSettings) -> Unit,
+    ): AppSettings = launchSettingsMutation(transform, persist).first
+
+    suspend fun mutateSettingsAndPersistAndAwait(
+        transform: (AppSettings) -> AppSettings,
+        persist: suspend (AppSettings) -> Unit,
+    ): AppSettings {
+        val (_, done) = launchSettingsMutation(transform, persist)
+        done.await()
+        return _settings.value
+    }
+
+    suspend fun saveHordeApiKey(key: String): AppSettings {
+        val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
+        return mutateSettingsAndPersistAndAwait(
+            transform = { prev ->
+                if (prev.hordeApiKey != clean) {
+                    prev.copy(
+                        hordeApiKey = clean,
+                        publicWorkersUserId = 0L,
+                        publicWorkersEnabled = false,
+                    )
+                } else {
+                    prev.copy(hordeApiKey = clean)
+                }
+            },
+            persist = { settingsStore.setHordeApiKey(clean) },
+        )
+    }
+
+    suspend fun saveCivitaiApiKey(key: String): AppSettings {
+        val clean = key.trim()
+        return mutateSettingsAndPersistAndAwait(
+            transform = { it.copy(civitaiApiKey = clean) },
+            persist = { settingsStore.setCivitaiApiKey(clean) },
+        )
+    }
+
+    suspend fun saveApiBaseUrl(url: String): AppSettings {
+        val normalized = HordeConstants.normalizeBaseUrl(url)
+        return mutateSettingsAndPersistAndAwait(
+            transform = { it.copy(apiBaseUrl = normalized) },
+            persist = { settingsStore.setApiBaseUrl(normalized) },
+        )
+    }
+
+    suspend fun completeOnboarding(keyInput: String): AppSettings {
+        val clean = keyInput.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
+        return mutateSettingsAndPersistAndAwait(
+            transform = { prev ->
+                if (prev.hordeApiKey != clean) {
+                    prev.copy(
+                        hordeApiKey = clean,
+                        onboardingCompleted = true,
+                        publicWorkersUserId = 0L,
+                        publicWorkersEnabled = false,
+                    )
+                } else {
+                    prev.copy(
+                        hordeApiKey = clean,
+                        onboardingCompleted = true,
+                    )
+                }
+            },
+            persist = { settingsStore.completeOnboarding(clean) },
+        )
+    }
+
+    suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
+        val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        return mutateSettingsAndPersistAndAwait(
+            transform = { it.copy(stylesRepoUrls = clean) },
+            persist = { settingsStore.setStylesRepoUrls(clean) },
+        )
+    }
+
+    suspend fun resetStylesRepoUrls(): AppSettings =
+        mutateSettingsAndPersistAndAwait(
+            transform = { it.copy(stylesRepoUrls = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)) },
+            persist = { settingsStore.resetStylesRepoUrls() },
+        )
 
     fun setPersistCollapsedSections(enabled: Boolean) {
         synchronized(settingsSyncLock) {
@@ -255,8 +364,11 @@ class AppContainer(
             while (iterator.hasNext()) {
                 val (_, entry) = iterator.next()
                 acc = entry.transform(acc)
-                if (entry.persistCompleted && entry.persistedBeforeFirstEmission) {
-                    iterator.remove()
+                if (entry.persistCompleted) {
+                    entry.emissionsSeenAfterPersist++
+                    if (entry.persistedBeforeFirstEmission || entry.emissionsSeenAfterPersist >= 2) {
+                        iterator.remove()
+                    }
                 }
             }
             merged = acc
@@ -279,6 +391,7 @@ class AppContainer(
                 shouldStartCollector = false
             }
         }
+        initialSettingsLoaded.complete(Unit)
         sectionsCoordinator.onStoreSettings(merged)
         stylesPickerCoordinator.onStoreSettings(merged)
         modelsPickerCoordinator.onStoreSettings(merged)

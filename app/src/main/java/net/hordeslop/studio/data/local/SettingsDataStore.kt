@@ -436,6 +436,30 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
+    suspend fun completeOnboarding(key: String) {
+        val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
+        withContext(writeDispatcher) {
+            writeMutex.withLock {
+                val currentPrefs = context.dataStore.data.first()
+                val currentCreds = context.credentialsDataStore.data.first()
+                val previous = currentCreds[Keys.HORDE_API_KEY]
+                    ?: currentPrefs[Keys.HORDE_API_KEY]
+                    ?: HordeConstants.ANONYMOUS_KEY
+                context.credentialsDataStore.edit { creds ->
+                    creds[Keys.HORDE_API_KEY] = clean
+                }
+                context.dataStore.edit { prefs ->
+                    prefs.remove(Keys.HORDE_API_KEY)
+                    prefs[Keys.ONBOARDING_COMPLETED] = true
+                    if (previous != clean) {
+                        prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
+                        prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun setAiNoticeDismissed(dismissed: Boolean) {
         editPrefs { it[Keys.AI_NOTICE_DISMISSED] = dismissed }
     }
