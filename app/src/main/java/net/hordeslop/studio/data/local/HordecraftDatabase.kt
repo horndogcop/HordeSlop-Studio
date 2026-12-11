@@ -367,6 +367,9 @@ interface ActiveJobDao {
     fun observeVisible(): Flow<List<ActiveJobEntity>>
 
     @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
+    suspend fun getVisibleSummaries(): List<ActiveJobSummary>
+
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     fun observeVisibleSummaries(): Flow<List<ActiveJobSummary>>
 
     @Query("SELECT * FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
