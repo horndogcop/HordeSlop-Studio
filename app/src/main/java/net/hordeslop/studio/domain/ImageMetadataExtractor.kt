@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -119,10 +121,12 @@ object ImageMetadataExtractor {
         return null
     }
 
-    suspend fun extractFromUri(context: Context, uri: Uri): ParsedImageMetadata {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return ParsedImageMetadata(format = "Unknown", generatorSource = "None", rawMetadataText = "Unable to read file")
-        return extractFromBytes(bytes)
+    suspend fun extractFromUri(context: Context, uri: Uri): ParsedImageMetadata = withContext(Dispatchers.IO) {
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+            ?: return@withContext ParsedImageMetadata(format = "Unknown", generatorSource = "None", rawMetadataText = "Unable to read file")
+        extractFromBytes(bytes)
     }
 
     fun extractFromBytes(bytes: ByteArray): ParsedImageMetadata {
