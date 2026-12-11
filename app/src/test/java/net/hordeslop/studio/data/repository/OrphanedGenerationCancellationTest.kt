@@ -51,7 +51,7 @@ class OrphanedGenerationCancellationTest {
 
         override suspend fun cancelGeneration(id: String): GenerationStatusDto {
             cancelledGenerations.add(id)
-            return GenerationStatusDto(id = id)
+            return GenerationStatusDto()
         }
 
         override suspend fun checkGeneration(id: String): GenerationCheckDto = error("Unexpected call")
@@ -77,6 +77,10 @@ class OrphanedGenerationCancellationTest {
         override suspend fun updateWorker(id: String, body: JsonObject): ModifyWorkerDto = ModifyWorkerDto()
         override suspend fun deleteWorker(id: String): DeletedWorkerDto = DeletedWorkerDto(deletedId = id)
         override suspend fun getWorkerMessages(userId: Long?, workerId: String?, validity: String?, page: Int?): List<WorkerMessageDto> = emptyList()
+        override suspend fun postWorkerMessage(body: JsonObject): WorkerMessageDto = WorkerMessageDto()
+        override suspend fun deleteWorkerMessage(id: String): SimpleResponseDto = SimpleResponseDto()
+        override suspend fun getTeams(): List<TeamDetailsDto> = emptyList()
+        override suspend fun getTeam(id: String): TeamDetailsDto = TeamDetailsDto(id = id)
         override suspend fun createTeam(body: JsonObject): ModifyTeamDto = ModifyTeamDto()
         override suspend fun updateTeam(id: String, body: JsonObject): ModifyTeamDto = ModifyTeamDto(id = id)
         override suspend fun deleteTeam(id: String): DeletedTeamDto = DeletedTeamDto(deletedId = id)
