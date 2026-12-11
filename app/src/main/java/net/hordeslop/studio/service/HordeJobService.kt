@@ -22,6 +22,7 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.runCatchingCancellable
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 
 class HordeJobService : Service() {
@@ -68,7 +69,7 @@ class HordeJobService : Service() {
                 val jobId = intent.getStringExtra(EXTRA_JOB_ID)
                 scope.launch {
                     if (!jobId.isNullOrBlank()) {
-                        runCatching { appContainer().repository.cancelJobWithPartialRecovery(jobId) }
+                        runCatchingCancellable { appContainer().repository.cancelJobWithPartialRecovery(jobId) }
                     }
                     ensurePollingLoop()
                 }
@@ -117,15 +118,15 @@ class HordeJobService : Service() {
 
                 for (job in serverJobs) {
                     if (!isActive) break
-                    val notif = runCatching { repo.pollVisibleRunnableJob(job) }.getOrNull()
+                    val notif = runCatchingCancellable { repo.pollVisibleRunnableJob(job) }.getOrNull()
                     if (notif != null) {
                         postResultNotification(notif.title, notif.body)
                     }
                 }
                 for (job in localJobs) {
                     if (!isActive) break
-                    if (!runCatching { repo.hasAvailableDispatchSlot() }.getOrDefault(true)) break
-                    val notif = runCatching { repo.dispatchLocalQueuedJob(job) }.getOrNull()
+                    if (!runCatchingCancellable { repo.hasAvailableDispatchSlot() }.getOrDefault(true)) break
+                    val notif = runCatchingCancellable { repo.dispatchLocalQueuedJob(job) }.getOrNull()
                     if (notif != null) {
                         postResultNotification(notif.title, notif.body)
                     }

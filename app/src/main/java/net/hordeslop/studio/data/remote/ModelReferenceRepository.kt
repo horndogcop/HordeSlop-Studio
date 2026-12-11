@@ -19,6 +19,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.domain.runCatchingCancellable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -52,7 +53,7 @@ class ModelReferenceRepository(
     suspend fun loadModelReference(): Map<String, ModelRefEntry> = withContext(Dispatchers.IO) {
         cachedRef?.let { return@withContext it }
         val result = mutableMapOf<String, ModelRefEntry>()
-        runCatching {
+        runCatchingCancellable {
             val req = Request.Builder().url(MODEL_REF_URL).build()
             rawOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
@@ -191,7 +192,7 @@ class ModelReferenceRepository(
 
     private fun fetchPreviewsMapFromUrl(url: String): Map<String, List<String>> {
         val result = mutableMapOf<String, List<String>>()
-        runCatching {
+        runCatchingCancellable {
             val req = Request.Builder().url(url).build()
             rawOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
@@ -233,7 +234,7 @@ class ModelReferenceRepository(
 
     private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
         var result: Map<String, List<String>> = emptyMap()
-        runCatching {
+        runCatchingCancellable {
             val req = Request.Builder().url(categoriesUrl).build()
             rawOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
@@ -358,11 +359,11 @@ class ModelReferenceRepository(
                 var repoCategories: Map<String, List<String>>? = null
                 var repoStyles: List<HordeStyle>? = null
 
-                runCatching {
+                runCatchingCancellable {
                     repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
                 }
 
-                runCatching {
+                runCatchingCancellable {
                     val req = Request.Builder().url(stylesUrl).build()
                     rawOkHttpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {

@@ -24,6 +24,7 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
+import net.hordeslop.studio.domain.runCatchingCancellable
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 
 class OutsideCollectorService : Service() {
@@ -45,7 +46,7 @@ class OutsideCollectorService : Service() {
             collectorJob?.cancel()
             appContainer().backgroundCollectorEnabled.value = false
             scope.launch {
-                runCatching { appContainer().settingsStore.setBackgroundCollectorLastEnabled(false) }
+                runCatchingCancellable { appContainer().settingsStore.setBackgroundCollectorLastEnabled(false) }
                 ServiceCompat.stopForeground(this@OutsideCollectorService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -84,7 +85,7 @@ class OutsideCollectorService : Service() {
                     break
                 }
 
-                val summary = runCatching { repo.collectOutsideClientResults() }.getOrNull()
+                val summary = runCatchingCancellable { repo.collectOutsideClientResults() }.getOrNull()
                 if (summary != null) {
                     val res = summary.fetchResult
                     container.sharedStudioState.update { state ->
