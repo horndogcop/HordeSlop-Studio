@@ -1,6 +1,8 @@
 package net.hordeslop.studio.data.remote
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -47,72 +49,86 @@ data class ModelRefEntry(
 class ModelReferenceRepository(
     private val rawOkHttpClient: OkHttpClient,
     private val json: Json,
+    private val modelRefUrl: String = MODEL_REF_URL,
 ) {
+    private val fetchMutex = Mutex()
+
+    @Volatile
     private var cachedRef: Map<String, ModelRefEntry>? = null
 
-    suspend fun loadModelReference(): Map<String, ModelRefEntry> = withContext(Dispatchers.IO) {
-        cachedRef?.let { return@withContext it }
-        val result = mutableMapOf<String, ModelRefEntry>()
-        runCatchingCancellable {
-            val req = Request.Builder().url(MODEL_REF_URL).build()
-            rawOkHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val body = resp.body?.string().orEmpty()
-                val root = json.parseToJsonElement(body).jsonObject
-                for ((modelName, elem) in root) {
-                    val obj = elem.jsonObject
-                    val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
-                    val isXlLike = baseline.contains("xl", ignoreCase = true) ||
-                        baseline.contains("flux", ignoreCase = true) ||
-                        baseline.contains("pony", ignoreCase = true) ||
-                        baseline.contains("illustrious", ignoreCase = true)
-                    val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
-                        modelName.contains("turbo", ignoreCase = true) ||
-                        modelName.contains("lightning", ignoreCase = true)
+    suspend fun loadModelReference(): Map<String, ModelRefEntry> {
+        cachedRef?.let { return it }
+        return fetchMutex.withLock {
+            cachedRef?.let { return@withLock it }
+            withContext(Dispatchers.IO) {
+                val result = mutableMapOf<String, ModelRefEntry>()
+                var fetchSucceeded = false
+                runCatchingCancellable {
+                    val req = Request.Builder().url(modelRefUrl).build()
+                    rawOkHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use
+                        val body = resp.body?.string().orEmpty()
+                        val root = json.parseToJsonElement(body).jsonObject
+                        for ((modelName, elem) in root) {
+                            val obj = elem.jsonObject
+                            val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
+                            val isXlLike = baseline.contains("xl", ignoreCase = true) ||
+                                baseline.contains("flux", ignoreCase = true) ||
+                                baseline.contains("pony", ignoreCase = true) ||
+                                baseline.contains("illustrious", ignoreCase = true)
+                            val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
+                                modelName.contains("turbo", ignoreCase = true) ||
+                                modelName.contains("lightning", ignoreCase = true)
 
-                    val showcases = (obj["showcases"] as? JsonArray)
-                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                        ?: emptyList()
-                    val configObj = obj["config"] as? JsonObject
-                    val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                        ?: if (isSchnell) 1f else 3.5f
-                    val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                        ?: if (isSchnell) 4f else 9.5f
-                    val defDim = if (isXlLike) 1024 else 512
-                    val defSteps = when {
-                        isSchnell -> 6
-                        isXlLike -> 30
-                        else -> 28
+                            val showcases = (obj["showcases"] as? JsonArray)
+                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                ?: emptyList()
+                            val configObj = obj["config"] as? JsonObject
+                            val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                                ?: if (isSchnell) 1f else 3.5f
+                            val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                                ?: if (isSchnell) 4f else 9.5f
+                            val defDim = if (isXlLike) 1024 else 512
+                            val defSteps = when {
+                                isSchnell -> 6
+                                isXlLike -> 30
+                                else -> 28
+                            }
+                            val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                            val tags = (obj["tags"] as? JsonArray)
+                                ?.mapNotNull { it.jsonPrimitiveOrNull()?.contentOrNull?.trim() }
+                                ?.filter { it.isNotEmpty() }
+                                ?: emptyList()
+                            result[modelName] = ModelRefEntry(
+                                baseline = baseline,
+                                description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
+                                showcases = showcases,
+                                defaultSteps = defSteps,
+                                defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
+                                    ?: "k_euler",
+                                defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
+                                    ?: "normal",
+                                defaultClipSkip = 1,
+                                suggestedMinSteps = if (isSchnell) 4 else 18,
+                                suggestedMaxSteps = if (isSchnell) 10 else 45,
+                                suggestedMinCfg = minSize,
+                                suggestedMaxCfg = maxSize,
+                                suggestedWidth = defDim,
+                                suggestedHeight = defDim,
+                                modelStyle = refStyle,
+                                tags = tags,
+                            )
+                        }
+                        fetchSucceeded = true
                     }
-                    val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
-                    val tags = (obj["tags"] as? JsonArray)
-                        ?.mapNotNull { it.jsonPrimitiveOrNull()?.contentOrNull?.trim() }
-                        ?.filter { it.isNotEmpty() }
-                        ?: emptyList()
-                    result[modelName] = ModelRefEntry(
-                        baseline = baseline,
-                        description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
-                        showcases = showcases,
-                        defaultSteps = defSteps,
-                        defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
-                            ?: "k_euler",
-                        defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
-                            ?: "normal",
-                        defaultClipSkip = 1,
-                        suggestedMinSteps = if (isSchnell) 4 else 18,
-                        suggestedMaxSteps = if (isSchnell) 10 else 45,
-                        suggestedMinCfg = minSize,
-                        suggestedMaxCfg = maxSize,
-                        suggestedWidth = defDim,
-                        suggestedHeight = defDim,
-                        modelStyle = refStyle,
-                        tags = tags,
-                    )
                 }
+                val immutableResult = result.toMap()
+                if (fetchSucceeded && immutableResult.isNotEmpty()) {
+                    cachedRef = immutableResult
+                }
+                immutableResult
             }
         }
-        cachedRef = result
-        result
     }
 
     fun mergeModels(
