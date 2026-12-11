@@ -1,6 +1,7 @@
 package net.hordeslop.studio.ui.screens
 
 import android.app.WallpaperManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
