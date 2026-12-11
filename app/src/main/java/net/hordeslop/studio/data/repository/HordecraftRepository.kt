@@ -2196,7 +2196,10 @@ class HordecraftRepository(
         }
     }
 
-    suspend fun exportDatabaseToUri(uri: Uri): DatabaseSyncCounts = withContext(Dispatchers.IO) {
+    suspend fun exportDatabaseToUri(
+        uri: Uri,
+        includeApiKeys: Boolean = false,
+    ): DatabaseSyncCounts = withContext(Dispatchers.IO) {
         val history = promptHistoryDao.getAll()
         val defaults = modelDefaultsDao.getAll()
         val images = savedImageDao.getAll()
@@ -2210,6 +2213,7 @@ class HordecraftRepository(
             activeJobs = jobs,
             assetFavorites = favorites,
             settings = currentSettings,
+            includeApiKeys = includeApiKeys,
         )
         val encoded = DatabaseBackupCodec.encodeJson(bundle)
         val outStream = context.contentResolver.openOutputStream(uri)
@@ -2217,12 +2221,17 @@ class HordecraftRepository(
         outStream.use { out ->
             out.write(encoded.toByteArray(Charsets.UTF_8))
         }
+        val apiKeysIncluded = includeApiKeys && (
+            bundle.appSettings?.hordeApiKey != null ||
+                bundle.appSettings?.civitaiApiKey != null
+            )
         DatabaseSyncCounts(
             promptHistoryCount = history.size,
             modelDefaultsCount = defaults.size,
             savedImagesCount = images.size,
             activeJobsCount = jobs.size,
             assetFavoritesCount = favorites.size,
+            apiKeysIncluded = apiKeysIncluded,
         )
     }
 
@@ -2321,9 +2330,17 @@ class HordecraftRepository(
             // In merge mode (no snapshot) a DataStore failure after a successful Room upsert
             // leaves the upserted rows in place. The additive nature of a merge means partial
             // state is recoverable on retry; a rollback attempt is not warranted.
+            val restoreHordeKey = !bundle.appSettings?.hordeApiKey.isNullOrBlank()
+            val restoreCivitaiKey = !bundle.appSettings?.civitaiApiKey.isNullOrBlank()
             var settingsApplied = false
             if (mergedSettings != null) {
-                runCatchingCancellable { settingsStore.applyPortableSettings(mergedSettings) }
+                runCatchingCancellable {
+                    settingsStore.applyPortableSettings(
+                        merged = mergedSettings,
+                        restoreHordeApiKey = restoreHordeKey,
+                        restoreCivitaiApiKey = restoreCivitaiKey,
+                    )
+                }
                     .onSuccess { settingsApplied = true }
                     .onFailure { dsErr ->
                         if (roomSnapshot != null) {
@@ -2370,6 +2387,7 @@ class HordecraftRepository(
                 activeJobsCount = jobEntities.size,
                 assetFavoritesCount = favoriteEntities.size,
                 settingsApplied = settingsApplied,
+                apiKeysRestored = settingsApplied && (restoreHordeKey || restoreCivitaiKey),
             )
         }
 

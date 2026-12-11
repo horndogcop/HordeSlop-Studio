@@ -99,6 +99,88 @@ internal fun AddEditStylesRepoDialog(
 }
 
 @Composable
+internal fun ExportDatabaseDialog(
+    includeApiKeys: Boolean,
+    onIncludeApiKeysChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirmExport: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag(SettingsTestTags.DB_EXPORT_DIALOG),
+        title = { Text("Export Database Backup", color = HordeColors.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Create a JSON backup of prompt history, favorites, model defaults, gallery records, and portable settings. Automated cloud backups exclude your API keys by default.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                Surface(
+                    color = HordeColors.SubCardSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .testTag(SettingsTestTags.DB_EXPORT_WARNING_BANNER),
+                ) {
+                    Text(
+                        text = if (includeApiKeys) {
+                            "WARNING: Your AI Horde and Civitai API keys will be written in plain text inside this JSON file. Store and share it carefully."
+                        } else {
+                            "Security notice: Exported backups are unencrypted JSON. API keys are excluded by default so credentials are not exposed if this file is shared or synced."
+                        },
+                        fontSize = 11.sp,
+                        color = HordeColors.AmberText,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onIncludeApiKeysChange(!includeApiKeys) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = includeApiKeys,
+                        onCheckedChange = onIncludeApiKeysChange,
+                        modifier = Modifier.testTag(SettingsTestTags.DB_EXPORT_INCLUDE_API_KEYS_CHECKBOX),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Include API keys (AI Horde & Civitai)",
+                            fontSize = 12.sp,
+                            color = HordeColors.TextPrimary,
+                        )
+                        Text(
+                            "Not recommended unless migrating credentials to a trusted device.",
+                            fontSize = 11.sp,
+                            color = HordeColors.TextMuted,
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            HordeOutlinedButton(tooltip = "Cancel database export", onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = "Choose destination file for database backup",
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (includeApiKeys) HordeColors.AmberZone else HordeColors.TealPrimary,
+                ),
+                onClick = onConfirmExport,
+                modifier = Modifier.testTag(SettingsTestTags.DB_EXPORT_CONFIRM_BUTTON),
+            ) {
+                Text("Export", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
+}
+
+@Composable
 internal fun ImportDatabaseDialog(
     replaceExistingOnImport: Boolean,
     onReplaceExistingChange: (Boolean) -> Unit,
@@ -112,7 +194,7 @@ internal fun ImportDatabaseDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Restore history, favorites, model defaults, and gallery records from the selected backup.",
+                    "Restore history, favorites, model defaults, gallery records, and settings from the selected backup. API keys on this device are kept unless the backup explicitly includes them.",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )

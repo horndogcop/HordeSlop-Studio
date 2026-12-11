@@ -77,7 +77,7 @@ class ApiKeyFieldsSecurityTest {
         setKeepImagesInInternalStorage = {},
         setPreventMediaIndexing = {},
         moveAllInternalImagesToExternal = {},
-        exportDatabase = { _: Uri -> },
+        exportDatabase = { _: Uri, _: Boolean -> },
         importDatabase = { _: Uri, _: Boolean -> },
         setAiNoticeDismissed = {},
     )

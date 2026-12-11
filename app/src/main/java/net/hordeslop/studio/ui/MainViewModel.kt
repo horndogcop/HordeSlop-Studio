@@ -2653,13 +2653,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.settingsStore.setAiNoticeDismissed(dismissed) }
     }
 
-    fun exportDatabase(uri: Uri) {
+    fun exportDatabase(uri: Uri, includeApiKeys: Boolean = false) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.exportDatabaseToUri(uri) }
+            runCatchingCancellable { repo.exportDatabaseToUri(uri, includeApiKeys) }
                 .onSuccess { counts ->
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
+                    val keysNote = if (counts.apiKeysIncluded) " (including API keys)" else ""
                     showToast(
-                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote",
+                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$keysNote",
                     )
                 }
                 .onFailure { err ->
@@ -2674,10 +2675,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { counts ->
                     refreshCatalogs(force = true)
                     refreshQueueTracking()
+                    if (counts.apiKeysRestored) {
+                        refreshUserStats()
+                    }
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     val settingsNote = if (counts.settingsApplied) ", settings restored" else ""
+                    val keysNote = if (counts.apiKeysRestored) ", API keys restored" else ""
                     showToast(
-                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote",
+                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote$keysNote",
                     )
                 }
                 .onFailure { err ->
