@@ -1228,6 +1228,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshCatalogs(force: Boolean = true) {
         if (!force && app.container.catalogsLoadedOnce) return
         viewModelScope.launch {
+            app.container.awaitInitialSettingsLoaded()
             _studio.update { it.copy(loadingModels = true) }
             val (fetchedModels, fetchedStyles, fetchedSamplers) = coroutineScope {
                 val modelsDeferred = async { runCatchingCancellable { repo.fetchModels() }.getOrNull() }
@@ -1268,6 +1269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshUserStatsInternal(overridePublicWorkers: Boolean? = null) {
         viewModelScope.launch {
+            app.container.awaitInitialSettingsLoaded()
             coroutineScope {
                 val userDeferred = async { runCatchingCancellable { repo.fetchUserStats() }.getOrNull() }
                 val perfDeferred = async { runCatchingCancellable { repo.fetchPerformance() }.getOrNull() }
@@ -2422,20 +2424,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Settings mutations
     fun saveHordeApiKey(key: String) {
         viewModelScope.launch {
-            repo.settingsStore.setHordeApiKey(key)
-            refreshUserStats()
-            refreshCatalogs(force = true)
+            runCatchingCancellable { app.container.saveHordeApiKey(key) }
+                .onSuccess {
+                    refreshUserStats()
+                    refreshCatalogs(force = true)
+                }
+                .onFailure { err ->
+                    showToast("Failed to save API key: ${err.message ?: "Storage error"}")
+                }
         }
     }
 
     fun saveCivitaiApiKey(key: String) {
-        viewModelScope.launch { repo.settingsStore.setCivitaiApiKey(key) }
+        viewModelScope.launch {
+            runCatchingCancellable { app.container.saveCivitaiApiKey(key) }
+                .onFailure { err ->
+                    showToast("Failed to save Civitai key: ${err.message ?: "Storage error"}")
+                }
+        }
     }
 
     fun saveApiBaseUrl(url: String) {
         viewModelScope.launch {
-            repo.settingsStore.setApiBaseUrl(url)
-            refreshCatalogs()
+            runCatchingCancellable { app.container.saveApiBaseUrl(url) }
+                .onSuccess {
+                    refreshCatalogs(force = true)
+                }
+                .onFailure { err ->
+                    showToast("Failed to save API URL: ${err.message ?: "Storage error"}")
+                }
         }
     }
 
@@ -2522,15 +2539,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveStylesRepoUrls(urls: List<String>) {
         viewModelScope.launch {
-            repo.settingsStore.setStylesRepoUrls(urls)
-            refreshCatalogs(force = true)
+            runCatchingCancellable { app.container.saveStylesRepoUrls(urls) }
+                .onSuccess { refreshCatalogs(force = true) }
         }
     }
 
     fun resetStylesRepoUrls() {
         viewModelScope.launch {
-            repo.settingsStore.resetStylesRepoUrls()
-            refreshCatalogs(force = true)
+            runCatchingCancellable { app.container.resetStylesRepoUrls() }
+                .onSuccess { refreshCatalogs(force = true) }
         }
     }
 
@@ -2673,6 +2690,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatchingCancellable { repo.importDatabaseFromUri(uri, replaceExisting) }
                 .onSuccess { counts ->
+                    if (counts.settingsApplied) {
+                        app.container.syncSettingsFromStore()
+                    }
                     refreshCatalogs(force = true)
                     refreshQueueTracking()
                     if (counts.apiKeysRestored) {
@@ -2693,9 +2713,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeOnboarding(keyInput: String) {
         viewModelScope.launch {
-            repo.settingsStore.setHordeApiKey(keyInput)
-            repo.settingsStore.setOnboardingCompleted(true)
-            refreshUserStats()
+            runCatchingCancellable { app.container.completeOnboarding(keyInput) }
+                .onSuccess { refreshUserStats() }
+                .onFailure { err ->
+                    showToast("Failed to save onboarding settings: ${err.message ?: "Storage error"}")
+                }
         }
     }
 
