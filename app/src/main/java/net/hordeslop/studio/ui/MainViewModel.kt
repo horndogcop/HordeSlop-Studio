@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1204,8 +1205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            val cachedModels = runCatching { repo.loadCachedModelsSnapshot() }.getOrNull()
-            val cachedStyles = runCatching { repo.loadCachedStylesSnapshot() }.getOrNull()
+            val cachedModels = runCatchingCancellable { repo.loadCachedModelsSnapshot() }.getOrNull()
+            val cachedStyles = runCatchingCancellable { repo.loadCachedStylesSnapshot() }.getOrNull()
             if (!cachedModels.isNullOrEmpty() || !cachedStyles.isNullOrEmpty()) {
                 _studio.update { state ->
                     val mergedModels = if (!cachedModels.isNullOrEmpty()) {
@@ -1252,9 +1253,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _studio.update { it.copy(loadingModels = true) }
             val (fetchedModels, fetchedStyles, fetchedSamplers) = coroutineScope {
-                val modelsDeferred = async { runCatching { repo.fetchModels() }.getOrNull() }
-                val stylesDeferred = async { runCatching { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
-                val samplersDeferred = async { runCatching { repo.fetchSamplers() }.getOrNull() }
+                val modelsDeferred = async { runCatchingCancellable { repo.fetchModels() }.getOrNull() }
+                val stylesDeferred = async { runCatchingCancellable { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
+                val samplersDeferred = async { runCatchingCancellable { repo.fetchSamplers() }.getOrNull() }
                 Triple(modelsDeferred.await(), stylesDeferred.await(), samplersDeferred.await())
             }
             if (!fetchedModels.isNullOrEmpty() || (fetchedStyles?.size ?: 0) > 1) {
@@ -1291,8 +1292,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshUserStatsInternal(overridePublicWorkers: Boolean? = null) {
         viewModelScope.launch {
             coroutineScope {
-                val userDeferred = async { runCatching { repo.fetchUserStats() }.getOrNull() }
-                val perfDeferred = async { runCatching { repo.fetchPerformance() }.getOrNull() }
+                val userDeferred = async { runCatchingCancellable { repo.fetchUserStats() }.getOrNull() }
+                val perfDeferred = async { runCatchingCancellable { repo.fetchPerformance() }.getOrNull() }
                 val summary = userDeferred.await()?.let { fetched ->
                     if (overridePublicWorkers != null) {
                         fetched.copy(publicWorkers = overridePublicWorkers)
@@ -1331,7 +1332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
         viewModelScope.launch {
-            runCatching { repo.adoptRemoteGeneration(live) }
+            runCatchingCancellable { repo.adoptRemoteGeneration(live) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     _studio.update { state ->
@@ -1847,7 +1848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importExternalImage(uri: Uri, meta: ParsedImageMetadata) {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 repo.importExternalImage(uri, meta)
             }.onSuccess {
                 showToast("Added image to gallery")
@@ -1968,7 +1969,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val hydratedPairs = coroutineScope {
                 snapshot.map { target ->
-                    async { target to runCatching { hydrateLoraDetails(target) }.getOrNull() }
+                    async { target to runCatchingCancellable { hydrateLoraDetails(target) }.getOrNull() }
                 }.mapNotNull { def ->
                     val (orig, updated) = def.await()
                     if (updated != null && updated != orig) orig to updated else null
@@ -2027,7 +2028,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             it.modelVersionId == numericId || it.versions.any { v -> v.id == numericId }
                         }
                     }
-                    val resolved = cached ?: runCatching {
+                    val resolved = cached ?: runCatchingCancellable {
                         repo.fetchCivitaiLoraById(
                             modelId = if (useModelId) numericId else 0L,
                             preferredVersionId = if (useModelId) null else numericId,
@@ -2269,7 +2270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun submitRawGenerationPayloads(rawJsons: List<String>) {
         val st = _studio.value
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 repo.submitRawGenerationPayloads(buildCurrentStudioSpec(st), rawJsons)
             }.onSuccess { jobs ->
                 HordeJobService.startPolling(app)
@@ -2288,7 +2289,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val spec = buildCurrentStudioSpec(st)
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 repo.submitGeneration(spec)
             }.onSuccess { jobs ->
                 if (st.activePseudoModel == PseudoModel.RANDOM_MODEL) {
@@ -2307,7 +2308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rerollImage(image: SavedImage) {
         viewModelScope.launch {
-            runCatching { repo.enqueueReroll(image) }
+            runCatchingCancellable { repo.enqueueReroll(image) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     showToast("Queued reroll")
@@ -2318,7 +2319,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resubmitJob(job: HordeJob, keepSameSeed: Boolean) {
         viewModelScope.launch {
-            runCatching { repo.resubmitJob(job, keepSameSeed) }
+            runCatchingCancellable { repo.resubmitJob(job, keepSameSeed) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     showToast(
@@ -2360,7 +2361,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshQueueTracking() {
         viewModelScope.launch {
-            runCatching { repo.syncDismissedJobs() }
+            runCatchingCancellable { repo.syncDismissedJobs() }
             val hasVisiblePending = repo.getTrackedJobsForPolling().any {
                 !it.dismissed && net.hordeslop.studio.domain.JobStatus.fromStorage(it.status).isRunnable
             }
@@ -2577,7 +2578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearStylesCache(onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
-            val success = runCatching { repo.clearStylesCache() }.getOrDefault(false)
+            val success = runCatchingCancellable { repo.clearStylesCache() }.getOrDefault(false)
             if (success) {
                 showToast("Styles cache cleared")
             } else {
@@ -2639,14 +2640,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveImageToExternalStorage(image: SavedImage) {
         viewModelScope.launch {
-            val dest = runCatching { repo.moveImageToExternalStorage(image) }.getOrNull()
+            val dest = runCatchingCancellable { repo.moveImageToExternalStorage(image) }.getOrNull()
             showToast(if (dest != null) "Moved to $dest" else "Failed to move image")
         }
     }
 
     fun moveAllInternalImagesToExternal() {
         viewModelScope.launch {
-            val result = runCatching { repo.moveAllInternalImagesToExternalStorageReport() }
+            val result = runCatchingCancellable { repo.moveAllInternalImagesToExternalStorageReport() }
                 .getOrNull()
             val message = when {
                 result == null -> "Failed to move images to external storage"
@@ -2710,7 +2711,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportDatabase(uri: Uri) {
         viewModelScope.launch {
-            runCatching { repo.exportDatabaseToUri(uri) }
+            runCatchingCancellable { repo.exportDatabaseToUri(uri) }
                 .onSuccess { counts ->
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     showToast(
@@ -2725,7 +2726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importDatabase(uri: Uri, replaceExisting: Boolean) {
         viewModelScope.launch {
-            runCatching { repo.importDatabaseFromUri(uri, replaceExisting) }
+            runCatchingCancellable { repo.importDatabaseFromUri(uri, replaceExisting) }
                 .onSuccess { counts ->
                     refreshCatalogs(force = true)
                     refreshQueueTracking()
@@ -2751,7 +2752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveLoraFavorite(lora: AttachedLora, customName: String? = null) {
         viewModelScope.launch {
-            runCatching { repo.saveLoraFavorite(lora, customName) }
+            runCatchingCancellable { repo.saveLoraFavorite(lora, customName) }
                 .onSuccess { showToast("Saved LoRA favorite '${it.name}'") }
                 .onFailure { showToast(it.message ?: "Failed to save favorite") }
         }
@@ -2759,7 +2760,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveTiFavorite(ti: AttachedTi, customName: String? = null, triggerText: String? = null) {
         viewModelScope.launch {
-            runCatching { repo.saveTiFavorite(ti, customName, triggerText) }
+            runCatchingCancellable { repo.saveTiFavorite(ti, customName, triggerText) }
                 .onSuccess { showToast("Saved embedding favorite '${it.name}'") }
                 .onFailure { showToast(it.message ?: "Failed to save favorite") }
         }
@@ -2769,7 +2770,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val isFav = repo.isAssetFavorite(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
             if (isFav) {
-                runCatching {
+                runCatchingCancellable {
                     repo.deleteAssetFavoriteByAsset(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
                 }
                     .onSuccess { showToast("Removed '${lora.name}' from favorites") }
@@ -2784,7 +2785,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val isFav = repo.isAssetFavorite(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
             if (isFav) {
-                runCatching {
+                runCatchingCancellable {
                     repo.deleteAssetFavoriteByAsset(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
                 }
                     .onSuccess { showToast("Removed '${ti.name}' from favorites") }
@@ -2797,7 +2798,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAssetFavorite(favorite: AssetFavorite) {
         viewModelScope.launch {
-            runCatching { repo.updateAssetFavorite(favorite) }
+            runCatchingCancellable { repo.updateAssetFavorite(favorite) }
                 .onSuccess { showToast("Updated favorite '${favorite.name.trim()}'") }
                 .onFailure { showToast(it.message ?: "Failed to update favorite") }
         }
@@ -2805,14 +2806,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveAssetFavorite(id: String, delta: Int) {
         viewModelScope.launch {
-            runCatching { repo.moveAssetFavorite(id, delta) }
+            runCatchingCancellable { repo.moveAssetFavorite(id, delta) }
                 .onFailure { showToast("Failed to reorder favorite") }
         }
     }
 
     fun removeAssetFavorite(id: String) {
         viewModelScope.launch {
-            runCatching { repo.deleteAssetFavorite(id) }
+            runCatchingCancellable { repo.deleteAssetFavorite(id) }
                 .onSuccess { showToast("Removed favorite") }
                 .onFailure { showToast("Failed to remove favorite") }
         }
@@ -3020,6 +3021,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 // Keep modal open on failure (e.g. insufficient balance) and show error toast
                 _studio.update {
                     it.copy(
@@ -3089,6 +3091,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStatsInternal(overridePublicWorkers = savedPublicWorkers)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         profileSaving = false,
@@ -3116,6 +3119,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         workersLoading = false,
@@ -3141,6 +3145,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to load worker details")
             }
         }
@@ -3167,6 +3172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (maintenance) "${worker.name} put in maintenance" else "${worker.name} resumed from maintenance",
                 )
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3199,6 +3205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     repo.updateWorker(id = worker.id, maintenance = maintenance)
                     succeededIds += worker.id
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     failed++
                 }
@@ -3286,6 +3294,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 refreshWorkerDetail(worker.id)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3312,6 +3321,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Deleted worker '${worker.name}'")
                 refreshUserStats()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3335,6 +3345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Sent message to worker")
                 refreshWorkerDetail(workerId)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to post worker message")
             }
         }
@@ -3348,6 +3359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Worker message removed")
                 refreshWorkerDetail(workerId)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to delete worker message")
             }
         }
@@ -3367,6 +3379,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         sharedKeysLoading = false,
@@ -3413,6 +3426,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to create shared key")
             }
         }
@@ -3452,6 +3466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 onSuccess()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to update shared key")
             }
         }
@@ -3476,6 +3491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         sharedKeysList = previous,
@@ -3493,6 +3509,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val teams = repo.fetchTeams()
                 _studio.update { it.copy(teamsList = teams, teamsLoading = false) }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         teamsLoading = false,
@@ -3507,7 +3524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _studio.update { it.copy(selectedTeamDetail = team) }
         if (team != null) {
             viewModelScope.launch {
-                runCatching { repo.fetchTeamDetail(team.id) }
+                runCatchingCancellable { repo.fetchTeamDetail(team.id) }
                     .onSuccess { detailed ->
                         _studio.update { state ->
                             state.copy(
@@ -3542,6 +3559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 fetchTeams()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to create team")
             }
         }
@@ -3571,6 +3589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 fetchTeams()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to update team")
             }
         }
@@ -3593,6 +3612,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repo.deleteTeam(team.id)
                 showToast("Deleted team '${team.name}'")
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         teamsList = previous,

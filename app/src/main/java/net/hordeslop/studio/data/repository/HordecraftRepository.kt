@@ -222,7 +222,7 @@ class HordecraftRepository(
     suspend fun fetchModels(): List<HordeModel> {
         val savedDefaults = modelDefaultsFlow.first()
         val refMap = modelRefRepo.loadModelReference()
-        val live = runCatching { hordeApi.getModels("image") }.getOrDefault(emptyList())
+        val live = runCatchingCancellable { hordeApi.getModels("image") }.getOrDefault(emptyList())
         return modelRefRepo.mergeModels(live, refMap, savedDefaults)
     }
 
@@ -241,7 +241,7 @@ class HordecraftRepository(
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
         val settings = settingsStore.settings.first()
         val resolvedUsername = knownUsername ?: if (AuthMode.inferFromKey(settings.hordeApiKey) == AuthMode.USER_KEY) {
-            runCatching { hordeApi.findUser().username }.getOrNull()
+            runCatchingCancellable { hordeApi.findUser().username }.getOrNull()
         } else {
             null
         }
@@ -253,7 +253,7 @@ class HordecraftRepository(
             ?.let { ModelReferenceRepository.isOfficialStylesRepoUrl(it) } == true
         val previewsDeferred = async {
             if (hasPrimaryOfficialRepo) {
-                runCatching { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
+                runCatchingCancellable { modelRefRepo.loadStylePreviews() }.getOrDefault(emptyMap())
             } else {
                 emptyMap()
             }
@@ -276,6 +276,8 @@ class HordecraftRepository(
                         if (batch.size < 25) break
                     }
                     fetchSucceeded = true
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     fetchSucceeded = false
                 }
@@ -284,7 +286,7 @@ class HordecraftRepository(
         }
 
         val previewsMap = previewsDeferred.await()
-        val (repoStyles, _) = runCatching {
+        val (repoStyles, _) = runCatchingCancellable {
             modelRefRepo.loadRepoStylesFromUrls(
                 repoUrls = settings.stylesRepoUrls,
                 previewsMap = previewsMap,
@@ -314,7 +316,7 @@ class HordecraftRepository(
     }
 
     suspend fun fetchSamplers(): Pair<List<String>, List<String>> {
-        val doc = runCatching { hordeApi.getSamplerConstraints() }.getOrNull()
+        val doc = runCatchingCancellable { hordeApi.getSamplerConstraints() }.getOrNull()
         val samplersObj = doc?.get("samplers")?.let { runCatching { it.jsonObject }.getOrNull() }
         if (samplersObj.isNullOrEmpty()) {
             return HordeConstants.RECOMMENDED_SAMPLERS to
@@ -652,7 +654,7 @@ class HordecraftRepository(
         )
         val adoptedIds = mutableListOf<String>()
         for (item in toAdopt) {
-            runCatching { adoptRemoteGeneration(item) }
+            runCatchingCancellable { adoptRemoteGeneration(item) }
                 .onSuccess { adoptedIds += item.requestId }
         }
         val adoptedSet = adoptedIds.toSet()
@@ -708,7 +710,7 @@ class HordecraftRepository(
         val pinned = mutableListOf<AttachedLora>()
         val numericId = trimmed.toLongOrNull()
         if (numericId != null) {
-            runCatching {
+            runCatchingCancellable {
                 val dto = civitaiApi.getModelById(auth, numericId)
                 if (dto.type.equals("LORA", ignoreCase = true) ||
                     dto.type.equals("LoCon", ignoreCase = true) ||
@@ -718,14 +720,14 @@ class HordecraftRepository(
                 }
             }
             if (pinned.isEmpty()) {
-                runCatching {
+                runCatchingCancellable {
                     val v = civitaiApi.getModelVersionById(auth, numericId)
                     if (v.model?.type.equals("LORA", ignoreCase = true) ||
                         v.model?.type.equals("LoCon", ignoreCase = true) ||
                         v.model?.type.equals("DoRA", ignoreCase = true)
                     ) {
                         val parentId = v.modelId ?: numericId
-                        val parentDto = runCatching { civitaiApi.getModelById(auth, parentId) }.getOrNull()
+                        val parentDto = runCatchingCancellable { civitaiApi.getModelById(auth, parentId) }.getOrNull()
                         if (parentDto != null) {
                             mapCivitaiLoraDto(parentDto, preferredVersionId = v.id)?.let(pinned::add)
                         }
@@ -734,7 +736,7 @@ class HordecraftRepository(
             }
         }
 
-        val searched = runCatching {
+        val searched = runCatchingCancellable {
             civitaiApi.searchModels(
                 authHeader = auth,
                 query = trimmed.ifEmpty { null },
@@ -763,12 +765,12 @@ class HordecraftRepository(
         // Resolve by version ID first whenever a version ID is known, so we never confuse a
         // version ID with an unrelated Civitai model ID.
         if (verId != null) {
-            val v = runCatching { civitaiApi.getModelVersionById(auth, verId) }.getOrNull()
+            val v = runCatchingCancellable { civitaiApi.getModelVersionById(auth, verId) }.getOrNull()
             if (v != null && (v.id == verId || v.id > 0L)) {
                 val resolvedVersionId = v.id.takeIf { it > 0L } ?: verId
                 val parentId = v.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
                 val parentDto = parentId?.let { pid ->
-                    runCatching { civitaiApi.getModelById(auth, pid) }.getOrNull()
+                    runCatchingCancellable { civitaiApi.getModelById(auth, pid) }.getOrNull()
                         ?.takeIf { dto -> dto.id == pid || dto.modelVersions.any { mv -> mv.id == resolvedVersionId } }
                 }
                 if (parentDto != null) {
@@ -793,7 +795,7 @@ class HordecraftRepository(
         }
 
         if (modelId > 0L && verId == null) {
-            val dto = runCatching { civitaiApi.getModelById(auth, modelId) }.getOrNull()
+            val dto = runCatchingCancellable { civitaiApi.getModelById(auth, modelId) }.getOrNull()
             if (dto != null && (dto.id == modelId || dto.name.isNotBlank())) {
                 return mapCivitaiLoraDto(dto, preferredVersionId = null)
             }
@@ -826,18 +828,18 @@ class HordecraftRepository(
         val pinned = mutableListOf<AttachedTi>()
         val numericId = trimmed.toLongOrNull()
         if (numericId != null) {
-            runCatching {
+            runCatchingCancellable {
                 val dto = civitaiApi.getModelById(auth, numericId)
                 if (dto.type.equals("TextualInversion", ignoreCase = true)) {
                     mapCivitaiTiDto(dto, baseModels ?: allowedTiBases)?.let(pinned::add)
                 }
             }
             if (pinned.isEmpty()) {
-                runCatching {
+                runCatchingCancellable {
                     val v = civitaiApi.getModelVersionById(auth, numericId)
                     if (v.model?.type.equals("TextualInversion", ignoreCase = true)) {
                         val parentId = v.modelId ?: numericId
-                        val parentDto = runCatching { civitaiApi.getModelById(auth, parentId) }.getOrNull()
+                        val parentDto = runCatchingCancellable { civitaiApi.getModelById(auth, parentId) }.getOrNull()
                         if (parentDto != null) {
                             mapCivitaiTiDto(parentDto, baseModels ?: allowedTiBases, preferredVersionId = v.id)?.let(pinned::add)
                         }
@@ -846,7 +848,7 @@ class HordecraftRepository(
             }
         }
 
-        val searched = runCatching {
+        val searched = runCatchingCancellable {
             civitaiApi.searchModels(
                 authHeader = auth,
                 query = trimmed.ifEmpty { null },
@@ -875,7 +877,7 @@ class HordecraftRepository(
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
-        val items = runCatching {
+        val items = runCatchingCancellable {
             civitaiApi.getImages(
                 authHeader = auth,
                 imageId = cleanImageId,
@@ -1317,7 +1319,7 @@ class HordecraftRepository(
         }
 
         val storedPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), storedPayload)
-        val submitResult = runCatching { hordeApi.submitAsync(apiPayload) }
+        val submitResult = runCatchingCancellable { hordeApi.submitAsync(apiPayload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
             val warnings = resp.warnings.map { w ->
@@ -1354,7 +1356,7 @@ class HordecraftRepository(
                 )
             }
             if (shouldCancelRemote) {
-                runCatching { hordeApi.cancelGeneration(resp.id) }
+                runCatchingCancellable { hordeApi.cancelGeneration(resp.id) }
             }
             return@withLock null
         }
@@ -2243,12 +2245,12 @@ class HordecraftRepository(
             // state is recoverable on retry; a rollback attempt is not warranted.
             var settingsApplied = false
             if (mergedSettings != null) {
-                runCatching { settingsStore.applyPortableSettings(mergedSettings) }
+                runCatchingCancellable { settingsStore.applyPortableSettings(mergedSettings) }
                     .onSuccess { settingsApplied = true }
                     .onFailure { dsErr ->
                         if (roomSnapshot != null) {
                             var rollbackFailed = false
-                            runCatching {
+                            runCatchingCancellable {
                                 database.withTransaction {
                                     promptHistoryDao.deleteAll()
                                     modelDefaultsDao.deleteAll()
@@ -2636,7 +2638,7 @@ class HordecraftRepository(
             if (http?.code() == 404) {
                 val user = executeWithAdbLogging("find user for workers fallback") { hordeApi.findUser() }
                 user.workerIds.distinct().mapNotNull { workerId ->
-                    runCatching { fetchWorkerDetail(workerId) }.getOrNull()
+                    runCatchingCancellable { fetchWorkerDetail(workerId) }.getOrNull()
                 }
             } else {
                 throw t
