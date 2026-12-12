@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -277,7 +278,7 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.onNodeWithTag("gallery_grid_card_img_oldest", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("prompt oldest").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt oldest")
 
         // Delete the last item: viewer must stay open and display the remaining previous item
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
@@ -286,7 +287,7 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("prompt newest").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
 
         // Close viewer and tap remaining grid item: viewer must reopen cleanly (not wedged)
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
@@ -296,7 +297,7 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.onNodeWithTag("gallery_grid_card_img_newest", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("prompt newest").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
 
         // Delete the final remaining item: viewer closes cleanly and shows empty state
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()

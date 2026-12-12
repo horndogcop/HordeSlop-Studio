@@ -1825,6 +1825,7 @@ internal fun GalleryViewerModal(
                     color = HordeColors.TextPrimary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("gallery_viewer_prompt_text"),
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
