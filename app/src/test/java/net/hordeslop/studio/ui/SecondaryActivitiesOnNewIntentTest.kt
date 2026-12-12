@@ -2,6 +2,7 @@ package net.hordeslop.studio.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.ui.activities.AlchemistActivity
@@ -32,12 +33,12 @@ class SecondaryActivitiesOnNewIntentTest {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val previousSettings = app.container.currentSettings.get()
         app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = true))
-
         val controller = Robolectric.buildActivity(GalleryActivity::class.java, Intent(Intent.ACTION_VIEW))
         try {
             val activity = controller.create().get()
             val wallpaperIntent = Intent(Intent.ACTION_SET_WALLPAPER)
             controller.newIntent(wallpaperIntent)
+            shadowOf(Looper.getMainLooper()).idle()
 
             assertSame(wallpaperIntent, activity.intent)
             assertEquals(
@@ -46,6 +47,7 @@ class SecondaryActivitiesOnNewIntentTest {
             )
         } finally {
             controller.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
             app.container.currentSettings.set(previousSettings)
         }
     }
@@ -55,11 +57,9 @@ class SecondaryActivitiesOnNewIntentTest {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val previousSettings = app.container.currentSettings.get()
         app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = true))
-
         val deepLinkUri = Uri.parse(
             "https://aihorde.net/studio?r=PZBPb8IwDMW_SmQumxRNULHR9bZpR24choRQFFqvzZp_c1IQQv3uc2HsZsvPv_fsCxyhWkgg_BkwZaguECm4yBWkwVuTxSFk7U2trWgJ0XdhSChOJneitTol0QSHYjabiYMdiM5SnHRGcpp6kOBCgzZBtYM3e8AmvGte3q7Fw-Zju36EvYSoSbs0GSftokVSXjtk-1410cWoCsec-qtViTPw4OXpWULKGHmpKLlEbFheLlfF64KlJ9Pkjo-aF0sJHZq2y_eutiaq1Jt4vbnXRJohmQaUYMO12V3gz3-xLG9Ak9QRKZng79rrVVDNn8obcypXLPTfWGeVybQtEiO0P8O4H8cp73nKDp_Tb-rAZgwOjCXTYNpM03X4TzP-Ag",
         )
-
         val secondaryActivities: List<Class<out BaseHordeActivity>> = listOf(
             GalleryActivity::class.java,
             UserActivity::class.java,
@@ -79,6 +79,7 @@ class SecondaryActivitiesOnNewIntentTest {
                     val activity = controller.create().get()
                     val newIntent = Intent(Intent.ACTION_VIEW, deepLinkUri)
                     controller.newIntent(newIntent)
+                    shadowOf(Looper.getMainLooper()).idle()
 
                     assertSame(newIntent, activity.intent)
                     assertEquals(
@@ -91,6 +92,7 @@ class SecondaryActivitiesOnNewIntentTest {
                     )
                 } finally {
                     controller.destroy()
+                    shadowOf(Looper.getMainLooper()).idle()
                 }
             }
         } finally {
