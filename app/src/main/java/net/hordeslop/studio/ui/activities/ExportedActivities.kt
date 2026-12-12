@@ -80,7 +80,8 @@ abstract class BaseHordeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val handledMetadataLink = dispatchIncomingIntent(intent)
+        dispatchIncomingIntent(intent)
+        val handledMetadataLink = handleIncomingIntent(intent)
         val useSeparate = (applicationContext as? net.hordeslop.studio.HordecraftApp)
             ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
         if (!useSeparate && this !is MainActivity && !isFinishing && !isDestroyed) {
