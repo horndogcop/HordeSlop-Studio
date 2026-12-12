@@ -3,13 +3,14 @@ package net.hordeslop.studio.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -33,13 +34,41 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import net.hordeslop.studio.domain.StylesPickerFilterState
+import java.util.WeakHashMap
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
-    name = SettingsDataStore.PREFS_DATASTORE_NAME,
+private data class AppDataStores(
+    val prefs: DataStore<Preferences>,
+    val credentials: DataStore<Preferences>,
 )
-private val Context.credentialsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = SettingsDataStore.CREDENTIALS_DATASTORE_NAME,
-)
+
+private object SettingsDataStoreRegistry {
+    private val lock = Any()
+    private val storesByAppContext = WeakHashMap<Context, AppDataStores>()
+
+    fun getOrCreate(context: Context): AppDataStores {
+        val appContext = context.applicationContext ?: context
+        synchronized(lock) {
+            return storesByAppContext.getOrPut(appContext) {
+                val prefsFile = appContext.preferencesDataStoreFile(
+                    SettingsDataStore.PREFS_DATASTORE_NAME,
+                )
+                val credentialsFile = appContext.preferencesDataStoreFile(
+                    SettingsDataStore.CREDENTIALS_DATASTORE_NAME,
+                )
+                AppDataStores(
+                    prefs = PreferenceDataStoreFactory.create { prefsFile },
+                    credentials = PreferenceDataStoreFactory.create { credentialsFile },
+                )
+            }
+        }
+    }
+}
+
+private val Context.dataStore: DataStore<Preferences>
+    get() = SettingsDataStoreRegistry.getOrCreate(this).prefs
+
+private val Context.credentialsDataStore: DataStore<Preferences>
+    get() = SettingsDataStoreRegistry.getOrCreate(this).credentials
 
 data class AppSettings(
     val hordeApiKey: String = HordeConstants.ANONYMOUS_KEY,
