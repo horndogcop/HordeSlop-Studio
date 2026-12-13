@@ -30,7 +30,7 @@ class HordeRateLimiterTest {
     }
 
     @Test
-    fun interceptorDynamicallyObservesConfiguredInterval() {
+    fun interceptorObservesConfiguredInterval() {
         var rateLimitSeconds = 3
         val interceptor = HordeRateLimiterInterceptor(
             baseUrlProvider = { HordeConstants.DEFAULT_API_BASE_URL },

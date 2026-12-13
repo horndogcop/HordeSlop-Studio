@@ -61,7 +61,7 @@ class MetadataApplyAndManifestRoutingTest {
     }
 
     @Test
-    fun applyParsedImageMetadataPropagatesAllRecognizedFieldsAndLorasIntoMainViewModelStudioState() {
+    fun applyParsedImageMetadataPropagatesAllRecognizedFields() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
 
@@ -250,7 +250,7 @@ class MetadataApplyAndManifestRoutingTest {
     }
 
     @Test
-    fun ordinaryProviderPageRoutesToExternalBrowserExcludingSelfWhileMetadataLinkStaysInStudio() {
+    fun ordinaryProviderPageRoutesToExternalBrowserExcludingSelf() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val shadowPm = shadowOf(app.packageManager)
 
@@ -316,7 +316,7 @@ class MetadataApplyAndManifestRoutingTest {
     }
 
     @Test
-    fun applyingJobParametersRestoresFailedAndFilteredJobSettingsToStudioIncludingLorasTisAndSeed() {
+    fun applyingJobParametersRestoresFailedAndFilteredJobSettings() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
 
