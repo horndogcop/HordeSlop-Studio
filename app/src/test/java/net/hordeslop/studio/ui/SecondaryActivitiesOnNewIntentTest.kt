@@ -85,7 +85,7 @@ class SecondaryActivitiesOnNewIntentTest {
 
                     assertSame(newIntent, activity.intent)
                     assertEquals(
-                        "desert wind-carved sandstone arch under the Milky Way, subtle campsite lantern on the horizon",
+                        "Two neighbors leaning over a white picket fence having a friendly chat about lawn fertilizer while a giant UFO tractor beam slowly abducts a garden gnome in the background.",
                         app.container.sharedStudioState.value.prompt,
                     )
                     assertEquals(
