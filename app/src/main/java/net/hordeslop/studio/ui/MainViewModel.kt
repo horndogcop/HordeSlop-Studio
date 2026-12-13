@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2366,12 +2367,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.toggleImageFavorite(id, !current) }
     }
 
-    fun deleteImage(image: SavedImage, deleteFile: Boolean) {
+    fun deleteImage(image: SavedImage, deleteFile: Boolean): Job =
         viewModelScope.launch {
             repo.deleteSavedImage(image, deleteFile)
             showToast(if (deleteFile) "Deleted image and file" else "Removed from gallery")
         }
-    }
 
     fun copyText(label: String, text: String) {
         repo.storageManager.copyText(label, text)
