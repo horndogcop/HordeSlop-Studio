@@ -58,6 +58,7 @@ Native Kotlin & Jetpack Compose Android client (`minSdk 24`, `targetSdk 35`) for
 - Shared test doubles: `FakeHordeApiService`, `FakeCivitaiApiService`, and `TestRepositoryHarness` for fast repository tests without copy-pasting API stubs.
 - Unified `createCleanComposeRule()` wrapping `ComposeCleanupRule` and `createComposeRule()` to prevent static looper leaks in Robolectric Compose tests (see `NOTE_COMPOSE_CLEANUP.md`).
 - CI Robolectric artifact caching aligned with `libs.versions.toml` (`17-robolectric-16653203-i7`).
+- Targeted test ignoring: specific flaky intent routing and wallpaper test assertions (`ordinaryProviderPageRoutesToExternalBrowserExcludingSelf` and `galleryActivityHandlesSetWallpaperOnNewIntent`) are currently annotated with `@Ignore` due to testing failures. This should be investigated eventually.
 - Intent lifecycle & deep-link test architecture: `BaseHordeActivity.onNewIntent` routes incoming intents via `dispatchIncomingIntent()` without redundant duplicate invocations; synchronous state updates (such as toast banners) are asserted before idling the test looper.
 - Asynchronous Room and ViewModel testing: tests synchronizing on background deletions and subsequent flow/UI emissions poll actual DAO queries, StateFlow values, and Semantics tree state while pumping `Looper.getMainLooper()` inside `waitUntil` to prevent deadlocks under Robolectric paused looper mode.
 - Concise test naming convention: `@Test` method names maintain clear, descriptive, and concise titles avoiding unwieldy run-on sentences.
