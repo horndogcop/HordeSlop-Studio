@@ -42,7 +42,7 @@ class AiHordeWebViewSecurityTest {
     }
 
     @Test
-    fun extractContentDispositionFilenameHandlesQuotedUnquotedAndCaseInsensitiveHeaders() {
+    fun extractContentDispositionFilenameHandlesHeaders() {
         assertEquals(
             "../../secret.png",
             AiHordeDownloadHelper.extractContentDispositionFilename("attachment; filename=\"../../secret.png\""),
@@ -129,7 +129,7 @@ class AiHordeWebViewSecurityTest {
     @Test
     @Config(sdk = [28])
     @Suppress("DEPRECATION")
-    fun downloadDataUriOnApi28SanitizesTraversalFilenameInDownloadsDir() {
+    fun downloadDataUriOnApi28SanitizesFilenameInDownloadsDir() {
         val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val escapedFile = File(downloadsDir.parentFile, "escape_api28.png")
         escapedFile.delete()
@@ -200,7 +200,7 @@ class AiHordeWebViewSecurityTest {
     }
 
     @Test
-    fun configureHordeJsBridgeDoesNotAttachAndroidBridgeWhenUnrestricted() {
+    fun configureHordeJsBridgeDoesNotAttachWhenUnrestricted() {
         val unrestrictedWebView = WebView(context)
         val attachedUnrestricted = configureHordeJsBridge(
             webView = unrestrictedWebView,

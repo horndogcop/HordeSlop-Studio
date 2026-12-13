@@ -150,7 +150,7 @@ class ImpossibleRequestPollingTest {
     }
 
     @Test
-    fun noAvailableWorkerPersistsWarningsKeepsPollingOnIsPossibleFalseAndExpiresOn404() = runBlocking {
+    fun noAvailableWorkerPersistsWarningsAndExpiresOn404() = runBlocking {
         val requestId = "1b905a93-79b1-495d-a9bc-970093e15d5d"
         val warningMessage = "Warning: No available workers can fulfill this request. It will expire in 20 minutes unless a worker appears."
         fakeHordeApi.submitResponse = json.decodeFromString(
@@ -230,7 +230,7 @@ class ImpossibleRequestPollingTest {
     }
 
     @Test
-    fun noAvailableWorkerTransitionsToCompletedAndOmitsWarningIfWorkerLaterAppears() = runBlocking {
+    fun noAvailableWorkerTransitionsToCompletedWhenWorkerAppears() = runBlocking {
         val requestId = "req-worker-appears"
         val warningMessage = "Warning: No available workers can fulfill this request."
         fakeHordeApi.submitResponse = AsyncRequestResponseDto(
@@ -277,7 +277,7 @@ class ImpossibleRequestPollingTest {
     }
 
     @Test
-    fun noAvailableWorkerIsOmittedWhenJobFailsDueToCensorshipOrFault() = runBlocking {
+    fun noAvailableWorkerOmittedOnCensorshipOrFault() = runBlocking {
         val warningMessage = "Warning: No available workers can fulfill this request."
         // Case 1: Censored result after initial NoAvailableWorker warning
         val censoredReqId = "req-censored-after-noworker"
@@ -349,7 +349,7 @@ class ImpossibleRequestPollingTest {
     }
 
     @Test
-    fun resubmitJobSupportsSameSeedAndNewSeedForFailedAndFilteredJobs() = runBlocking {
+    fun resubmitJobSupportsSameSeedAndNewSeed() = runBlocking {
         val requestId = "req-csam-filtered"
         val richPayload = """
             {
