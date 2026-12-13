@@ -33,6 +33,7 @@ class SecondaryActivitiesOnNewIntentTest {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val previousSettings = app.container.currentSettings.get()
         app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = true))
+        app.container.sharedStudioState.value = net.hordeslop.studio.ui.StudioUiState()
         val controller = Robolectric.buildActivity(GalleryActivity::class.java, Intent(Intent.ACTION_VIEW))
         try {
             val activity = controller.create().get()
@@ -48,6 +49,7 @@ class SecondaryActivitiesOnNewIntentTest {
         } finally {
             controller.destroy()
             shadowOf(Looper.getMainLooper()).idle()
+            app.container.sharedStudioState.value = net.hordeslop.studio.ui.StudioUiState()
             app.container.currentSettings.set(previousSettings)
         }
     }
@@ -83,7 +85,7 @@ class SecondaryActivitiesOnNewIntentTest {
 
                     assertSame(newIntent, activity.intent)
                     assertEquals(
-                        "sunlit botanical greenhouse with glass dome",
+                        "desert wind-carved sandstone arch under the Milky Way, subtle campsite lantern on the horizon",
                         app.container.sharedStudioState.value.prompt,
                     )
                     assertEquals(
