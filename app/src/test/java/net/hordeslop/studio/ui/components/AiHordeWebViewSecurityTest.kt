@@ -147,12 +147,18 @@ class AiHordeWebViewSecurityTest {
         val mediaScanFilter = IntentFilter(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE).apply {
             addDataScheme("file")
         }
-        ContextCompat.registerReceiver(
-            context,
-            mediaScanReceiver,
-            mediaScanFilter,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(
+                mediaScanReceiver,
+                mediaScanFilter,
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+        } else {
+            context.registerReceiver(
+                mediaScanReceiver,
+                mediaScanFilter,
+            )
+        }
 
         try {
             var message: String? = null
