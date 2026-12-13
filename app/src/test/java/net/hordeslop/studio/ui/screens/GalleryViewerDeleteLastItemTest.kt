@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.screens
 
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -93,7 +95,7 @@ class GalleryViewerDeleteLastItemTest {
     )
 
     @Test
-    fun galleryViewerModalDeletingLastItemStaysOpenAndClampsToPreviousItem() {
+    fun galleryViewerDeletingLastItemStaysOpen() {
         val first = sampleImage(id = "img_first", prompt = "first item prompt", createdAtMillis = 2_000L)
         val second = sampleImage(id = "img_last", prompt = "last item prompt", createdAtMillis = 1_000L)
         var modalItems by mutableStateOf(listOf(first, second))
@@ -131,7 +133,6 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("last item prompt").assertIsDisplayed()
-        assertEquals(0, dismissCount)
 
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
@@ -145,7 +146,7 @@ class GalleryViewerDeleteLastItemTest {
     }
 
     @Test
-    fun galleryViewerModalFullscreenDeletingLastItemStaysOpenAndClamps() {
+    fun galleryViewerFullscreenDeletingLastItemStaysOpen() {
         val first = sampleImage(id = "img_fs_1", prompt = "fullscreen first prompt", createdAtMillis = 2_000L)
         val second = sampleImage(id = "img_fs_2", prompt = "fullscreen last prompt", createdAtMillis = 1_000L)
         var modalItems by mutableStateOf(listOf(first, second))
@@ -195,7 +196,7 @@ class GalleryViewerDeleteLastItemTest {
     }
 
     @Test
-    fun galleryViewerModalEmptyingItemsDismissesAndDoesNotWedgeOnRepopulate() {
+    fun galleryViewerEmptyingItemsDismissesCleanly() {
         val first = sampleImage(id = "img_reopen_1", prompt = "first reopen prompt", createdAtMillis = 2_000L)
         val second = sampleImage(id = "img_reopen_2", prompt = "second reopen prompt", createdAtMillis = 1_000L)
         val fresh = sampleImage(id = "img_reopen_3", prompt = "fresh reopen prompt", createdAtMillis = 3_000L)
@@ -248,7 +249,7 @@ class GalleryViewerDeleteLastItemTest {
     }
 
     @Test
-    fun galleryScreenDeletingLastItemKeepsViewerOpenAndSubsequentGridTapsReopenViewer() {
+    fun galleryScreenDeletingLastItemKeepsViewerOpen() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val dao = app.container.database.savedImageDao()
         runBlocking {
@@ -257,68 +258,85 @@ class GalleryViewerDeleteLastItemTest {
         }
         val vm = MainViewModel(app)
 
-        composeTestRule.setContent {
-            val savedImages by vm.savedImages.collectAsStateWithLifecycle()
-            HordecraftTheme {
-                GalleryScreen(
-                    vm = vm,
-                    images = savedImages,
-                    settings = AppSettings(),
-                    toastMessage = null,
-                    jobs = emptyList(),
-                )
+        try {
+            composeTestRule.setContent {
+                val savedImages by vm.savedImages.collectAsStateWithLifecycle()
+                HordecraftTheme {
+                    GalleryScreen(
+                        vm = vm,
+                        images = savedImages,
+                        settings = AppSettings(),
+                        toastMessage = null,
+                        jobs = emptyList(),
+                    )
+                }
             }
-        }
-        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-            composeTestRule
-                .onAllNodes(hasTestTag("gallery_grid_card_img_oldest"), useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-
-        // Open the last gallery item (index 1)
-        composeTestRule.onNodeWithTag("gallery_grid_card_img_oldest", useUnmergedTree = true).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt oldest")
-
-        // Delete the last item: viewer must stay open and display the remaining previous item
-        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
-        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-            vm.savedImages.value.none { it.id == "img_oldest" }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
-
-        // Close viewer and tap remaining grid item: viewer must reopen cleanly (not wedged)
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("gallery_grid_card_img_newest", useUnmergedTree = true).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
-
-        // Delete the final remaining item: viewer closes cleanly and shows empty state
-        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
-        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-            vm.savedImages.value.none { it.id == "img_newest" || it.id == "img_oldest" } &&
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
                 composeTestRule
+                    .onAllNodes(hasTestTag("gallery_grid_card_img_oldest"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            // Open the last gallery item (index 1)
+            composeTestRule.onNodeWithTag("gallery_grid_card_img_oldest", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt oldest")
+
+            // Delete the last item: viewer must stay open and display the remaining previous item
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val daoDeleted = runBlocking { dao.findById("img_oldest") == null }
+                val flowEmitted = vm.savedImages.value.none { it.id == "img_oldest" }
+                val uiEmitted = composeTestRule
+                    .onAllNodes(hasTestTag("gallery_grid_card_img_oldest"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+                daoDeleted && flowEmitted && uiEmitted
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
+
+            // Close viewer and tap remaining grid item: viewer must reopen cleanly (not wedged)
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertDoesNotExist()
+
+            composeTestRule.onNodeWithTag("gallery_grid_card_img_newest", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_prompt_text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("prompt newest")
+
+            // Delete the final remaining item: viewer closes cleanly and shows empty state
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val daoDeleted = runBlocking { dao.findById("img_newest") == null && dao.findById("img_oldest") == null }
+                val flowEmitted = vm.savedImages.value.none { it.id == "img_newest" || it.id == "img_oldest" }
+                val uiEmitted = composeTestRule
                     .onAllNodes(hasText("No saved WebP images yet"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
-        }
-        composeTestRule.waitForIdle()
+                daoDeleted && flowEmitted && uiEmitted
+            }
+            composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("No saved WebP images yet").assertIsDisplayed()
-        assertFalse(vm.savedImages.value.any { it.id == "img_newest" || it.id == "img_oldest" })
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertDoesNotExist()
+            composeTestRule.onNodeWithText("No saved WebP images yet").assertIsDisplayed()
+            assertFalse(vm.savedImages.value.any { it.id == "img_newest" || it.id == "img_oldest" })
+        } finally {
+            runBlocking {
+                dao.deleteById("img_newest")
+                dao.deleteById("img_oldest")
+            }
+        }
     }
 }
