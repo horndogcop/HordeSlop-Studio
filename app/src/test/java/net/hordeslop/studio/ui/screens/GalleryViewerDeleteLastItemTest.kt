@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -269,7 +271,7 @@ class GalleryViewerDeleteLastItemTest {
         }
         composeTestRule.waitUntil(timeoutMillis = 5_000L) {
             composeTestRule
-                .onAllNodes(androidx.compose.ui.test.hasTestTag("gallery_grid_card_img_oldest"), useUnmergedTree = true)
+                .onAllNodes(hasTestTag("gallery_grid_card_img_oldest"), useUnmergedTree = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
@@ -284,6 +286,9 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            vm.savedImages.value.none { it.id == "img_oldest" }
+        }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed()
@@ -303,6 +308,13 @@ class GalleryViewerDeleteLastItemTest {
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            vm.savedImages.value.none { it.id == "img_newest" || it.id == "img_oldest" } &&
+                composeTestRule
+                    .onAllNodes(hasText("No saved WebP images yet"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertDoesNotExist()

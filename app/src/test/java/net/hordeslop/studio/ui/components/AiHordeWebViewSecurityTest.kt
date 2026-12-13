@@ -1,10 +1,15 @@
 package net.hordeslop.studio.ui.components
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
 import android.os.Environment
 import android.webkit.WebView
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -131,19 +136,43 @@ class AiHordeWebViewSecurityTest {
         val containedFile = File(downloadsDir, "escape_api28.png")
         containedFile.delete()
 
-        var message: String? = null
-        val pngDataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-        AiHordeDownloadHelper.downloadUrl(
-            context = context,
-            url = pngDataUri,
-            contentDisposition = "attachment; filename=\"../../escape_api28.png\"",
-            mimeType = "image/png",
-            onShowMessage = { message = it },
+        var scannedUri: Uri? = null
+        val mediaScanReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_MEDIA_SCANNER_SCAN_FILE) {
+                    scannedUri = intent.data
+                }
+            }
+        }
+        val mediaScanFilter = IntentFilter(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE).apply {
+            addDataScheme("file")
+        }
+        ContextCompat.registerReceiver(
+            context,
+            mediaScanReceiver,
+            mediaScanFilter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        assertFalse(escapedFile.exists())
-        assertTrue(containedFile.exists())
-        assertEquals("Saved image to Downloads: escape_api28.png", message)
+        try {
+            var message: String? = null
+            val pngDataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+            AiHordeDownloadHelper.downloadUrl(
+                context = context,
+                url = pngDataUri,
+                contentDisposition = "attachment; filename=\"../../escape_api28.png\"",
+                mimeType = "image/png",
+                onShowMessage = { message = it },
+            )
+            shadowOf(context.mainLooper).idle()
+
+            assertFalse(escapedFile.exists())
+            assertTrue(containedFile.exists())
+            assertEquals("Saved image to Downloads: escape_api28.png", message)
+            assertEquals(Uri.fromFile(containedFile), scannedUri)
+        } finally {
+            context.unregisterReceiver(mediaScanReceiver)
+        }
     }
 
     @Test
