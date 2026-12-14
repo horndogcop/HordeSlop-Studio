@@ -2398,7 +2398,7 @@ class HordecraftRepository(
         val genId = UUID.randomUUID().toString().replace("-", "").take(16)
         val modelLabel = meta.model?.ifBlank { null } ?: "Imported (${meta.generatorSource})"
         val cleanRequestJson = meta.rawPayloadJson?.takeIf { it.isNotBlank() } ?: meta.rawMetadataText
-        val importStatusJson = "{\"imported\":true,\"generator\":\"${meta.generatorSource}\",\"format\":\"${meta.format}\"}"
+        val importStatusJson = buildImportStatusJson(meta)
         val stored = storageManager.saveGeneratedWebp(
             rawBytes = rawBytes,
             generationId = genId,
@@ -3056,5 +3056,11 @@ class HordecraftRepository(
 
         fun shouldResurfaceDismissedJob(dismissedAtFinishedCount: Int, apiFinishedCount: Int): Boolean =
             apiFinishedCount > dismissedAtFinishedCount
+
+        internal fun buildImportStatusJson(meta: ParsedImageMetadata): String = buildJsonObject {
+            put("imported", true)
+            put("generator", meta.generatorSource)
+            put("format", meta.format)
+        }.toString()
     }
 }
