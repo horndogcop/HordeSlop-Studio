@@ -8,10 +8,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.AppContainer
 import net.hordeslop.studio.HordecraftApp
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.ModelsPickerFilterState
@@ -135,25 +138,47 @@ class PickerFiltersPersistenceTest {
         val allCheckedFilter = StylesPickerFilterState(
             filterApi = true,
             filterRepo = true,
-            filterPseudo = true,
         )
         assertFalse(defaultFilter.hasActiveFilters)
         assertEquals(defaultFilter.filterStyles(styles), allCheckedFilter.filterStyles(styles))
-
-        val pseudoOnly = StylesPickerFilterState(filterPseudo = true).filterStyles(styles)
-        assertTrue(pseudoOnly.any { it.id == "none" })
-        assertTrue(pseudoOnly.any { PseudoModels.isPseudoStyle(it) })
-        assertFalse(pseudoOnly.any { it.id == "api_cinematic" || it.id == "repo_anime" })
+        assertTrue(defaultFilter.filterStyles(styles).none { PseudoModels.isPseudoStyle(it) })
+        assertTrue(allCheckedFilter.filterStyles(styles).none { PseudoModels.isPseudoStyle(it) })
+        assertFalse(StylesPickerFilterState.availableCategories(styles).contains(PseudoModels.STYLE_CATEGORY))
 
         val models = sampleModels()
         val defaultModelsFilter = ModelsPickerFilterState()
-        val allModelsChecked = ModelsPickerFilterState(filterModels = true, filterPseudo = true)
-        assertEquals(defaultModelsFilter.filterModels(models), allModelsChecked.filterModels(models))
-        assertEquals(defaultModelsFilter.filterPseudoModels(), allModelsChecked.filterPseudoModels())
+        assertFalse(defaultModelsFilter.hasActiveFilters)
+        assertEquals(models, defaultModelsFilter.filterModels(models))
+        assertTrue(defaultModelsFilter.filterPseudoModels().isEmpty())
+        assertFalse(
+            ModelsPickerFilterState.availableCategories(models, includePseudo = false)
+                .contains(PseudoModels.STYLE_CATEGORY),
+        )
 
-        val pseudoModelsOnly = ModelsPickerFilterState(filterPseudo = true)
-        assertTrue(pseudoModelsOnly.filterModels(models).isEmpty())
-        assertTrue(pseudoModelsOnly.filterPseudoModels().isNotEmpty())
+        val withPseudoChecked = ModelsPickerFilterState(filterPseudo = true)
+        assertTrue(withPseudoChecked.hasActiveFilters)
+        // Regular models remain visible even when Pseudo-models is checked
+        assertEquals(models, withPseudoChecked.filterModels(models))
+        assertTrue(withPseudoChecked.filterPseudoModels().isNotEmpty())
+        assertTrue(
+            ModelsPickerFilterState.availableCategories(models, includePseudo = true)
+                .contains(PseudoModels.STYLE_CATEGORY),
+        )
+
+        val legacyModelsFilter = HordeJson.app.decodeFromString<ModelsPickerFilterState>(
+            """{"query":"flux","filterModels":true,"filterPseudo":true,"selectedCategory":"All","twoColumns":true}""",
+        )
+        assertEquals(
+            ModelsPickerFilterState(query = "flux", filterPseudo = true, twoColumns = true),
+            legacyModelsFilter,
+        )
+        val legacyStylesFilter = HordeJson.app.decodeFromString<StylesPickerFilterState>(
+            """{"query":"cine","filterApi":true,"filterRepo":false,"filterPseudo":true,"selectedCategory":"All","twoColumns":false}""",
+        )
+        assertEquals(
+            StylesPickerFilterState(query = "cine", filterApi = true),
+            legacyStylesFilter,
+        )
     }
 
     @Test
@@ -165,14 +190,12 @@ class PickerFiltersPersistenceTest {
             query = "cinematic",
             filterApi = true,
             filterRepo = false,
-            filterPseudo = true,
             selectedCategory = "Photorealistic",
             twoColumns = true,
         )
         val expectedModels = ModelsPickerFilterState(
             query = "flux",
-            filterModels = true,
-            filterPseudo = false,
+            filterPseudo = true,
             selectedCategory = "Flux.1",
             twoColumns = true,
         )
@@ -198,7 +221,7 @@ class PickerFiltersPersistenceTest {
         val resetStyles = expectedStyles.resetFilters()
         assertEquals("", resetStyles.query)
         assertFalse(resetStyles.filterApi)
-        assertFalse(resetStyles.filterPseudo)
+        assertFalse(resetStyles.filterRepo)
         assertEquals("All", resetStyles.selectedCategory)
         assertTrue(resetStyles.twoColumns)
     }
@@ -333,19 +356,25 @@ class PickerFiltersPersistenceTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("models_two_columns_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("models_reset_filters_button").assertIsNotEnabled()
 
-        val checkboxBounds = composeTestRule.onNodeWithTag("models_filter_standard_checkbox").fetchSemanticsNode().boundsInRoot
+        val checkboxBounds = composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").fetchSemanticsNode().boundsInRoot
         val dropdownBounds = composeTestRule.onNodeWithTag("models_category_dropdown").fetchSemanticsNode().boundsInRoot
         assertTrue(
             "Expected models category dropdown centerY (${dropdownBounds.center.y}) near checkbox centerY (${checkboxBounds.center.y})",
             abs(dropdownBounds.center.y - checkboxBounds.center.y) <= 12f,
         )
 
-        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").performClick()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        // Regular models remain visible alongside pseudo-models when Pseudo-models is checked
+        composeTestRule.onNodeWithText("Select Models (8)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Let Horde Decide").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_picker_grid_1col").performScrollToNode(hasText("Flux.1 Schnell"))
+        composeTestRule.onNodeWithText("Flux.1 Schnell").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_search_input").performTextInput("Flux")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Flux.1 Schnell").assertIsDisplayed()
@@ -355,6 +384,7 @@ class PickerFiltersPersistenceTest {
 
         composeTestRule.onNodeWithTag("models_category_dropdown").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_category_dropdown_item_${PseudoModels.STYLE_CATEGORY}").assertIsDisplayed()
         composeTestRule.onNodeWithText("SDXL").performClick()
         composeTestRule.onNodeWithTag("models_two_columns_checkbox").performClick()
         composeTestRule.waitForIdle()
@@ -378,7 +408,7 @@ class PickerFiltersPersistenceTest {
         composeTestRule.waitForIdle()
         showDialog = true
         composeTestRule.waitForIdle()
-        assertTrue(vm.modelsPickerFilter.value.filterModels)
+        assertTrue(vm.modelsPickerFilter.value.filterPseudo)
         assertEquals("SDXL", vm.modelsPickerFilter.value.selectedCategory)
         composeTestRule.onNodeWithTag("models_picker_grid_2col").assertIsDisplayed()
 

@@ -123,8 +123,8 @@ class AppContainerPreferenceSyncTest {
                 scope = scope,
             )
 
-            val firstEdit = ModelsPickerFilterState(query = "flux", filterModels = true)
-            val secondEdit = ModelsPickerFilterState(query = "sdxl", filterModels = true, twoColumns = true)
+            val firstEdit = ModelsPickerFilterState(query = "flux", filterPseudo = true)
+            val secondEdit = ModelsPickerFilterState(query = "sdxl", filterPseudo = false, twoColumns = true)
 
             // In-flight user adjustments while persist is suspended behind gate
             coordinator.update { firstEdit }

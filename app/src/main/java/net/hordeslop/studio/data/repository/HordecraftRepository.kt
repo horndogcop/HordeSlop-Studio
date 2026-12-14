@@ -220,7 +220,7 @@ class HordecraftRepository(
         if (apiStyles.isEmpty() && repoStyles.isEmpty()) return@withContext null
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
         val merged = mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
-        listOf(merged.first()) + net.hordeslop.studio.domain.PseudoModels.allAsStyles() + merged.drop(1)
+        merged
     }
 
     suspend fun fetchModels(): List<HordeModel> {
@@ -310,7 +310,7 @@ class HordecraftRepository(
         }
 
         val merged = mergeAndSortStyles(rawStyle = rawStyle, repoStyles = repoStyles, apiStyles = apiStyles)
-        listOf(merged.first()) + net.hordeslop.studio.domain.PseudoModels.allAsStyles() + merged.drop(1)
+        merged
     }
 
     private sealed interface ApiStylesFetchOutcome {
