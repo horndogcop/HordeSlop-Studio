@@ -721,3 +721,37 @@ internal fun SettingsResponsiveColumns(
         }
     }
 }
+
+@Composable
+internal fun ResponsiveActionButtonPair(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    reverseOnNarrowStack: Boolean = false,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+        if (stackActions) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+            ) {
+                if (reverseOnNarrowStack) {
+                    second(Modifier.fillMaxWidth())
+                    first(Modifier.fillMaxWidth())
+                } else {
+                    first(Modifier.fillMaxWidth())
+                    second(Modifier.fillMaxWidth())
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+            ) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
+            }
+        }
+    }
+}
