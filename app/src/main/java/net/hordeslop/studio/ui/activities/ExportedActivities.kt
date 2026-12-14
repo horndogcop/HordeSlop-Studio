@@ -16,6 +16,8 @@ import net.hordeslop.studio.ui.components.EXTRA_SINGLE_ACTIVITY_DEST
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 import net.hordeslop.studio.ui.components.launchActivityForDestination
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import net.hordeslop.studio.ui.screens.FutureStubScreen
 import net.hordeslop.studio.ui.screens.GalleryScreen
 import net.hordeslop.studio.ui.screens.MainHubScreen
@@ -28,7 +30,14 @@ import net.hordeslop.studio.ui.theme.HordecraftTheme
 
 abstract class BaseHordeActivity : ComponentActivity() {
     protected abstract val destination: ActivityDestination
-    protected val vm: MainViewModel by viewModels()
+    protected val vm: MainViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return MainViewModel(application) as T
+            }
+        }
+    }
 
     protected fun applySingleActivityIntent(incoming: Intent?) {
         if (this !is MainActivity) return
