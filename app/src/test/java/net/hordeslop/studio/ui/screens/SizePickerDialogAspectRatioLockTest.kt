@@ -250,10 +250,10 @@ class SizePickerDialogAspectRatioLockTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("0.6 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("64px snapped: 768 × 1024 · 3:4 · 0.79 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("64px snapped: 576 × 768 · 3:4 · 0.44 MP").performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Apply").performClick()
-        assertEquals(768 to 1024, applied)
+        assertEquals(576 to 768, applied)
     }
 
     @Test
@@ -293,12 +293,12 @@ class SizePickerDialogAspectRatioLockTest {
             }
         }
 
-        // Unlocked: custom chips are highlighted and reflect incoming dimensions
+        // Unlocked: custom chip is highlighted alongside matching incoming preset (2:3)
         composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom")
             .performScrollTo()
             .assertIsSelected()
             .assertTextEquals("Custom 2:3")
-        composeTestRule.onNodeWithText("2:3").performScrollTo().assertIsNotSelected()
+        composeTestRule.onNodeWithText("2:3").performScrollTo().assertIsSelected()
 
         // Changing width while unlocked updates custom aspect ratio and keeps it highlighted
         composeTestRule.onNodeWithTag("size_picker_width_plus").performClick()
@@ -307,6 +307,8 @@ class SizePickerDialogAspectRatioLockTest {
             .performScrollTo()
             .assertIsSelected()
             .assertTextEquals("Custom 3:4")
+        composeTestRule.onNodeWithText("2:3").performScrollTo().assertIsNotSelected()
+        composeTestRule.onNodeWithText("3:4").performScrollTo().assertIsSelected()
 
         // Step back to 512 x 768 (2:3), then click Custom chip to lock to current ratio
         composeTestRule.onNodeWithTag("size_picker_width_minus").performClick()
@@ -325,17 +327,18 @@ class SizePickerDialogAspectRatioLockTest {
             .assertIsSelected()
             .assertTextEquals("Custom 2:3")
 
-        // Selecting 16:9 while locked keeps 16:9 locked despite imperfect 20:11 snapped dimensions (1280 x 704)
+        // Selecting 16:9 while locked keeps 16:9 locked despite imperfect 7:4 snapped dimensions (1344 x 768)
         composeTestRule.onNodeWithText("1 MP").performScrollTo().performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("1 MP").performScrollTo().assertIsSelected()
         composeTestRule.onNodeWithText("16:9").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("64px snapped: 1280 × 704 · 20:11 · 0.90 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("64px snapped: 1344 × 768 · 7:4 · 1.03 MP").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsSelected()
         composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom")
             .performScrollTo()
             .assertIsNotSelected()
-            .assertTextEquals("Custom 20:11")
+            .assertTextEquals("Custom 7:4")
 
         // Switching to 0.25 MP uses selected 16:9 (704 x 384)
         composeTestRule.onNodeWithText("0.25 MP").performScrollTo().performClick()
@@ -480,5 +483,96 @@ class SizePickerDialogAspectRatioLockTest {
             .performScrollTo()
             .assertIsSelected()
             .assertTextEquals("Custom 0.98 MP")
+    }
+
+    @Test
+    fun unlockedPresetSelectionHighlightsChosenAspectRatioAndMpAndLocksSelectedValues() {
+        var uiState by mutableStateOf(StudioUiState(width = 1024, height = 1024, manualWidth = 1024, manualHeight = 1024))
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SizePickerDialog(
+                    width = uiState.width,
+                    height = uiState.height,
+                    aspectRatioLocked = uiState.aspectRatioLocked,
+                    onAspectRatioLockedChange = { locked ->
+                        uiState = uiState.copy(aspectRatioLocked = locked)
+                    },
+                    targetResolutionLocked = uiState.targetResolutionLocked,
+                    onTargetResolutionLockedChange = { locked ->
+                        uiState = uiState.copy(targetResolutionLocked = locked)
+                    },
+                    lockedAspectRatio = uiState.lockedAspectRatio,
+                    onLockedAspectRatioChange = { ratio ->
+                        uiState = uiState.copy(lockedAspectRatio = ratio)
+                    },
+                    lockedTargetMp = uiState.lockedTargetMp,
+                    onLockedTargetMpChange = { mp ->
+                        uiState = uiState.copy(lockedTargetMp = mp)
+                    },
+                    onApply = { w, h ->
+                        uiState = uiState.copy(width = w, height = h, manualWidth = w, manualHeight = h)
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // Initial unlocked state highlights matching 1:1 and Custom chips
+        composeTestRule.onNodeWithText("1:1").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("size_picker_target_resolution_custom").performScrollTo().assertIsSelected()
+
+        // Selecting 16:9 while unlocked highlights 16:9 and keeps Custom highlighted with snapped ratio
+        composeTestRule.onNodeWithText("16:9").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("1:1").performScrollTo().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom")
+            .performScrollTo()
+            .assertIsSelected()
+            .assertTextEquals("Custom 7:4")
+
+        // Selecting 1.5 MP while unlocked highlights 1.5 MP, keeps 16:9 highlighted, and resolves 16:9 @ 1.5 MP (1664 x 896)
+        composeTestRule.onNodeWithText("1.5 MP").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("64px snapped: 1664 × 896 · 13:7 · 1.49 MP").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithText("1.5 MP").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("size_picker_target_resolution_custom")
+            .performScrollTo()
+            .assertIsSelected()
+            .assertTextEquals("Custom 1.49 MP")
+
+        // Locking after unlocked selection locks to chosen 16:9 and 1.5 MP (not snapped 13:7 / 1.49 MP)
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(16 to 9, uiState.lockedAspectRatio)
+        composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom")
+            .performScrollTo()
+            .assertIsNotSelected()
+            .assertTextEquals("Custom 13:7")
+
+        composeTestRule.onNodeWithTag("size_picker_target_resolution_lock").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1.5, uiState.lockedTargetMp ?: -1.0, 1e-6)
+        composeTestRule.onNodeWithText("1.5 MP").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("size_picker_target_resolution_custom")
+            .performScrollTo()
+            .assertIsNotSelected()
+            .assertTextEquals("Custom 1.49 MP")
+
+        // Unlocking AR and swapping clears 16:9 highlight while keeping 1.5 MP locked and highlighted
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_lock").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("size_picker_swap_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("16:9").performScrollTo().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("size_picker_aspect_ratio_custom")
+            .performScrollTo()
+            .assertIsSelected()
+            .assertTextEquals("Custom 7:13")
+        composeTestRule.onNodeWithText("1.5 MP").performScrollTo().assertIsSelected()
     }
 }
