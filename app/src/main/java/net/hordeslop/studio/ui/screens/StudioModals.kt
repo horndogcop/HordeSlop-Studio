@@ -514,12 +514,8 @@ fun SizePickerDialog(
     } else {
         initRatioW to initRatioH
     }
-    val initialMatchingAspectPreset = if (aspectRatioLocked) {
-        SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
-            it.wRatio == initialLockedRatio.first && it.hRatio == initialLockedRatio.second
-        }
-    } else {
-        null
+    val initialMatchingAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
+        it.wRatio == initialLockedRatio.first && it.hRatio == initialLockedRatio.second
     }
 
     val initialLockedMpValue = if (targetResolutionLocked && lockedTargetMp != null) {
@@ -527,13 +523,9 @@ fun SizePickerDialog(
     } else {
         initActualMp
     }
-    val initialMatchingMpPreset = if (targetResolutionLocked) {
-        val tolerance = if (lockedTargetMp != null) 1e-6 else 1e-4
-        SizeMathEngine.MP_PRESETS.firstOrNull {
-            kotlin.math.abs(it.megapixels - initialLockedMpValue) < tolerance
-        }
-    } else {
-        null
+    val initialMpTolerance = if (targetResolutionLocked && lockedTargetMp != null) 1e-6 else 1e-4
+    val initialMatchingMpPreset = SizeMathEngine.MP_PRESETS.firstOrNull {
+        kotlin.math.abs(it.megapixels - initialLockedMpValue) < initialMpTolerance
     }
 
     var draftW by remember { mutableStateOf(width.toString()) }
@@ -600,7 +592,6 @@ fun SizePickerDialog(
                 lockedAspectH = targetH
                 onLockedAspectRatioChange?.invoke(targetW to targetH)
             } else {
-                selectedAspectPreset = null
                 onLockedAspectRatioChange?.invoke(null)
             }
             localAspectRatioLocked = checked
@@ -615,7 +606,6 @@ fun SizePickerDialog(
                 lockedTargetMpState = targetMpValue
                 onLockedTargetMpChange?.invoke(targetMpValue)
             } else {
-                selectedMpPreset = null
                 onLockedTargetMpChange?.invoke(null)
             }
             localTargetResolutionLocked = checked
@@ -623,48 +613,77 @@ fun SizePickerDialog(
         }
     }
 
-    fun syncPartnerForWidth(snappedW: Int) {
-        if (effectiveAspectRatioLocked) {
-            draftH = SizeMathEngine.computeHeightForAspectRatio(
-                newWidth = snappedW,
-                targetWRatio = lockedAspectW,
-                targetHRatio = lockedAspectH,
-            ).toString()
-        } else if (effectiveTargetResolutionLocked) {
-            draftH = SizeMathEngine.computeHeightForLockedWidthAndMp(
-                lockedW = snappedW,
-                megapixels = lockedTargetMpState,
-            ).toString()
+    fun syncUnlockedPresetsForDimensions(w: Int, h: Int) {
+        if (!effectiveAspectRatioLocked) {
+            val (rw, rh) = SizeMathEngine.reduceAspectRatio(w, h)
+            selectedAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
+                it.wRatio == rw && it.hRatio == rh
+            }
+        }
+        if (!effectiveTargetResolutionLocked) {
+            val actualMp = (w.toLong() * h.toLong()) / 1_000_000.0
+            selectedMpPreset = SizeMathEngine.MP_PRESETS.firstOrNull {
+                kotlin.math.abs(it.megapixels - actualMp) < 1e-4
+            }
         }
     }
 
-    fun syncPartnerForHeight(snappedH: Int) {
-        if (effectiveAspectRatioLocked) {
-            draftW = SizeMathEngine.computeWidthForAspectRatio(
+    fun syncPartnerForWidth(snappedW: Int): Int {
+        val nextH = if (effectiveAspectRatioLocked) {
+            SizeMathEngine.computeHeightForAspectRatio(
+                newWidth = snappedW,
+                targetWRatio = lockedAspectW,
+                targetHRatio = lockedAspectH,
+            )
+        } else if (effectiveTargetResolutionLocked) {
+            SizeMathEngine.computeHeightForLockedWidthAndMp(
+                lockedW = snappedW,
+                megapixels = lockedTargetMpState,
+            )
+        } else {
+            parsedH
+        }
+        if (effectiveAspectRatioLocked || effectiveTargetResolutionLocked) {
+            draftH = nextH.toString()
+        }
+        return nextH
+    }
+
+    fun syncPartnerForHeight(snappedH: Int): Int {
+        val nextW = if (effectiveAspectRatioLocked) {
+            SizeMathEngine.computeWidthForAspectRatio(
                 newHeight = snappedH,
                 targetWRatio = lockedAspectW,
                 targetHRatio = lockedAspectH,
-            ).toString()
+            )
         } else if (effectiveTargetResolutionLocked) {
-            draftW = SizeMathEngine.computeWidthForLockedHeightAndMp(
+            SizeMathEngine.computeWidthForLockedHeightAndMp(
                 lockedH = snappedH,
                 megapixels = lockedTargetMpState,
-            ).toString()
+            )
+        } else {
+            parsedW
         }
+        if (effectiveAspectRatioLocked || effectiveTargetResolutionLocked) {
+            draftW = nextW.toString()
+        }
+        return nextW
     }
 
     fun stepWidth(deltaSteps: Int) {
         if (isWidthHardLocked) return
         val nextW = SizeMathEngine.stepDimension(parsedW, deltaSteps)
         draftW = nextW.toString()
-        syncPartnerForWidth(nextW)
+        val nextH = syncPartnerForWidth(nextW)
+        syncUnlockedPresetsForDimensions(nextW, nextH)
     }
 
     fun stepHeight(deltaSteps: Int) {
         if (isHeightHardLocked) return
         val nextH = SizeMathEngine.stepDimension(parsedH, deltaSteps)
         draftH = nextH.toString()
-        syncPartnerForHeight(nextH)
+        val nextW = syncPartnerForHeight(nextH)
+        syncUnlockedPresetsForDimensions(nextW, nextH)
     }
 
     HordeModalDialog(
@@ -716,7 +735,8 @@ fun SizePickerDialog(
                                 raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedW ->
                                     val snappedW = SizeMathEngine.snapTo64(typedW)
                                         .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    syncPartnerForWidth(snappedW)
+                                    val nextH = syncPartnerForWidth(snappedW)
+                                    syncUnlockedPresetsForDimensions(snappedW, nextH)
                                 }
                             }
                         },
@@ -809,6 +829,12 @@ fun SizePickerDialog(
                                     it.wRatio == swappedWR && it.hRatio == swappedHR
                                 }
                                 onLockedAspectRatioChange?.invoke(swappedWR to swappedHR)
+                            } else {
+                                val baseWR = selectedAspectPreset?.wRatio ?: currentRatioW
+                                val baseHR = selectedAspectPreset?.hRatio ?: currentRatioH
+                                selectedAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
+                                    it.wRatio == baseHR && it.hRatio == baseWR
+                                }
                             }
                         }
                     },
@@ -831,7 +857,8 @@ fun SizePickerDialog(
                                 raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedH ->
                                     val snappedH = SizeMathEngine.snapTo64(typedH)
                                         .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    syncPartnerForHeight(snappedH)
+                                    val nextW = syncPartnerForHeight(snappedH)
+                                    syncUnlockedPresetsForDimensions(nextW, snappedH)
                                 }
                             }
                         },
@@ -914,9 +941,21 @@ fun SizePickerDialog(
                 color = HordeColors.TealSoft,
             )
 
-            val activeTargetMp = if (effectiveTargetResolutionLocked) lockedTargetMpState else currentActualMp
-            val activeAspectW = if (effectiveAspectRatioLocked) lockedAspectW else currentRatioW
-            val activeAspectH = if (effectiveAspectRatioLocked) lockedAspectH else currentRatioH
+            val activeTargetMp = if (effectiveTargetResolutionLocked) {
+                lockedTargetMpState
+            } else {
+                selectedMpPreset?.megapixels ?: currentActualMp
+            }
+            val activeAspectW = if (effectiveAspectRatioLocked) {
+                lockedAspectW
+            } else {
+                selectedAspectPreset?.wRatio ?: currentRatioW
+            }
+            val activeAspectH = if (effectiveAspectRatioLocked) {
+                lockedAspectH
+            } else {
+                selectedAspectPreset?.hRatio ?: currentRatioH
+            }
 
             Text("Aspect Ratio", fontSize = 11.sp, color = HordeColors.TextMuted)
             FlowRow(
@@ -938,10 +977,10 @@ fun SizePickerDialog(
                 SizeMathEngine.ASPECT_RATIO_PRESETS.forEach { preset ->
                     ToggleChipButton(
                         text = preset.label,
-                        selected = effectiveAspectRatioLocked && selectedAspectPreset == preset,
+                        selected = selectedAspectPreset == preset,
                         onClick = {
+                            selectedAspectPreset = preset
                             if (isAspectRatioLocked) {
-                                selectedAspectPreset = preset
                                 lockedAspectW = preset.wRatio
                                 lockedAspectH = preset.hRatio
                                 onLockedAspectRatioChange?.invoke(preset.wRatio to preset.hRatio)
@@ -1035,10 +1074,10 @@ fun SizePickerDialog(
                 SizeMathEngine.MP_PRESETS.forEach { mp ->
                     ToggleChipButton(
                         text = mp.label,
-                        selected = effectiveTargetResolutionLocked && selectedMpPreset == mp,
+                        selected = selectedMpPreset == mp,
                         onClick = {
+                            selectedMpPreset = mp
                             if (isTargetResolutionLocked) {
-                                selectedMpPreset = mp
                                 lockedTargetMpState = mp.megapixels
                                 onLockedTargetMpChange?.invoke(mp.megapixels)
                             }
