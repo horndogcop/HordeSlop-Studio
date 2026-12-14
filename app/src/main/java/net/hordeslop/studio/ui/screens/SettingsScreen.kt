@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -824,9 +823,9 @@ fun SettingsScreen(
                     )
                 },
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
-                    val resetButton: @Composable (Modifier) -> Unit = { mod ->
+                ResponsiveActionButtonPair(
+                    reverseOnNarrowStack = true,
+                    first = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Reset styles repositories to default",
                             onClick = { callbacks.resetStylesRepoUrls() },
@@ -841,8 +840,8 @@ fun SettingsScreen(
                             Spacer(Modifier.size(6.dp))
                             Text("Reset", fontSize = 12.sp)
                         }
-                    }
-                    val addButton: @Composable (Modifier) -> Unit = { mod ->
+                    },
+                    second = { mod ->
                         HordeButton(
                             tooltip = "Add a new styles repository",
                             onClick = {
@@ -866,23 +865,8 @@ fun SettingsScreen(
                             Spacer(Modifier.size(6.dp))
                             Text("Add Repo", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                         }
-                    }
-
-                    if (stackActions) {
-                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
-                            addButton(Modifier.fillMaxWidth())
-                            resetButton(Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
-                        ) {
-                            resetButton(Modifier.weight(1f))
-                            addButton(Modifier.weight(1f))
-                        }
-                    }
-                }
+                    },
+                )
 
                 var isClearingStylesCache by remember { mutableStateOf(false) }
 
@@ -1020,9 +1004,8 @@ fun SettingsScreen(
                     trailingText = "Choose",
                 )
 
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stackChoices = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
-                    val downloadsBtn: @Composable (Modifier) -> Unit = { mod ->
+                ResponsiveActionButtonPair(
+                    first = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Save generated images to Downloads/HordeSlop Studio",
                             onClick = { callbacks.setStorageDownloads() },
@@ -1040,8 +1023,8 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    val internalBtn: @Composable (Modifier) -> Unit = { mod ->
+                    },
+                    second = { mod ->
                         HordeButton(
                             tooltip = "Save generated images to private app storage",
                             onClick = { callbacks.setKeepImagesInInternalStorage(true) },
@@ -1063,23 +1046,8 @@ fun SettingsScreen(
                                 color = if (settings.keepImagesInInternalStorage) Color(0xFF020617) else HordeColors.TextPrimary,
                             )
                         }
-                    }
-
-                    if (stackChoices) {
-                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
-                            downloadsBtn(Modifier.fillMaxWidth())
-                            internalBtn(Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
-                        ) {
-                            downloadsBtn(Modifier.weight(1f))
-                            internalBtn(Modifier.weight(1f))
-                        }
-                    }
-                }
+                    },
+                )
 
                 val moveExternalCard: @Composable () -> Unit = {
                     HordeOutlinedButton(
@@ -1156,9 +1124,8 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     color = HordeColors.TextMuted,
                 )
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stackButtons = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
-                    val exportBtn: @Composable (Modifier) -> Unit = { mod ->
+                ResponsiveActionButtonPair(
+                    first = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Export database backup to a JSON file",
                             onClick = {
@@ -1178,8 +1145,8 @@ fun SettingsScreen(
                         ) {
                             Text("Export", fontSize = 12.sp)
                         }
-                    }
-                    val importBtn: @Composable (Modifier) -> Unit = { mod ->
+                    },
+                    second = { mod ->
                         HordeButton(
                             tooltip = "Import and restore database from a JSON backup file",
                             onClick = {
@@ -1199,23 +1166,8 @@ fun SettingsScreen(
                         ) {
                             Text("Import", fontSize = 12.sp, color = HordeColors.TextPrimary)
                         }
-                    }
-
-                    if (stackButtons) {
-                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
-                            exportBtn(Modifier.fillMaxWidth())
-                            importBtn(Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
-                        ) {
-                            exportBtn(Modifier.weight(1f))
-                            importBtn(Modifier.weight(1f))
-                        }
-                    }
-                }
+                    },
+                )
             }
 
             // 7. Notifications (second-to-last)
