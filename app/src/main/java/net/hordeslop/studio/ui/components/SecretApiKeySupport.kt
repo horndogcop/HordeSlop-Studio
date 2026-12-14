@@ -1,6 +1,5 @@
 package net.hordeslop.studio.ui.components
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -23,7 +22,6 @@ import androidx.compose.ui.autofill.AutofillType
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalAutofill
 import androidx.compose.ui.platform.LocalAutofillTree
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -35,6 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import net.hordeslop.studio.domain.ClipboardHelper
 import net.hordeslop.studio.ui.theme.HordeColors
 
 internal val PasswordApiKeyKeyboardOptions = KeyboardOptions(
@@ -43,20 +42,6 @@ internal val PasswordApiKeyKeyboardOptions = KeyboardOptions(
     keyboardType = KeyboardType.Password,
     imeAction = ImeAction.Done,
 )
-
-internal fun readClipboardApiKeyText(
-    composeClipboard: ClipboardManager,
-    context: Context,
-): String? {
-    val fromCompose = composeClipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }
-    if (fromCompose != null) return fromCompose
-    val systemClipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-    val clip = systemClipboard?.primaryClip
-    if (clip != null && clip.itemCount > 0) {
-        return clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotBlank() }
-    }
-    return null
-}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -119,7 +104,7 @@ internal fun SecretFieldTrailingActions(
         HordeIconButton(
             tooltip = "Paste from clipboard",
             onClick = {
-                readClipboardApiKeyText(composeClipboard, context)?.let(onPaste)
+                ClipboardHelper.readPrimaryText(composeClipboard, context, trim = true)?.let(onPaste)
             },
             modifier = Modifier
                 .size(36.dp)

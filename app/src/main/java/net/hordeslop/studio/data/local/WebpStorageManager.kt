@@ -4,11 +4,9 @@ import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -25,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ImageFormatDetector
+import net.hordeslop.studio.domain.IntentChooserHelper
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -603,41 +602,15 @@ class WebpStorageManager(private val context: Context) {
             setDataAndType(contentUri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-
-        val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PackageManager.MATCH_ALL.toLong()
-        } else {
-            PackageManager.MATCH_DEFAULT_ONLY.toLong()
-        }
-        val resolveList = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.queryIntentActivities(viewIntent, PackageManager.ResolveInfoFlags.of(flags))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.queryIntentActivities(viewIntent, flags.toInt())
-            }
-        }.getOrDefault(emptyList())
-
-        val externalHandlers = resolveList.filter { it.activityInfo?.packageName != context.packageName }
-        if (externalHandlers.isEmpty()) {
-            return OpenInAppResult.Failure(
-                reason = OpenInAppFailureReason.NO_COMPATIBLE_APP,
-                message = "No compatible external app found to open this image.",
-            )
-        }
-
-        val ownComponents = resolveList
-            .filter { it.activityInfo?.packageName == context.packageName }
-            .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-            .toTypedArray()
-
-        val chooser = Intent.createChooser(viewIntent, "Open in...").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ownComponents.isNotEmpty()) {
-                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents)
-            }
-        }
+        val chooser = IntentChooserHelper.buildExternalChooser(
+            context = context,
+            targetIntent = viewIntent,
+            title = "Open in...",
+            extraChooserFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        ) ?: return OpenInAppResult.Failure(
+            reason = OpenInAppFailureReason.NO_COMPATIBLE_APP,
+            message = "No compatible external app found to open this image.",
+        )
         return OpenInAppResult.Ready(chooserIntent = chooser, mimeType = mimeType)
     }
 

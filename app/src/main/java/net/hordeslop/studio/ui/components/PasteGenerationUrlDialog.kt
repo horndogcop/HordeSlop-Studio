@@ -1,6 +1,5 @@
 package net.hordeslop.studio.ui.components
 
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.hordeslop.studio.domain.ClipboardHelper
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -98,10 +98,8 @@ fun PasteGenerationUrlDialog(
                             HordeIconButton(
                                 tooltip = "Paste generation link from clipboard",
                                 onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                                    if (!clip.isNullOrBlank()) {
-                                        urlInput = clip.trim()
+                                    ClipboardHelper.readPrimaryText(context, trim = true)?.let { clip ->
+                                        urlInput = clip
                                     }
                                 },
                                 modifier = Modifier.size(36.dp),

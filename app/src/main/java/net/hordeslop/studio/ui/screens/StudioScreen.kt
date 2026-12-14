@@ -1,6 +1,5 @@
 package net.hordeslop.studio.ui.screens
 
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +108,7 @@ import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CivitaiModelFilterDefaults
+import net.hordeslop.studio.domain.ClipboardHelper
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationUrlParser
@@ -357,7 +357,7 @@ fun StudioScreen(
                                 vm.copyText("prompt", studio.prompt)
                             }
                             TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
-                                val pasted = pasteClipboardText(context) ?: return@TinySquareAction
+                                val pasted = ClipboardHelper.readPrimaryText(context) ?: return@TinySquareAction
                                 val parsedLink = GenerationUrlParser.parseString(pasted)
                                 if (parsedLink?.hasMetadata == true) {
                                     pasteUrlInitialText = parsedLink.originalUrl
@@ -391,7 +391,7 @@ fun StudioScreen(
                                 vm.copyText("negative", studio.negativePrompt)
                             }
                             TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
-                                pasteClipboardText(context)?.let(vm::updateNegativePrompt)
+                                ClipboardHelper.readPrimaryText(context)?.let(vm::updateNegativePrompt)
                             }
                             TinySquareAction(Icons.Outlined.Clear, "Clear") { vm.updateNegativePrompt("") }
                         }
@@ -2680,7 +2680,3 @@ internal fun SeedInputField(
     )
 }
 
-private fun pasteClipboardText(context: Context): String? {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    return cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-}
