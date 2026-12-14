@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -1603,7 +1604,24 @@ private fun ModelBrowserBody(
         }
     }
 
+    val gridState = rememberLazyGridState()
+    var lastFilterPseudo by remember { mutableStateOf(activeFilter.filterPseudo) }
+    var lastQuery by remember { mutableStateOf(activeFilter.query) }
+    var lastSelectedCategory by remember { mutableStateOf(activeFilter.selectedCategory) }
+    LaunchedEffect(activeFilter.filterPseudo, activeFilter.query, activeFilter.selectedCategory) {
+        if (lastFilterPseudo != activeFilter.filterPseudo ||
+            lastQuery != activeFilter.query ||
+            lastSelectedCategory != activeFilter.selectedCategory
+        ) {
+            lastFilterPseudo = activeFilter.filterPseudo
+            lastQuery = activeFilter.query
+            lastSelectedCategory = activeFilter.selectedCategory
+            gridState.scrollToItem(0)
+        }
+    }
+
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
         modifier = gridModifier
             .testTag(if (twoColumnsActive) "models_picker_grid_2col" else "models_picker_grid_1col"),
