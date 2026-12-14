@@ -1129,6 +1129,7 @@ private fun PickerCategoryDropdown(
             availableCategories.forEach { cat ->
                 DropdownMenuItem(
                     text = { Text(cat, fontSize = 12.sp) },
+                    modifier = Modifier.testTag("${triggerTestTag}_item_$cat"),
                     onClick = {
                         latestOnSelectCategory(cat)
                         menuOpen = false
@@ -1173,15 +1174,25 @@ fun ModelPickerDialog(
         latestOnFilterStateChange?.invoke(next)
     }
 
+    val effectiveFilter = remember(activeFilter) {
+        if (!activeFilter.filterPseudo &&
+            activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
+        ) {
+            activeFilter.copy(selectedCategory = "All")
+        } else {
+            activeFilter
+        }
+    }
+
     var inspectedModel by remember { mutableStateOf<HordeModel?>(null) }
-    val availableCategories = remember(models) {
-        ModelsPickerFilterState.availableCategories(models, includePseudo = true)
+    val availableCategories = remember(models, effectiveFilter.filterPseudo) {
+        ModelsPickerFilterState.availableCategories(models, includePseudo = effectiveFilter.filterPseudo)
     }
-    val filteredPseudoModels = remember(activeFilter) {
-        activeFilter.filterPseudoModels()
+    val filteredPseudoModels = remember(effectiveFilter) {
+        effectiveFilter.filterPseudoModels()
     }
-    val filtered = remember(models, activeFilter) {
-        activeFilter.filterModels(models)
+    val filtered = remember(models, effectiveFilter) {
+        effectiveFilter.filterModels(models)
     }
 
     inspectedModel?.let { model ->
@@ -1196,15 +1207,15 @@ fun ModelPickerDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = activeFilter.twoColumns,
+        twoColumnsRequested = effectiveFilter.twoColumns,
         header = { metrics ->
             ModelBrowserHeader(
                 title = "Select Models (${filteredPseudoModels.size + filtered.size})",
                 selectable = true,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = activeFilter.twoColumns,
-                hasActiveFilters = activeFilter.hasActiveFilters,
+                twoColumns = effectiveFilter.twoColumns,
+                hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
@@ -1229,7 +1240,7 @@ fun ModelPickerDialog(
             currentSampler = currentSampler,
             currentScheduler = currentScheduler,
             currentClipSkip = currentClipSkip,
-            activeFilter = activeFilter,
+            activeFilter = effectiveFilter,
             availableCategories = availableCategories,
             twoColumnsActive = metrics.twoColumnsActive,
             gridModifier = Modifier
@@ -1287,28 +1298,23 @@ fun ModelBrowserContent(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter, selectable) {
-        if (selectable) {
-            activeFilter
+    val effectiveFilter = remember(activeFilter) {
+        if (!activeFilter.filterPseudo &&
+            activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
+        ) {
+            activeFilter.copy(selectedCategory = "All")
         } else {
-            activeFilter.copy(
-                filterModels = false,
-                filterPseudo = false,
-                selectedCategory = if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
-                    "All"
-                } else {
-                    activeFilter.selectedCategory
-                },
-            )
+            activeFilter
         }
     }
 
     var inspectedModel by remember { mutableStateOf<HordeModel?>(null) }
-    val availableCategories = remember(models, selectable) {
-        ModelsPickerFilterState.availableCategories(models, includePseudo = selectable)
+    var inspectedPseudoModel by remember { mutableStateOf<PseudoModel?>(null) }
+    val availableCategories = remember(models, effectiveFilter.filterPseudo) {
+        ModelsPickerFilterState.availableCategories(models, includePseudo = effectiveFilter.filterPseudo)
     }
-    val filteredPseudoModels = remember(effectiveFilter, selectable) {
-        if (selectable) effectiveFilter.filterPseudoModels() else emptyList()
+    val filteredPseudoModels = remember(effectiveFilter) {
+        effectiveFilter.filterPseudoModels()
     }
     val filtered = remember(models, effectiveFilter, selectable) {
         val matches = effectiveFilter.filterModels(models)
@@ -1323,6 +1329,14 @@ fun ModelBrowserContent(
         ModelInfoDialog(
             model = model,
             onDismiss = { inspectedModel = null },
+        )
+    }
+
+    inspectedPseudoModel?.let { pseudo ->
+        PseudoModelInfoDialog(
+            pseudo = pseudo,
+            models = models,
+            onDismiss = { inspectedPseudoModel = null },
         )
     }
 
@@ -1345,7 +1359,7 @@ fun ModelBrowserContent(
                 title = if (selectable) {
                     "Select Models (${filteredPseudoModels.size + filtered.size})"
                 } else {
-                    "Models (${filtered.size})"
+                    "Models (${filteredPseudoModels.size + filtered.size})"
                 },
                 selectable = selectable,
                 multiModelEnabled = multiModelEnabled,
@@ -1389,6 +1403,9 @@ fun ModelBrowserContent(
                     } else {
                         inspectedModel = model
                     }
+                },
+                onTapPseudoModel = { pseudo ->
+                    inspectedPseudoModel = pseudo
                 },
             )
         }
@@ -1521,6 +1538,7 @@ private fun ModelBrowserBody(
     onResetDefaults: (String) -> Unit,
     onApplyModel: (HordeModel) -> Unit,
     onTapModel: (HordeModel) -> Unit,
+    onTapPseudoModel: (PseudoModel) -> Unit = {},
 ) {
     ResponsiveSearchAndFilters(
         searchField = {
@@ -1533,20 +1551,25 @@ private fun ModelBrowserBody(
             )
         },
         filterControls = {
-            if (selectable) {
-                PickerFilterCheckbox(
-                    label = "Models",
-                    checked = activeFilter.filterModels,
-                    testTag = "models_filter_standard_checkbox",
-                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterModels = checked) } },
-                )
-                PickerFilterCheckbox(
-                    label = "Pseudo-models",
-                    checked = activeFilter.filterPseudo,
-                    testTag = "models_filter_pseudo_checkbox",
-                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
-                )
-            }
+            PickerFilterCheckbox(
+                label = "Pseudo-models",
+                checked = activeFilter.filterPseudo,
+                testTag = "models_filter_pseudo_checkbox",
+                onCheckedChange = { checked ->
+                    onUpdateFilter { current ->
+                        current.copy(
+                            filterPseudo = checked,
+                            selectedCategory = if (!checked &&
+                                current.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
+                            ) {
+                                "All"
+                            } else {
+                                current.selectedCategory
+                            },
+                        )
+                    }
+                },
+            )
             if (availableCategories.isNotEmpty()) {
                 PickerCategoryDropdown(
                     selectedCategory = activeFilter.selectedCategory,
@@ -1587,67 +1610,77 @@ private fun ModelBrowserBody(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (selectable) {
-            gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
-                val selected = pseudo.displayName in selectedModels
-                val groupInfo = when (pseudo) {
-                    PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
-                    else -> {
-                        val matched = PseudoModels.matchingModels(pseudo, models)
-                        val activeWorkers = matched.count { it.workers > 0 }
-                        "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
-                    }
+        gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
+            val selected = selectable && pseudo.displayName in selectedModels
+            val groupInfo = when (pseudo) {
+                PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
+                else -> {
+                    val matched = PseudoModels.matchingModels(pseudo, models)
+                    val activeWorkers = matched.count { it.workers > 0 }
+                    "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
                 }
-                val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(12.dp),
+            }
+            val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
+            Surface(
+                color = HordeColors.SubCardSurface,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable {
+                        if (selectable) {
+                            onToggleModel(pseudo.displayName)
+                        } else {
+                            onTapPseudoModel(pseudo)
+                        }
+                    },
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                            RoundedCornerShape(12.dp),
-                        )
-                        .clickable { onToggleModel(pseudo.displayName) },
+                        .padding(cardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(cardPadding),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    pseudo.displayName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = HordeColors.TextPrimary,
-                                    maxLines = if (twoColumnsActive) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.CenterVertically),
-                                )
-                                Text(
-                                    text = "Pseudo-model",
-                                    fontSize = 10.sp,
-                                    color = HordeColors.TealSoft,
-                                    modifier = Modifier.align(Alignment.CenterVertically),
-                                )
-                            }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(
-                                text = groupInfo,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                maxLines = if (twoColumnsActive) 2 else 3,
+                                pseudo.displayName,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.TextPrimary,
+                                maxLines = if (twoColumnsActive) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            )
+                            Text(
+                                text = "Pseudo-model",
+                                fontSize = 10.sp,
+                                color = HordeColors.TealSoft,
+                                modifier = Modifier.align(Alignment.CenterVertically),
                             )
                         }
-                        RadioButton(selected = selected, onClick = { onToggleModel(pseudo.displayName) })
+                        Text(
+                            text = groupInfo,
+                            fontSize = 11.sp,
+                            color = HordeColors.TextMuted,
+                            maxLines = if (twoColumnsActive) 2 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (selectable) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onToggleModel(pseudo.displayName) },
+                            modifier = Modifier.testTag("pseudo_model_select_control_${pseudo.styleId}"),
+                        )
                     }
                 }
             }
@@ -1899,6 +1932,75 @@ fun ModelInfoDialog(
     }
 }
 
+@Composable
+private fun PseudoModelInfoDialog(
+    pseudo: PseudoModel,
+    models: List<HordeModel>,
+    onDismiss: () -> Unit,
+) {
+    HordeModalDialog(
+        modifier = Modifier.testTag("pseudo_model_info_dialog"),
+        onDismiss = onDismiss,
+        maxWidth = 600.dp,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = pseudo.displayName,
+                    color = HordeColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Pseudo-model",
+                    color = HordeColors.TextMuted,
+                    fontSize = 11.sp,
+                )
+            }
+        },
+        footer = {
+            HordeTextButton(
+                tooltip = "Close pseudo-model info",
+                onClick = onDismiss,
+                modifier = Modifier.testTag("pseudo_model_info_close_button"),
+            ) {
+                Text("Close", color = HordeColors.TealSoft)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DetailRow(label = "Description", value = pseudo.subtitle)
+            DetailRow(label = "Category", value = PseudoModels.STYLE_CATEGORY)
+            DetailRow(
+                label = "Parameter Lock",
+                value = if (pseudo.locksAllParameters) {
+                    "Locks sampler, steps, CFG, clip skip, and size to defaults"
+                } else {
+                    "Uses your current sampling settings"
+                },
+            )
+            if (pseudo != PseudoModel.LET_HORDE_DECIDE && pseudo != PseudoModel.RANDOM_MODEL) {
+                val matched = PseudoModels.matchingModels(pseudo, models)
+                val activeCount = matched.count { it.workers > 0 }
+                val defaults = PseudoModels.resolveGroupDefaults(pseudo)
+                DetailRow(
+                    label = "Matching Models",
+                    value = "$activeCount active · ${matched.size} total",
+                )
+                DetailRow(
+                    label = "Default Sampling",
+                    value = "${defaults.steps} steps · CFG ${defaults.cfg} · ${defaults.sampler} · ${defaults.scheduler} · Clip skip ${defaults.clipSkip} · ${defaults.width} × ${defaults.height}",
+                    monospace = true,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StylesPickerDialog(
@@ -1922,12 +2024,20 @@ fun StylesPickerDialog(
         latestOnFilterStateChange?.invoke(next)
     }
 
+    val effectiveFilter = remember(activeFilter) {
+        if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+            activeFilter.copy(selectedCategory = "All")
+        } else {
+            activeFilter
+        }
+    }
+
     var inspectedStyle by remember { mutableStateOf<HordeStyle?>(null) }
     val availableCategories = remember(styles) {
-        StylesPickerFilterState.availableCategories(styles, includePseudo = true)
+        StylesPickerFilterState.availableCategories(styles)
     }
-    val filtered = remember(styles, activeFilter) {
-        activeFilter.filterStyles(styles)
+    val filtered = remember(styles, effectiveFilter) {
+        effectiveFilter.filterStyles(styles)
     }
 
     inspectedStyle?.let { style ->
@@ -1942,14 +2052,14 @@ fun StylesPickerDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = activeFilter.twoColumns,
+        twoColumnsRequested = effectiveFilter.twoColumns,
         header = { metrics ->
             StylesBrowserHeader(
                 title = "Select Style (${filtered.count { it.id != "none" }})",
                 selectable = true,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = activeFilter.twoColumns,
-                hasActiveFilters = activeFilter.hasActiveFilters,
+                twoColumns = effectiveFilter.twoColumns,
+                hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
@@ -1965,7 +2075,7 @@ fun StylesPickerDialog(
             selectedStyleIds = selectedStyleIds,
             selectable = true,
             multiStyleEnabled = multiStyleEnabled,
-            activeFilter = activeFilter,
+            activeFilter = effectiveFilter,
             availableCategories = availableCategories,
             twoColumnsActive = metrics.twoColumnsActive,
             gridModifier = Modifier
@@ -1974,7 +2084,7 @@ fun StylesPickerDialog(
             onUpdateFilter = updateFilter,
             onSelect = onSelect,
             onTapStyle = { style ->
-                if (style.id == "none" || PseudoModels.isPseudoStyle(style)) {
+                if (style.id == "none") {
                     onSelect(style)
                 } else if (onTapStyle != null) {
                     onTapStyle(style)
@@ -2010,31 +2120,24 @@ fun StylesBrowserContent(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter, selectable) {
-        if (selectable) {
-            activeFilter
+    val effectiveFilter = remember(activeFilter) {
+        if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+            activeFilter.copy(selectedCategory = "All")
         } else {
-            activeFilter.copy(
-                filterPseudo = false,
-                selectedCategory = if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
-                    "All"
-                } else {
-                    activeFilter.selectedCategory
-                },
-            )
+            activeFilter
         }
     }
 
     var inspectedStyle by remember { mutableStateOf<HordeStyle?>(null) }
-    val availableCategories = remember(styles, selectable) {
-        StylesPickerFilterState.availableCategories(styles, includePseudo = selectable)
+    val availableCategories = remember(styles) {
+        StylesPickerFilterState.availableCategories(styles)
     }
     val filtered = remember(styles, effectiveFilter, selectable) {
         val matches = effectiveFilter.filterStyles(styles)
         if (selectable) {
             matches
         } else {
-            matches.filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
+            matches.filterNot { it.id == "none" }
         }
     }
 
@@ -2089,7 +2192,7 @@ fun StylesBrowserContent(
                 onUpdateFilter = updateFilter,
                 onSelect = onSelect,
                 onTapStyle = { style ->
-                    if (selectable && (style.id == "none" || PseudoModels.isPseudoStyle(style))) {
+                    if (selectable && style.id == "none") {
                         onSelect(style)
                     } else if (onTapStyle != null) {
                         onTapStyle(style)
@@ -2234,14 +2337,6 @@ private fun StylesBrowserBody(
                 testTag = "styles_filter_repo_checkbox",
                 onCheckedChange = { checked -> onUpdateFilter { it.copy(filterRepo = checked) } },
             )
-            if (selectable) {
-                PickerFilterCheckbox(
-                    label = "Pseudo-models",
-                    checked = activeFilter.filterPseudo,
-                    testTag = "styles_filter_pseudo_checkbox",
-                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
-                )
-            }
             PickerCategoryDropdown(
                 selectedCategory = activeFilter.selectedCategory,
                 availableCategories = availableCategories,
@@ -2277,7 +2372,6 @@ private fun StylesBrowserBody(
             val previewUrl = previews.firstOrNull()
             val hasPreview = previewUrl != null && style.id != "none"
             val sourceLabel = when {
-                PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
                 style.inApi && style.inRepo -> "Styles API · Repo"
                 style.inApi -> "Styles API"
                 style.inRepo -> "Styles repo"
@@ -2285,9 +2379,7 @@ private fun StylesBrowserBody(
             }
             val subtitle = buildList {
                 add(sourceLabel)
-                if (!PseudoModels.isPseudoStyle(style)) {
-                    style.model?.let { add(it) }
-                }
+                style.model?.let { add(it) }
                 if (style.categories.isNotEmpty()) {
                     add(style.categories.take(2).joinToString(", "))
                 }

@@ -274,15 +274,17 @@ class PseudoModelsTest {
     }
 
     @Test
-    fun pseudoModelsExposeDedicatedPseudoModelsCategoryInStyleSelector() {
-        val pseudoStyles = PseudoModels.allAsStyles()
-        assertEquals(PseudoModel.entries.size, pseudoStyles.size)
-        assertTrue(pseudoStyles.all { it.categories == listOf(PseudoModels.STYLE_CATEGORY) })
-        assertTrue(pseudoStyles.all { !it.inApi && !it.inRepo })
-        assertEquals(PseudoModel.SD15_REALISTIC, PseudoModels.fromStyleId(PseudoModel.SD15_REALISTIC.styleId))
-
+    fun pseudoModelsAreExcludedFromDefaultStylesAndLegacyPseudoStyleIdsResolveToNone() {
         val defaultState = StudioUiState()
         assertTrue(defaultState.styles.any { it.id == "none" })
-        assertTrue(defaultState.styles.count { PseudoModels.isPseudoStyle(it) } == PseudoModel.entries.size)
+        assertTrue(defaultState.styles.none { PseudoModels.isPseudoStyle(it) })
+
+        val legacyState = StudioUiState(
+            selectedStyleId = PseudoModel.SD15_REALISTIC.styleId,
+            selectedStyleIds = listOf(PseudoModel.SD15_REALISTIC.styleId),
+        )
+        assertEquals("none", legacyState.activeStyle?.id)
+        assertEquals(listOf("none"), legacyState.activeStyles.map { it.id })
+        assertEquals(null, legacyState.activePseudoModel)
     }
 }

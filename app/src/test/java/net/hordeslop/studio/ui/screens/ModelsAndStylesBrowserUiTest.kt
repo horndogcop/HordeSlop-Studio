@@ -3,6 +3,8 @@ package net.hordeslop.studio.ui.screens
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -111,8 +113,29 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("Use defaults").assertDoesNotExist()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertDoesNotExist()
+
+        // Toggling Pseudo-models shows pseudo-models without hiding regular models and without selection chrome
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsOn()
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pseudo_model_select_control_${PseudoModel.LET_HORDE_DECIDE.styleId}").assertDoesNotExist()
+
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pseudo_model_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsOff()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("SDXL 1.0 Base").performClick()
         composeTestRule.waitForIdle()
@@ -159,7 +182,19 @@ class ModelsAndStylesBrowserUiTest {
 
         composeTestRule.onNodeWithText("Multimodel").assertIsDisplayed()
         composeTestRule.onNodeWithText("Use defaults").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertIsDisplayed()
+
+        // Toggling Pseudo-models reveals pseudo-models alongside regular models
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pseudo_model_select_control_${PseudoModel.LET_HORDE_DECIDE.styleId}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
 
         // Tapping the card opens model info instead of selecting
         composeTestRule.onNodeWithText("SDXL 1.0 Base").performClick()
@@ -192,6 +227,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("styles_fullscreen_browser").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Styles (1)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Cyberpunk City").assertIsDisplayed()
         composeTestRule.onNodeWithText("Multistyle").assertDoesNotExist()
         composeTestRule.onNodeWithText("Raw Prompt").assertDoesNotExist()
@@ -231,9 +267,11 @@ class ModelsAndStylesBrowserUiTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithText("Select Style (1)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Multistyle").assertIsDisplayed()
         composeTestRule.onNodeWithText("Raw Prompt").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertIsDisplayed()
 
         // Tapping a real style card opens style info instead of selecting

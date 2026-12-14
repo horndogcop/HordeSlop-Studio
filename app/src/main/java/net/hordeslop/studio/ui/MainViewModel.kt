@@ -38,7 +38,7 @@ data class StudioUiState(
     val selectedModels: List<String> = listOf("Juggernaut XL"),
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
-    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")) + PseudoModels.allAsStyles(),
+    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
     val selectedStyleId: String = "none",
     val selectedStyleIds: List<String> = listOf("none"),
     val multiStyleEnabled: Boolean = false,
@@ -116,15 +116,21 @@ data class StudioUiState(
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
+            .filterNot { PseudoModels.isPseudoStyleId(it) }
             .mapNotNull { id -> styles.firstOrNull { it.id == id } }
-            .ifEmpty { listOfNotNull(styles.firstOrNull { it.id == selectedStyleId }) }
+            .ifEmpty {
+                val fallbackId = if (PseudoModels.isPseudoStyleId(selectedStyleId)) "none" else selectedStyleId
+                listOfNotNull(
+                    styles.firstOrNull { it.id == fallbackId }
+                        ?: styles.firstOrNull { it.id == "none" },
+                )
+            }
 
     val activeStyle: HordeStyle?
         get() = activeStyles.firstOrNull()
 
     val activePseudoModel: PseudoModel?
         get() = selectedModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
-            ?: selectedStyleIds.firstNotNullOfOrNull { PseudoModels.fromStyleId(it) }
 
     val isPseudoModelLocked: Boolean
         get() = activePseudoModel?.locksAllParameters == true
@@ -1204,7 +1210,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         state.styles
                     }
-                    state.copy(models = mergedModels, styles = mergedStyles)
+                    val cleanedStyleIds = state.selectedStyleIds
+                        .filterNot { PseudoModels.isPseudoStyleId(it) }
+                        .ifEmpty { listOf("none") }
+                    val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
+                        cleanedStyleIds.firstOrNull() ?: "none"
+                    } else {
+                        state.selectedStyleId
+                    }
+                    state.copy(
+                        models = mergedModels,
+                        styles = mergedStyles,
+                        selectedStyleId = cleanedStyleId,
+                        selectedStyleIds = cleanedStyleIds,
+                    )
                         .withResolvedStyleSize()
                         .withRecomputedClipSkipLocation()
                 }
@@ -1254,10 +1273,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     state.styles
                 }
+                val cleanedStyleIds = state.selectedStyleIds
+                    .filterNot { PseudoModels.isPseudoStyleId(it) }
+                    .ifEmpty { listOf("none") }
+                val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
+                    cleanedStyleIds.firstOrNull() ?: "none"
+                } else {
+                    state.selectedStyleId
+                }
                 state.copy(
                     models = nextModels,
                     selectedModels = nextSelected,
                     styles = nextStyles,
+                    selectedStyleId = cleanedStyleId,
+                    selectedStyleIds = cleanedStyleIds,
                     recommendedSamplers = fetchedSamplers?.first ?: state.recommendedSamplers,
                     allSamplers = fetchedSamplers?.second ?: state.allSamplers,
                     loadingModels = false,
@@ -1491,14 +1520,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyPseudoModelToState(state: StudioUiState, pseudo: PseudoModel): StudioUiState {
         return when (pseudo) {
             PseudoModel.LET_HORDE_DECIDE -> {
-                val keepCurrentStyle = !state.multiStyleEnabled &&
-                    state.selectedStyleId != "none" &&
-                    !PseudoModels.isPseudoStyleId(state.selectedStyleId)
+                val cleanedStyleIds = state.selectedStyleIds
+                    .filterNot { PseudoModels.isPseudoStyleId(it) }
+                    .ifEmpty { listOf("none") }
+                val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
+                    cleanedStyleIds.firstOrNull() ?: "none"
+                } else {
+                    state.selectedStyleId
+                }
+                val keepCurrentStyle = !state.multiStyleEnabled && cleanedStyleId != "none"
                 state.copy(
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
-                    selectedStyleId = if (keepCurrentStyle) state.selectedStyleId else pseudo.styleId,
-                    selectedStyleIds = if (keepCurrentStyle) state.selectedStyleIds else listOf(pseudo.styleId),
+                    selectedStyleId = if (keepCurrentStyle) cleanedStyleId else "none",
+                    selectedStyleIds = if (keepCurrentStyle) cleanedStyleIds else listOf("none"),
                     multiStyleEnabled = if (keepCurrentStyle) state.multiStyleEnabled else false,
                 ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             }
@@ -1514,8 +1549,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
                     multiStyleEnabled = false,
-                    selectedStyleId = pseudo.styleId,
-                    selectedStyleIds = listOf(pseudo.styleId),
+                    selectedStyleId = "none",
+                    selectedStyleIds = listOf("none"),
                     seed = "",
                     steps = picked.defaultSteps,
                     cfg = PseudoModels.defaultCfgFor(picked),
@@ -1544,8 +1579,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
                     multiStyleEnabled = false,
-                    selectedStyleId = pseudo.styleId,
-                    selectedStyleIds = listOf(pseudo.styleId),
+                    selectedStyleId = "none",
+                    selectedStyleIds = listOf("none"),
                     seed = "",
                     steps = defaults.steps,
                     cfg = defaults.cfg,
@@ -1607,10 +1642,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMultiStyleEnabled(enabled: Boolean) {
         _studio.update { state ->
-            val trimmed = if (!enabled && state.selectedStyleIds.size > 1) {
-                listOf(state.selectedStyleIds.first())
+            val sanitized = state.selectedStyleIds
+                .filterNot { PseudoModels.isPseudoStyleId(it) }
+                .ifEmpty { listOf("none") }
+            val trimmed = if (!enabled && sanitized.size > 1) {
+                listOf(sanitized.first())
             } else {
-                state.selectedStyleIds
+                sanitized
             }
             state.copy(
                 multiStyleEnabled = enabled,
