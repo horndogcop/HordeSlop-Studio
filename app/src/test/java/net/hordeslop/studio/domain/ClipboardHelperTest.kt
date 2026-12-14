@@ -33,16 +33,12 @@ class ClipboardHelperTest {
         assertNull(ClipboardHelper.readPrimaryText(context))
         assertNull(ClipboardHelper.readPrimaryText(context, trim = true))
 
-        clipboard.setPrimaryClip(ClipData.newPlainText("blank", "   
-	  "))
-        assertEquals("   
-	  ", ClipboardHelper.readPrimaryText(context))
+        clipboard.setPrimaryClip(ClipData.newPlainText("blank", "   \n\t  "))
+        assertEquals("   \n\t  ", ClipboardHelper.readPrimaryText(context))
         assertNull(ClipboardHelper.readPrimaryText(context, trim = true))
 
-        clipboard.setPrimaryClip(ClipData.newPlainText("url", "  https://aihorde.net/test 
-"))
-        assertEquals("  https://aihorde.net/test 
-", ClipboardHelper.readPrimaryText(context))
+        clipboard.setPrimaryClip(ClipData.newPlainText("url", "  https://aihorde.net/test \n"))
+        assertEquals("  https://aihorde.net/test \n", ClipboardHelper.readPrimaryText(context))
         assertEquals("https://aihorde.net/test", ClipboardHelper.readPrimaryText(context, trim = true))
     }
 }
