@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -17,10 +18,14 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
+import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MultiModelDispatchMode
@@ -28,6 +33,7 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -127,6 +133,8 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Selection Behavior").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Parameter Lock").assertDoesNotExist()
         composeTestRule.onNodeWithTag("pseudo_model_info_close_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertDoesNotExist()
@@ -233,6 +241,80 @@ class ModelsAndStylesBrowserUiTest {
         assertEquals(listOf("SDXL 1.0 Base"), resetModels)
         assertEquals(2, toggledModels.size)
         composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun selectingPseudoModelInPickerResolvesRealModelsInMultiModelWithoutLockingStudio() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val vm = MainViewModel(app)
+        val expectedSdxlModels = PseudoModels.resolveGroupModels(PseudoModel.SDXL_REALISTIC, vm.studio.value.models)
+
+        composeTestRule.setContent {
+            val studioState = vm.studio.collectAsStateWithLifecycle().value
+            HordecraftTheme {
+                ModelPickerDialog(
+                    models = studioState.models,
+                    selectedModels = studioState.selectedModels,
+                    multiModelEnabled = studioState.multiModelEnabled,
+                    dispatchMode = studioState.dispatchMode,
+                    showModelPreviews = false,
+                    currentSteps = studioState.steps,
+                    currentSampler = studioState.sampler,
+                    currentScheduler = studioState.scheduler,
+                    currentClipSkip = studioState.clipSkip,
+                    onToggleMultiModel = vm::setMultiModelEnabled,
+                    onToggleModel = vm::toggleModelSelection,
+                    onChangeDispatchMode = vm::updateDispatchMode,
+                    onTogglePreviews = {},
+                    onSaveDefaults = {},
+                    onResetDefaults = {},
+                    onApplyModel = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(PseudoModel.SDXL_REALISTIC.displayName).performClick()
+        composeTestRule.waitForIdle()
+
+        val afterSelect = vm.studio.value
+        assertTrue(afterSelect.multiModelEnabled)
+        assertEquals(MultiModelDispatchMode.COMBINED, afterSelect.dispatchMode)
+        assertEquals(expectedSdxlModels, afterSelect.selectedModels)
+        composeTestRule.onNodeWithText(MultiModelDispatchMode.COMBINED.label).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL_REALISTIC.displayName} defaults").assertDoesNotExist()
+    }
+
+    @Test
+    fun studioScreenKeepsControlsEditableAfterSelectingPseudoModel() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        app.container.updateCollapsibleSections { CollapsibleSectionsState() }
+        val vm = MainViewModel(app)
+        vm.toggleModelSelection(PseudoModel.SDXL_ANIME.displayName)
+
+        composeTestRule.setContent {
+            val studioState = vm.studio.collectAsStateWithLifecycle().value
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studioState,
+                    settings = AppSettings(),
+                    history = emptyList(),
+                    jobs = emptyList(),
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL_ANIME.displayName} defaults").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("studio_header_loras").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("LoRAs & Embeddings are disabled while pseudo-model defaults are active.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Add LoRA").assertIsDisplayed().assertIsEnabled()
+        composeTestRule.onNodeWithText("Add Embedding").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test

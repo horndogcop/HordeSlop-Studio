@@ -113,18 +113,17 @@ class SeedInputClearButtonUiTest {
     }
 
     @Test
-    fun clearButtonIsDisabledAndDoesNotClearWhenPseudoLocked() {
+    fun clearButtonRemainsEnabledAndClearsSeedWhenPseudoModelSelected() {
         val vm = MainViewModel(app)
         vm.updateSeed("424242")
+        vm.toggleModelSelection(PseudoModel.RANDOM_MODEL.displayName)
 
         composeTestRule.setContent {
             val studioState by vm.studio.collectAsStateWithLifecycle()
             HordecraftTheme {
                 StudioScreen(
                     vm = vm,
-                    studio = studioState.copy(
-                        selectedModels = listOf(PseudoModel.RANDOM_MODEL.displayName),
-                    ),
+                    studio = studioState,
                     settings = AppSettings(),
                     history = emptyList(),
                     jobs = emptyList(),
@@ -139,10 +138,10 @@ class SeedInputClearButtonUiTest {
         composeTestRule.onNodeWithTag("studio_seed_input").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_seed_clear_button")
             .assertIsDisplayed()
-            .assertIsNotEnabled()
+            .assertIsEnabled()
             .performClick()
         composeTestRule.waitForIdle()
 
-        assertEquals("424242", vm.studio.value.seed)
+        assertEquals("", vm.studio.value.seed)
     }
 }
