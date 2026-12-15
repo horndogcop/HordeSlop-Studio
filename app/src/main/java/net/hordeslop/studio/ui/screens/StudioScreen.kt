@@ -88,8 +88,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +112,6 @@ import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
-import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
@@ -1560,12 +1557,6 @@ fun StudioScreen(
             heightPolicy = sizeResolution.heightPolicy,
             aspectRatioLocked = studio.aspectRatioLocked,
             onAspectRatioLockedChange = vm::setAspectRatioLocked,
-            targetResolutionLocked = studio.targetResolutionLocked,
-            onTargetResolutionLockedChange = vm::setTargetResolutionLocked,
-            lockedAspectRatio = studio.lockedAspectRatio,
-            onLockedAspectRatioChange = vm::setLockedAspectRatio,
-            lockedTargetMp = studio.lockedTargetMp,
-            onLockedTargetMpChange = vm::setLockedTargetMp,
             onApply = { w, h ->
                 vm.updateSize(w, h)
                 showSizeModal = false
@@ -1941,7 +1932,7 @@ private fun RawRequestReviewDialog(
                     onClick = {
                         val invalidIdx = drafts.indexOfFirst { raw ->
                             runCatching {
-                                HordeJson.pretty.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
+                                kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
                             }.isFailure
                         }
                         if (invalidIdx >= 0) {
@@ -2585,7 +2576,6 @@ fun ToggleChipButton(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
     square: Boolean = false,
-    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
@@ -2597,9 +2587,7 @@ fun ToggleChipButton(
                 if (selected) HordeColors.TealPrimary.copy(alpha = 0.6f) else HordeColors.BorderSubtle,
                 RoundedCornerShape(8.dp),
             )
-            .alpha(if (enabled) 1.0f else 0.5f)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics { this.selected = selected }
+            .clickable(onClick = onClick)
             .then(if (square) Modifier else Modifier.padding(contentPadding)),
         contentAlignment = Alignment.Center,
     ) {

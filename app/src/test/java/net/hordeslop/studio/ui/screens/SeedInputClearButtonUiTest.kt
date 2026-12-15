@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,12 +16,14 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.PseudoModel
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -31,8 +33,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class SeedInputClearButtonUiTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createCleanComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     private lateinit var app: HordecraftApp
 

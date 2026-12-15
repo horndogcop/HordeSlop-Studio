@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
-import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -47,14 +46,7 @@ data class ModelDefaultsEntity(
     val clipSkip: Int,
 )
 
-@Entity(
-    tableName = "saved_images",
-    indices = [
-        Index(value = ["createdAtMillis"]),
-        Index(value = ["isFavorite", "createdAtMillis"]),
-        Index(value = ["generationId"]),
-    ]
-)
+@Entity(tableName = "saved_images")
 data class SavedImageEntity(
     @PrimaryKey val id: String,
     val requestId: String,
@@ -83,13 +75,7 @@ data class SavedImageEntity(
     val rawNegativePrompt: String? = null,
 )
 
-@Entity(
-    tableName = "active_jobs",
-    indices = [
-        Index(value = ["status", "dismissed"]),
-        Index(value = ["createdAtMillis"]),
-    ]
-)
+@Entity(tableName = "active_jobs")
 data class ActiveJobEntity(
     @PrimaryKey val id: String,
     val requestId: String,
@@ -219,26 +205,6 @@ fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
     )
 }
 
-
-data class SavedImageSummary(
-    val id: String,
-    val generationId: String,
-    val requestId: String,
-    val createdAtMillis: Long,
-    val isFavorite: Boolean,
-    val model: String,
-)
-
-data class ActiveJobSummary(
-    val id: String,
-    val requestId: String,
-    val status: String,
-    val dismissed: Boolean,
-    val createdAtMillis: Long,
-    val finished: Int,
-    val total: Int,
-)
-
 @Dao
 interface AssetFavoriteDao {
     @Query("SELECT * FROM asset_favorites ORDER BY sortOrder ASC, createdAtMillis DESC")
@@ -316,9 +282,6 @@ interface SavedImageDao {
     @Query("SELECT * FROM saved_images ORDER BY createdAtMillis DESC")
     fun observeAll(): Flow<List<SavedImageEntity>>
 
-    @Query("SELECT id, generationId, requestId, createdAtMillis, isFavorite, model FROM saved_images ORDER BY createdAtMillis DESC")
-    fun observeSummaries(): Flow<List<SavedImageSummary>>
-
     @Query("SELECT * FROM saved_images WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): SavedImageEntity?
 
@@ -327,9 +290,6 @@ interface SavedImageDao {
 
     @Query("SELECT * FROM saved_images ORDER BY createdAtMillis DESC")
     suspend fun getAll(): List<SavedImageEntity>
-
-    @Query("SELECT id, generationId, requestId, createdAtMillis, isFavorite, model FROM saved_images ORDER BY createdAtMillis DESC")
-    suspend fun getSummaries(): List<SavedImageSummary>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(image: SavedImageEntity)
@@ -366,17 +326,8 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     fun observeVisible(): Flow<List<ActiveJobEntity>>
 
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
-    suspend fun getVisibleSummaries(): List<ActiveJobSummary>
-
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
-    fun observeVisibleSummaries(): Flow<List<ActiveJobSummary>>
-
     @Query("SELECT * FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
     suspend fun getTrackedForPolling(): List<ActiveJobEntity>
-
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
-    suspend fun getTrackedForPollingSummaries(): List<ActiveJobSummary>
 
     @Query("SELECT * FROM active_jobs WHERE dismissed = 1")
     suspend fun getDismissed(): List<ActiveJobEntity>
@@ -386,9 +337,6 @@ interface ActiveJobDao {
 
     @Query("SELECT * FROM active_jobs ORDER BY createdAtMillis DESC")
     suspend fun getAll(): List<ActiveJobEntity>
-
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs")
-    suspend fun getAllSummaries(): List<ActiveJobSummary>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(job: ActiveJobEntity)
@@ -429,7 +377,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 8,
+    version = 7,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -507,22 +455,12 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATION_7_8 = object : Migration(7, 8) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_images_createdAtMillis ON saved_images(createdAtMillis)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_images_isFavorite_createdAtMillis ON saved_images(isFavorite, createdAtMillis)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_saved_images_generationId ON saved_images(generationId)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_active_jobs_status_dismissed ON active_jobs(status, dismissed)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_active_jobs_createdAtMillis ON active_jobs(createdAtMillis)")
-            }
-        }
-
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 HordecraftDatabase::class.java,
                 "hordeslop_studio.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration()
                 .build()
     }

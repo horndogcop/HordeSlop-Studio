@@ -1,16 +1,18 @@
 package net.hordeslop.studio.ui.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
-import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -19,8 +21,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h900dp-mdpi")
 class SizePickerDialogWidthTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createCleanComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     @Test
     fun wideScreenConstrainsSizePickerModalToCompactWidth() {

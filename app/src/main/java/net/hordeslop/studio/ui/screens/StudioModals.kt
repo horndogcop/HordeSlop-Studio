@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -146,7 +145,6 @@ import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
-import net.hordeslop.studio.domain.MegapixelPreset
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
@@ -496,59 +494,23 @@ fun SizePickerDialog(
     heightPolicy: DimensionLockPolicy = DimensionLockPolicy.UNSET,
     aspectRatioLocked: Boolean = false,
     onAspectRatioLockedChange: ((Boolean) -> Unit)? = null,
-    targetResolutionLocked: Boolean = false,
-    onTargetResolutionLockedChange: ((Boolean) -> Unit)? = null,
-    lockedAspectRatio: Pair<Int, Int>? = null,
-    onLockedAspectRatioChange: ((Pair<Int, Int>?) -> Unit)? = null,
-    lockedTargetMp: Double? = null,
-    onLockedTargetMpChange: ((Double?) -> Unit)? = null,
     onApply: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val initialW = SizeMathEngine.snapTo64(width)
-    val initialH = SizeMathEngine.snapTo64(height)
-    val (initRatioW, initRatioH) = SizeMathEngine.reduceAspectRatio(initialW, initialH)
-    val initActualMp = (initialW.toLong() * initialH.toLong()) / 1_000_000.0
-
-    val initialLockedRatio = if (aspectRatioLocked && lockedAspectRatio != null) {
-        SizeMathEngine.reduceAspectRatio(lockedAspectRatio.first, lockedAspectRatio.second)
-    } else {
-        initRatioW to initRatioH
-    }
-    val initialMatchingAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
-        it.wRatio == initialLockedRatio.first && it.hRatio == initialLockedRatio.second
-    }
-
-    val initialLockedMpValue = if (targetResolutionLocked && lockedTargetMp != null) {
-        lockedTargetMp
-    } else {
-        initActualMp
-    }
-    val initialMpTolerance = if (targetResolutionLocked && lockedTargetMp != null) 1e-6 else 1e-4
-    val initialMatchingMpPreset = SizeMathEngine.MP_PRESETS.firstOrNull {
-        kotlin.math.abs(it.megapixels - initialLockedMpValue) < initialMpTolerance
-    }
-
     var draftW by remember { mutableStateOf(width.toString()) }
     var draftH by remember { mutableStateOf(height.toString()) }
+    var wRatio by remember { mutableStateOf(1) }
+    var hRatio by remember { mutableStateOf(1) }
+    var targetMp by remember { mutableDoubleStateOf(1.0) }
 
     var localAspectRatioLocked by remember { mutableStateOf(aspectRatioLocked) }
     val isAspectRatioLocked = if (onAspectRatioLockedChange != null) aspectRatioLocked else localAspectRatioLocked
 
-    var localTargetResolutionLocked by remember { mutableStateOf(targetResolutionLocked) }
-    val isTargetResolutionLocked = if (onTargetResolutionLockedChange != null) targetResolutionLocked else localTargetResolutionLocked
-
-    var selectedAspectPreset by remember { mutableStateOf<AspectRatioPreset?>(initialMatchingAspectPreset) }
-    var lockedAspectW by remember { mutableIntStateOf(initialMatchingAspectPreset?.wRatio ?: initialLockedRatio.first) }
-    var lockedAspectH by remember { mutableIntStateOf(initialMatchingAspectPreset?.hRatio ?: initialLockedRatio.second) }
-
-    var selectedMpPreset by remember { mutableStateOf<MegapixelPreset?>(initialMatchingMpPreset) }
-    var lockedTargetMpState by remember { mutableDoubleStateOf(initialMatchingMpPreset?.megapixels ?: initialLockedMpValue) }
+    var lockedAspectW by remember { mutableIntStateOf(SizeMathEngine.snapTo64(width)) }
+    var lockedAspectH by remember { mutableIntStateOf(SizeMathEngine.snapTo64(height)) }
 
     val parsedW = SizeMathEngine.snapTo64(draftW.toIntOrNull() ?: width)
     val parsedH = SizeMathEngine.snapTo64(draftH.toIntOrNull() ?: height)
-    val (currentRatioW, currentRatioH) = SizeMathEngine.reduceAspectRatio(parsedW, parsedH)
-    val currentActualMp = (parsedW.toLong() * parsedH.toLong()) / 1_000_000.0
 
     val isWidthHardLocked = widthPolicy == DimensionLockPolicy.HARD_LOCKED
     val isHeightHardLocked = heightPolicy == DimensionLockPolicy.HARD_LOCKED
@@ -556,9 +518,6 @@ fun SizePickerDialog(
     val isHeightSoftLocked = heightPolicy == DimensionLockPolicy.SOFT_LOCKED
     val anyDimensionHardLocked = isWidthHardLocked || isHeightHardLocked
     val effectiveAspectRatioLocked = isAspectRatioLocked && !anyDimensionHardLocked
-    val effectiveTargetResolutionLocked = isTargetResolutionLocked && !anyDimensionHardLocked
-    val isCustomAspectSelectedAndLocked = effectiveAspectRatioLocked && selectedAspectPreset == null
-    val isCustomMpSelectedAndLocked = effectiveTargetResolutionLocked && selectedMpPreset == null
 
     val widthAlpha = when (widthPolicy) {
         DimensionLockPolicy.HARD_LOCKED -> 0.75f
@@ -587,104 +546,40 @@ fun SizePickerDialog(
     val toggleAspectRatioLock: (Boolean) -> Unit = { checked ->
         if (!anyDimensionHardLocked) {
             if (checked) {
-                val targetW = selectedAspectPreset?.wRatio ?: currentRatioW
-                val targetH = selectedAspectPreset?.hRatio ?: currentRatioH
-                lockedAspectW = targetW
-                lockedAspectH = targetH
-                onLockedAspectRatioChange?.invoke(targetW to targetH)
-            } else {
-                onLockedAspectRatioChange?.invoke(null)
+                lockedAspectW = parsedW
+                lockedAspectH = parsedH
             }
             localAspectRatioLocked = checked
             onAspectRatioLockedChange?.invoke(checked)
         }
     }
 
-    val toggleTargetResolutionLock: (Boolean) -> Unit = { checked ->
-        if (!anyDimensionHardLocked) {
-            if (checked) {
-                val targetMpValue = selectedMpPreset?.megapixels ?: currentActualMp
-                lockedTargetMpState = targetMpValue
-                onLockedTargetMpChange?.invoke(targetMpValue)
-            } else {
-                onLockedTargetMpChange?.invoke(null)
-            }
-            localTargetResolutionLocked = checked
-            onTargetResolutionLockedChange?.invoke(checked)
-        }
-    }
-
-    fun syncUnlockedPresetsForDimensions(w: Int, h: Int) {
-        if (!effectiveAspectRatioLocked) {
-            val (rw, rh) = SizeMathEngine.reduceAspectRatio(w, h)
-            selectedAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
-                it.wRatio == rw && it.hRatio == rh
-            }
-        }
-        if (!effectiveTargetResolutionLocked) {
-            val actualMp = (w.toLong() * h.toLong()) / 1_000_000.0
-            selectedMpPreset = SizeMathEngine.MP_PRESETS.firstOrNull {
-                kotlin.math.abs(it.megapixels - actualMp) < 1e-4
-            }
-        }
-    }
-
-    fun syncPartnerForWidth(snappedW: Int): Int {
-        val nextH = if (effectiveAspectRatioLocked) {
-            SizeMathEngine.computeHeightForAspectRatio(
-                newWidth = snappedW,
-                targetWRatio = lockedAspectW,
-                targetHRatio = lockedAspectH,
-            )
-        } else if (effectiveTargetResolutionLocked) {
-            SizeMathEngine.computeHeightForLockedWidthAndMp(
-                lockedW = snappedW,
-                megapixels = lockedTargetMpState,
-            )
-        } else {
-            parsedH
-        }
-        if (effectiveAspectRatioLocked || effectiveTargetResolutionLocked) {
-            draftH = nextH.toString()
-        }
-        return nextH
-    }
-
-    fun syncPartnerForHeight(snappedH: Int): Int {
-        val nextW = if (effectiveAspectRatioLocked) {
-            SizeMathEngine.computeWidthForAspectRatio(
-                newHeight = snappedH,
-                targetWRatio = lockedAspectW,
-                targetHRatio = lockedAspectH,
-            )
-        } else if (effectiveTargetResolutionLocked) {
-            SizeMathEngine.computeWidthForLockedHeightAndMp(
-                lockedH = snappedH,
-                megapixels = lockedTargetMpState,
-            )
-        } else {
-            parsedW
-        }
-        if (effectiveAspectRatioLocked || effectiveTargetResolutionLocked) {
-            draftW = nextW.toString()
-        }
-        return nextW
-    }
-
     fun stepWidth(deltaSteps: Int) {
         if (isWidthHardLocked) return
         val nextW = SizeMathEngine.stepDimension(parsedW, deltaSteps)
         draftW = nextW.toString()
-        val nextH = syncPartnerForWidth(nextW)
-        syncUnlockedPresetsForDimensions(nextW, nextH)
+        if (effectiveAspectRatioLocked) {
+            val nextH = SizeMathEngine.computeHeightForAspectRatio(
+                newWidth = nextW,
+                targetWRatio = lockedAspectW,
+                targetHRatio = lockedAspectH,
+            )
+            draftH = nextH.toString()
+        }
     }
 
     fun stepHeight(deltaSteps: Int) {
         if (isHeightHardLocked) return
         val nextH = SizeMathEngine.stepDimension(parsedH, deltaSteps)
         draftH = nextH.toString()
-        val nextW = syncPartnerForHeight(nextH)
-        syncUnlockedPresetsForDimensions(nextW, nextH)
+        if (effectiveAspectRatioLocked) {
+            val nextW = SizeMathEngine.computeWidthForAspectRatio(
+                newHeight = nextH,
+                targetWRatio = lockedAspectW,
+                targetHRatio = lockedAspectH,
+            )
+            draftW = nextW.toString()
+        }
     }
 
     HordeModalDialog(
@@ -733,11 +628,17 @@ fun SizePickerDialog(
                         onValueChange = { raw ->
                             if (!isWidthHardLocked) {
                                 draftW = raw
-                                raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedW ->
-                                    val snappedW = SizeMathEngine.snapTo64(typedW)
-                                        .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    val nextH = syncPartnerForWidth(snappedW)
-                                    syncUnlockedPresetsForDimensions(snappedW, nextH)
+                                if (effectiveAspectRatioLocked) {
+                                    raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedW ->
+                                        val snappedW = SizeMathEngine.snapTo64(typedW)
+                                            .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
+                                        val nextH = SizeMathEngine.computeHeightForAspectRatio(
+                                            newWidth = snappedW,
+                                            targetWRatio = lockedAspectW,
+                                            targetHRatio = lockedAspectH,
+                                        )
+                                        draftH = nextH.toString()
+                                    }
                                 }
                             }
                         },
@@ -821,22 +722,9 @@ fun SizePickerDialog(
                             val oldW = draftW
                             draftW = draftH
                             draftH = oldW
-                            if (effectiveAspectRatioLocked) {
-                                val swappedWR = lockedAspectH
-                                val swappedHR = lockedAspectW
-                                lockedAspectW = swappedWR
-                                lockedAspectH = swappedHR
-                                selectedAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
-                                    it.wRatio == swappedWR && it.hRatio == swappedHR
-                                }
-                                onLockedAspectRatioChange?.invoke(swappedWR to swappedHR)
-                            } else {
-                                val baseWR = selectedAspectPreset?.wRatio ?: currentRatioW
-                                val baseHR = selectedAspectPreset?.hRatio ?: currentRatioH
-                                selectedAspectPreset = SizeMathEngine.ASPECT_RATIO_PRESETS.firstOrNull {
-                                    it.wRatio == baseHR && it.hRatio == baseWR
-                                }
-                            }
+                            val oldRatioW = lockedAspectW
+                            lockedAspectW = lockedAspectH
+                            lockedAspectH = oldRatioW
                         }
                     },
                 ) {
@@ -855,11 +743,17 @@ fun SizePickerDialog(
                         onValueChange = { raw ->
                             if (!isHeightHardLocked) {
                                 draftH = raw
-                                raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedH ->
-                                    val snappedH = SizeMathEngine.snapTo64(typedH)
-                                        .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    val nextW = syncPartnerForHeight(snappedH)
-                                    syncUnlockedPresetsForDimensions(nextW, snappedH)
+                                if (effectiveAspectRatioLocked) {
+                                    raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedH ->
+                                        val snappedH = SizeMathEngine.snapTo64(typedH)
+                                            .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
+                                        val nextW = SizeMathEngine.computeWidthForAspectRatio(
+                                            newHeight = snappedH,
+                                            targetWRatio = lockedAspectW,
+                                            targetHRatio = lockedAspectH,
+                                        )
+                                        draftW = nextW.toString()
+                                    }
                                 }
                             }
                         },
@@ -942,20 +836,29 @@ fun SizePickerDialog(
                 color = HordeColors.TealSoft,
             )
 
-            val activeTargetMp = if (effectiveTargetResolutionLocked) {
-                lockedTargetMpState
-            } else {
-                selectedMpPreset?.megapixels ?: currentActualMp
+            val activeAspectPresets = SizeMathEngine.ASPECT_RATIO_PRESETS
+
+            fun resolveDimensions(wR: Int, hR: Int, mp: Double): Pair<Int, Int> {
+                if (mp == 0.589824) {
+                    val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
+                    return when {
+                        rw == 1 && rh == 1 -> 768 to 768
+                        rw == 2 && rh == 3 -> 640 to 960
+                        rw == 3 && rh == 4 -> 704 to 896
+                        else -> SizeMathEngine.computeNearestSizeForRatioAndMp(wR, hR, mp)
+                    }
+                }
+                return SizeMathEngine.computeNearestSizeForRatioAndMp(wR, hR, mp)
             }
-            val activeAspectW = if (effectiveAspectRatioLocked) {
-                lockedAspectW
-            } else {
-                selectedAspectPreset?.wRatio ?: currentRatioW
-            }
-            val activeAspectH = if (effectiveAspectRatioLocked) {
-                lockedAspectH
-            } else {
-                selectedAspectPreset?.hRatio ?: currentRatioH
+
+            fun resolveLockedDimensions(wR: Int, hR: Int, mp: Double): Pair<Int, Int> {
+                if (mp == 0.589824) {
+                    val (rw, rh) = SizeMathEngine.reduceAspectRatio(wR, hR)
+                    if ((rw == 1 && rh == 1) || (rw == 2 && rh == 3) || (rw == 3 && rh == 4)) {
+                        return resolveDimensions(rw, rh, mp)
+                    }
+                }
+                return SizeMathEngine.computeSizeForLockedAspectRatioAndMp(wR, hR, mp)
             }
 
             Text("Aspect Ratio", fontSize = 11.sp, color = HordeColors.TextMuted)
@@ -963,64 +866,89 @@ fun SizePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                LockToggleIconButton(
-                    locked = effectiveAspectRatioLocked,
-                    enabled = !anyDimensionHardLocked,
-                    contentDescription = "Lock aspect ratio",
-                    stateDescriptionText = if (effectiveAspectRatioLocked) {
-                        "Aspect ratio locked at ${SizeMathEngine.formatAspectRatioLabel(lockedAspectW, lockedAspectH)}"
-                    } else {
-                        "Aspect ratio unlocked"
-                    },
-                    testTag = "size_picker_aspect_ratio_lock",
-                    onToggle = toggleAspectRatioLock,
-                )
-                SizeMathEngine.ASPECT_RATIO_PRESETS.forEach { preset ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (effectiveAspectRatioLocked) HordeColors.TealContainer else HordeColors.ElevatedButton)
+                        .border(
+                            1.dp,
+                            if (effectiveAspectRatioLocked) HordeColors.TealPrimary.copy(alpha = 0.6f) else HordeColors.BorderSubtle,
+                            RoundedCornerShape(8.dp),
+                        )
+                        .alpha(if (anyDimensionHardLocked) 0.5f else 1.0f)
+                        .toggleable(
+                            value = isAspectRatioLocked,
+                            enabled = !anyDimensionHardLocked,
+                            role = Role.Checkbox,
+                            onValueChange = toggleAspectRatioLock,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .semantics {
+                            stateDescription = if (effectiveAspectRatioLocked) {
+                                "Aspect ratio locked at ${SizeMathEngine.formatAspectRatioLabel(lockedAspectW, lockedAspectH)}"
+                            } else {
+                                "Aspect ratio unlocked"
+                            }
+                        }
+                        .testTag("size_picker_aspect_ratio_lock"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (effectiveAspectRatioLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                            contentDescription = "Lock aspect ratio",
+                            tint = when {
+                                anyDimensionHardLocked -> HordeColors.TextMuted
+                                effectiveAspectRatioLocked -> HordeColors.TealSoft
+                                else -> HordeColors.TextSecondary
+                            },
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (effectiveAspectRatioLocked) "Locked" else "Lock",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = when {
+                                anyDimensionHardLocked -> HordeColors.TextMuted
+                                effectiveAspectRatioLocked -> HordeColors.TealSoft
+                                else -> HordeColors.TextSecondary
+                            },
+                        )
+                    }
+                }
+                activeAspectPresets.forEach { preset ->
                     ToggleChipButton(
                         text = preset.label,
-                        selected = selectedAspectPreset == preset,
+                        selected = wRatio == preset.wRatio && hRatio == preset.hRatio,
                         onClick = {
-                            selectedAspectPreset = preset
+                            wRatio = preset.wRatio
+                            hRatio = preset.hRatio
                             if (isAspectRatioLocked) {
                                 lockedAspectW = preset.wRatio
                                 lockedAspectH = preset.hRatio
-                                onLockedAspectRatioChange?.invoke(preset.wRatio to preset.hRatio)
                             }
                             when {
                                 isWidthHardLocked && isHeightHardLocked -> {
                                     // Both dimensions hard-locked: preserve both
                                 }
                                 isWidthHardLocked -> {
-                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndRatio(
-                                        parsedW,
-                                        preset.wRatio,
-                                        preset.hRatio,
-                                    )
+                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndRatio(parsedW, wRatio, hRatio)
                                     draftH = newH.toString()
                                 }
                                 isHeightHardLocked -> {
-                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndRatio(
-                                        parsedH,
-                                        preset.wRatio,
-                                        preset.hRatio,
-                                    )
+                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndRatio(parsedH, wRatio, hRatio)
                                     draftW = newW.toString()
                                 }
                                 effectiveAspectRatioLocked -> {
-                                    val (w, h) = SizeMathEngine.computeSizeForLockedAspectRatioAndMp(
-                                        preset.wRatio,
-                                        preset.hRatio,
-                                        activeTargetMp,
-                                    )
+                                    val (w, h) = resolveLockedDimensions(wRatio, hRatio, targetMp)
                                     draftW = w.toString()
                                     draftH = h.toString()
                                 }
                                 else -> {
-                                    val (w, h) = SizeMathEngine.computeNearestSizeForRatioAndMp(
-                                        preset.wRatio,
-                                        preset.hRatio,
-                                        activeTargetMp,
-                                    )
+                                    val (w, h) = resolveDimensions(wRatio, hRatio, targetMp)
                                     draftW = w.toString()
                                     draftH = h.toString()
                                 }
@@ -1028,29 +956,6 @@ fun SizePickerDialog(
                         },
                     )
                 }
-                val (displayCustomRatioW, displayCustomRatioH) = if (isCustomAspectSelectedAndLocked) {
-                    SizeMathEngine.reduceAspectRatio(lockedAspectW, lockedAspectH)
-                } else {
-                    currentRatioW to currentRatioH
-                }
-                ToggleChipButton(
-                    text = "Custom $displayCustomRatioW:$displayCustomRatioH",
-                    selected = !effectiveAspectRatioLocked || selectedAspectPreset == null,
-                    enabled = !anyDimensionHardLocked,
-                    modifier = Modifier.testTag("size_picker_aspect_ratio_custom"),
-                    onClick = {
-                        if (!anyDimensionHardLocked && !isCustomAspectSelectedAndLocked) {
-                            lockedAspectW = currentRatioW
-                            lockedAspectH = currentRatioH
-                            selectedAspectPreset = null
-                            onLockedAspectRatioChange?.invoke(currentRatioW to currentRatioH)
-                            if (!isAspectRatioLocked) {
-                                localAspectRatioLocked = true
-                                onAspectRatioLockedChange?.invoke(true)
-                            }
-                        }
-                    },
-                )
             }
 
             Text("Target Resolution", fontSize = 11.sp, color = HordeColors.TextMuted)
@@ -1058,57 +963,33 @@ fun SizePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                LockToggleIconButton(
-                    locked = effectiveTargetResolutionLocked,
-                    enabled = !anyDimensionHardLocked,
-                    contentDescription = "Lock target resolution",
-                    stateDescriptionText = if (effectiveTargetResolutionLocked) {
-                        val lockedLabel = selectedMpPreset?.label
-                            ?: String.format(Locale.US, "%.2f MP", lockedTargetMpState)
-                        "Target resolution locked at $lockedLabel"
-                    } else {
-                        "Target resolution unlocked"
-                    },
-                    testTag = "size_picker_target_resolution_lock",
-                    onToggle = toggleTargetResolutionLock,
-                )
                 SizeMathEngine.MP_PRESETS.forEach { mp ->
                     ToggleChipButton(
                         text = mp.label,
-                        selected = selectedMpPreset == mp,
+                        selected = targetMp == mp.megapixels,
                         onClick = {
-                            selectedMpPreset = mp
-                            if (isTargetResolutionLocked) {
-                                lockedTargetMpState = mp.megapixels
-                                onLockedTargetMpChange?.invoke(mp.megapixels)
-                            }
+                            targetMp = mp.megapixels
+                            val activeWR = if (effectiveAspectRatioLocked) lockedAspectW else wRatio
+                            val activeHR = if (effectiveAspectRatioLocked) lockedAspectH else hRatio
                             when {
                                 isWidthHardLocked && isHeightHardLocked -> {
                                     // Both dimensions hard-locked: preserve both
                                 }
                                 isWidthHardLocked -> {
-                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndMp(parsedW, mp.megapixels)
+                                    val newH = SizeMathEngine.computeHeightForLockedWidthAndMp(parsedW, targetMp)
                                     draftH = newH.toString()
                                 }
                                 isHeightHardLocked -> {
-                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndMp(parsedH, mp.megapixels)
+                                    val newW = SizeMathEngine.computeWidthForLockedHeightAndMp(parsedH, targetMp)
                                     draftW = newW.toString()
                                 }
                                 effectiveAspectRatioLocked -> {
-                                    val (w, h) = SizeMathEngine.computeSizeForLockedAspectRatioAndMp(
-                                        activeAspectW,
-                                        activeAspectH,
-                                        mp.megapixels,
-                                    )
+                                    val (w, h) = resolveLockedDimensions(activeWR, activeHR, targetMp)
                                     draftW = w.toString()
                                     draftH = h.toString()
                                 }
                                 else -> {
-                                    val (w, h) = SizeMathEngine.computeNearestSizeForRatioAndMp(
-                                        activeAspectW,
-                                        activeAspectH,
-                                        mp.megapixels,
-                                    )
+                                    val (w, h) = resolveDimensions(activeWR, activeHR, targetMp)
                                     draftW = w.toString()
                                     draftH = h.toString()
                                 }
@@ -1116,71 +997,8 @@ fun SizePickerDialog(
                         },
                     )
                 }
-                val displayCustomMp = if (isCustomMpSelectedAndLocked) lockedTargetMpState else currentActualMp
-                ToggleChipButton(
-                    text = String.format(Locale.US, "Custom %.2f MP", displayCustomMp),
-                    selected = !effectiveTargetResolutionLocked || selectedMpPreset == null,
-                    enabled = !anyDimensionHardLocked,
-                    modifier = Modifier.testTag("size_picker_target_resolution_custom"),
-                    onClick = {
-                        if (!anyDimensionHardLocked && !isCustomMpSelectedAndLocked) {
-                            lockedTargetMpState = currentActualMp
-                            selectedMpPreset = null
-                            onLockedTargetMpChange?.invoke(currentActualMp)
-                            if (!isTargetResolutionLocked) {
-                                localTargetResolutionLocked = true
-                                onTargetResolutionLockedChange?.invoke(true)
-                            }
-                        }
-                    },
-                )
             }
         }
-    }
-}
-
-@Composable
-private fun LockToggleIconButton(
-    locked: Boolean,
-    enabled: Boolean,
-    contentDescription: String,
-    stateDescriptionText: String,
-    testTag: String,
-    onToggle: (Boolean) -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (locked) HordeColors.TealContainer else HordeColors.ElevatedButton)
-            .border(
-                1.dp,
-                if (locked) HordeColors.TealPrimary.copy(alpha = 0.6f) else HordeColors.BorderSubtle,
-                RoundedCornerShape(8.dp),
-            )
-            .alpha(if (enabled) 1.0f else 0.5f)
-            .toggleable(
-                value = locked,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = onToggle,
-            )
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .semantics {
-                stateDescription = stateDescriptionText
-            }
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-            contentDescription = contentDescription,
-            tint = when {
-                !enabled -> HordeColors.TextMuted
-                locked -> HordeColors.TealSoft
-                else -> HordeColors.TextSecondary
-            },
-            modifier = Modifier.size(14.dp),
-        )
     }
 }
 
@@ -1311,7 +1129,6 @@ private fun PickerCategoryDropdown(
             availableCategories.forEach { cat ->
                 DropdownMenuItem(
                     text = { Text(cat, fontSize = 12.sp) },
-                    modifier = Modifier.testTag("${triggerTestTag}_item_$cat"),
                     onClick = {
                         latestOnSelectCategory(cat)
                         menuOpen = false
@@ -1356,25 +1173,15 @@ fun ModelPickerDialog(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter) {
-        if (!activeFilter.filterPseudo &&
-            activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
-        ) {
-            activeFilter.copy(selectedCategory = "All")
-        } else {
-            activeFilter
-        }
-    }
-
     var inspectedModel by remember { mutableStateOf<HordeModel?>(null) }
-    val availableCategories = remember(models, effectiveFilter.filterPseudo) {
-        ModelsPickerFilterState.availableCategories(models, includePseudo = effectiveFilter.filterPseudo)
+    val availableCategories = remember(models) {
+        ModelsPickerFilterState.availableCategories(models, includePseudo = true)
     }
-    val filteredPseudoModels = remember(effectiveFilter) {
-        effectiveFilter.filterPseudoModels()
+    val filteredPseudoModels = remember(activeFilter) {
+        activeFilter.filterPseudoModels()
     }
-    val filtered = remember(models, effectiveFilter) {
-        effectiveFilter.filterModels(models)
+    val filtered = remember(models, activeFilter) {
+        activeFilter.filterModels(models)
     }
 
     inspectedModel?.let { model ->
@@ -1389,15 +1196,15 @@ fun ModelPickerDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = effectiveFilter.twoColumns,
+        twoColumnsRequested = activeFilter.twoColumns,
         header = { metrics ->
             ModelBrowserHeader(
                 title = "Select Models (${filteredPseudoModels.size + filtered.size})",
                 selectable = true,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = effectiveFilter.twoColumns,
-                hasActiveFilters = effectiveFilter.hasActiveFilters,
+                twoColumns = activeFilter.twoColumns,
+                hasActiveFilters = activeFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
@@ -1422,7 +1229,7 @@ fun ModelPickerDialog(
             currentSampler = currentSampler,
             currentScheduler = currentScheduler,
             currentClipSkip = currentClipSkip,
-            activeFilter = effectiveFilter,
+            activeFilter = activeFilter,
             availableCategories = availableCategories,
             twoColumnsActive = metrics.twoColumnsActive,
             gridModifier = Modifier
@@ -1480,23 +1287,28 @@ fun ModelBrowserContent(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter) {
-        if (!activeFilter.filterPseudo &&
-            activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
-        ) {
-            activeFilter.copy(selectedCategory = "All")
-        } else {
+    val effectiveFilter = remember(activeFilter, selectable) {
+        if (selectable) {
             activeFilter
+        } else {
+            activeFilter.copy(
+                filterModels = false,
+                filterPseudo = false,
+                selectedCategory = if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+                    "All"
+                } else {
+                    activeFilter.selectedCategory
+                },
+            )
         }
     }
 
     var inspectedModel by remember { mutableStateOf<HordeModel?>(null) }
-    var inspectedPseudoModel by remember { mutableStateOf<PseudoModel?>(null) }
-    val availableCategories = remember(models, effectiveFilter.filterPseudo) {
-        ModelsPickerFilterState.availableCategories(models, includePseudo = effectiveFilter.filterPseudo)
+    val availableCategories = remember(models, selectable) {
+        ModelsPickerFilterState.availableCategories(models, includePseudo = selectable)
     }
-    val filteredPseudoModels = remember(effectiveFilter) {
-        effectiveFilter.filterPseudoModels()
+    val filteredPseudoModels = remember(effectiveFilter, selectable) {
+        if (selectable) effectiveFilter.filterPseudoModels() else emptyList()
     }
     val filtered = remember(models, effectiveFilter, selectable) {
         val matches = effectiveFilter.filterModels(models)
@@ -1511,14 +1323,6 @@ fun ModelBrowserContent(
         ModelInfoDialog(
             model = model,
             onDismiss = { inspectedModel = null },
-        )
-    }
-
-    inspectedPseudoModel?.let { pseudo ->
-        PseudoModelInfoDialog(
-            pseudo = pseudo,
-            models = models,
-            onDismiss = { inspectedPseudoModel = null },
         )
     }
 
@@ -1541,7 +1345,7 @@ fun ModelBrowserContent(
                 title = if (selectable) {
                     "Select Models (${filteredPseudoModels.size + filtered.size})"
                 } else {
-                    "Models (${filteredPseudoModels.size + filtered.size})"
+                    "Models (${filtered.size})"
                 },
                 selectable = selectable,
                 multiModelEnabled = multiModelEnabled,
@@ -1585,9 +1389,6 @@ fun ModelBrowserContent(
                     } else {
                         inspectedModel = model
                     }
-                },
-                onTapPseudoModel = { pseudo ->
-                    inspectedPseudoModel = pseudo
                 },
             )
         }
@@ -1720,7 +1521,6 @@ private fun ModelBrowserBody(
     onResetDefaults: (String) -> Unit,
     onApplyModel: (HordeModel) -> Unit,
     onTapModel: (HordeModel) -> Unit,
-    onTapPseudoModel: (PseudoModel) -> Unit = {},
 ) {
     ResponsiveSearchAndFilters(
         searchField = {
@@ -1733,25 +1533,20 @@ private fun ModelBrowserBody(
             )
         },
         filterControls = {
-            PickerFilterCheckbox(
-                label = "Pseudo-models",
-                checked = activeFilter.filterPseudo,
-                testTag = "models_filter_pseudo_checkbox",
-                onCheckedChange = { checked ->
-                    onUpdateFilter { current ->
-                        current.copy(
-                            filterPseudo = checked,
-                            selectedCategory = if (!checked &&
-                                current.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)
-                            ) {
-                                "All"
-                            } else {
-                                current.selectedCategory
-                            },
-                        )
-                    }
-                },
-            )
+            if (selectable) {
+                PickerFilterCheckbox(
+                    label = "Models",
+                    checked = activeFilter.filterModels,
+                    testTag = "models_filter_standard_checkbox",
+                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterModels = checked) } },
+                )
+                PickerFilterCheckbox(
+                    label = "Pseudo-models",
+                    checked = activeFilter.filterPseudo,
+                    testTag = "models_filter_pseudo_checkbox",
+                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
+                )
+            }
             if (availableCategories.isNotEmpty()) {
                 PickerCategoryDropdown(
                     selectedCategory = activeFilter.selectedCategory,
@@ -1785,101 +1580,74 @@ private fun ModelBrowserBody(
         }
     }
 
-    val gridState = rememberLazyGridState()
-    var lastFilterPseudo by remember { mutableStateOf(activeFilter.filterPseudo) }
-    var lastQuery by remember { mutableStateOf(activeFilter.query) }
-    var lastSelectedCategory by remember { mutableStateOf(activeFilter.selectedCategory) }
-    LaunchedEffect(activeFilter.filterPseudo, activeFilter.query, activeFilter.selectedCategory) {
-        if (lastFilterPseudo != activeFilter.filterPseudo ||
-            lastQuery != activeFilter.query ||
-            lastSelectedCategory != activeFilter.selectedCategory
-        ) {
-            lastFilterPseudo = activeFilter.filterPseudo
-            lastQuery = activeFilter.query
-            lastSelectedCategory = activeFilter.selectedCategory
-            gridState.scrollToItem(0)
-        }
-    }
-
     LazyVerticalGrid(
-        state = gridState,
         columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
         modifier = gridModifier
             .testTag(if (twoColumnsActive) "models_picker_grid_2col" else "models_picker_grid_1col"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
-            val selected = selectable && pseudo.displayName in selectedModels
-            val groupInfo = when (pseudo) {
-                PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
-                else -> {
-                    val matched = PseudoModels.matchingModels(pseudo, models)
-                    val activeWorkers = matched.count { it.workers > 0 }
-                    "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
+        if (selectable) {
+            gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
+                val selected = pseudo.displayName in selectedModels
+                val groupInfo = when (pseudo) {
+                    PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
+                    else -> {
+                        val matched = PseudoModels.matchingModels(pseudo, models)
+                        val activeWorkers = matched.count { it.workers > 0 }
+                        "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
+                    }
                 }
-            }
-            val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
-            Surface(
-                color = HordeColors.SubCardSurface,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .clickable {
-                        if (selectable) {
-                            onToggleModel(pseudo.displayName)
-                        } else {
-                            onTapPseudoModel(pseudo)
-                        }
-                    },
-            ) {
-                Row(
+                val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
+                Surface(
+                    color = HordeColors.SubCardSurface,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(cardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .border(
+                            1.dp,
+                            if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable { onToggleModel(pseudo.displayName) },
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(cardPadding),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    pseudo.displayName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                    maxLines = if (twoColumnsActive) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                                Text(
+                                    text = "Pseudo-model",
+                                    fontSize = 10.sp,
+                                    color = HordeColors.TealSoft,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                            }
                             Text(
-                                pseudo.displayName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HordeColors.TextPrimary,
-                                maxLines = if (twoColumnsActive) 2 else 1,
+                                text = groupInfo,
+                                fontSize = 11.sp,
+                                color = HordeColors.TextMuted,
+                                maxLines = if (twoColumnsActive) 2 else 3,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                            )
-                            Text(
-                                text = "Pseudo-model",
-                                fontSize = 10.sp,
-                                color = HordeColors.TealSoft,
-                                modifier = Modifier.align(Alignment.CenterVertically),
                             )
                         }
-                        Text(
-                            text = groupInfo,
-                            fontSize = 11.sp,
-                            color = HordeColors.TextMuted,
-                            maxLines = if (twoColumnsActive) 2 else 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (selectable) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onToggleModel(pseudo.displayName) },
-                            modifier = Modifier.testTag("pseudo_model_select_control_${pseudo.styleId}"),
-                        )
+                        RadioButton(selected = selected, onClick = { onToggleModel(pseudo.displayName) })
                     }
                 }
             }
@@ -2131,75 +1899,6 @@ fun ModelInfoDialog(
     }
 }
 
-@Composable
-private fun PseudoModelInfoDialog(
-    pseudo: PseudoModel,
-    models: List<HordeModel>,
-    onDismiss: () -> Unit,
-) {
-    HordeModalDialog(
-        modifier = Modifier.testTag("pseudo_model_info_dialog"),
-        onDismiss = onDismiss,
-        maxWidth = 600.dp,
-        header = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = pseudo.displayName,
-                    color = HordeColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Pseudo-model",
-                    color = HordeColors.TextMuted,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-        footer = {
-            HordeTextButton(
-                tooltip = "Close pseudo-model info",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("pseudo_model_info_close_button"),
-            ) {
-                Text("Close", color = HordeColors.TealSoft)
-            }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            DetailRow(label = "Description", value = pseudo.subtitle)
-            DetailRow(label = "Category", value = PseudoModels.STYLE_CATEGORY)
-            DetailRow(
-                label = "Parameter Lock",
-                value = if (pseudo.locksAllParameters) {
-                    "Locks sampler, steps, CFG, clip skip, and size to defaults"
-                } else {
-                    "Uses your current sampling settings"
-                },
-            )
-            if (pseudo != PseudoModel.LET_HORDE_DECIDE && pseudo != PseudoModel.RANDOM_MODEL) {
-                val matched = PseudoModels.matchingModels(pseudo, models)
-                val activeCount = matched.count { it.workers > 0 }
-                val defaults = PseudoModels.resolveGroupDefaults(pseudo)
-                DetailRow(
-                    label = "Matching Models",
-                    value = "$activeCount active · ${matched.size} total",
-                )
-                DetailRow(
-                    label = "Default Sampling",
-                    value = "${defaults.steps} steps · CFG ${defaults.cfg} · ${defaults.sampler} · ${defaults.scheduler} · Clip skip ${defaults.clipSkip} · ${defaults.width} × ${defaults.height}",
-                    monospace = true,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StylesPickerDialog(
@@ -2223,20 +1922,12 @@ fun StylesPickerDialog(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter) {
-        if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
-            activeFilter.copy(selectedCategory = "All")
-        } else {
-            activeFilter
-        }
-    }
-
     var inspectedStyle by remember { mutableStateOf<HordeStyle?>(null) }
     val availableCategories = remember(styles) {
-        StylesPickerFilterState.availableCategories(styles)
+        StylesPickerFilterState.availableCategories(styles, includePseudo = true)
     }
-    val filtered = remember(styles, effectiveFilter) {
-        effectiveFilter.filterStyles(styles)
+    val filtered = remember(styles, activeFilter) {
+        activeFilter.filterStyles(styles)
     }
 
     inspectedStyle?.let { style ->
@@ -2251,14 +1942,14 @@ fun StylesPickerDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = effectiveFilter.twoColumns,
+        twoColumnsRequested = activeFilter.twoColumns,
         header = { metrics ->
             StylesBrowserHeader(
                 title = "Select Style (${filtered.count { it.id != "none" }})",
                 selectable = true,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = effectiveFilter.twoColumns,
-                hasActiveFilters = effectiveFilter.hasActiveFilters,
+                twoColumns = activeFilter.twoColumns,
+                hasActiveFilters = activeFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
@@ -2274,7 +1965,7 @@ fun StylesPickerDialog(
             selectedStyleIds = selectedStyleIds,
             selectable = true,
             multiStyleEnabled = multiStyleEnabled,
-            activeFilter = effectiveFilter,
+            activeFilter = activeFilter,
             availableCategories = availableCategories,
             twoColumnsActive = metrics.twoColumnsActive,
             gridModifier = Modifier
@@ -2283,7 +1974,7 @@ fun StylesPickerDialog(
             onUpdateFilter = updateFilter,
             onSelect = onSelect,
             onTapStyle = { style ->
-                if (style.id == "none") {
+                if (style.id == "none" || PseudoModels.isPseudoStyle(style)) {
                     onSelect(style)
                 } else if (onTapStyle != null) {
                     onTapStyle(style)
@@ -2319,24 +2010,31 @@ fun StylesBrowserContent(
         latestOnFilterStateChange?.invoke(next)
     }
 
-    val effectiveFilter = remember(activeFilter) {
-        if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
-            activeFilter.copy(selectedCategory = "All")
-        } else {
+    val effectiveFilter = remember(activeFilter, selectable) {
+        if (selectable) {
             activeFilter
+        } else {
+            activeFilter.copy(
+                filterPseudo = false,
+                selectedCategory = if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+                    "All"
+                } else {
+                    activeFilter.selectedCategory
+                },
+            )
         }
     }
 
     var inspectedStyle by remember { mutableStateOf<HordeStyle?>(null) }
-    val availableCategories = remember(styles) {
-        StylesPickerFilterState.availableCategories(styles)
+    val availableCategories = remember(styles, selectable) {
+        StylesPickerFilterState.availableCategories(styles, includePseudo = selectable)
     }
     val filtered = remember(styles, effectiveFilter, selectable) {
         val matches = effectiveFilter.filterStyles(styles)
         if (selectable) {
             matches
         } else {
-            matches.filterNot { it.id == "none" }
+            matches.filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
         }
     }
 
@@ -2391,7 +2089,7 @@ fun StylesBrowserContent(
                 onUpdateFilter = updateFilter,
                 onSelect = onSelect,
                 onTapStyle = { style ->
-                    if (selectable && style.id == "none") {
+                    if (selectable && (style.id == "none" || PseudoModels.isPseudoStyle(style))) {
                         onSelect(style)
                     } else if (onTapStyle != null) {
                         onTapStyle(style)
@@ -2536,6 +2234,14 @@ private fun StylesBrowserBody(
                 testTag = "styles_filter_repo_checkbox",
                 onCheckedChange = { checked -> onUpdateFilter { it.copy(filterRepo = checked) } },
             )
+            if (selectable) {
+                PickerFilterCheckbox(
+                    label = "Pseudo-models",
+                    checked = activeFilter.filterPseudo,
+                    testTag = "styles_filter_pseudo_checkbox",
+                    onCheckedChange = { checked -> onUpdateFilter { it.copy(filterPseudo = checked) } },
+                )
+            }
             PickerCategoryDropdown(
                 selectedCategory = activeFilter.selectedCategory,
                 availableCategories = availableCategories,
@@ -2571,6 +2277,7 @@ private fun StylesBrowserBody(
             val previewUrl = previews.firstOrNull()
             val hasPreview = previewUrl != null && style.id != "none"
             val sourceLabel = when {
+                PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
                 style.inApi && style.inRepo -> "Styles API · Repo"
                 style.inApi -> "Styles API"
                 style.inRepo -> "Styles repo"
@@ -2578,7 +2285,9 @@ private fun StylesBrowserBody(
             }
             val subtitle = buildList {
                 add(sourceLabel)
-                style.model?.let { add(it) }
+                if (!PseudoModels.isPseudoStyle(style)) {
+                    style.model?.let { add(it) }
+                }
                 if (style.categories.isNotEmpty()) {
                     add(style.categories.take(2).joinToString(", "))
                 }

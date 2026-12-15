@@ -4,8 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -19,9 +18,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.Locale
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 
 data class ParsedLoraSpec(
     val name: String,
@@ -106,7 +108,11 @@ data class ParsedImageMetadata(
 }
 
 object ImageMetadataExtractor {
-    private val json = HordeJson.lenient
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        prettyPrint = false
+    }
 
     fun parseRawMetadataText(rawText: String): ParsedImageMetadata? {
         val trimmed = rawText.trim()
@@ -121,12 +127,10 @@ object ImageMetadataExtractor {
         return null
     }
 
-    suspend fun extractFromUri(context: Context, uri: Uri): ParsedImageMetadata = withContext(Dispatchers.IO) {
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
-            ?: return@withContext ParsedImageMetadata(format = "Unknown", generatorSource = "None", rawMetadataText = "Unable to read file")
-        extractFromBytes(bytes)
+    suspend fun extractFromUri(context: Context, uri: Uri): ParsedImageMetadata {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return ParsedImageMetadata(format = "Unknown", generatorSource = "None", rawMetadataText = "Unable to read file")
+        return extractFromBytes(bytes)
     }
 
     fun extractFromBytes(bytes: ByteArray): ParsedImageMetadata {
@@ -135,15 +139,43 @@ object ImageMetadataExtractor {
         }
 
         return when {
-            ImageFormatDetector.isPng(bytes) -> extractPng(bytes)
-            ImageFormatDetector.isWebp(bytes) -> extractWebp(bytes)
-            ImageFormatDetector.isJpeg(bytes) -> extractJpeg(bytes)
+            isPng(bytes) -> extractPng(bytes)
+            isWebp(bytes) -> extractWebp(bytes)
+            isJpeg(bytes) -> extractJpeg(bytes)
             else -> {
                 // Try fallback Exif on arbitrary stream
                 val exifMeta = extractExifFallback(bytes)
                 exifMeta ?: ParsedImageMetadata(format = "Unknown", generatorSource = "None")
             }
         }
+    }
+
+    private fun isPng(bytes: ByteArray): Boolean {
+        return bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte() &&
+            bytes[4] == 0x0D.toByte() &&
+            bytes[5] == 0x0A.toByte() &&
+            bytes[6] == 0x1A.toByte() &&
+            bytes[7] == 0x0A.toByte()
+    }
+
+    private fun isJpeg(bytes: ByteArray): Boolean {
+        return bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte()
+    }
+
+    private fun isWebp(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val riff = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+        val webp = bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        return riff && webp
     }
 
     // ==========================================
@@ -154,7 +186,15 @@ object ImageMetadataExtractor {
         var imageWidth: Int? = null
         var imageHeight: Int? = null
 
-        ImageContainerScanner.forEachPngChunk(bytes) { chunkType, dataOffset, length, _ ->
+        var offset = 8 // skip PNG signature
+        while (offset + 8 <= bytes.size) {
+            val length = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+            val chunkType = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+            val dataOffset = offset + 8
+            val dataEnd = dataOffset + length
+
+            if (dataEnd + 4 > bytes.size || length < 0) break
+
             when (chunkType) {
                 "IHDR" -> {
                     if (length >= 8) {
@@ -162,11 +202,19 @@ object ImageMetadataExtractor {
                         imageHeight = ByteBuffer.wrap(bytes, dataOffset + 4, 4).order(ByteOrder.BIG_ENDIAN).int
                     }
                 }
-                "tEXt" -> parsePngTextChunk(bytes, dataOffset, length, rawFields)
-                "zTXt" -> parsePngZtxtChunk(bytes, dataOffset, length, rawFields)
-                "iTXt" -> parsePngItxtChunk(bytes, dataOffset, length, rawFields)
+                "tEXt" -> {
+                    parsePngTextChunk(bytes, dataOffset, length, rawFields)
+                }
+                "zTXt" -> {
+                    parsePngZtxtChunk(bytes, dataOffset, length, rawFields)
+                }
+                "iTXt" -> {
+                    parsePngItxtChunk(bytes, dataOffset, length, rawFields)
+                }
+                "IEND" -> break
             }
-            true
+
+            offset = dataEnd + 4 // skip CRC
         }
 
         // Also check ExifInterface for embedded EXIF in PNG
@@ -280,8 +328,21 @@ object ImageMetadataExtractor {
         }
     }
 
-    private fun decompressZlib(bytes: ByteArray, offset: Int, length: Int): String? =
-        PayloadCodec.inflateZlibUtf8(bytes = bytes, offset = offset, length = length)
+    private fun decompressZlib(bytes: ByteArray, offset: Int, length: Int): String? {
+        return runCatching {
+            val inflater = Inflater()
+            inflater.setInput(bytes, offset, length)
+            val bos = ByteArrayOutputStream(length * 2)
+            val buf = ByteArray(1024)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buf)
+                if (count == 0 && inflater.needsInput()) break
+                bos.write(buf, 0, count)
+            }
+            inflater.end()
+            bos.toString("UTF-8")
+        }.getOrNull()
+    }
 
     // ==========================================
     // WebP Parsing (RIFF subchunks & EXIF)
@@ -292,7 +353,15 @@ object ImageMetadataExtractor {
         var imageHeight: Int? = null
 
         // Scan RIFF chunks
-        ImageContainerScanner.forEachWebpChunk(bytes) { tag, dataOffset, length, _, _ ->
+        var offset = 12 // after "RIFF....WEBP"
+        while (offset + 8 <= bytes.size) {
+            val tag = String(bytes, offset, 4, Charsets.US_ASCII)
+            val length = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            val dataOffset = offset + 8
+            val dataEnd = dataOffset + length
+
+            if (dataEnd > bytes.size || length < 0) break
+
             when (tag) {
                 "VP8 " -> {
                     if (length >= 10) {
@@ -315,10 +384,16 @@ object ImageMetadataExtractor {
                         imageHeight = h
                     }
                 }
-                "EXIF" -> parseExifChunk(bytes, dataOffset, length, rawFields)
-                "XMP " -> rawFields["XMP"] = String(bytes, dataOffset, length, Charsets.UTF_8)
+                "EXIF" -> {
+                    parseExifChunk(bytes, dataOffset, length, rawFields)
+                }
+                "XMP " -> {
+                    val xmp = String(bytes, dataOffset, length, Charsets.UTF_8)
+                    rawFields["XMP"] = xmp
+                }
             }
-            true
+
+            offset = dataEnd + (length % 2) // chunks are padded to 2-byte boundary
         }
 
         // Also run ExifInterface fallback across whole byte stream for WebP
@@ -343,20 +418,31 @@ object ImageMetadataExtractor {
         var imageWidth: Int? = null
         var imageHeight: Int? = null
 
-        // 1. Scan for JPEG COM (0xFF 0xFE) marker and SOF dimensions
-        ImageContainerScanner.forEachJpegSegment(bytes, allowResync = true) { marker, _, payloadOffset, payloadLen, _ ->
-            if (marker == 0xDA || marker == 0xD9) {
-                false // SOS or EOI, start of scan data / end of image
-            } else {
-                if (payloadLen > 0) {
+        // 1. Scan for JPEG COM (0xFF 0xFE) marker and XMP APP1
+        var offset = 2
+        while (offset + 4 <= bytes.size) {
+            if (bytes[offset] == 0xFF.toByte()) {
+                val marker = bytes[offset + 1].toInt() and 0xFF
+                if (marker == 0xDA || marker == 0xD9) break // SOS or EOI, start of scan data
+
+                val len = ((bytes[offset + 2].toInt() and 0xFF) shl 8) or (bytes[offset + 3].toInt() and 0xFF)
+                val payloadOffset = offset + 4
+                val payloadLen = len - 2
+
+                if (payloadOffset + payloadLen <= bytes.size && payloadLen > 0) {
                     if (marker == 0xFE) { // COM (Comment)
-                        rawFields["Comment"] = String(bytes, payloadOffset, payloadLen, Charsets.UTF_8)
-                    } else if (marker in 0xC0..0xC3 && payloadLen >= 5) { // SOF0 - SOF3 (dimensions)
-                        imageHeight = ((bytes[payloadOffset + 1].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 2].toInt() and 0xFF)
-                        imageWidth = ((bytes[payloadOffset + 3].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 4].toInt() and 0xFF)
+                        val comText = String(bytes, payloadOffset, payloadLen, Charsets.UTF_8)
+                        rawFields["Comment"] = comText
+                    } else if (marker in 0xC0..0xC3) { // SOF0 - SOF3 (dimensions)
+                        if (payloadLen >= 5) {
+                            imageHeight = ((bytes[payloadOffset + 1].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 2].toInt() and 0xFF)
+                            imageWidth = ((bytes[payloadOffset + 3].toInt() and 0xFF) shl 8) or (bytes[payloadOffset + 4].toInt() and 0xFF)
+                        }
                     }
                 }
-                true
+                offset += 2 + len
+            } else {
+                offset++
             }
         }
 

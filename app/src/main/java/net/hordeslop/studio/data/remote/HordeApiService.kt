@@ -19,11 +19,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import net.hordeslop.studio.domain.stringOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
-import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -538,16 +537,21 @@ object WorkerMessageDtoSerializer : KSerializer<WorkerMessageDto> {
             message = element.contentOrNull.orEmpty(),
         )
         is JsonObject -> WorkerMessageDto(
-            id = element.stringOrNull("id").orEmpty(),
-            workerId = element.stringOrNull("worker_id"),
-            message = element.stringOrNull("message").orEmpty(),
-            origin = element.stringOrNull("origin"),
-            expiry = element.stringOrNull("expiry"),
-            created = element.stringOrNull("created"),
+            id = element.primitiveStringOrNull("id").orEmpty(),
+            workerId = element.primitiveStringOrNull("worker_id"),
+            message = element.primitiveStringOrNull("message").orEmpty(),
+            origin = element.primitiveStringOrNull("origin"),
+            expiry = element.primitiveStringOrNull("expiry"),
+            created = element.primitiveStringOrNull("created"),
         )
         else -> WorkerMessageDto()
     }
 
+    private fun JsonObject.primitiveStringOrNull(key: String): String? {
+        val el = this[key] as? JsonPrimitive ?: return null
+        if (el is JsonNull) return null
+        return el.contentOrNull
+    }
 }
 
 object WorkerMessageListSerializer : KSerializer<List<WorkerMessageDto>> {
@@ -759,12 +763,4 @@ interface HordeApiService {
 
     @DELETE("teams/{id}")
     suspend fun deleteTeam(@Path("id") id: String): DeletedTeamDto
-}
-
-interface ConditionalHordeStylesService {
-    @GET("styles/image")
-    suspend fun getImageStylesWithResponse(
-        @Query("page") page: Int = 1,
-        @Header("If-None-Match") ifNoneMatch: String? = null,
-    ): Response<List<HordeStyleDto>>
 }

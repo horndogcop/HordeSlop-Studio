@@ -161,10 +161,6 @@ object SettingsTestTags {
 
     const val DB_EXPORT_BUTTON = "database_export_button"
     const val DB_IMPORT_BUTTON = "database_import_button"
-    const val DB_EXPORT_DIALOG = "database_export_dialog"
-    const val DB_EXPORT_WARNING_BANNER = "database_export_warning_banner"
-    const val DB_EXPORT_INCLUDE_API_KEYS_CHECKBOX = "database_export_include_api_keys_checkbox"
-    const val DB_EXPORT_CONFIRM_BUTTON = "database_export_confirm_button"
 
     const val NOTIFICATIONS_SYSTEM_PERMISSION_ROW = "notifications_system_permission_row"
     const val NOTIFICATIONS_GRID = "notifications_channels_grid"
@@ -206,7 +202,7 @@ data class SettingsCallbacks(
     val setEmbedMetadataOnSave: (Boolean) -> Unit = {},
     val setShareMetadataPreference: (ShareMetadataPreference) -> Unit = {},
     val moveAllInternalImagesToExternal: () -> Unit,
-    val exportDatabase: (Uri, Boolean) -> Unit,
+    val exportDatabase: (Uri) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
     val setAiNoticeDismissed: (Boolean) -> Unit,
     val showToast: (String) -> Unit = {},
@@ -246,7 +242,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setEmbedMetadataOnSave = ::setEmbedMetadataOnSave,
     setShareMetadataPreference = ::setShareMetadataPreference,
     moveAllInternalImagesToExternal = ::moveAllInternalImagesToExternal,
-    exportDatabase = { uri, includeApiKeys -> exportDatabase(uri, includeApiKeys) },
+    exportDatabase = ::exportDatabase,
     importDatabase = ::importDatabase,
     setAiNoticeDismissed = ::setAiNoticeDismissed,
 )
@@ -717,40 +713,6 @@ internal fun SettingsResponsiveColumns(
                 verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.ControlGroupGap),
             ) {
                 items.forEach { item -> item() }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ResponsiveActionButtonPair(
-    first: @Composable (Modifier) -> Unit,
-    second: @Composable (Modifier) -> Unit,
-    modifier: Modifier = Modifier,
-    reverseOnNarrowStack: Boolean = false,
-) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
-        if (stackActions) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
-            ) {
-                if (reverseOnNarrowStack) {
-                    second(Modifier.fillMaxWidth())
-                    first(Modifier.fillMaxWidth())
-                } else {
-                    first(Modifier.fillMaxWidth())
-                    second(Modifier.fillMaxWidth())
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
-            ) {
-                first(Modifier.weight(1f))
-                second(Modifier.weight(1f))
             }
         }
     }

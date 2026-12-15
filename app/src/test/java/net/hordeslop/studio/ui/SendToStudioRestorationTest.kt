@@ -156,7 +156,7 @@ class SendToStudioRestorationTest {
     }
 
     @Test
-    fun applyingSavedImageRestoresServerStyleOverrides() {
+    fun applyingSavedImageRestoresServerStyleOverridesLorasTisMultimodelsAndClearsStaleAttachments() {
         val payloadJson = """
             {
               "prompt": "neon alleyway ### lowres",
@@ -287,7 +287,7 @@ class SendToStudioRestorationTest {
     }
 
     @Test
-    fun clientRepoStyleRestoresUnexpandedPromptAndOverrides() = runBlocking {
+    fun clientRepoStyleKeepsApiPayloadCleanAndRestoresUnexpandedPromptAndOverridesAcrossAllPaths() = runBlocking {
         val spec = StudioSubmissionSpec(
             prompt = "smiling fox",
             negativePrompt = "",
@@ -447,7 +447,7 @@ class SendToStudioRestorationTest {
     }
 
     @Test
-    fun applyingLiveGenerationAndUrlRestoreStyleTisFlags() {
+    fun applyingLiveGenerationAndAiHordeUrlRestoreStyleTisFlagsAndOverrides() {
         val rawLiveJson = """
             {
               "prompt": "clockwork owl ### ugly",

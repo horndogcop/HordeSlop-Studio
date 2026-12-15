@@ -3,25 +3,22 @@ package net.hordeslop.studio.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import net.hordeslop.studio.domain.HordeJson
+import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
@@ -34,41 +31,8 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import net.hordeslop.studio.domain.StylesPickerFilterState
-import java.util.WeakHashMap
 
-private data class AppDataStores(
-    val prefs: DataStore<Preferences>,
-    val credentials: DataStore<Preferences>,
-)
-
-private object SettingsDataStoreRegistry {
-    private val lock = Any()
-    private val storesByAppContext = WeakHashMap<Context, AppDataStores>()
-
-    fun getOrCreate(context: Context): AppDataStores {
-        val appContext = context.applicationContext ?: context
-        synchronized(lock) {
-            return storesByAppContext.getOrPut(appContext) {
-                val prefsFile = appContext.preferencesDataStoreFile(
-                    SettingsDataStore.PREFS_DATASTORE_NAME,
-                )
-                val credentialsFile = appContext.preferencesDataStoreFile(
-                    SettingsDataStore.CREDENTIALS_DATASTORE_NAME,
-                )
-                AppDataStores(
-                    prefs = PreferenceDataStoreFactory.create { prefsFile },
-                    credentials = PreferenceDataStoreFactory.create { credentialsFile },
-                )
-            }
-        }
-    }
-}
-
-private val Context.dataStore: DataStore<Preferences>
-    get() = SettingsDataStoreRegistry.getOrCreate(this).prefs
-
-private val Context.credentialsDataStore: DataStore<Preferences>
-    get() = SettingsDataStoreRegistry.getOrCreate(this).credentials
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "hordeslop_studio_prefs")
 
 data class AppSettings(
     val hordeApiKey: String = HordeConstants.ANONYMOUS_KEY,
@@ -110,11 +74,6 @@ data class AppSettings(
 )
 
 class SettingsDataStore(private val context: Context) {
-    companion object {
-        const val PREFS_DATASTORE_NAME = "hordeslop_studio_prefs"
-        const val CREDENTIALS_DATASTORE_NAME = "hordeslop_studio_credentials"
-    }
-
     private object Keys {
         val HORDE_API_KEY = stringPreferencesKey("horde_api_key")
         val CIVITAI_API_KEY = stringPreferencesKey("civitai_api_key")
@@ -155,7 +114,10 @@ class SettingsDataStore(private val context: Context) {
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
     }
 
-    private val sectionsJson = HordeJson.app
+    private val sectionsJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -169,67 +131,7 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    internal suspend fun seedLegacyCredentialsForTest(
-        hordeApiKey: String?,
-        civitaiApiKey: String?,
-    ) {
-        withContext(writeDispatcher) {
-            writeMutex.withLock {
-                context.credentialsDataStore.edit { creds ->
-                    creds.remove(Keys.HORDE_API_KEY)
-                    creds.remove(Keys.CIVITAI_API_KEY)
-                }
-                context.dataStore.edit { prefs ->
-                    if (hordeApiKey != null) {
-                        prefs[Keys.HORDE_API_KEY] = hordeApiKey
-                    } else {
-                        prefs.remove(Keys.HORDE_API_KEY)
-                    }
-                    if (civitaiApiKey != null) {
-                        prefs[Keys.CIVITAI_API_KEY] = civitaiApiKey
-                    } else {
-                        prefs.remove(Keys.CIVITAI_API_KEY)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Move any API keys still stored in the legacy [dataStore] (`hordeslop_studio_prefs`) into
-     * the cloud-backup-excluded [credentialsDataStore], then scrub them from [dataStore].
-     */
-    private suspend fun migrateLegacyCredentialsIfNeeded() {
-        withContext(writeDispatcher + NonCancellable) {
-            writeMutex.withLock {
-                val currentPrefs = context.dataStore.data.first()
-                val legacyHorde = currentPrefs[Keys.HORDE_API_KEY]
-                val legacyCivitai = currentPrefs[Keys.CIVITAI_API_KEY]
-                if (legacyHorde != null || legacyCivitai != null) {
-                    context.credentialsDataStore.edit { creds ->
-                        if (legacyHorde != null && !creds.contains(Keys.HORDE_API_KEY)) {
-                            creds[Keys.HORDE_API_KEY] = legacyHorde
-                        }
-                        if (legacyCivitai != null && !creds.contains(Keys.CIVITAI_API_KEY)) {
-                            creds[Keys.CIVITAI_API_KEY] = legacyCivitai
-                        }
-                    }
-                    context.dataStore.edit { prefs ->
-                        prefs.remove(Keys.HORDE_API_KEY)
-                        prefs.remove(Keys.CIVITAI_API_KEY)
-                    }
-                }
-            }
-        }
-    }
-
-    val settings: Flow<AppSettings> = combine(
-        context.dataStore.data,
-        context.credentialsDataStore.data,
-    ) { prefs, credPrefs ->
-        if (prefs.contains(Keys.HORDE_API_KEY) || prefs.contains(Keys.CIVITAI_API_KEY)) {
-            migrateLegacyCredentialsIfNeeded()
-        }
+    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val rawRepos = prefs[Keys.STYLES_REPO_URLS]
         val parsedRepos = if (rawRepos == null) {
             listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)
@@ -251,10 +153,9 @@ class SettingsDataStore(private val context: Context) {
             CollapsibleSectionsState(studioAdvancedCollapsed = legacyAdvancedCollapsed)
         }
         AppSettings(
-            hordeApiKey = (credPrefs[Keys.HORDE_API_KEY] ?: prefs[Keys.HORDE_API_KEY])
-                ?.ifBlank { HordeConstants.ANONYMOUS_KEY }
+            hordeApiKey = prefs[Keys.HORDE_API_KEY]?.ifBlank { HordeConstants.ANONYMOUS_KEY }
                 ?: HordeConstants.ANONYMOUS_KEY,
-            civitaiApiKey = credPrefs[Keys.CIVITAI_API_KEY] ?: prefs[Keys.CIVITAI_API_KEY] ?: "",
+            civitaiApiKey = prefs[Keys.CIVITAI_API_KEY] ?: "",
             apiBaseUrl = HordeConstants.normalizeBaseUrl(
                 prefs[Keys.API_BASE_URL] ?: HordeConstants.DEFAULT_API_BASE_URL,
             ),
@@ -308,25 +209,12 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setHordeApiKey(key: String) {
         val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        withContext(writeDispatcher) {
-            writeMutex.withLock {
-                val currentPrefs = context.dataStore.data.first()
-                val currentCreds = context.credentialsDataStore.data.first()
-                val previous = currentCreds[Keys.HORDE_API_KEY]
-                    ?: currentPrefs[Keys.HORDE_API_KEY]
-                    ?: HordeConstants.ANONYMOUS_KEY
-                context.credentialsDataStore.edit { creds ->
-                    creds[Keys.HORDE_API_KEY] = clean
-                }
-                if (currentPrefs.contains(Keys.HORDE_API_KEY) || previous != clean) {
-                    context.dataStore.edit { prefs ->
-                        prefs.remove(Keys.HORDE_API_KEY)
-                        if (previous != clean) {
-                            prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
-                            prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
-                        }
-                    }
-                }
+        editPrefs { prefs ->
+            val previous = prefs[Keys.HORDE_API_KEY] ?: HordeConstants.ANONYMOUS_KEY
+            prefs[Keys.HORDE_API_KEY] = clean
+            if (previous != clean) {
+                prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
+                prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
             }
         }
     }
@@ -340,19 +228,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setCivitaiApiKey(key: String) {
-        val clean = key.trim()
-        withContext(writeDispatcher) {
-            writeMutex.withLock {
-                context.credentialsDataStore.edit { creds ->
-                    creds[Keys.CIVITAI_API_KEY] = clean
-                }
-                if (context.dataStore.data.first().contains(Keys.CIVITAI_API_KEY)) {
-                    context.dataStore.edit { prefs ->
-                        prefs.remove(Keys.CIVITAI_API_KEY)
-                    }
-                }
-            }
-        }
+        editPrefs { it[Keys.CIVITAI_API_KEY] = key.trim() }
     }
 
     suspend fun setApiBaseUrl(url: String) {
@@ -427,7 +303,6 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setCollapsibleSections(state: CollapsibleSectionsState) {
         editPrefs { prefs ->
-            if (prefs[Keys.PERSIST_COLLAPSED_SECTIONS] == false) return@editPrefs
             prefs[Keys.COLLAPSED_SECTIONS_JSON] = sectionsJson.encodeToString(state)
             prefs[Keys.ADVANCED_COLLAPSED] = state.studioAdvancedCollapsed
         }
@@ -463,30 +338,6 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         editPrefs { it[Keys.ONBOARDING_COMPLETED] = completed }
-    }
-
-    suspend fun completeOnboarding(key: String) {
-        val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        withContext(writeDispatcher) {
-            writeMutex.withLock {
-                val currentPrefs = context.dataStore.data.first()
-                val currentCreds = context.credentialsDataStore.data.first()
-                val previous = currentCreds[Keys.HORDE_API_KEY]
-                    ?: currentPrefs[Keys.HORDE_API_KEY]
-                    ?: HordeConstants.ANONYMOUS_KEY
-                context.credentialsDataStore.edit { creds ->
-                    creds[Keys.HORDE_API_KEY] = clean
-                }
-                context.dataStore.edit { prefs ->
-                    prefs.remove(Keys.HORDE_API_KEY)
-                    prefs[Keys.ONBOARDING_COMPLETED] = true
-                    if (previous != clean) {
-                        prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
-                        prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
-                    }
-                }
-            }
-        }
     }
 
     suspend fun setAiNoticeDismissed(dismissed: Boolean) {
@@ -555,63 +406,37 @@ class SettingsDataStore(private val context: Context) {
 
     /**
      * Apply all portable settings from [merged] in a single DataStore edit, keeping the write
-     * atomic. Device-bound fields (SAF URI, storage mode, launcher icon, onboarding flags) are
-     * not touched; API keys are only restored when [restoreHordeApiKey] or [restoreCivitaiApiKey]
-     * is explicitly enabled because the imported backup contained them.
+     * atomic. Device-bound and secret fields (API keys, SAF URI, storage mode, launcher icon,
+     * onboarding flags) are not touched; they must be managed via their own setters.
      */
-    suspend fun applyPortableSettings(
-        merged: AppSettings,
-        restoreHordeApiKey: Boolean = false,
-        restoreCivitaiApiKey: Boolean = false,
-    ) {
-        withContext(writeDispatcher) {
-            writeMutex.withLock {
-                if (restoreHordeApiKey || restoreCivitaiApiKey) {
-                    context.credentialsDataStore.edit { creds ->
-                        if (restoreHordeApiKey) {
-                            creds[Keys.HORDE_API_KEY] =
-                                merged.hordeApiKey.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-                        }
-                        if (restoreCivitaiApiKey) {
-                            creds[Keys.CIVITAI_API_KEY] = merged.civitaiApiKey.trim()
-                        }
-                    }
-                }
-                context.dataStore.edit { prefs ->
-                    prefs.remove(Keys.HORDE_API_KEY)
-                    prefs.remove(Keys.CIVITAI_API_KEY)
-                    if (restoreHordeApiKey) {
-                        prefs.remove(Keys.PUBLIC_WORKERS_USER_ID)
-                        prefs.remove(Keys.PUBLIC_WORKERS_ENABLED)
-                    }
-                    prefs[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(merged.apiBaseUrl)
-                    prefs[Keys.NAV_LAYOUT] = merged.navLayout.storageKey
-                    prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey
-                    prefs[Keys.SHOW_MODEL_PREVIEWS] = merged.showModelPreviews
-                    prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] = merged.skipGalleryModalToFullscreen
-                    prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = merged.autoClearCompletedQueue
-                    prefs[Keys.SHOW_RAW_REQUEST_REVIEW] = merged.showRawRequestReview
-                    prefs[Keys.STYLES_REPO_URLS] = merged.stylesRepoUrls
-                        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                        .joinToString("\n")
-                    prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
-                    prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = merged.persistCollapsedSections
-                    if (!merged.persistCollapsedSections) {
-                        prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
-                        prefs.remove(Keys.ADVANCED_COLLAPSED)
-                    }
-                    prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
-                    prefs[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(merged.maxConcurrentRequests)
-                    prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
-                    prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
-                    prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
-                    prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
-                    prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
-                    prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
-                    prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
-                    prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
-                }
+    suspend fun applyPortableSettings(merged: AppSettings) {
+        editPrefs { prefs ->
+            prefs[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(merged.apiBaseUrl)
+            prefs[Keys.NAV_LAYOUT] = merged.navLayout.storageKey
+            prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey
+            prefs[Keys.SHOW_MODEL_PREVIEWS] = merged.showModelPreviews
+            prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] = merged.skipGalleryModalToFullscreen
+            prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = merged.autoClearCompletedQueue
+            prefs[Keys.SHOW_RAW_REQUEST_REVIEW] = merged.showRawRequestReview
+            prefs[Keys.STYLES_REPO_URLS] = merged.stylesRepoUrls
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                .joinToString("\n")
+            prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
+            prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = merged.persistCollapsedSections
+            if (!merged.persistCollapsedSections) {
+                prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
+                prefs.remove(Keys.ADVANCED_COLLAPSED)
             }
+            prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
+            prefs[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(merged.maxConcurrentRequests)
+            prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
+            prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
+            prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
+            prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
+            prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
+            prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
+            prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
+            prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
         }
     }
 }

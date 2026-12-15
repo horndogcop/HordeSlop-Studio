@@ -1,13 +1,21 @@
 package net.hordeslop.studio.domain
 
 import com.hordeslop.lzstring4kotlin.LZString
+import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.zip.Deflater
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 enum class ShareParameterFormat(
@@ -46,7 +54,10 @@ sealed interface ParameterShareEncodeResult {
 }
 
 object GenerationShareEncoder {
-    private val json = HordeJson.lenient
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     const val HORNDOGCOP_INSPECTOR_BASE_URL = "https://horndogcop.github.io/HordeSlop-Studio/inspector/"
     private const val ARTBOT_BASE_URL = "https://artbot.site/create"
@@ -182,20 +193,20 @@ object GenerationShareEncoder {
             ?.let(StyleContractEngine::stripInvalidNegativePromptField)
         val paramsObj = rawParsed?.get("params") as? JsonObject
 
-        val jsonPromptRaw = rawParsed?.get("prompt")?.primitiveContentOrNull().orEmpty()
+        val jsonPromptRaw = rawParsed?.get("prompt")?.jsonPrimitiveContentOrNull().orEmpty()
         val (jsonPos, jsonNeg) = splitPrompt(jsonPromptRaw)
         val rawPos = jsonPos.ifBlank { image.prompt.trim() }
         val (splitPos, splitNegFromImage) = splitPrompt(rawPos)
         val positivePrompt = splitPos
         val negativePrompt = jsonNeg
             .ifBlank {
-                rawParsed?.get("negative")?.primitiveContentOrNull()?.trim().orEmpty()
+                rawParsed?.get("negative")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
             }
             .ifBlank { splitNegFromImage }
             .ifBlank { image.negativePrompt.trim() }
 
         val jsonModels = (rawParsed?.get("models") as? JsonArray)
-            ?.mapNotNull { it.primitiveContentOrNull()?.trim()?.ifBlank { null } }
+            ?.mapNotNull { it.jsonPrimitiveContentOrNull()?.trim()?.ifBlank { null } }
             .orEmpty()
         val models = when {
             jsonModels.isNotEmpty() -> jsonModels
@@ -203,54 +214,54 @@ object GenerationShareEncoder {
             else -> emptyList()
         }
 
-        val seed = paramsObj?.get("seed")?.primitiveContentOrNull()?.trim().orEmpty()
+        val seed = paramsObj?.get("seed")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
             .ifBlank { image.seed.trim() }
-        val steps = paramsObj?.get("steps")?.primitiveIntOrNull()?.takeIf { it > 0 }
+        val steps = paramsObj?.get("steps")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
             ?: if (image.steps > 0) image.steps else 0
-        val cfg = (paramsObj?.get("cfg_scale")?.primitiveFloatOrNull()
-            ?: paramsObj?.get("cfg")?.primitiveFloatOrNull())
+        val cfg = (paramsObj?.get("cfg_scale")?.jsonPrimitiveFloatOrNull()
+            ?: paramsObj?.get("cfg")?.jsonPrimitiveFloatOrNull())
             ?.takeIf { it.isFinite() && it > 0f }
             ?: if (image.cfg.isFinite() && image.cfg > 0f) image.cfg else 0f
-        val clipSkip = (paramsObj?.get("clip_skip")?.primitiveIntOrNull()
-            ?: paramsObj?.get("clipskip")?.primitiveIntOrNull())
+        val clipSkip = (paramsObj?.get("clip_skip")?.jsonPrimitiveIntOrNull()
+            ?: paramsObj?.get("clipskip")?.jsonPrimitiveIntOrNull())
             ?.takeIf { it > 0 }
             ?: if (image.clipSkip > 0) image.clipSkip else 0
-        val sampler = (paramsObj?.get("sampler_name")?.primitiveContentOrNull()?.trim()
-            ?: paramsObj?.get("sampler")?.primitiveContentOrNull()?.trim())
+        val sampler = (paramsObj?.get("sampler_name")?.jsonPrimitiveContentOrNull()?.trim()
+            ?: paramsObj?.get("sampler")?.jsonPrimitiveContentOrNull()?.trim())
             .orEmpty()
             .ifBlank { image.sampler.trim() }
-        val scheduler = paramsObj?.get("scheduler")?.primitiveContentOrNull()?.trim().orEmpty()
+        val scheduler = paramsObj?.get("scheduler")?.jsonPrimitiveContentOrNull()?.trim().orEmpty()
             .ifBlank { image.scheduler.trim() }
-        val karras = paramsObj?.get("karras")?.primitiveBooleanOrNull()
+        val karras = paramsObj?.get("karras")?.jsonPrimitiveBooleanOrNull()
             ?: scheduler.equals("karras", ignoreCase = true)
 
-        val width = paramsObj?.get("width")?.primitiveIntOrNull()?.takeIf { it > 0 }
+        val width = paramsObj?.get("width")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
             ?: if (image.width > 0) image.width else 0
-        val height = paramsObj?.get("height")?.primitiveIntOrNull()?.takeIf { it > 0 }
+        val height = paramsObj?.get("height")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
             ?: if (image.height > 0) image.height else 0
-        val hiresFix = paramsObj?.get("hires_fix")?.primitiveBooleanOrNull() == true
-        val tiling = paramsObj?.get("tiling")?.primitiveBooleanOrNull() == true
+        val hiresFix = paramsObj?.get("hires_fix")?.jsonPrimitiveBooleanOrNull() == true
+        val tiling = paramsObj?.get("tiling")?.jsonPrimitiveBooleanOrNull() == true
         val postProcessing = (paramsObj?.get("post_processing") as? JsonArray)
-            ?.mapNotNull { it.primitiveContentOrNull()?.trim()?.ifBlank { null } }
+            ?.mapNotNull { it.jsonPrimitiveContentOrNull()?.trim()?.ifBlank { null } }
             .orEmpty()
 
-        val styleName = rawParsed?.get("style")?.primitiveContentOrNull()?.trim()?.ifBlank { null }
+        val styleName = rawParsed?.get("style")?.jsonPrimitiveContentOrNull()?.trim()?.ifBlank { null }
         val styleId = (rawParsed?.get("styleId") ?: rawParsed?.get("styleid"))
-            ?.primitiveContentOrNull()?.trim()?.ifBlank { null }
-        val overridesStyleLoras = rawParsed?.get("overridesStyleLoras")?.primitiveBooleanOrNull() == true
+            ?.jsonPrimitiveContentOrNull()?.trim()?.ifBlank { null }
+        val overridesStyleLoras = rawParsed?.get("overridesStyleLoras")?.jsonPrimitiveBooleanOrNull() == true
 
         val loras = (paramsObj?.get("loras") as? JsonArray)?.takeIf { it.isNotEmpty() }
             ?: (rawParsed?.get("loras") as? JsonArray)?.takeIf { it.isNotEmpty() }
         val tis = (paramsObj?.get("tis") as? JsonArray)?.takeIf { it.isNotEmpty() }
             ?: (rawParsed?.get("tis") as? JsonArray)?.takeIf { it.isNotEmpty() }
 
-        val nsfw = rawParsed?.get("nsfw")?.primitiveBooleanOrNull()
-        val censorNsfw = rawParsed?.get("censor_nsfw")?.primitiveBooleanOrNull()
-        val imageCount = paramsObj?.get("n")?.primitiveIntOrNull()?.takeIf { it > 0 }
+        val nsfw = rawParsed?.get("nsfw")?.jsonPrimitiveBooleanOrNull()
+        val censorNsfw = rawParsed?.get("censor_nsfw")?.jsonPrimitiveBooleanOrNull()
+        val imageCount = paramsObj?.get("n")?.jsonPrimitiveIntOrNull()?.takeIf { it > 0 }
 
         val hasSourceImage = rawParsed != null && (
-            !rawParsed["source_image"]?.primitiveContentOrNull().isNullOrBlank() ||
-                !rawParsed["source_mask"]?.primitiveContentOrNull().isNullOrBlank() ||
+            !rawParsed["source_image"]?.jsonPrimitiveContentOrNull().isNullOrBlank() ||
+                !rawParsed["source_mask"]?.jsonPrimitiveContentOrNull().isNullOrBlank() ||
                 (rawParsed["extra_source_images"] as? JsonArray)?.isNotEmpty() == true
             )
 
@@ -460,8 +471,8 @@ object GenerationShareEncoder {
         }
 
         val queryString = entries.joinToString("&") { (k, v) -> "$k=$v" }
-        val deflated = PayloadCodec.deflateRaw(queryString.toByteArray(Charsets.UTF_8))
-        val encoded = PayloadCodec.encodeBase64(deflated, urlSafe = false, padding = true)
+        val deflated = deflateRaw(queryString.toByteArray(Charsets.UTF_8))
+        val encoded = encodeBase64(deflated, urlSafe = false, padding = true)
 
         return ParameterShareEncodeResult.Success(
             format = ShareParameterFormat.STABLE_UI,
@@ -530,7 +541,7 @@ object GenerationShareEncoder {
             if (data.clipSkip > 0 && rawParams?.containsKey("clip_skip") != true) {
                 put("clip_skip", data.clipSkip)
             }
-            if (data.seed.isNotBlank() && rawParams?.get("seed")?.primitiveContentOrNull().isNullOrBlank()) {
+            if (data.seed.isNotBlank() && rawParams?.get("seed")?.jsonPrimitiveContentOrNull().isNullOrBlank()) {
                 put("seed", data.seed)
             }
             if (data.postProcessing.isNotEmpty() && rawParams?.containsKey("post_processing") != true) {
@@ -579,8 +590,8 @@ object GenerationShareEncoder {
             }
         }
 
-        val packed = PayloadCodec.encodeBase64(
-            PayloadCodec.deflateRaw(bodyObject.toString().toByteArray(Charsets.UTF_8)),
+        val packed = encodeBase64(
+            deflateRaw(bodyObject.toString().toByteArray(Charsets.UTF_8)),
             urlSafe = true,
             padding = false,
         )
@@ -606,6 +617,27 @@ object GenerationShareEncoder {
         )
     }
 
+    private fun deflateRaw(bytes: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
+        return try {
+            deflater.setInput(bytes)
+            deflater.finish()
+            val buffer = ByteArray(1024)
+            val baos = ByteArrayOutputStream()
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                if (count > 0) {
+                    baos.write(buffer, 0, count)
+                } else if (deflater.needsInput()) {
+                    break
+                }
+            }
+            baos.toByteArray()
+        } finally {
+            deflater.end()
+        }
+    }
+
     private fun encodeUriComponent(value: String): String =
         URLEncoder.encode(value, "UTF-8")
             .replace("+", "%20")
@@ -614,6 +646,43 @@ object GenerationShareEncoder {
             .replace("%27", "'")
             .replace("%28", "(")
             .replace("%29", ")")
+
+    private fun encodeBase64(
+        bytes: ByteArray,
+        urlSafe: Boolean,
+        padding: Boolean,
+    ): String {
+        if (bytes.isEmpty()) return ""
+        val alphabet = if (urlSafe) {
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        } else {
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        }
+        val sb = StringBuilder(((bytes.size + 2) / 3) * 4)
+        var i = 0
+        while (i < bytes.size) {
+            val b0 = bytes[i].toInt() and 0xFF
+            val hasB1 = i + 1 < bytes.size
+            val hasB2 = i + 2 < bytes.size
+            val b1 = if (hasB1) bytes[i + 1].toInt() and 0xFF else 0
+            val b2 = if (hasB2) bytes[i + 2].toInt() and 0xFF else 0
+
+            sb.append(alphabet[b0 ushr 2])
+            sb.append(alphabet[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+            if (hasB1) {
+                sb.append(alphabet[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
+            } else if (padding) {
+                sb.append('=')
+            }
+            if (hasB2) {
+                sb.append(alphabet[b2 and 0x3F])
+            } else if (padding) {
+                sb.append('=')
+            }
+            i += 3
+        }
+        return sb.toString()
+    }
 
     private fun formatNumber(value: Float): String {
         val asInt = value.toInt()
@@ -635,4 +704,15 @@ object GenerationShareEncoder {
         }
     }
 
+    private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveContentOrNull(): String? =
+        (this as? JsonPrimitive)?.contentOrNull
+
+    private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveIntOrNull(): Int? =
+        (this as? JsonPrimitive)?.intOrNull
+
+    private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveFloatOrNull(): Float? =
+        (this as? JsonPrimitive)?.floatOrNull
+
+    private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveBooleanOrNull(): Boolean? =
+        (this as? JsonPrimitive)?.booleanOrNull
 }

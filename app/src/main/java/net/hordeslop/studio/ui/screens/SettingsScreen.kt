@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -132,7 +133,6 @@ fun SettingsScreen(
     onOpenSupportedLinks: (() -> Unit)? = null,
     onPickStorageFolder: (() -> Unit)? = null,
     onExportDatabase: (() -> Unit)? = null,
-    onLaunchExportPicker: ((Boolean) -> Unit)? = null,
     onImportDatabase: (() -> Unit)? = null,
     onOpenNotificationChannel: ((String) -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
@@ -177,9 +177,6 @@ fun SettingsScreen(
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
     var draftRepoUrl by remember { mutableStateOf("") }
-    var showExportDialog by remember { mutableStateOf(false) }
-    var includeApiKeysOnExport by remember { mutableStateOf(false) }
-    var pendingExportIncludeApiKeys by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var replaceExistingOnImport by remember { mutableStateOf(false) }
 
@@ -202,7 +199,7 @@ fun SettingsScreen(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) {
-            callbacks.exportDatabase(uri, pendingExportIncludeApiKeys)
+            callbacks.exportDatabase(uri)
         }
     }
 
@@ -823,9 +820,9 @@ fun SettingsScreen(
                     )
                 },
             ) {
-                ResponsiveActionButtonPair(
-                    reverseOnNarrowStack = true,
-                    first = { mod ->
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackActions = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val resetButton: @Composable (Modifier) -> Unit = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Reset styles repositories to default",
                             onClick = { callbacks.resetStylesRepoUrls() },
@@ -840,8 +837,8 @@ fun SettingsScreen(
                             Spacer(Modifier.size(6.dp))
                             Text("Reset", fontSize = 12.sp)
                         }
-                    },
-                    second = { mod ->
+                    }
+                    val addButton: @Composable (Modifier) -> Unit = { mod ->
                         HordeButton(
                             tooltip = "Add a new styles repository",
                             onClick = {
@@ -865,8 +862,23 @@ fun SettingsScreen(
                             Spacer(Modifier.size(6.dp))
                             Text("Add Repo", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                         }
-                    },
-                )
+                    }
+
+                    if (stackActions) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            addButton(Modifier.fillMaxWidth())
+                            resetButton(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            resetButton(Modifier.weight(1f))
+                            addButton(Modifier.weight(1f))
+                        }
+                    }
+                }
 
                 var isClearingStylesCache by remember { mutableStateOf(false) }
 
@@ -1004,8 +1016,9 @@ fun SettingsScreen(
                     trailingText = "Choose",
                 )
 
-                ResponsiveActionButtonPair(
-                    first = { mod ->
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackChoices = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val downloadsBtn: @Composable (Modifier) -> Unit = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Save generated images to Downloads/HordeSlop Studio",
                             onClick = { callbacks.setStorageDownloads() },
@@ -1023,8 +1036,8 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    },
-                    second = { mod ->
+                    }
+                    val internalBtn: @Composable (Modifier) -> Unit = { mod ->
                         HordeButton(
                             tooltip = "Save generated images to private app storage",
                             onClick = { callbacks.setKeepImagesInInternalStorage(true) },
@@ -1046,8 +1059,23 @@ fun SettingsScreen(
                                 color = if (settings.keepImagesInInternalStorage) Color(0xFF020617) else HordeColors.TextPrimary,
                             )
                         }
-                    },
-                )
+                    }
+
+                    if (stackChoices) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            downloadsBtn(Modifier.fillMaxWidth())
+                            internalBtn(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            downloadsBtn(Modifier.weight(1f))
+                            internalBtn(Modifier.weight(1f))
+                        }
+                    }
+                }
 
                 val moveExternalCard: @Composable () -> Unit = {
                     HordeOutlinedButton(
@@ -1120,20 +1148,20 @@ fun SettingsScreen(
                 bodyTestTag = SettingsTestTags.BODY_DATABASE,
             ) {
                 Text(
-                    text = "Back up or restore prompt history, favorites, model defaults, and gallery metadata. API keys are excluded by default.",
+                    text = "Back up or restore prompt history, favorites, model defaults, and gallery metadata.",
                     fontSize = 12.sp,
                     color = HordeColors.TextMuted,
                 )
-                ResponsiveActionButtonPair(
-                    first = { mod ->
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackButtons = maxWidth < SettingsLayoutSpec.NarrowActionStackBreakpoint
+                    val exportBtn: @Composable (Modifier) -> Unit = { mod ->
                         HordeOutlinedButton(
                             tooltip = "Export database backup to a JSON file",
                             onClick = {
                                 if (onExportDatabase != null) {
                                     onExportDatabase()
                                 } else {
-                                    includeApiKeysOnExport = false
-                                    showExportDialog = true
+                                    exportDbLauncher.launch("hordeslop-studio-database.json")
                                 }
                             },
                             shape = SettingsLayoutSpec.InputShape,
@@ -1145,8 +1173,8 @@ fun SettingsScreen(
                         ) {
                             Text("Export", fontSize = 12.sp)
                         }
-                    },
-                    second = { mod ->
+                    }
+                    val importBtn: @Composable (Modifier) -> Unit = { mod ->
                         HordeButton(
                             tooltip = "Import and restore database from a JSON backup file",
                             onClick = {
@@ -1166,8 +1194,23 @@ fun SettingsScreen(
                         ) {
                             Text("Import", fontSize = 12.sp, color = HordeColors.TextPrimary)
                         }
-                    },
-                )
+                    }
+
+                    if (stackButtons) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
+                            exportBtn(Modifier.fillMaxWidth())
+                            importBtn(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                        ) {
+                            exportBtn(Modifier.weight(1f))
+                            importBtn(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
 
             // 7. Notifications (second-to-last)
@@ -1318,24 +1361,6 @@ fun SettingsScreen(
                     callbacks.saveStylesRepoUrls(list)
                 }
                 editingRepoIndex = null
-            },
-        )
-    }
-
-    if (showExportDialog) {
-        ExportDatabaseDialog(
-            includeApiKeys = includeApiKeysOnExport,
-            onIncludeApiKeysChange = { includeApiKeysOnExport = it },
-            onDismiss = { showExportDialog = false },
-            onConfirmExport = {
-                val includeKeys = includeApiKeysOnExport
-                pendingExportIncludeApiKeys = includeKeys
-                showExportDialog = false
-                if (onLaunchExportPicker != null) {
-                    onLaunchExportPicker(includeKeys)
-                } else {
-                    exportDbLauncher.launch("hordeslop-studio-database.json")
-                }
             },
         )
     }

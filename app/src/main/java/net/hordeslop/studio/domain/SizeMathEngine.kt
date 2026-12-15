@@ -49,37 +49,32 @@ object SizeMathEngine {
         return snapTo64(idealWidth) to snapTo64(idealHeight)
     }
 
-    fun computeHeightForLockedWidthAndRatio(lockedW: Int, wRatio: Int, hRatio: Int): Int =
-        computeOtherDimensionForLockedRatio(lockedW, lockedRatioPart = wRatio, otherRatioPart = hRatio)
-
-    fun computeWidthForLockedHeightAndRatio(lockedH: Int, wRatio: Int, hRatio: Int): Int =
-        computeOtherDimensionForLockedRatio(lockedH, lockedRatioPart = hRatio, otherRatioPart = wRatio)
-
-    fun computeHeightForLockedWidthAndMp(lockedW: Int, megapixels: Double): Int =
-        computeOtherDimensionForLockedMp(lockedW, megapixels)
-
-    fun computeWidthForLockedHeightAndMp(lockedH: Int, megapixels: Double): Int =
-        computeOtherDimensionForLockedMp(lockedH, megapixels)
-
-    private fun computeOtherDimensionForLockedRatio(
-        lockedDim: Int,
-        lockedRatioPart: Int,
-        otherRatioPart: Int,
-    ): Int {
-        val safeLockedPart = lockedRatioPart.coerceAtLeast(1).toDouble()
-        val safeOtherPart = otherRatioPart.coerceAtLeast(1).toDouble()
-        val idealOther = snapTo64(lockedDim).toDouble() * (safeOtherPart / safeLockedPart)
-        return snapTo64(idealOther)
+    fun computeHeightForLockedWidthAndRatio(lockedW: Int, wRatio: Int, hRatio: Int): Int {
+        val safeW = wRatio.coerceAtLeast(1)
+        val safeH = hRatio.coerceAtLeast(1)
+        val idealHeight = snapTo64(lockedW).toDouble() * (safeH.toDouble() / safeW.toDouble())
+        return snapTo64(idealHeight)
     }
 
-    private fun computeOtherDimensionForLockedMp(
-        lockedDim: Int,
-        megapixels: Double,
-    ): Int {
-        val safeLocked = snapTo64(lockedDim).coerceAtLeast(64).toDouble()
+    fun computeWidthForLockedHeightAndRatio(lockedH: Int, wRatio: Int, hRatio: Int): Int {
+        val safeW = wRatio.coerceAtLeast(1)
+        val safeH = hRatio.coerceAtLeast(1)
+        val idealWidth = snapTo64(lockedH).toDouble() * (safeW.toDouble() / safeH.toDouble())
+        return snapTo64(idealWidth)
+    }
+
+    fun computeHeightForLockedWidthAndMp(lockedW: Int, megapixels: Double): Int {
+        val safeW = snapTo64(lockedW).coerceAtLeast(64)
         val targetPixels = megapixels * 1_000_000.0
-        val idealOther = targetPixels / safeLocked
-        return snapTo64(idealOther)
+        val idealHeight = targetPixels / safeW.toDouble()
+        return snapTo64(idealHeight)
+    }
+
+    fun computeWidthForLockedHeightAndMp(lockedH: Int, megapixels: Double): Int {
+        val safeH = snapTo64(lockedH).coerceAtLeast(64)
+        val targetPixels = megapixels * 1_000_000.0
+        val idealWidth = targetPixels / safeH.toDouble()
+        return snapTo64(idealWidth)
     }
 
     fun reduceAspectRatio(width: Int, height: Int): Pair<Int, Int> {

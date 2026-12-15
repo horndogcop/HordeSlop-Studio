@@ -1058,9 +1058,6 @@ object HordeConstants {
     const val DEFAULT_STYLES_PREVIEWS_URL =
         "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/previews.json"
     const val STYLE_CACHE_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000L
-    const val IMAGE_MEMORY_CACHE_MAX_PERCENT = 0.25
-    const val IMAGE_DISK_CACHE_DIR_NAME = "image_cache"
-    const val IMAGE_DISK_CACHE_MAX_BYTES = 100L * 1024L * 1024L
     const val ANONYMOUS_KEY = "0000000000"
     const val HAIDRA_LOGO_URL = "https://haidra.net/content/images/2024/11/haidra-transparent.png"
     const val APP_REPO_URL = "https://github.com/horndogcop/hordeslop-studio"
@@ -1547,11 +1544,12 @@ data class StylesPickerFilterState(
     val query: String = "",
     val filterApi: Boolean = false,
     val filterRepo: Boolean = false,
+    val filterPseudo: Boolean = false,
     val selectedCategory: String = "All",
     val twoColumns: Boolean = false,
 ) {
     val hasSourceFilter: Boolean
-        get() = filterApi || filterRepo
+        get() = filterApi || filterRepo || filterPseudo
 
     val hasActiveFilters: Boolean
         get() = query.isNotBlank() || hasSourceFilter || selectedCategory != "All"
@@ -1560,14 +1558,15 @@ data class StylesPickerFilterState(
         query = "",
         filterApi = false,
         filterRepo = false,
+        filterPseudo = false,
         selectedCategory = "All",
     )
 
     fun matches(style: HordeStyle): Boolean {
-        if (PseudoModels.isPseudoStyle(style)) return false
         if (style.id == "none") {
             return query.isBlank() || style.name.contains(query, ignoreCase = true)
         }
+        val isPseudo = PseudoModels.isPseudoStyle(style)
         val isApi = style.inApi ||
             style.source.equals("api", ignoreCase = true) ||
             style.source.equals("Styles API", ignoreCase = true)
@@ -1577,7 +1576,11 @@ data class StylesPickerFilterState(
         val matchesSource = if (!hasSourceFilter) {
             true
         } else {
-            (filterApi && isApi) || (filterRepo && isRepo)
+            when {
+                isPseudo -> filterPseudo
+                isApi || isRepo -> (filterApi && isApi) || (filterRepo && isRepo)
+                else -> false
+            }
         }
         if (!matchesSource) return false
 
@@ -1597,9 +1600,16 @@ data class StylesPickerFilterState(
     companion object {
         fun availableCategories(
             styles: List<HordeStyle>,
+            includePseudo: Boolean = true,
         ): List<String> =
             styles
-                .filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
+                .let { list ->
+                    if (includePseudo) {
+                        list
+                    } else {
+                        list.filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
+                    }
+                }
                 .flatMap { it.categories }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -1611,21 +1621,26 @@ data class StylesPickerFilterState(
 @Serializable
 data class ModelsPickerFilterState(
     val query: String = "",
+    val filterModels: Boolean = false,
     val filterPseudo: Boolean = false,
     val selectedCategory: String = "All",
     val twoColumns: Boolean = false,
 ) {
+    val hasSourceFilter: Boolean
+        get() = filterModels || filterPseudo
+
     val hasActiveFilters: Boolean
-        get() = query.isNotBlank() || filterPseudo || selectedCategory != "All"
+        get() = query.isNotBlank() || hasSourceFilter || selectedCategory != "All"
 
     fun resetFilters(): ModelsPickerFilterState = copy(
         query = "",
+        filterModels = false,
         filterPseudo = false,
         selectedCategory = "All",
     )
 
     fun matchesPseudo(pseudo: PseudoModel): Boolean {
-        if (!filterPseudo) return false
+        if (hasSourceFilter && !filterPseudo) return false
         if (selectedCategory != "All" && !selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
             return false
         }
@@ -1636,6 +1651,7 @@ data class ModelsPickerFilterState(
     }
 
     fun matchesModel(model: HordeModel): Boolean {
+        if (hasSourceFilter && !filterModels) return false
         if (selectedCategory != "All") {
             val matchesCat = model.baseline.equals(selectedCategory, ignoreCase = true) ||
                 model.modelStyle.equals(selectedCategory, ignoreCase = true) ||
@@ -1658,7 +1674,7 @@ data class ModelsPickerFilterState(
     companion object {
         fun availableCategories(
             models: List<HordeModel>,
-            includePseudo: Boolean = false,
+            includePseudo: Boolean = true,
         ): List<String> =
             buildList {
                 models.forEach { model ->

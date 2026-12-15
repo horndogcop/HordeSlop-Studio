@@ -2,7 +2,7 @@ package net.hordeslop.studio.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
-import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +19,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -26,8 +27,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
 class ImageMetadataViewerModalUiTest {
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createCleanComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     @Test
     fun parametersSectionIsCollapsedToPromptByDefaultAndExpandsHumanReadableStyleLorasAndAllParams() {

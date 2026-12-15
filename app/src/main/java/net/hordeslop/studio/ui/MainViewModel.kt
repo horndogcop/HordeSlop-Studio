@@ -5,8 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,8 +26,16 @@ import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.service.HordeJobService
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.domain.StyleContractEngine
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 data class StudioUiState(
     val prompt: String = TemplatePrompts.pickRandomTemplatePrompt(),
@@ -38,7 +44,7 @@ data class StudioUiState(
     val selectedModels: List<String> = listOf("Juggernaut XL"),
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
-    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
+    val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")) + PseudoModels.allAsStyles(),
     val selectedStyleId: String = "none",
     val selectedStyleIds: List<String> = listOf("none"),
     val multiStyleEnabled: Boolean = false,
@@ -92,9 +98,6 @@ data class StudioUiState(
     val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val sizeLockEnabled: Boolean = false,
     val aspectRatioLocked: Boolean = false,
-    val targetResolutionLocked: Boolean = false,
-    val lockedAspectRatio: Pair<Int, Int>? = null,
-    val lockedTargetMp: Double? = null,
     val lastRandomPickedModel: String? = null,
     val showKudosModal: Boolean = false,
     val showProfileModal: Boolean = false,
@@ -119,21 +122,15 @@ data class StudioUiState(
 ) {
     val activeStyles: List<HordeStyle>
         get() = selectedStyleIds
-            .filterNot { PseudoModels.isPseudoStyleId(it) }
             .mapNotNull { id -> styles.firstOrNull { it.id == id } }
-            .ifEmpty {
-                val fallbackId = if (PseudoModels.isPseudoStyleId(selectedStyleId)) "none" else selectedStyleId
-                listOfNotNull(
-                    styles.firstOrNull { it.id == fallbackId }
-                        ?: styles.firstOrNull { it.id == "none" },
-                )
-            }
+            .ifEmpty { listOfNotNull(styles.firstOrNull { it.id == selectedStyleId }) }
 
     val activeStyle: HordeStyle?
         get() = activeStyles.firstOrNull()
 
     val activePseudoModel: PseudoModel?
         get() = selectedModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
+            ?: selectedStyleIds.firstNotNullOfOrNull { PseudoModels.fromStyleId(it) }
 
     val isPseudoModelLocked: Boolean
         get() = activePseudoModel?.locksAllParameters == true
@@ -291,8 +288,10 @@ data class StudioUiState(
         job: HordeJob,
         toastMessage: String? = this.toastMessage,
     ): StudioUiState {
-        val parsedJobObj = HordeJson.parseObjectOrNull(job.submittedPayloadJson)
-        val genHeader = parsedJobObj?.stringOrNull("generator")?.trim()
+        val parsedJobObj = job.submittedPayloadJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val genHeader = (parsedJobObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
         val isExternalJob = !genHeader.isNullOrBlank() && !genHeader.equals("HordeSlop Studio", ignoreCase = true)
         return applyingGenerationParameters(
             payloadJson = job.submittedPayloadJson,
@@ -324,11 +323,15 @@ data class StudioUiState(
         val textLoraSpecs = textMeta?.let {
             it.loraSpecs.ifEmpty { it.loras.mapNotNull(ParsedImageMetadata::parseDisplayLora) }
         }?.takeIf { it.isNotEmpty() }
-        val statusObj = HordeJson.parseObjectOrNull(image.statusMetadataJson)
-        val statusModel = statusObj?.nonBlankStringOrNull("model")
-        val statusImported = statusObj?.boolOrNull("imported") == true
-        val reqObj = HordeJson.parseObjectOrNull(image.requestJson)
-        val reqGen = reqObj?.stringOrNull("generator")?.trim()
+        val statusObj = runCatching {
+            Json.parseToJsonElement(image.statusMetadataJson).jsonObject
+        }.getOrNull()
+        val statusModel = (statusObj?.get("model") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+        val statusImported = (statusObj?.get("imported") as? JsonPrimitive)?.booleanOrNull == true
+        val reqObj = image.requestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val reqGen = (reqObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
         val isExternalSaved = when {
             textMeta != null -> textMeta.isExternalSource
             !reqGen.isNullOrBlank() -> !reqGen.equals("HordeSlop Studio", ignoreCase = true)
@@ -413,8 +416,10 @@ data class StudioUiState(
             .takeIf { it.isNotEmpty() }
         val fallbackTis = live.tiNames.mapNotNull(::parseDisplayTi)
             .takeIf { it.isNotEmpty() }
-        val rawObj = HordeJson.parseObjectOrNull(live.rawRequestJson)
-        val genHeader = rawObj?.stringOrNull("generator")?.trim()
+        val rawObj = live.rawRequestJson.trim().takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }
+        val genHeader = (rawObj?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
         val hasStudioProvenance = rawObj?.get("studio_style") != null ||
             rawObj?.get("studio_loras") != null ||
             genHeader.equals("HordeSlop Studio", ignoreCase = true)
@@ -476,9 +481,10 @@ data class StudioUiState(
         resetMissingFlags: Boolean = false,
         toastMessage: String? = this.toastMessage,
     ): StudioUiState {
-        val parsedPayload = HordeJson.parseObjectOrNull(payloadJson)
-            ?.let(StyleContractEngine::stripInvalidNegativePromptField)
-        val paramsObj = parsedPayload?.objectOrNull("params")
+        val parsedPayload = payloadJson?.trim()?.takeIf { it.startsWith("{") }?.let { raw ->
+            runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        }?.let(StyleContractEngine::stripInvalidNegativePromptField)
+        val paramsObj = parsedPayload?.get("params") as? JsonObject
         val hasPayloadBody = parsedPayload != null && (
             parsedPayload.containsKey("prompt") ||
                 parsedPayload.containsKey("params") ||
@@ -492,16 +498,16 @@ data class StudioUiState(
                 parsedPayload.containsKey("censor_nsfw")
             )
 
-        val studioStyleObj = parsedPayload?.objectOrNull("studio_style")
-        val studioStyleId = studioStyleObj?.stringOrNull("id")?.trim()
+        val studioStyleObj = parsedPayload?.get("studio_style") as? JsonObject
+        val studioStyleId = (studioStyleObj?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-        val studioStyleName = studioStyleObj?.stringOrNull("name")?.trim()
+        val studioStyleName = (studioStyleObj?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-        val studioRawPrompt = studioStyleObj?.stringOrNull("raw_prompt")
-        val studioRawNegativePrompt = studioStyleObj?.stringOrNull("raw_negative_prompt")
+        val studioRawPrompt = (studioStyleObj?.get("raw_prompt") as? JsonPrimitive)?.contentOrNull
+        val studioRawNegativePrompt = (studioStyleObj?.get("raw_negative_prompt") as? JsonPrimitive)?.contentOrNull
 
-        val payloadServerStyle = (parsedPayload?.get("styleId") ?: parsedPayload?.get("style_id") ?: parsedPayload?.get("style"))
-            .primitiveContentOrNull()?.trim()
+        val payloadServerStyle = ((parsedPayload?.get("styleId") ?: parsedPayload?.get("style_id") ?: parsedPayload?.get("style")) as? JsonPrimitive)
+            ?.contentOrNull?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
         val cleanExplicitStyleId = explicitStyleId?.trim()
             ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
@@ -526,13 +532,13 @@ data class StudioUiState(
             val fallbackName = studioStyleName ?: cleanExplicitStyleName ?: fallbackId
             when {
                 studioStyleObj != null && !fallbackId.isNullOrBlank() -> {
-                    val isApi = studioStyleObj.boolOrNull("in_api")
+                    val isApi = (studioStyleObj["in_api"] as? JsonPrimitive)?.booleanOrNull
                         ?: (parsedPayload["style"] != null)
-                    val isRepo = studioStyleObj.boolOrNull("in_repo") ?: !isApi
-                    val src = studioStyleObj.stringOrNull("source")?.takeIf { it.isNotBlank() }
+                    val isRepo = (studioStyleObj["in_repo"] as? JsonPrimitive)?.booleanOrNull ?: !isApi
+                    val src = (studioStyleObj["source"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                         ?: if (isApi) "Styles API" else "Styles Repo"
-                    val locks = studioStyleObj.arrayOrNull("locked_fields")?.flatMap { elem ->
-                        val text = elem.primitiveContentOrNull()
+                    val locks = (studioStyleObj["locked_fields"] as? JsonArray)?.flatMap { elem ->
+                        val text = (elem as? JsonPrimitive)?.contentOrNull
                         when (text) {
                             "SIZE" -> listOf(
                                 StyleFieldLock.WIDTH,
@@ -547,18 +553,18 @@ data class StudioUiState(
                         id = fallbackId,
                         name = fallbackName ?: fallbackId,
                         source = src,
-                        model = studioStyleObj.stringOrNull("model"),
-                        promptTemplate = studioStyleObj.stringOrNull("prompt_template") ?: "{p}",
-                        negativeTemplate = studioStyleObj.stringOrNull("negative_template") ?: "{np}",
-                        steps = studioStyleObj.intOrNull("steps"),
-                        cfg = studioStyleObj.floatOrNull("cfg"),
-                        sampler = studioStyleObj.stringOrNull("sampler"),
-                        scheduler = studioStyleObj.stringOrNull("scheduler"),
-                        clipSkip = studioStyleObj.intOrNull("clip_skip"),
-                        width = studioStyleObj.intOrNull("width"),
-                        height = studioStyleObj.intOrNull("height"),
+                        model = (studioStyleObj["model"] as? JsonPrimitive)?.contentOrNull,
+                        promptTemplate = (studioStyleObj["prompt_template"] as? JsonPrimitive)?.contentOrNull ?: "{p}",
+                        negativeTemplate = (studioStyleObj["negative_template"] as? JsonPrimitive)?.contentOrNull ?: "{np}",
+                        steps = (studioStyleObj["steps"] as? JsonPrimitive)?.intOrNull,
+                        cfg = (studioStyleObj["cfg"] as? JsonPrimitive)?.floatOrNull,
+                        sampler = (studioStyleObj["sampler"] as? JsonPrimitive)?.contentOrNull,
+                        scheduler = (studioStyleObj["scheduler"] as? JsonPrimitive)?.contentOrNull,
+                        clipSkip = (studioStyleObj["clip_skip"] as? JsonPrimitive)?.intOrNull,
+                        width = (studioStyleObj["width"] as? JsonPrimitive)?.intOrNull,
+                        height = (studioStyleObj["height"] as? JsonPrimitive)?.intOrNull,
                         lockedFields = locks,
-                        rawPromptTemplate = studioStyleObj.stringOrNull("raw_prompt_template"),
+                        rawPromptTemplate = (studioStyleObj["raw_prompt_template"] as? JsonPrimitive)?.contentOrNull,
                         inApi = isApi,
                         inRepo = isRepo,
                     )
@@ -585,7 +591,7 @@ data class StudioUiState(
         val nextStyleId = matchedStyle?.id ?: "none"
         val nextStyleIds = listOf(nextStyleId)
 
-        val payloadPromptRaw = parsedPayload?.stringOrNull("prompt")
+        val payloadPromptRaw = (parsedPayload?.get("prompt") as? JsonPrimitive)?.contentOrNull
         val splitPayloadPrompt = payloadPromptRaw?.let { raw ->
             val idx = raw.indexOf("###")
             if (idx >= 0) {
@@ -627,8 +633,8 @@ data class StudioUiState(
                 basePos.ifBlank { prompt } to baseNeg
         }
 
-        val payloadModels = parsedPayload?.arrayOrNull("models")
-            ?.mapNotNull { it.nonBlankContentOrNull() }
+        val payloadModels = (parsedPayload?.get("models") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
         val hasExplicitEmptyModels = hasPayloadBody &&
             parsedPayload!!.containsKey("models") &&
             payloadModels.isNullOrEmpty()
@@ -653,8 +659,8 @@ data class StudioUiState(
         val nextPrimaryBaseline = models.firstOrNull { it.name == nextModels.firstOrNull() }?.baseline
             ?: primaryModel.baseline
 
-        val payloadSeed = paramsObj?.stringOrNull("seed")?.trim()
-            ?: parsedPayload?.stringOrNull("seed")?.trim()
+        val payloadSeed = (paramsObj?.get("seed") as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: (parsedPayload?.get("seed") as? JsonPrimitive)?.contentOrNull?.trim()
         val nextSeed = when {
             !explicitSeed.isNullOrBlank() -> explicitSeed.trim()
             !payloadSeed.isNullOrBlank() -> payloadSeed
@@ -662,30 +668,30 @@ data class StudioUiState(
             else -> seed
         }
 
-        val rawSteps = paramsObj?.intOrNull("steps")
-            ?: parsedPayload?.intOrNull("steps")
+        val rawSteps = (paramsObj?.get("steps") as? JsonPrimitive)?.intOrNull
+            ?: (parsedPayload?.get("steps") as? JsonPrimitive)?.intOrNull
             ?: explicitSteps
             ?: matchedStyle?.steps
-        val rawCfg = paramsObj?.floatOrNull("cfg_scale")
-            ?: paramsObj?.floatOrNull("cfg")
-            ?: parsedPayload?.floatOrNull("cfg_scale")
+        val rawCfg = (paramsObj?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
+            ?: (paramsObj?.get("cfg") as? JsonPrimitive)?.floatOrNull
+            ?: (parsedPayload?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
             ?: explicitCfg
             ?: matchedStyle?.cfg
-        val rawClip = paramsObj?.intOrNull("clip_skip")
-            ?: paramsObj?.intOrNull("clipskip")
-            ?: parsedPayload?.intOrNull("clip_skip")
+        val rawClip = (paramsObj?.get("clip_skip") as? JsonPrimitive)?.intOrNull
+            ?: (paramsObj?.get("clipskip") as? JsonPrimitive)?.intOrNull
+            ?: (parsedPayload?.get("clip_skip") as? JsonPrimitive)?.intOrNull
             ?: explicitClipSkip
             ?: matchedStyle?.clipSkip
-        val rawSampler = paramsObj?.nonBlankStringOrNull("sampler_name")
-            ?: paramsObj?.nonBlankStringOrNull("sampler")
-            ?: parsedPayload?.nonBlankStringOrNull("sampler_name")
-            ?: parsedPayload?.nonBlankStringOrNull("sampler")
+        val rawSampler = (paramsObj?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ?: (paramsObj?.get("sampler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ?: (parsedPayload?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ?: (parsedPayload?.get("sampler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
             ?: explicitSampler?.trim()?.ifBlank { null }
             ?: matchedStyle?.sampler
-        val rawScheduler = paramsObj?.nonBlankStringOrNull("scheduler")
-            ?: parsedPayload?.nonBlankStringOrNull("scheduler")
-            ?: if (paramsObj?.boolOrNull("karras") == true ||
-                parsedPayload?.boolOrNull("karras") == true
+        val rawScheduler = (paramsObj?.get("scheduler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ?: (parsedPayload?.get("scheduler") as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+            ?: if ((paramsObj?.get("karras") as? JsonPrimitive)?.booleanOrNull == true ||
+                (parsedPayload?.get("karras") as? JsonPrimitive)?.booleanOrNull == true
             ) {
                 "karras"
             } else {
@@ -693,25 +699,25 @@ data class StudioUiState(
             }
             ?: explicitScheduler?.trim()?.ifBlank { null }
             ?: matchedStyle?.scheduler
-        val rawWidth = paramsObj?.intOrNull("width")?.takeIf { it > 0 }
-            ?: parsedPayload?.intOrNull("width")?.takeIf { it > 0 }
+        val rawWidth = (paramsObj?.get("width") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+            ?: (parsedPayload?.get("width") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
             ?: explicitWidth?.takeIf { it > 0 }
             ?: matchedStyle?.width
-        val rawHeight = paramsObj?.intOrNull("height")?.takeIf { it > 0 }
-            ?: parsedPayload?.intOrNull("height")?.takeIf { it > 0 }
+        val rawHeight = (paramsObj?.get("height") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+            ?: (parsedPayload?.get("height") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
             ?: explicitHeight?.takeIf { it > 0 }
             ?: matchedStyle?.height
-        val rawCount = paramsObj?.intOrNull("n")?.takeIf { it > 0 }
-            ?: parsedPayload?.intOrNull("n")?.takeIf { it > 0 }
+        val rawCount = (paramsObj?.get("n") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+            ?: (parsedPayload?.get("n") as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
             ?: explicitImageCount?.takeIf { it > 0 }
-        val rawHires = paramsObj?.boolOrNull("hires_fix")
-            ?: parsedPayload?.boolOrNull("hires_fix")
+        val rawHires = (paramsObj?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
+            ?: (parsedPayload?.get("hires_fix") as? JsonPrimitive)?.booleanOrNull
             ?: explicitHiresFix
-        val rawTransparent = paramsObj?.boolOrNull("transparent")
-            ?: parsedPayload?.boolOrNull("transparent")
-        val rawPostProcessing = (paramsObj?.arrayOrNull("post_processing")
-            ?: parsedPayload?.arrayOrNull("post_processing"))
-            ?.mapNotNull { it.nonBlankContentOrNull() }
+        val rawTransparent = (paramsObj?.get("transparent") as? JsonPrimitive)?.booleanOrNull
+            ?: (parsedPayload?.get("transparent") as? JsonPrimitive)?.booleanOrNull
+        val rawPostProcessing = ((paramsObj?.get("post_processing") as? JsonArray)
+            ?: (parsedPayload?.get("post_processing") as? JsonArray))
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }
         val rawFaceFixer = rawPostProcessing?.firstOrNull { pp ->
             HordeConstants.FACE_FIXER_POST_PROCESSORS.any { it.equals(pp, ignoreCase = true) }
         }?.let { matched ->
@@ -725,20 +731,20 @@ data class StudioUiState(
         val rawStripBackground = rawPostProcessing?.any {
             it.equals(HordeConstants.POST_PROCESSOR_STRIP_BACKGROUND, ignoreCase = true)
         }
-        val rawFaceFixerStrength = (paramsObj?.floatOrNull("facefixer_strength")
-            ?: parsedPayload?.floatOrNull("facefixer_strength"))
+        val rawFaceFixerStrength = ((paramsObj?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull
+            ?: (parsedPayload?.get("facefixer_strength") as? JsonPrimitive)?.floatOrNull)
             ?.coerceIn(0f, 1f)
-        val rawTrustedWorkers = parsedPayload?.boolOrNull("trusted_workers")
+        val rawTrustedWorkers = (parsedPayload?.get("trusted_workers") as? JsonPrimitive)?.booleanOrNull
             ?: explicitTrustedWorkers
-        val rawSlowWorkers = parsedPayload?.boolOrNull("slow_workers")
+        val rawSlowWorkers = (parsedPayload?.get("slow_workers") as? JsonPrimitive)?.booleanOrNull
             ?: explicitSlowWorkers
-        val rawExtraSlowWorkers = parsedPayload?.boolOrNull("extra_slow_workers")
-        val rawAllowDowngrade = parsedPayload?.boolOrNull("allow_downgrade")
-        val rawReplacementFilter = parsedPayload?.boolOrNull("replacement_filter")
-        val rawCensorNsfw = explicitCensorNsfw ?: parsedPayload?.boolOrNull("censor_nsfw")
-        val rawNsfw = explicitNsfw ?: parsedPayload?.boolOrNull("nsfw")
+        val rawExtraSlowWorkers = (parsedPayload?.get("extra_slow_workers") as? JsonPrimitive)?.booleanOrNull
+        val rawAllowDowngrade = (parsedPayload?.get("allow_downgrade") as? JsonPrimitive)?.booleanOrNull
+        val rawReplacementFilter = (parsedPayload?.get("replacement_filter") as? JsonPrimitive)?.booleanOrNull
+        val rawCensorNsfw = explicitCensorNsfw ?: (parsedPayload?.get("censor_nsfw") as? JsonPrimitive)?.booleanOrNull
+        val rawNsfw = explicitNsfw ?: (parsedPayload?.get("nsfw") as? JsonPrimitive)?.booleanOrNull
 
-        val rawGenerator = parsedPayload?.stringOrNull("generator")?.trim()
+        val rawGenerator = (parsedPayload?.get("generator") as? JsonPrimitive)?.contentOrNull?.trim()
         val hasStudioProvenance = studioStyleObj != null ||
             parsedPayload?.get("studio_loras") != null ||
             rawGenerator.equals("HordeSlop Studio", ignoreCase = true)
@@ -748,43 +754,43 @@ data class StudioUiState(
             else -> false
         }
 
-        val studioLorasArray = parsedPayload?.arrayOrNull("studio_loras")
+        val studioLorasArray = parsedPayload?.get("studio_loras") as? JsonArray
         val studioLorasList = studioLorasArray?.mapNotNull { it as? JsonObject }.orEmpty()
         val studioLorasByRequestName = studioLorasList.mapNotNull { obj ->
-            val reqName = obj.nonBlankStringOrNull("request_name")
-                ?: obj.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
-                ?: obj.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
+            val reqName = (obj["request_name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: (obj["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                ?: (obj["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
                 ?: return@mapNotNull null
             reqName to obj
         }.toMap()
 
-        val payloadLoraSpecs = (paramsObj?.arrayOrNull("loras") ?: parsedPayload?.arrayOrNull("loras"))
+        val payloadLoraSpecs = ((paramsObj?.get("loras") as? JsonArray) ?: (parsedPayload?.get("loras") as? JsonArray))
             ?.mapIndexedNotNull { index, elem ->
                 val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                val name = obj.nonBlankStringOrNull("name")
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
                     ?: return@mapIndexedNotNull null
-                val strengthModel = obj.floatOrNull("model")
-                    ?: obj.floatOrNull("strength")
+                val strengthModel = (obj["model"] as? JsonPrimitive)?.floatOrNull
+                    ?: (obj["strength"] as? JsonPrimitive)?.floatOrNull
                     ?: 0.75f
-                val strengthClip = obj.floatOrNull("clip") ?: strengthModel
-                val isVersion = obj.boolOrNull("is_version")
-                val injectTrigger = obj.nonBlankStringOrNull("inject_trigger")
-                val injectTriggerTarget = obj.nonBlankStringOrNull("inject_trigger_target")
+                val strengthClip = (obj["clip"] as? JsonPrimitive)?.floatOrNull ?: strengthModel
+                val isVersion = (obj["is_version"] as? JsonPrimitive)?.booleanOrNull
+                val injectTrigger = (obj["inject_trigger"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                val injectTriggerTarget = (obj["inject_trigger_target"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
                 val studioObj = studioLorasByRequestName[name]
                     ?: studioLorasList.getOrNull(index)?.takeIf { candidate ->
-                        val verStr = candidate.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
-                        val modStr = candidate.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
-                        val reqStr = candidate.stringOrNull("request_name")
+                        val verStr = (candidate["model_version_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                        val modStr = (candidate["model_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }?.toString()
+                        val reqStr = (candidate["request_name"] as? JsonPrimitive)?.contentOrNull
                         reqStr == name || verStr == name || modStr == name
                     }
-                val displayName = studioObj?.nonBlankStringOrNull("name")
-                val versionName = studioObj?.nonBlankStringOrNull("version_name")
-                val studioModelId = studioObj?.longOrNull("model_id")?.takeIf { it > 0L }
-                val studioVersionId = studioObj?.longOrNull("model_version_id")?.takeIf { it > 0L }
-                val studioBaseModel = studioObj?.nonBlankStringOrNull("base_model")
-                val studioUseModelId = studioObj?.boolOrNull("use_model_id")
-                val studioTrainedWords = studioObj?.arrayOrNull("trained_words")
-                    ?.mapNotNull { it.nonBlankContentOrNull() }
+                val displayName = (studioObj?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val versionName = (studioObj?.get("version_name") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val studioModelId = (studioObj?.get("model_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+                val studioVersionId = (studioObj?.get("model_version_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0L }
+                val studioBaseModel = (studioObj?.get("base_model") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                val studioUseModelId = (studioObj?.get("use_model_id") as? JsonPrimitive)?.booleanOrNull
+                val studioTrainedWords = (studioObj?.get("trained_words") as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { w -> w.isNotEmpty() } }
                     .orEmpty()
                 ParsedLoraSpec(
                     name = name,
@@ -823,12 +829,13 @@ data class StudioUiState(
             else -> emptyList()
         }
 
-        val payloadTiSpecs = (paramsObj?.arrayOrNull("tis") ?: parsedPayload?.arrayOrNull("tis"))
+        val payloadTiSpecs = ((paramsObj?.get("tis") as? JsonArray) ?: (parsedPayload?.get("tis") as? JsonArray))
             ?.mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
-                val strength = obj.floatOrNull("strength") ?: 1.0f
-                val injectTi = obj.nonBlankStringOrNull("inject_ti")
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                    ?: return@mapNotNull null
+                val strength = (obj["strength"] as? JsonPrimitive)?.floatOrNull ?: 1.0f
+                val injectTi = (obj["inject_ti"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
                 ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
             }.orEmpty()
         val combinedTiSpecs = when {
@@ -927,9 +934,10 @@ data class StudioUiState(
             if (tiArray == null || tiArray.isEmpty()) return emptyList()
             val specs = tiArray.mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
-                val strength = obj.floatOrNull("strength") ?: 1.0f
-                val injectTi = obj.nonBlankStringOrNull("inject_ti")
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                    ?: return@mapNotNull null
+                val strength = (obj["strength"] as? JsonPrimitive)?.floatOrNull ?: 1.0f
+                val injectTi = (obj["inject_ti"] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
                 ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
             }
             return resolveAttachedTisFromSpecs(specs, existingTis, catalogTis, fallbackBaseModel)
@@ -1146,7 +1154,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as HordecraftApp
     private val repo = app.container.repository
 
-    val settings: StateFlow<AppSettings> = app.container.settings
+    val settings: StateFlow<AppSettings> = repo.settingsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        AppSettings(),
+    )
 
     val history: StateFlow<List<PromptRecord>> = repo.historyFlow.stateIn(
         viewModelScope,
@@ -1179,21 +1191,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
-    val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections
-    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter
-    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter
+    val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections.asStateFlow()
+    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter.asStateFlow()
+    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter.asStateFlow()
 
     init {
         viewModelScope.launch {
-            settings.collect { s ->
+            repo.settingsFlow.collect { s ->
                 _studio.update { state ->
                     state.withResolvedStyleSize(sizeLockEnabled = s.lockStyleSize)
                 }
             }
         }
         viewModelScope.launch {
-            val cachedModels = runCatchingCancellable { repo.loadCachedModelsSnapshot() }.getOrNull()
-            val cachedStyles = runCatchingCancellable { repo.loadCachedStylesSnapshot() }.getOrNull()
+            val cachedModels = runCatching { repo.loadCachedModelsSnapshot() }.getOrNull()
+            val cachedStyles = runCatching { repo.loadCachedStylesSnapshot() }.getOrNull()
             if (!cachedModels.isNullOrEmpty() || !cachedStyles.isNullOrEmpty()) {
                 _studio.update { state ->
                     val mergedModels = if (!cachedModels.isNullOrEmpty()) {
@@ -1213,20 +1225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         state.styles
                     }
-                    val cleanedStyleIds = state.selectedStyleIds
-                        .filterNot { PseudoModels.isPseudoStyleId(it) }
-                        .ifEmpty { listOf("none") }
-                    val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
-                        cleanedStyleIds.firstOrNull() ?: "none"
-                    } else {
-                        state.selectedStyleId
-                    }
-                    state.copy(
-                        models = mergedModels,
-                        styles = mergedStyles,
-                        selectedStyleId = cleanedStyleId,
-                        selectedStyleIds = cleanedStyleIds,
-                    )
+                    state.copy(models = mergedModels, styles = mergedStyles)
                         .withResolvedStyleSize()
                         .withRecomputedClipSkipLocation()
                 }
@@ -1235,8 +1234,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
-        if (app.container.backgroundCollectorEnabled.value && !OutsideCollectorService.isRunning) {
-            OutsideCollectorService.start(app, requireForeground = true)
+        if (app.container.backgroundCollectorEnabled.value) {
+            runCatching { OutsideCollectorService.start(app) }
         }
     }
 
@@ -1251,12 +1250,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshCatalogs(force: Boolean = true) {
         if (!force && app.container.catalogsLoadedOnce) return
         viewModelScope.launch {
-            app.container.awaitInitialSettingsLoaded()
             _studio.update { it.copy(loadingModels = true) }
             val (fetchedModels, fetchedStyles, fetchedSamplers) = coroutineScope {
-                val modelsDeferred = async { runCatchingCancellable { repo.fetchModels() }.getOrNull() }
-                val stylesDeferred = async { runCatchingCancellable { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
-                val samplersDeferred = async { runCatchingCancellable { repo.fetchSamplers() }.getOrNull() }
+                val modelsDeferred = async { runCatching { repo.fetchModels() }.getOrNull() }
+                val stylesDeferred = async { runCatching { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
+                val samplersDeferred = async { runCatching { repo.fetchSamplers() }.getOrNull() }
                 Triple(modelsDeferred.await(), stylesDeferred.await(), samplersDeferred.await())
             }
             if (!fetchedModels.isNullOrEmpty() || (fetchedStyles?.size ?: 0) > 1) {
@@ -1276,20 +1274,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     state.styles
                 }
-                val cleanedStyleIds = state.selectedStyleIds
-                    .filterNot { PseudoModels.isPseudoStyleId(it) }
-                    .ifEmpty { listOf("none") }
-                val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
-                    cleanedStyleIds.firstOrNull() ?: "none"
-                } else {
-                    state.selectedStyleId
-                }
                 state.copy(
                     models = nextModels,
                     selectedModels = nextSelected,
                     styles = nextStyles,
-                    selectedStyleId = cleanedStyleId,
-                    selectedStyleIds = cleanedStyleIds,
                     recommendedSamplers = fetchedSamplers?.first ?: state.recommendedSamplers,
                     allSamplers = fetchedSamplers?.second ?: state.allSamplers,
                     loadingModels = false,
@@ -1302,10 +1290,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshUserStatsInternal(overridePublicWorkers: Boolean? = null) {
         viewModelScope.launch {
-            app.container.awaitInitialSettingsLoaded()
             coroutineScope {
-                val userDeferred = async { runCatchingCancellable { repo.fetchUserStats() }.getOrNull() }
-                val perfDeferred = async { runCatchingCancellable { repo.fetchPerformance() }.getOrNull() }
+                val userDeferred = async { runCatching { repo.fetchUserStats() }.getOrNull() }
+                val perfDeferred = async { runCatching { repo.fetchPerformance() }.getOrNull() }
                 val summary = userDeferred.await()?.let { fetched ->
                     if (overridePublicWorkers != null) {
                         fetched.copy(publicWorkers = overridePublicWorkers)
@@ -1344,7 +1331,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.adoptRemoteGeneration(live) }
+            runCatching { repo.adoptRemoteGeneration(live) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     _studio.update { state ->
@@ -1429,9 +1416,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateDispatchMode(mode: MultiModelDispatchMode) = _studio.update { it.copy(dispatchMode = mode) }
 
     fun setAspectRatioLocked(locked: Boolean) = _studio.update { it.copy(aspectRatioLocked = locked) }
-    fun setTargetResolutionLocked(locked: Boolean) = _studio.update { it.copy(targetResolutionLocked = locked) }
-    fun setLockedAspectRatio(ratio: Pair<Int, Int>?) = _studio.update { it.copy(lockedAspectRatio = ratio) }
-    fun setLockedTargetMp(mp: Double?) = _studio.update { it.copy(lockedTargetMp = mp) }
 
     fun updateSize(width: Int, height: Int) {
         _studio.update { state ->
@@ -1526,20 +1510,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyPseudoModelToState(state: StudioUiState, pseudo: PseudoModel): StudioUiState {
         return when (pseudo) {
             PseudoModel.LET_HORDE_DECIDE -> {
-                val cleanedStyleIds = state.selectedStyleIds
-                    .filterNot { PseudoModels.isPseudoStyleId(it) }
-                    .ifEmpty { listOf("none") }
-                val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) {
-                    cleanedStyleIds.firstOrNull() ?: "none"
-                } else {
-                    state.selectedStyleId
-                }
-                val keepCurrentStyle = !state.multiStyleEnabled && cleanedStyleId != "none"
+                val keepCurrentStyle = !state.multiStyleEnabled &&
+                    state.selectedStyleId != "none" &&
+                    !PseudoModels.isPseudoStyleId(state.selectedStyleId)
                 state.copy(
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
-                    selectedStyleId = if (keepCurrentStyle) cleanedStyleId else "none",
-                    selectedStyleIds = if (keepCurrentStyle) cleanedStyleIds else listOf("none"),
+                    selectedStyleId = if (keepCurrentStyle) state.selectedStyleId else pseudo.styleId,
+                    selectedStyleIds = if (keepCurrentStyle) state.selectedStyleIds else listOf(pseudo.styleId),
                     multiStyleEnabled = if (keepCurrentStyle) state.multiStyleEnabled else false,
                 ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             }
@@ -1555,8 +1533,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
                     multiStyleEnabled = false,
-                    selectedStyleId = "none",
-                    selectedStyleIds = listOf("none"),
+                    selectedStyleId = pseudo.styleId,
+                    selectedStyleIds = listOf(pseudo.styleId),
                     seed = "",
                     steps = picked.defaultSteps,
                     cfg = PseudoModels.defaultCfgFor(picked),
@@ -1585,8 +1563,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     multiModelEnabled = false,
                     selectedModels = listOf(pseudo.displayName),
                     multiStyleEnabled = false,
-                    selectedStyleId = "none",
-                    selectedStyleIds = listOf("none"),
+                    selectedStyleId = pseudo.styleId,
+                    selectedStyleIds = listOf(pseudo.styleId),
                     seed = "",
                     steps = defaults.steps,
                     cfg = defaults.cfg,
@@ -1648,13 +1626,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMultiStyleEnabled(enabled: Boolean) {
         _studio.update { state ->
-            val sanitized = state.selectedStyleIds
-                .filterNot { PseudoModels.isPseudoStyleId(it) }
-                .ifEmpty { listOf("none") }
-            val trimmed = if (!enabled && sanitized.size > 1) {
-                listOf(sanitized.first())
+            val trimmed = if (!enabled && state.selectedStyleIds.size > 1) {
+                listOf(state.selectedStyleIds.first())
             } else {
-                sanitized
+                state.selectedStyleIds
             }
             state.copy(
                 multiStyleEnabled = enabled,
@@ -1872,7 +1847,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importExternalImage(uri: Uri, meta: ParsedImageMetadata) {
         viewModelScope.launch {
-            runCatchingCancellable {
+            runCatching {
                 repo.importExternalImage(uri, meta)
             }.onSuccess {
                 showToast("Added image to gallery")
@@ -1993,7 +1968,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val hydratedPairs = coroutineScope {
                 snapshot.map { target ->
-                    async { target to runCatchingCancellable { hydrateLoraDetails(target) }.getOrNull() }
+                    async { target to runCatching { hydrateLoraDetails(target) }.getOrNull() }
                 }.mapNotNull { def ->
                     val (orig, updated) = def.await()
                     if (updated != null && updated != orig) orig to updated else null
@@ -2052,7 +2027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             it.modelVersionId == numericId || it.versions.any { v -> v.id == numericId }
                         }
                     }
-                    val resolved = cached ?: runCatchingCancellable {
+                    val resolved = cached ?: runCatching {
                         repo.fetchCivitaiLoraById(
                             modelId = if (useModelId) numericId else 0L,
                             preferredVersionId = if (useModelId) null else numericId,
@@ -2271,7 +2246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun copyJsonRequestAsCurl(requestJsonString: String) {
-        val parsed = HordeJson.parseObjectOrNull(requestJsonString)
+        val parsed = runCatching { Json.parseToJsonElement(requestJsonString).jsonObject }.getOrNull()
         if (parsed == null) {
             showToast("Request JSON unavailable")
             return
@@ -2294,7 +2269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun submitRawGenerationPayloads(rawJsons: List<String>) {
         val st = _studio.value
         viewModelScope.launch {
-            runCatchingCancellable {
+            runCatching {
                 repo.submitRawGenerationPayloads(buildCurrentStudioSpec(st), rawJsons)
             }.onSuccess { jobs ->
                 HordeJobService.startPolling(app)
@@ -2313,7 +2288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val spec = buildCurrentStudioSpec(st)
         viewModelScope.launch {
-            runCatchingCancellable {
+            runCatching {
                 repo.submitGeneration(spec)
             }.onSuccess { jobs ->
                 if (st.activePseudoModel == PseudoModel.RANDOM_MODEL) {
@@ -2332,7 +2307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rerollImage(image: SavedImage) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.enqueueReroll(image) }
+            runCatching { repo.enqueueReroll(image) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     showToast("Queued reroll")
@@ -2343,7 +2318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resubmitJob(job: HordeJob, keepSameSeed: Boolean) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.resubmitJob(job, keepSameSeed) }
+            runCatching { repo.resubmitJob(job, keepSameSeed) }
                 .onSuccess {
                     HordeJobService.startPolling(app)
                     showToast(
@@ -2385,7 +2360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshQueueTracking() {
         viewModelScope.launch {
-            runCatchingCancellable { repo.syncDismissedJobs() }
+            runCatching { repo.syncDismissedJobs() }
             val hasVisiblePending = repo.getTrackedJobsForPolling().any {
                 !it.dismissed && net.hordeslop.studio.domain.JobStatus.fromStorage(it.status).isRunnable
             }
@@ -2411,11 +2386,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.toggleImageFavorite(id, !current) }
     }
 
-    fun deleteImage(image: SavedImage, deleteFile: Boolean): Job =
+    fun deleteImage(image: SavedImage, deleteFile: Boolean) {
         viewModelScope.launch {
             repo.deleteSavedImage(image, deleteFile)
             showToast(if (deleteFile) "Deleted image and file" else "Removed from gallery")
         }
+    }
 
     fun copyText(label: String, text: String) {
         repo.storageManager.copyText(label, text)
@@ -2468,35 +2444,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Settings mutations
     fun saveHordeApiKey(key: String) {
         viewModelScope.launch {
-            runCatchingCancellable { app.container.saveHordeApiKey(key) }
-                .onSuccess {
-                    refreshUserStats()
-                    refreshCatalogs(force = true)
-                }
-                .onFailure { err ->
-                    showToast("Failed to save API key: ${err.message ?: "Storage error"}")
-                }
+            repo.settingsStore.setHordeApiKey(key)
+            refreshUserStats()
+            refreshCatalogs(force = true)
         }
     }
 
     fun saveCivitaiApiKey(key: String) {
-        viewModelScope.launch {
-            runCatchingCancellable { app.container.saveCivitaiApiKey(key) }
-                .onFailure { err ->
-                    showToast("Failed to save Civitai key: ${err.message ?: "Storage error"}")
-                }
-        }
+        viewModelScope.launch { repo.settingsStore.setCivitaiApiKey(key) }
     }
 
     fun saveApiBaseUrl(url: String) {
         viewModelScope.launch {
-            runCatchingCancellable { app.container.saveApiBaseUrl(url) }
-                .onSuccess {
-                    refreshCatalogs(force = true)
-                }
-                .onFailure { err ->
-                    showToast("Failed to save API URL: ${err.message ?: "Storage error"}")
-                }
+            repo.settingsStore.setApiBaseUrl(url)
+            refreshCatalogs()
         }
     }
 
@@ -2529,9 +2490,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUseSeparateActivities(enabled: Boolean) {
-        app.container.setUseSeparateActivities(enabled)
-        if (!enabled) {
-            app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(useSeparateActivities = enabled),
+        )
+        viewModelScope.launch {
+            repo.settingsStore.setUseSeparateActivities(enabled)
+            if (!enabled) {
+                app.container.pushSingleActivityDestination(ActivityDestination.SETTINGS)
+            }
         }
     }
 
@@ -2552,18 +2518,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLockStyleSize(enabled: Boolean) {
-        app.container.setLockStyleSize(enabled)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(lockStyleSize = enabled),
+        )
         _studio.update { state ->
             state.withResolvedStyleSize(sizeLockEnabled = enabled)
         }
+        viewModelScope.launch { repo.settingsStore.setLockStyleSize(enabled) }
     }
 
     fun setGlobalRateLimitSeconds(seconds: Int) {
-        app.container.setGlobalRateLimitSeconds(seconds)
+        val clamped = seconds.coerceIn(1, 30)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(globalRateLimitSeconds = clamped),
+        )
+        viewModelScope.launch { repo.settingsStore.setGlobalRateLimitSeconds(clamped) }
     }
 
     fun setMaxConcurrentRequests(maxRequests: Int) {
-        app.container.setMaxConcurrentRequests(maxRequests)
+        val clamped = ConcurrentRequestPolicy.clampLimit(maxRequests)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(maxConcurrentRequests = clamped),
+        )
+        viewModelScope.launch { repo.settingsStore.setMaxConcurrentRequests(clamped) }
     }
 
     fun setBackgroundCollectorAutoMode(mode: BackgroundCollectorAutoMode) {
@@ -2571,9 +2548,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setBackgroundCollectorEnabled(enabled: Boolean) {
-        app.container.setBackgroundCollectorEnabled(enabled)
+        app.container.backgroundCollectorEnabled.value = enabled
+        viewModelScope.launch {
+            repo.settingsStore.setBackgroundCollectorLastEnabled(enabled)
+        }
         if (enabled) {
-            OutsideCollectorService.start(app, requireForeground = true)
+            runCatching { OutsideCollectorService.start(app) }
             showToast("Background collector enabled (polling every 30s)")
         } else {
             OutsideCollectorService.stop(app)
@@ -2583,21 +2563,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveStylesRepoUrls(urls: List<String>) {
         viewModelScope.launch {
-            runCatchingCancellable { app.container.saveStylesRepoUrls(urls) }
-                .onSuccess { refreshCatalogs(force = true) }
+            repo.settingsStore.setStylesRepoUrls(urls)
+            refreshCatalogs(force = true)
         }
     }
 
     fun resetStylesRepoUrls() {
         viewModelScope.launch {
-            runCatchingCancellable { app.container.resetStylesRepoUrls() }
-                .onSuccess { refreshCatalogs(force = true) }
+            repo.settingsStore.resetStylesRepoUrls()
+            refreshCatalogs(force = true)
         }
     }
 
     fun clearStylesCache(onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
-            val success = runCatchingCancellable { repo.clearStylesCache() }.getOrDefault(false)
+            val success = runCatching { repo.clearStylesCache() }.getOrDefault(false)
             if (success) {
                 showToast("Styles cache cleared")
             } else {
@@ -2659,14 +2639,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveImageToExternalStorage(image: SavedImage) {
         viewModelScope.launch {
-            val dest = runCatchingCancellable { repo.moveImageToExternalStorage(image) }.getOrNull()
+            val dest = runCatching { repo.moveImageToExternalStorage(image) }.getOrNull()
             showToast(if (dest != null) "Moved to $dest" else "Failed to move image")
         }
     }
 
     fun moveAllInternalImagesToExternal() {
         viewModelScope.launch {
-            val result = runCatchingCancellable { repo.moveAllInternalImagesToExternalStorageReport() }
+            val result = runCatching { repo.moveAllInternalImagesToExternalStorageReport() }
                 .getOrNull()
             val message = when {
                 result == null -> "Failed to move images to external storage"
@@ -2683,7 +2663,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCollapsibleSections(
         transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
     ) {
-        app.container.updateCollapsibleSections(transform)
+        val updated = app.container.updateCollapsibleSections(transform)
+        if (app.container.currentSettings.get().persistCollapsedSections) {
+            viewModelScope.launch {
+                repo.settingsStore.setCollapsibleSections(updated)
+            }
+        }
     }
 
     fun toggleSettingsSection(key: SettingsSectionKey) {
@@ -2691,7 +2676,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPersistCollapsedSections(enabled: Boolean) {
-        app.container.setPersistCollapsedSections(enabled)
+        app.container.currentSettings.set(
+            app.container.currentSettings.get().copy(persistCollapsedSections = enabled),
+        )
+        val snapshot = app.container.collapsibleSections.value
+        viewModelScope.launch {
+            repo.settingsStore.setPersistCollapsedSections(
+                enabled = enabled,
+                currentInMemoryState = snapshot,
+            )
+        }
     }
 
     fun setAdvancedCollapsed(collapsed: Boolean) {
@@ -2714,14 +2708,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.settingsStore.setAiNoticeDismissed(dismissed) }
     }
 
-    fun exportDatabase(uri: Uri, includeApiKeys: Boolean = false) {
+    fun exportDatabase(uri: Uri) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.exportDatabaseToUri(uri, includeApiKeys) }
+            runCatching { repo.exportDatabaseToUri(uri) }
                 .onSuccess { counts ->
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
-                    val keysNote = if (counts.apiKeysIncluded) " (including API keys)" else ""
                     showToast(
-                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$keysNote",
+                        "Exported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote",
                     )
                 }
                 .onFailure { err ->
@@ -2732,21 +2725,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importDatabase(uri: Uri, replaceExisting: Boolean) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.importDatabaseFromUri(uri, replaceExisting) }
+            runCatching { repo.importDatabaseFromUri(uri, replaceExisting) }
                 .onSuccess { counts ->
-                    if (counts.settingsApplied) {
-                        app.container.syncSettingsFromStore()
-                    }
                     refreshCatalogs(force = true)
                     refreshQueueTracking()
-                    if (counts.apiKeysRestored) {
-                        refreshUserStats()
-                    }
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     val settingsNote = if (counts.settingsApplied) ", settings restored" else ""
-                    val keysNote = if (counts.apiKeysRestored) ", API keys restored" else ""
                     showToast(
-                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote$keysNote",
+                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote",
                     )
                 }
                 .onFailure { err ->
@@ -2757,17 +2743,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeOnboarding(keyInput: String) {
         viewModelScope.launch {
-            runCatchingCancellable { app.container.completeOnboarding(keyInput) }
-                .onSuccess { refreshUserStats() }
-                .onFailure { err ->
-                    showToast("Failed to save onboarding settings: ${err.message ?: "Storage error"}")
-                }
+            repo.settingsStore.setHordeApiKey(keyInput)
+            repo.settingsStore.setOnboardingCompleted(true)
+            refreshUserStats()
         }
     }
 
     fun saveLoraFavorite(lora: AttachedLora, customName: String? = null) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.saveLoraFavorite(lora, customName) }
+            runCatching { repo.saveLoraFavorite(lora, customName) }
                 .onSuccess { showToast("Saved LoRA favorite '${it.name}'") }
                 .onFailure { showToast(it.message ?: "Failed to save favorite") }
         }
@@ -2775,7 +2759,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveTiFavorite(ti: AttachedTi, customName: String? = null, triggerText: String? = null) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.saveTiFavorite(ti, customName, triggerText) }
+            runCatching { repo.saveTiFavorite(ti, customName, triggerText) }
                 .onSuccess { showToast("Saved embedding favorite '${it.name}'") }
                 .onFailure { showToast(it.message ?: "Failed to save favorite") }
         }
@@ -2785,7 +2769,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val isFav = repo.isAssetFavorite(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
             if (isFav) {
-                runCatchingCancellable {
+                runCatching {
                     repo.deleteAssetFavoriteByAsset(AssetFavoriteType.LORA, lora.modelId, lora.modelVersionId)
                 }
                     .onSuccess { showToast("Removed '${lora.name}' from favorites") }
@@ -2800,7 +2784,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val isFav = repo.isAssetFavorite(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
             if (isFav) {
-                runCatchingCancellable {
+                runCatching {
                     repo.deleteAssetFavoriteByAsset(AssetFavoriteType.TEXTUAL_INVERSION, ti.modelId, ti.modelVersionId)
                 }
                     .onSuccess { showToast("Removed '${ti.name}' from favorites") }
@@ -2813,7 +2797,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAssetFavorite(favorite: AssetFavorite) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.updateAssetFavorite(favorite) }
+            runCatching { repo.updateAssetFavorite(favorite) }
                 .onSuccess { showToast("Updated favorite '${favorite.name.trim()}'") }
                 .onFailure { showToast(it.message ?: "Failed to update favorite") }
         }
@@ -2821,14 +2805,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveAssetFavorite(id: String, delta: Int) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.moveAssetFavorite(id, delta) }
+            runCatching { repo.moveAssetFavorite(id, delta) }
                 .onFailure { showToast("Failed to reorder favorite") }
         }
     }
 
     fun removeAssetFavorite(id: String) {
         viewModelScope.launch {
-            runCatchingCancellable { repo.deleteAssetFavorite(id) }
+            runCatching { repo.deleteAssetFavorite(id) }
                 .onSuccess { showToast("Removed favorite") }
                 .onFailure { showToast("Failed to remove favorite") }
         }
@@ -3036,7 +3020,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 // Keep modal open on failure (e.g. insufficient balance) and show error toast
                 _studio.update {
                     it.copy(
@@ -3106,7 +3089,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStatsInternal(overridePublicWorkers = savedPublicWorkers)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         profileSaving = false,
@@ -3134,7 +3116,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         workersLoading = false,
@@ -3160,7 +3141,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to load worker details")
             }
         }
@@ -3187,7 +3167,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (maintenance) "${worker.name} put in maintenance" else "${worker.name} resumed from maintenance",
                 )
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3220,8 +3199,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     repo.updateWorker(id = worker.id, maintenance = maintenance)
                     succeededIds += worker.id
-                } catch (ce: CancellationException) {
-                    throw ce
                 } catch (_: Exception) {
                     failed++
                 }
@@ -3309,7 +3286,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 refreshWorkerDetail(worker.id)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3336,7 +3312,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Deleted worker '${worker.name}'")
                 refreshUserStats()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
@@ -3360,7 +3335,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Sent message to worker")
                 refreshWorkerDetail(workerId)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to post worker message")
             }
         }
@@ -3374,7 +3348,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Worker message removed")
                 refreshWorkerDetail(workerId)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to delete worker message")
             }
         }
@@ -3394,7 +3367,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         sharedKeysLoading = false,
@@ -3441,7 +3413,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to create shared key")
             }
         }
@@ -3481,7 +3452,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 onSuccess()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to update shared key")
             }
         }
@@ -3506,7 +3476,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshUserStats()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         sharedKeysList = previous,
@@ -3524,7 +3493,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val teams = repo.fetchTeams()
                 _studio.update { it.copy(teamsList = teams, teamsLoading = false) }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update {
                     it.copy(
                         teamsLoading = false,
@@ -3539,7 +3507,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _studio.update { it.copy(selectedTeamDetail = team) }
         if (team != null) {
             viewModelScope.launch {
-                runCatchingCancellable { repo.fetchTeamDetail(team.id) }
+                runCatching { repo.fetchTeamDetail(team.id) }
                     .onSuccess { detailed ->
                         _studio.update { state ->
                             state.copy(
@@ -3574,7 +3542,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 fetchTeams()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to create team")
             }
         }
@@ -3604,7 +3571,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onSuccess()
                 fetchTeams()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 showToast(e.message ?: "Failed to update team")
             }
         }
@@ -3627,7 +3593,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repo.deleteTeam(team.id)
                 showToast("Deleted team '${team.name}'")
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 _studio.update { state ->
                     state.copy(
                         teamsList = previous,

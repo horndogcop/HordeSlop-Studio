@@ -18,48 +18,95 @@ object ImageMetadataStripper {
     fun stripMetadata(bytes: ByteArray): ByteArray {
         if (bytes.size < 12) return bytes
         return when {
-            ImageFormatDetector.isWebp(bytes) -> stripWebpMetadata(bytes)
-            ImageFormatDetector.isPng(bytes) -> stripPngMetadata(bytes)
-            ImageFormatDetector.isJpeg(bytes) -> stripJpegMetadata(bytes)
+            isWebp(bytes) -> stripWebpMetadata(bytes)
+            isPng(bytes) -> stripPngMetadata(bytes)
+            isJpeg(bytes) -> stripJpegMetadata(bytes)
             else -> bytes
         }
     }
 
+    private fun isWebp(bytes: ByteArray): Boolean =
+        bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() &&
+            bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() &&
+            bytes[11] == 'P'.code.toByte()
+
+    private fun isPng(bytes: ByteArray): Boolean =
+        bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte() &&
+            bytes[4] == 0x0D.toByte() &&
+            bytes[5] == 0x0A.toByte() &&
+            bytes[6] == 0x1A.toByte() &&
+            bytes[7] == 0x0A.toByte()
+
+    private fun isJpeg(bytes: ByteArray): Boolean =
+        bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte()
+
     private fun hasWebpMetadataChunks(bytes: ByteArray): Boolean {
-        var found = false
-        ImageContainerScanner.forEachWebpChunk(bytes) { tag, _, length, _, _ ->
+        if (!isWebp(bytes)) return false
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val tag = String(bytes, offset, 4, Charsets.US_ASCII)
+            val length = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            if (length < 0) break
+            val dataEnd = offset.toLong() + 8L + length.toLong()
+            if (dataEnd > bytes.size.toLong()) break
             if ((tag == "EXIF" || tag == "XMP ") && length > 0) {
-                found = true
-                false
-            } else {
-                true
+                return true
             }
+            val paddedEnd = dataEnd + (length % 2)
+            if (paddedEnd > Int.MAX_VALUE) break
+            offset = paddedEnd.toInt()
         }
-        return found
+        return false
     }
 
     private fun hasPngMetadataChunks(bytes: ByteArray): Boolean {
-        var found = false
-        ImageContainerScanner.forEachPngChunk(bytes) { type, _, length, _ ->
+        if (!isPng(bytes)) return false
+        var offset = 8
+        while (offset + 8 <= bytes.size) {
+            val length = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+            val type = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+            if (length < 0) break
+            val chunkEnd = offset.toLong() + 12L + length.toLong()
+            if (chunkEnd > bytes.size.toLong()) break
             if ((type == "tEXt" || type == "zTXt" || type == "iTXt" || type == "eXIf") && length > 0) {
-                found = true
-                false
-            } else {
-                true
+                return true
             }
+            if (type == "IEND") break
+            offset = chunkEnd.toInt()
         }
-        return found
+        return false
     }
 
     private fun stripWebpMetadata(bytes: ByteArray): ByteArray {
         val bodyOut = ByteArrayOutputStream(bytes.size)
         var changed = false
-        val completed = ImageContainerScanner.forEachWebpChunk(bytes) { tag, dataOffset, length, _, _ ->
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val tag = String(bytes, offset, 4, Charsets.US_ASCII)
+            val length = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            if (length < 0) return bytes
+            val dataOffset = offset + 8
+            val dataEndLong = dataOffset.toLong() + length.toLong()
+            if (dataEndLong > bytes.size.toLong()) return bytes
+            val dataEnd = dataEndLong.toInt()
+
             if (tag == "EXIF" || tag == "XMP ") {
                 changed = true
             } else {
-                val chunkOffset = dataOffset - 8
-                bodyOut.write(bytes, chunkOffset, 8)
+                bodyOut.write(bytes, offset, 8)
                 if (tag == "VP8X" && length >= 1) {
                     val originalFlags = bytes[dataOffset].toInt() and 0xFF
                     val updatedFlags = originalFlags and (VP8X_EXIF_FLAG or VP8X_XMP_FLAG).inv()
@@ -77,10 +124,13 @@ object ImageMetadataStripper {
                     bodyOut.write(0)
                 }
             }
-            true
+
+            val nextOffsetLong = dataEndLong + (length % 2)
+            if (nextOffsetLong > bytes.size.toLong()) break
+            offset = nextOffsetLong.toInt()
         }
 
-        if (!completed || !changed) return bytes
+        if (!changed) return bytes
 
         val chunkBytes = bodyOut.toByteArray()
         val totalRiffPayload = 4 + chunkBytes.size
@@ -96,30 +146,64 @@ object ImageMetadataStripper {
         val out = ByteArrayOutputStream(bytes.size)
         out.write(bytes, 0, 8)
         var changed = false
-        val completed = ImageContainerScanner.forEachPngChunk(bytes) { type, dataOffset, _, chunkEnd ->
+        var offset = 8
+        while (offset + 12 <= bytes.size) {
+            val length = ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+            val type = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+            if (length < 0) return bytes
+            val chunkTotalLong = 12L + length.toLong()
+            if (offset.toLong() + chunkTotalLong > bytes.size.toLong()) return bytes
+            val chunkTotal = chunkTotalLong.toInt()
+
             if (type == "tEXt" || type == "zTXt" || type == "iTXt" || type == "eXIf") {
                 changed = true
             } else {
-                val chunkOffset = dataOffset - 8
-                out.write(bytes, chunkOffset, chunkEnd - chunkOffset)
+                out.write(bytes, offset, chunkTotal)
             }
-            true
+            offset += chunkTotal
+            if (type == "IEND") break
         }
-        return if (completed && changed) out.toByteArray() else bytes
+        return if (changed) out.toByteArray() else bytes
     }
 
     private fun stripJpegMetadata(bytes: ByteArray): ByteArray {
         val out = ByteArrayOutputStream(bytes.size)
         out.write(bytes, 0, 2) // SOI
         var changed = false
-        val completed = ImageContainerScanner.forEachJpegSegment(bytes) { marker, headerOffset, _, _, segmentEnd ->
+        var offset = 2
+        while (offset < bytes.size) {
+            if (bytes[offset] != 0xFF.toByte()) return bytes
+            var markerOffset = offset + 1
+            while (markerOffset < bytes.size && bytes[markerOffset] == 0xFF.toByte()) {
+                markerOffset++
+            }
+            if (markerOffset >= bytes.size) return bytes
+            val marker = bytes[markerOffset].toInt() and 0xFF
+
+            if (marker == 0xDA || marker == 0xD9) {
+                out.write(bytes, offset, bytes.size - offset)
+                break
+            }
+            if (marker == 0x00 || marker == 0x01 || marker in 0xD0..0xD8) {
+                val segLen = (markerOffset + 1) - offset
+                out.write(bytes, offset, segLen)
+                offset = markerOffset + 1
+                continue
+            }
+
+            if (markerOffset + 2 >= bytes.size) return bytes
+            val len = ((bytes[markerOffset + 1].toInt() and 0xFF) shl 8) or (bytes[markerOffset + 2].toInt() and 0xFF)
+            if (len < 2) return bytes
+            val nextOffset = markerOffset + 1 + len
+            if (nextOffset > bytes.size) return bytes
+
             if (marker == 0xFE || marker == 0xE1) {
                 changed = true
             } else {
-                out.write(bytes, headerOffset, segmentEnd - headerOffset)
+                out.write(bytes, offset, nextOffset - offset)
             }
-            true
+            offset = nextOffset
         }
-        return if (completed && changed) out.toByteArray() else bytes
+        return if (changed) out.toByteArray() else bytes
     }
 }

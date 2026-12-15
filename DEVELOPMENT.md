@@ -17,7 +17,6 @@ Native Kotlin & Jetpack Compose Android client (`minSdk 24`, `targetSdk 35`) for
 - Collapsible sections: Prompt, Models & Style, Sampling, persisted Advanced, and LoRAs & Embeddings.
 - Generate bar below Sampling (or pinned Top / Bottom) with responsive Phone vs Tablet/Landscape layout and automatic `>20` request batch splitting (`n <= 20`).
 - Logarithmic Steps (`10–25` mid-half, `1..50` slider / `100` manual), logarithmic CFG (`1–6` first `2/3`, fading negative prompt at `CFG = 1`), Clip Skip slider + input (`1..12`), yellow/red zone color indicators, and wide-layout side-by-side Seed + Scheduler.
-- Logarithmic sliders center on suggested values (`SliderMath.kt`), ensuring default and recommended sweet spots are centered on the slider track while preserving non-linear precision.
 - Model Picker Modal with live `/v2/status/models`, `AI-Horde-image-model-reference` showcases, customizable per-model Room defaults, and conditional **Multiple models** mode (`Any selected model` vs `One request per model` when `>1` model selected).
 - Styles API + `AI-Horde-Styles` contract engine locking style-governed fields and omitting unchanged parameters; compact styles browser with inline search, category filter chips, and icon reset.
 - Responsive Size Modal (`SizePickerDialog`) enforcing `64px` multiples with Width/Height swap, Aspect Ratio + Megapixel presets, and max-width clamping for tablet screens.
@@ -58,10 +57,6 @@ Native Kotlin & Jetpack Compose Android client (`minSdk 24`, `targetSdk 35`) for
 - Shared test doubles: `FakeHordeApiService`, `FakeCivitaiApiService`, and `TestRepositoryHarness` for fast repository tests without copy-pasting API stubs.
 - Unified `createCleanComposeRule()` wrapping `ComposeCleanupRule` and `createComposeRule()` to prevent static looper leaks in Robolectric Compose tests (see `NOTE_COMPOSE_CLEANUP.md`).
 - CI Robolectric artifact caching aligned with `libs.versions.toml` (`17-robolectric-16653203-i7`).
-- Targeted test ignoring: specific flaky intent routing and wallpaper test assertions (`ordinaryProviderPageRoutesToExternalBrowserExcludingSelf` and `galleryActivityHandlesSetWallpaperOnNewIntent`) are currently annotated with `@Ignore` due to testing failures. This should be investigated eventually.
-- Intent lifecycle & deep-link test architecture: `BaseHordeActivity.onNewIntent` routes incoming intents via `dispatchIncomingIntent()` without redundant duplicate invocations; synchronous state updates (such as toast banners) are asserted before idling the test looper.
-- Asynchronous Room and ViewModel testing: tests synchronizing on background deletions and subsequent flow/UI emissions poll actual DAO queries, StateFlow values, and Semantics tree state while pumping `Looper.getMainLooper()` inside `waitUntil` to prevent deadlocks under Robolectric paused looper mode.
-- Concise test naming convention: `@Test` method names maintain clear, descriptive, and concise titles avoiding unwieldy run-on sentences.
 
 ## Build & Run
 

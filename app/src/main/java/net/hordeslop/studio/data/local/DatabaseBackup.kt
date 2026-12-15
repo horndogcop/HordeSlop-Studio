@@ -2,11 +2,9 @@ package net.hordeslop.studio.data.local
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import net.hordeslop.studio.domain.HordeJson
+import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
@@ -135,8 +133,7 @@ data class AssetFavoriteBackupDto(
  * Portability policy:
  * - INCLUDED: layout/UI prefs, gallery settings, style repo URLs, rate limit, generation button
  *   placement, model preview toggle, gallery overlays, queue/review flags.
- * - OPTIONAL SECRETS (explicit opt-in only): hordeApiKey, civitaiApiKey — excluded by default
- *   unless the user explicitly confirms including API keys during backup creation.
+ * - EXCLUDED (secrets): hordeApiKey, civitaiApiKey — never written to a backup.
  * - EXCLUDED (device-bound): safTreeUri, launcherIcon, useSeparateActivities, onboardingCompleted,
  *   aiNoticeDismissed, collapsibleSections — omitted; safe defaults are used on restore.
  * - EXCLUDED (device-bound storage): storageMode, safFolderLabel, keepImagesInInternalStorage —
@@ -166,12 +163,6 @@ data class AppSettingsBackupDto(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
-    @OptIn(ExperimentalSerializationApi::class)
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val hordeApiKey: String? = null,
-    @OptIn(ExperimentalSerializationApi::class)
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val civitaiApiKey: String? = null,
 )
 
 @Serializable
@@ -195,10 +186,6 @@ data class DatabaseSyncCounts(
     val assetFavoritesCount: Int = 0,
     /** True if a portable settings section was present in the backup and applied successfully. */
     val settingsApplied: Boolean = false,
-    /** True if API keys were explicitly included in an exported backup. */
-    val apiKeysIncluded: Boolean = false,
-    /** True if API keys stored in an imported backup were restored. */
-    val apiKeysRestored: Boolean = false,
 ) {
     val totalCount: Int
         get() = promptHistoryCount + modelDefaultsCount + savedImagesCount + activeJobsCount + assetFavoritesCount
@@ -206,7 +193,11 @@ data class DatabaseSyncCounts(
 
 object DatabaseBackupCodec {
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
-    private val backupJson = HordeJson.prettyBackup
+    private val backupJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = true
+    }
 
     fun buildBundle(
         promptHistory: List<PromptHistoryEntity>,
@@ -215,7 +206,6 @@ object DatabaseBackupCodec {
         activeJobs: List<ActiveJobEntity>,
         assetFavorites: List<AssetFavoriteEntity> = emptyList(),
         settings: AppSettings? = null,
-        includeApiKeys: Boolean = false,
         exportedAtMillis: Long = System.currentTimeMillis(),
     ): DatabaseBackupBundle = DatabaseBackupBundle(
         exportedAtMillis = exportedAtMillis,
@@ -241,18 +231,6 @@ object DatabaseBackupCodec {
                 embedMetadataOnSave = it.embedMetadataOnSave,
                 shareMetadataPreference = it.shareMetadataPreference.storageKey,
                 civitaiLinkPreference = it.civitaiLinkPreference.storageKey,
-                hordeApiKey = if (includeApiKeys) {
-                    it.hordeApiKey.trim().takeIf { key ->
-                        key.isNotEmpty() && key != HordeConstants.ANONYMOUS_KEY
-                    }
-                } else {
-                    null
-                },
-                civitaiApiKey = if (includeApiKeys) {
-                    it.civitaiApiKey.trim().takeIf { key -> key.isNotEmpty() }
-                } else {
-                    null
-                },
             )
         },
         promptHistory = promptHistory.map {
@@ -379,12 +357,9 @@ object DatabaseBackupCodec {
     /**
      * Convert a decoded [AppSettingsBackupDto] into an [AppSettings] patch that can be applied
      * via [SettingsDataStore]. Returns the target settings with portable fields merged over
-     * [current]. Device-bound fields in [current] are preserved unchanged; API keys are only
-     * replaced when the backup explicitly includes non-blank keys.
+     * [current]. Device-bound and secret fields in [current] are preserved unchanged.
      */
     fun mergeSettings(dto: AppSettingsBackupDto, current: AppSettings): AppSettings = current.copy(
-        hordeApiKey = dto.hordeApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: current.hordeApiKey,
-        civitaiApiKey = dto.civitaiApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: current.civitaiApiKey,
         apiBaseUrl = HordeConstants.normalizeBaseUrl(dto.apiBaseUrl),
         navLayout = NavLayoutMode.fromKey(dto.navLayout),
         generateButtonPlacement = GenerateButtonPlacement.fromKey(dto.generateButtonPlacement),
@@ -795,90 +770,4 @@ object DatabaseBackupCodec {
         val idx = getColumnIndex(col)
         return if (idx >= 0 && !isNull(idx)) getInt(idx) != 0 else fallback
     }
-}
-
-object DatabaseBackupCache {
-    const val BACKUP_FILE_PREFIX = "hordeslop_db_backup_"
-    const val LEGACY_IMPORT_PREFIX = "hordeslop_import_"
-    const val BACKUP_FILE_SUFFIX = ".db"
-    const val MAX_AGE_MS = 24L * 60L * 60L * 1000L
-    const val MAX_RETAINED_SNAPSHOTS = 2
-
-    private val SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
-
-    fun createTempFile(cacheDir: File): File {
-        if (!cacheDir.exists()) {
-            cacheDir.mkdirs()
-        }
-        return File.createTempFile(BACKUP_FILE_PREFIX, BACKUP_FILE_SUFFIX, cacheDir)
-    }
-
-    fun deleteWithSidecars(dbFile: File) {
-        runCatching { dbFile.delete() }
-        for (suffix in SIDECAR_SUFFIXES) {
-            runCatching { File("${dbFile.absolutePath}$suffix").delete() }
-        }
-    }
-
-    fun pruneBackupFiles(
-        cacheDir: File,
-        nowMillis: Long = System.currentTimeMillis(),
-        maxAgeMs: Long = MAX_AGE_MS,
-        maxRetained: Int = MAX_RETAINED_SNAPSHOTS,
-    ): Int {
-        if (!cacheDir.exists() || !cacheDir.isDirectory) return 0
-        val files = cacheDir.listFiles() ?: return 0
-        val cutoff = nowMillis - maxAgeMs
-
-        val snapshotFiles = files.filter { file ->
-            file.isFile && isTrackedDbFile(file.name)
-        }
-
-        var deletedCount = 0
-        val remaining = mutableListOf<File>()
-        for (file in snapshotFiles) {
-            if (file.lastModified() < cutoff) {
-                deleteWithSidecars(file)
-                deletedCount++
-            } else {
-                remaining += file
-            }
-        }
-
-        val cap = maxRetained.coerceAtLeast(0)
-        if (remaining.size > cap) {
-            val sortedNewestFirst = remaining.sortedWith(
-                compareByDescending<File> { it.lastModified() }
-                    .thenByDescending { it.name },
-            )
-            sortedNewestFirst.drop(cap).forEach { excess ->
-                deleteWithSidecars(excess)
-                deletedCount++
-            }
-        }
-
-        // Remove orphaned SQLite sidecar files whose parent .db file is absent
-        for (file in files) {
-            if (!file.isFile) continue
-            val sidecarSuffix = SIDECAR_SUFFIXES.firstOrNull { suffix ->
-                isTrackedSidecarFile(file.name, suffix)
-            } ?: continue
-            val parentDbName = file.name.removeSuffix(sidecarSuffix)
-            val parentDb = File(cacheDir, parentDbName)
-            if (!parentDb.exists()) {
-                runCatching { file.delete() }
-                deletedCount++
-            }
-        }
-
-        return deletedCount
-    }
-
-    private fun isTrackedDbFile(name: String): Boolean =
-        (name.startsWith(BACKUP_FILE_PREFIX) || name.startsWith(LEGACY_IMPORT_PREFIX)) &&
-            name.endsWith(BACKUP_FILE_SUFFIX)
-
-    private fun isTrackedSidecarFile(name: String, sidecarSuffix: String): Boolean =
-        (name.startsWith(BACKUP_FILE_PREFIX) || name.startsWith(LEGACY_IMPORT_PREFIX)) &&
-            name.endsWith("$BACKUP_FILE_SUFFIX$sidecarSuffix")
 }

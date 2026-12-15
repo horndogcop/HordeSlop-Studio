@@ -12,7 +12,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,11 +28,13 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ShareMetadataPreference
+import net.hordeslop.studio.ui.ComposeCleanupRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -41,8 +43,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h5500dp-mdpi")
 class SettingsScreenLayoutTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createCleanComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     private class RecordingCallbacks(
         initialSettings: AppSettings = AppSettings(),
@@ -129,7 +135,7 @@ class SettingsScreenLayoutTest {
                 currentSettings = currentSettings.copy(shareMetadataPreference = pref)
             },
             moveAllInternalImagesToExternal = { moveExternalCalls++ },
-            exportDatabase = { _: Uri, _: Boolean -> },
+            exportDatabase = { _: Uri -> },
             importDatabase = { _: Uri, _: Boolean -> },
             setAiNoticeDismissed = { currentSettings = currentSettings.copy(aiNoticeDismissed = it) },
         )
@@ -618,53 +624,5 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
 
         assertEquals(net.hordeslop.studio.domain.LauncherIconChoice.CRYSTAL_ORB, recorder.currentSettings.launcherIcon)
-    }
-
-    @Test
-    fun responsiveActionButtonPairsStackVerticallyOnNarrowWidth() {
-        val narrowRecorder = RecordingCallbacks()
-        setSettingsContent(narrowRecorder, width = 360.dp, height = 5500.dp)
-
-        // Styles Repo: Add Repo stacks above Reset on narrow width
-        val narrowReset = nodeForTag(SettingsTestTags.STYLES_RESET_BUTTON).boundsInRoot
-        val narrowAdd = nodeForTag(SettingsTestTags.STYLES_ADD_BUTTON).boundsInRoot
-        assertTrue("Narrow width stacks Add Repo above Reset", narrowAdd.bottom <= narrowReset.top + 1f)
-        assertTrue("Narrow Styles buttons share aligned edges", abs(narrowAdd.left - narrowReset.left) <= 2f && abs(narrowAdd.right - narrowReset.right) <= 2f)
-
-        // Storage: Downloads stacks above Internal on narrow width
-        val narrowDownloads = nodeForTag(SettingsTestTags.STORAGE_DOWNLOADS_BUTTON).boundsInRoot
-        val narrowInternal = nodeForTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON).boundsInRoot
-        assertTrue("Narrow width stacks Downloads above Internal", narrowDownloads.bottom <= narrowInternal.top + 1f)
-        assertTrue("Narrow Storage buttons share aligned edges", abs(narrowDownloads.left - narrowInternal.left) <= 2f && abs(narrowDownloads.right - narrowInternal.right) <= 2f)
-
-        // Database: Export stacks above Import on narrow width
-        val narrowExport = nodeForTag(SettingsTestTags.DB_EXPORT_BUTTON).boundsInRoot
-        val narrowImport = nodeForTag(SettingsTestTags.DB_IMPORT_BUTTON).boundsInRoot
-        assertTrue("Narrow width stacks Export above Import", narrowExport.bottom <= narrowImport.top + 1f)
-        assertTrue("Narrow Database buttons share aligned edges", abs(narrowExport.left - narrowImport.left) <= 2f && abs(narrowExport.right - narrowImport.right) <= 2f)
-    }
-
-    @Test
-    fun responsiveActionButtonPairsAlignInRowOnWideWidth() {
-        val wideRecorder = RecordingCallbacks()
-        setSettingsContent(wideRecorder, width = 840.dp, height = 4200.dp)
-
-        // Styles Repo: Reset sits left of Add Repo on wide width
-        val wideReset = nodeForTag(SettingsTestTags.STYLES_RESET_BUTTON).boundsInRoot
-        val wideAdd = nodeForTag(SettingsTestTags.STYLES_ADD_BUTTON).boundsInRoot
-        assertTrue("Wide width aligns Reset and Add Repo top edges", abs(wideReset.top - wideAdd.top) <= 2f)
-        assertTrue("Wide width places Reset left of Add Repo", wideReset.right < wideAdd.left)
-
-        // Storage: Downloads sits left of Internal on wide width
-        val wideDownloads = nodeForTag(SettingsTestTags.STORAGE_DOWNLOADS_BUTTON).boundsInRoot
-        val wideInternal = nodeForTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON).boundsInRoot
-        assertTrue("Wide width aligns Downloads and Internal top edges", abs(wideDownloads.top - wideInternal.top) <= 2f)
-        assertTrue("Wide width places Downloads left of Internal", wideDownloads.right < wideInternal.left)
-
-        // Database: Export sits left of Import on wide width
-        val wideExport = nodeForTag(SettingsTestTags.DB_EXPORT_BUTTON).boundsInRoot
-        val wideImport = nodeForTag(SettingsTestTags.DB_IMPORT_BUTTON).boundsInRoot
-        assertTrue("Wide width aligns Export and Import top edges", abs(wideExport.top - wideImport.top) <= 2f)
-        assertTrue("Wide width places Export left of Import", wideExport.right < wideImport.left)
     }
 }

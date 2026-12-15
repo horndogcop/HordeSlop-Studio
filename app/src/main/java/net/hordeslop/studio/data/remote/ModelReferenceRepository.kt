@@ -1,15 +1,10 @@
 package net.hordeslop.studio.data.remote
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -17,14 +12,13 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
-import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.StyleFieldLock
-import net.hordeslop.studio.domain.runCatchingCancellable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -52,86 +46,72 @@ data class ModelRefEntry(
 class ModelReferenceRepository(
     private val rawOkHttpClient: OkHttpClient,
     private val json: Json,
-    private val modelRefUrl: String = MODEL_REF_URL,
 ) {
-    private val fetchMutex = Mutex()
-
-    @Volatile
     private var cachedRef: Map<String, ModelRefEntry>? = null
 
-    suspend fun loadModelReference(): Map<String, ModelRefEntry> {
-        cachedRef?.let { return it }
-        return fetchMutex.withLock {
-            cachedRef?.let { return@withLock it }
-            withContext(Dispatchers.IO) {
-                val result = mutableMapOf<String, ModelRefEntry>()
-                var fetchSucceeded = false
-                runCatchingCancellable {
-                    val req = Request.Builder().url(modelRefUrl).build()
-                    rawOkHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
-                        val body = resp.body?.string().orEmpty()
-                        val root = json.parseToJsonElement(body).jsonObject
-                        for ((modelName, elem) in root) {
-                            val obj = elem.jsonObject
-                            val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
-                            val isXlLike = baseline.contains("xl", ignoreCase = true) ||
-                                baseline.contains("flux", ignoreCase = true) ||
-                                baseline.contains("pony", ignoreCase = true) ||
-                                baseline.contains("illustrious", ignoreCase = true)
-                            val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
-                                modelName.contains("turbo", ignoreCase = true) ||
-                                modelName.contains("lightning", ignoreCase = true)
+    suspend fun loadModelReference(): Map<String, ModelRefEntry> = withContext(Dispatchers.IO) {
+        cachedRef?.let { return@withContext it }
+        val result = mutableMapOf<String, ModelRefEntry>()
+        runCatching {
+            val req = Request.Builder().url(MODEL_REF_URL).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body).jsonObject
+                for ((modelName, elem) in root) {
+                    val obj = elem.jsonObject
+                    val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
+                    val isXlLike = baseline.contains("xl", ignoreCase = true) ||
+                        baseline.contains("flux", ignoreCase = true) ||
+                        baseline.contains("pony", ignoreCase = true) ||
+                        baseline.contains("illustrious", ignoreCase = true)
+                    val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
+                        modelName.contains("turbo", ignoreCase = true) ||
+                        modelName.contains("lightning", ignoreCase = true)
 
-                            val showcases = (obj["showcases"] as? JsonArray)
-                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                                ?: emptyList()
-                            val configObj = obj["config"] as? JsonObject
-                            val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                                ?: if (isSchnell) 1f else 3.5f
-                            val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                                ?: if (isSchnell) 4f else 9.5f
-                            val defDim = if (isXlLike) 1024 else 512
-                            val defSteps = when {
-                                isSchnell -> 6
-                                isXlLike -> 30
-                                else -> 28
-                            }
-                            val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
-                            val tags = (obj["tags"] as? JsonArray)
-                                ?.mapNotNull { it.jsonPrimitiveOrNull()?.contentOrNull?.trim() }
-                                ?.filter { it.isNotEmpty() }
-                                ?: emptyList()
-                            result[modelName] = ModelRefEntry(
-                                baseline = baseline,
-                                description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
-                                showcases = showcases,
-                                defaultSteps = defSteps,
-                                defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
-                                    ?: "k_euler",
-                                defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
-                                    ?: "normal",
-                                defaultClipSkip = 1,
-                                suggestedMinSteps = if (isSchnell) 4 else 18,
-                                suggestedMaxSteps = if (isSchnell) 10 else 45,
-                                suggestedMinCfg = minSize,
-                                suggestedMaxCfg = maxSize,
-                                suggestedWidth = defDim,
-                                suggestedHeight = defDim,
-                                modelStyle = refStyle,
-                                tags = tags,
-                            )
-                        }
-                        fetchSucceeded = true
+                    val showcases = (obj["showcases"] as? JsonArray)
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        ?: emptyList()
+                    val configObj = obj["config"] as? JsonObject
+                    val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                        ?: if (isSchnell) 1f else 3.5f
+                    val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                        ?: if (isSchnell) 4f else 9.5f
+                    val defDim = if (isXlLike) 1024 else 512
+                    val defSteps = when {
+                        isSchnell -> 6
+                        isXlLike -> 30
+                        else -> 28
                     }
+                    val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                    val tags = (obj["tags"] as? JsonArray)
+                        ?.mapNotNull { it.jsonPrimitiveOrNull()?.contentOrNull?.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?: emptyList()
+                    result[modelName] = ModelRefEntry(
+                        baseline = baseline,
+                        description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
+                        showcases = showcases,
+                        defaultSteps = defSteps,
+                        defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
+                            ?: "k_euler",
+                        defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
+                            ?: "normal",
+                        defaultClipSkip = 1,
+                        suggestedMinSteps = if (isSchnell) 4 else 18,
+                        suggestedMaxSteps = if (isSchnell) 10 else 45,
+                        suggestedMinCfg = minSize,
+                        suggestedMaxCfg = maxSize,
+                        suggestedWidth = defDim,
+                        suggestedHeight = defDim,
+                        modelStyle = refStyle,
+                        tags = tags,
+                    )
                 }
-                val immutableResult = result.toMap()
-                if (fetchSucceeded && immutableResult.isNotEmpty()) {
-                    cachedRef = immutableResult
-                }
-                immutableResult
             }
         }
+        cachedRef = result
+        result
     }
 
     fun mergeModels(
@@ -190,76 +170,33 @@ class ModelReferenceRepository(
         }.sortedByDescending { it.workers }
     }
 
-    private sealed interface ConditionalFetch<out T> {
-        data class Success<T>(val data: T, val etag: String?) : ConditionalFetch<T>
-        data class NotModified(val etag: String?) : ConditionalFetch<Nothing>
-        data object Failure : ConditionalFetch<Nothing>
-    }
-
-    private val previewsMutex = Mutex()
-    @Volatile
     private var cachedStylePreviews: Map<String, List<String>>? = null
-    @Volatile
-    private var cachedStylePreviewsEtag: String? = null
 
     suspend fun loadStylePreviews(
         previewsUrl: String = HordeConstants.DEFAULT_STYLES_PREVIEWS_URL,
-        forceRefresh: Boolean = false,
     ): Map<String, List<String>> = withContext(Dispatchers.IO) {
-        val isDefaultUrl = previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL
-        if (isDefaultUrl && !forceRefresh) {
+        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL) {
             cachedStylePreviews?.let { return@withContext it }
         }
-        previewsMutex.withLock {
-            if (isDefaultUrl && !forceRefresh) {
-                cachedStylePreviews?.let { return@withLock it }
-            }
-            val etagToSend = if (isDefaultUrl) cachedStylePreviewsEtag else null
-            when (val fetched = fetchPreviewsMapFromUrl(previewsUrl, ifNoneMatch = etagToSend)) {
-                is ConditionalFetch.NotModified -> {
-                    if (isDefaultUrl && fetched.etag != null) {
-                        cachedStylePreviewsEtag = fetched.etag
-                    }
-                    cachedStylePreviews.orEmpty()
-                }
-                is ConditionalFetch.Success -> {
-                    if (isDefaultUrl && fetched.data.isNotEmpty()) {
-                        cachedStylePreviews = fetched.data
-                        cachedStylePreviewsEtag = fetched.etag
-                    }
-                    fetched.data
-                }
-                ConditionalFetch.Failure -> {
-                    if (isDefaultUrl) cachedStylePreviews.orEmpty() else emptyMap()
-                }
-            }
+        val result = fetchPreviewsMapFromUrl(previewsUrl)
+        if (previewsUrl == HordeConstants.DEFAULT_STYLES_PREVIEWS_URL && result.isNotEmpty()) {
+            cachedStylePreviews = result
         }
+        result
     }
 
     fun clearStylePreviewsCache() {
         cachedStylePreviews = null
-        cachedStylePreviewsEtag = null
     }
 
-    private fun fetchPreviewsMapFromUrl(
-        url: String,
-        ifNoneMatch: String? = null,
-    ): ConditionalFetch<Map<String, List<String>>> {
-        var outcome: ConditionalFetch<Map<String, List<String>>> = ConditionalFetch.Failure
-        runCatchingCancellable {
-            val reqBuilder = Request.Builder().url(url)
-            if (!ifNoneMatch.isNullOrBlank()) {
-                reqBuilder.header("If-None-Match", ifNoneMatch)
-            }
-            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code == 304) {
-                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
-                    return@use
-                }
+    private fun fetchPreviewsMapFromUrl(url: String): Map<String, List<String>> {
+        val result = mutableMapOf<String, List<String>>()
+        runCatching {
+            val req = Request.Builder().url(url).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
                 val body = resp.body?.string().orEmpty()
                 val root = json.parseToJsonElement(body).jsonObject
-                val result = mutableMapOf<String, List<String>>()
                 for ((styleName, elem) in root) {
                     val obj = elem as? JsonObject ?: continue
                     val urls = listOfNotNull(
@@ -271,10 +208,9 @@ class ModelReferenceRepository(
                         result[styleName.trim().lowercase()] = urls
                     }
                 }
-                outcome = ConditionalFetch.Success(data = result, etag = resp.header("ETag"))
             }
         }
-        return outcome
+        return result
     }
 
     fun parseCategoriesJson(body: String): Map<String, List<String>> {
@@ -295,56 +231,17 @@ class ModelReferenceRepository(
         return result
     }
 
-    private fun fetchCategoriesMapFromUrl(
-        categoriesUrl: String,
-        ifNoneMatch: String? = null,
-    ): ConditionalFetch<Map<String, List<String>>> {
-        var outcome: ConditionalFetch<Map<String, List<String>>> = ConditionalFetch.Failure
-        runCatchingCancellable {
-            val reqBuilder = Request.Builder().url(categoriesUrl)
-            if (!ifNoneMatch.isNullOrBlank()) {
-                reqBuilder.header("If-None-Match", ifNoneMatch)
-            }
-            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code == 304) {
-                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
-                    return@use
-                }
+    private fun fetchCategoriesMapFromUrl(categoriesUrl: String): Map<String, List<String>> {
+        var result: Map<String, List<String>> = emptyMap()
+        runCatching {
+            val req = Request.Builder().url(categoriesUrl).build()
+            rawOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
                 val body = resp.body?.string().orEmpty()
-                outcome = ConditionalFetch.Success(
-                    data = parseCategoriesJson(body),
-                    etag = resp.header("ETag"),
-                )
+                result = parseCategoriesJson(body)
             }
         }
-        return outcome
-    }
-
-    private fun fetchRawTextFromUrl(
-        url: String,
-        ifNoneMatch: String? = null,
-    ): ConditionalFetch<String> {
-        var outcome: ConditionalFetch<String> = ConditionalFetch.Failure
-        runCatchingCancellable {
-            val reqBuilder = Request.Builder().url(url)
-            if (!ifNoneMatch.isNullOrBlank()) {
-                reqBuilder.header("If-None-Match", ifNoneMatch)
-            }
-            rawOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code == 304) {
-                    outcome = ConditionalFetch.NotModified(etag = resp.header("ETag") ?: ifNoneMatch)
-                    return@use
-                }
-                if (!resp.isSuccessful) return@use
-                val body = resp.body?.string().orEmpty()
-                outcome = ConditionalFetch.Success(
-                    data = body,
-                    etag = resp.header("ETag"),
-                )
-            }
-        }
-        return outcome
+        return result
     }
 
     fun parseRepoStylesJson(
@@ -458,103 +355,56 @@ class ModelReferenceRepository(
                 }
             } else {
                 val categoriesUrl = siblingJsonUrl(stylesUrl, "categories.json")
-                // Batch the repo metadata & styles requests concurrently (bounded to 2 calls).
-                val (categoriesFetch, stylesBodyFetch) = coroutineScope {
-                    val catDeferred = async(Dispatchers.IO) {
-                        fetchCategoriesMapFromUrl(
-                            categoriesUrl = categoriesUrl,
-                            ifNoneMatch = cachedBundle?.categoriesEtag,
-                        )
-                    }
-                    val stylesDeferred = async(Dispatchers.IO) {
-                        fetchRawTextFromUrl(
-                            url = stylesUrl,
-                            ifNoneMatch = cachedBundle?.etag,
-                        )
-                    }
-                    catDeferred.await() to stylesDeferred.await()
+                var repoCategories: Map<String, List<String>>? = null
+                var repoStyles: List<HordeStyle>? = null
+
+                runCatching {
+                    repoCategories = fetchCategoriesMapFromUrl(categoriesUrl)
                 }
 
-                val resolvedCategories: Map<String, List<String>> = when (categoriesFetch) {
-                    is ConditionalFetch.Success -> categoriesFetch.data
-                    is ConditionalFetch.NotModified -> cachedBundle?.categories.orEmpty()
-                    ConditionalFetch.Failure -> cachedBundle?.categories.orEmpty()
-                }
-                val resolvedCategoriesEtag: String? = when (categoriesFetch) {
-                    is ConditionalFetch.Success -> categoriesFetch.etag
-                    is ConditionalFetch.NotModified -> categoriesFetch.etag ?: cachedBundle?.categoriesEtag
-                    ConditionalFetch.Failure -> cachedBundle?.categoriesEtag
-                }
-
-                when {
-                    stylesBodyFetch is ConditionalFetch.Success -> {
-                        val parsedStyles = parseRepoStylesJson(
-                            body = stylesBodyFetch.data,
-                            isOfficialRepo = allowRepoPreviews,
-                            previewsMap = if (allowRepoPreviews) previewsMap else emptyMap(),
-                            categoriesByStyleKey = resolvedCategories,
-                            styleIdPrefix = idPrefix,
-                        )
-                        val liveStyles = parsedStyles.map(::sanitizeRepoStyle)
-                        resolvedCategories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
+                runCatching {
+                    val req = Request.Builder().url(stylesUrl).build()
+                    rawOkHttpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body?.string().orEmpty()
+                            repoStyles = parseRepoStylesJson(
+                                body = body,
+                                isOfficialRepo = allowRepoPreviews,
+                                previewsMap = if (allowRepoPreviews) previewsMap else emptyMap(),
+                                categoriesByStyleKey = repoCategories.orEmpty(),
+                                styleIdPrefix = idPrefix,
+                            )
                         }
+                    }
+                }
 
-                        val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
-                        val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
-                        val mergedCategories = mergeCategories(resolvedCategories, cachedBundle?.categories.orEmpty())
-
-                        styleCacheManager?.saveCachedRepoBundle(
-                            repoUrl = stylesUrl,
-                            styles = mergedStyles,
-                            categories = mergedCategories,
-                            etag = stylesBodyFetch.etag,
-                            categoriesEtag = resolvedCategoriesEtag,
-                        )
-
-                        allStyles += mergedStyles
+                if (repoStyles != null) {
+                    val liveStyles = repoStyles.map(::sanitizeRepoStyle)
+                    val liveCats = repoCategories.orEmpty()
+                    liveCats.forEach { (styleKey, cats) ->
+                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                        cats.forEach { c -> if (c !in target) target += c }
                     }
 
-                    stylesBodyFetch is ConditionalFetch.NotModified && cachedBundle != null -> {
-                        val refreshedCategories = if (categoriesFetch is ConditionalFetch.Success) {
-                            mergeCategories(resolvedCategories, cachedBundle.categories)
-                        } else {
-                            cachedBundle.categories
-                        }
-                        refreshedCategories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
-                        }
-                        val reusedStyles = cachedBundle.styles.map { dto ->
-                            val sanitized = sanitizeRepoStyle(dto.toHordeStyle())
-                            if (categoriesFetch is ConditionalFetch.Success) {
-                                val cats = refreshedCategories[sanitized.name.trim().lowercase()]
-                                    ?: sanitized.categories
-                                sanitized.copy(categories = cats)
-                            } else {
-                                sanitized
-                            }
-                        }
-                        styleCacheManager?.saveCachedRepoBundle(
-                            repoUrl = stylesUrl,
-                            styles = reusedStyles,
-                            categories = refreshedCategories,
-                            etag = stylesBodyFetch.etag ?: cachedBundle.etag,
-                            categoriesEtag = resolvedCategoriesEtag,
-                        )
-                        allStyles += reusedStyles
-                    }
+                    val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
+                    val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
+                    val mergedCategories = mergeCategories(liveCats, cachedBundle?.categories.orEmpty())
 
-                    cachedBundle != null -> {
-                        val cached = cachedBundle
-                        cached.categories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
-                        }
-                        for (dto in cached.styles) {
-                            allStyles += sanitizeRepoStyle(dto.toHordeStyle())
-                        }
+                    styleCacheManager?.saveCachedRepoBundle(
+                        repoUrl = stylesUrl,
+                        styles = mergedStyles,
+                        categories = mergedCategories,
+                    )
+
+                    allStyles += mergedStyles
+                } else if (cachedBundle != null) {
+                    val cached = cachedBundle
+                    cached.categories.forEach { (styleKey, cats) ->
+                        val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
+                        cats.forEach { c -> if (c !in target) target += c }
+                    }
+                    for (dto in cached.styles) {
+                        allStyles += sanitizeRepoStyle(dto.toHordeStyle())
                     }
                 }
             }
@@ -787,4 +637,5 @@ class ModelReferenceRepository(
         }
     }
 
+    private fun JsonElement.jsonPrimitiveOrNull() = runCatching { this.jsonPrimitive }.getOrNull()
 }

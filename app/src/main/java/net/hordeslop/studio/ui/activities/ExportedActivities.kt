@@ -16,8 +16,6 @@ import net.hordeslop.studio.ui.components.EXTRA_SINGLE_ACTIVITY_DEST
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 import net.hordeslop.studio.ui.components.launchActivityForDestination
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import net.hordeslop.studio.ui.screens.FutureStubScreen
 import net.hordeslop.studio.ui.screens.GalleryScreen
 import net.hordeslop.studio.ui.screens.MainHubScreen
@@ -30,14 +28,7 @@ import net.hordeslop.studio.ui.theme.HordecraftTheme
 
 abstract class BaseHordeActivity : ComponentActivity() {
     protected abstract val destination: ActivityDestination
-    protected val vm: MainViewModel by viewModels {
-        object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                @Suppress("UNCHECKED_CAST")
-                return MainViewModel(application) as T
-            }
-        }
-    }
+    protected val vm: MainViewModel by viewModels()
 
     protected fun applySingleActivityIntent(incoming: Intent?) {
         if (this !is MainActivity) return
@@ -46,7 +37,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
         vm.setSingleActivityDestination(target)
     }
 
-    protected fun handleIncomingIntent(incoming: Intent?): Boolean {
+    protected fun handleIncomingIntent(incoming: Intent?) {
         val action = incoming?.action
         val data = incoming?.data
         if (action == Intent.ACTION_VIEW && data != null) {
@@ -60,10 +51,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
                 if (!useSeparate || this is MainActivity) {
                     vm.setSingleActivityDestination(ActivityDestination.IMAGE_GEN)
-                } else if (this !is ImageGenActivity) {
-                    startActivity(buildIntentForDestination(this, ActivityDestination.IMAGE_GEN))
                 }
-                return true
             } else {
                 val forwarded = GenerationUrlParser.forwardToBrowser(this, data.toString())
                 if (!forwarded) {
@@ -74,45 +62,14 @@ abstract class BaseHordeActivity : ComponentActivity() {
                 }
             }
         }
-        return false
-    }
-
-    protected open fun dispatchIncomingIntent(incoming: Intent?): Boolean {
-        applySingleActivityIntent(incoming)
-        val handledMetadataLink = handleIncomingIntent(incoming)
-        if (incoming?.action == Intent.ACTION_SET_WALLPAPER) {
-            vm.showToast("Open an image → More → Set as wallpaper")
-        }
-        return handledMetadataLink
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        val handledMetadataLink = dispatchIncomingIntent(intent)
-        val useSeparate = (applicationContext as? net.hordeslop.studio.HordecraftApp)
-            ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
-        if (!useSeparate && this !is MainActivity && !isFinishing && !isDestroyed) {
-            val targetDest = if (handledMetadataLink) ActivityDestination.IMAGE_GEN else destination
-            vm.setSingleActivityDestination(targetDest)
-            startActivity(
-                Intent(this, MainActivity::class.java).apply {
-                    putExtra(EXTRA_SINGLE_ACTIVITY_DEST, targetDest.routeKey)
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                    )
-                },
-            )
-            finishAndRemoveTask()
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            dispatchIncomingIntent(intent)
+        applySingleActivityIntent(intent)
+        handleIncomingIntent(intent)
+        if (intent?.action == Intent.ACTION_SET_WALLPAPER) {
+            vm.showToast("Open an image → More → Set as wallpaper")
         }
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -240,10 +197,23 @@ abstract class BaseHordeActivity : ComponentActivity() {
 
 class MainActivity : BaseHordeActivity() {
     override val destination = ActivityDestination.MAIN
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applySingleActivityIntent(intent)
+        handleIncomingIntent(intent)
+    }
 }
 
 class ImageGenActivity : BaseHordeActivity() {
     override val destination = ActivityDestination.IMAGE_GEN
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
 }
 
 class GalleryActivity : BaseHordeActivity() {

@@ -1,9 +1,8 @@
 package net.hordeslop.studio.data.repository
 
 import java.util.UUID
-import net.hordeslop.studio.domain.HordeJson
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
@@ -11,7 +10,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.data.local.ActiveJobEntity
-import net.hordeslop.studio.data.local.ActiveJobSummary
 import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.domain.GenerationChunk
 import net.hordeslop.studio.domain.JobStatus
@@ -42,7 +40,7 @@ private data class HistoryDedupeKey(
 )
 
 object SubmissionQueueCoordinator {
-    private val provenanceJson = HordeJson.pretty
+    private val provenanceJson = Json { prettyPrint = true }
 
     fun planStudioSubmission(
         spec: StudioSubmissionSpec,
@@ -296,16 +294,6 @@ object SubmissionQueueCoordinator {
         }
         return plan.jobs
     }
-
-
-    @JvmName("countInFlightServerRequestSummaries")
-    fun countInFlightServerRequests(jobs: List<ActiveJobSummary>): Int =
-        jobs.count { job ->
-            val status = JobStatus.fromStorage(job.status)
-            !status.isTerminal &&
-                status != JobStatus.LOCAL_QUEUED &&
-                job.requestId.isNotBlank()
-        }
 
     fun countInFlightServerRequests(jobs: List<ActiveJobEntity>): Int =
         jobs.count { job ->

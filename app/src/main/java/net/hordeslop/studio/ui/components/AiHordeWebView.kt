@@ -78,7 +78,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.ImageFormatDetector
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.ui.theme.HordeColors
 import org.json.JSONObject
@@ -97,15 +96,6 @@ object AiHordeDomainValidator {
         return ALLOWED_DOMAINS.any { domain ->
             host == domain || host.endsWith(".$domain")
         }
-    }
-
-    fun shouldAttachJsBridge(restrictToHordeDomains: Boolean): Boolean = restrictToHordeDomains
-
-    fun isTrustedJsBridgeUrl(url: String?, restrictToHordeDomains: Boolean): Boolean {
-        if (!restrictToHordeDomains || url.isNullOrBlank()) return false
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        if (!uri.scheme.equals("https", ignoreCase = true)) return false
-        return isAllowedHordeDomain(url)
     }
 }
 
@@ -249,29 +239,18 @@ object AiHordeScriptInjector {
 class AndroidWebBridge(
     private val context: Context,
     private val onShowMessage: (String) -> Unit,
-    private val isInvocationAllowed: () -> Boolean,
 ) {
-    constructor(
-        context: Context,
-        onShowMessage: (String) -> Unit,
-    ) : this(context, onShowMessage, { true })
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @JavascriptInterface
     fun copyToClipboard(text: String?) {
         if (text.isNullOrEmpty()) return
         mainHandler.post {
-            if (!isInvocationAllowed()) return@post
-            copyTextInternal(text)
-        }
-    }
-
-    internal fun copyTextInternal(text: String) {
-        if (text.isEmpty()) return
-        runCatching {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("AI Horde", text))
-            onShowMessage("Copied to clipboard")
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("AI Horde", text))
+                onShowMessage("Copied to clipboard")
+            }
         }
     }
 
@@ -279,59 +258,48 @@ class AndroidWebBridge(
     fun copyImage(dataUrl: String?) {
         if (dataUrl.isNullOrBlank()) return
         mainHandler.post {
-            if (!isInvocationAllowed()) return@post
-            copyImageInternal(dataUrl)
-        }
-    }
-
-    internal fun copyImageInternal(dataUrl: String) {
-        if (dataUrl.isBlank()) return
-        runCatching {
-            val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl) ?: return@runCatching
-            val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, "clipboard_${System.currentTimeMillis()}.${decoded.extension}")
-            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(
-                ClipData(
-                    ClipDescription("AI Horde Image", arrayOf(decoded.mimeType)),
-                    ClipData.Item(contentUri),
-                ),
-            )
-            onShowMessage("Copied image to clipboard")
-        }.onFailure { err ->
-            onShowMessage("Failed to copy image: ${err.message ?: "unknown error"}")
+            runCatching {
+                val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl) ?: return@runCatching
+                val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, "clipboard_${System.currentTimeMillis()}.${decoded.extension}")
+                val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(
+                    ClipData(
+                        ClipDescription("AI Horde Image", arrayOf(decoded.mimeType)),
+                        ClipData.Item(contentUri),
+                    ),
+                )
+                onShowMessage("Copied image to clipboard")
+            }.onFailure { err ->
+                onShowMessage("Failed to copy image: ${err.message ?: "unknown error"}")
+            }
         }
     }
 
     @JavascriptInterface
     fun shareData(title: String?, text: String?, url: String?) {
         mainHandler.post {
-            if (!isInvocationAllowed()) return@post
-            shareDataInternal(title, text, url)
-        }
-    }
+            runCatching {
+                val shareText = buildString {
+                    if (!text.isNullOrBlank()) append(text)
+                    if (!url.isNullOrBlank()) {
+                        if (isNotEmpty()) append("\n")
+                        append(url)
+                    }
+                }.ifBlank { title.orEmpty() }
 
-    internal fun shareDataInternal(title: String?, text: String?, url: String?) {
-        runCatching {
-            val shareText = buildString {
-                if (!text.isNullOrBlank()) append(text)
-                if (!url.isNullOrBlank()) {
-                    if (isNotEmpty()) append("\n")
-                    append(url)
+                if (shareText.isBlank()) return@runCatching
+
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-            }.ifBlank { title.orEmpty() }
-
-            if (shareText.isBlank()) return@runCatching
-
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
-                putExtra(Intent.EXTRA_TEXT, shareText)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val chooser = Intent.createChooser(intent, title?.takeIf { it.isNotBlank() } ?: "Share")
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
             }
-            val chooser = Intent.createChooser(intent, title?.takeIf { it.isNotBlank() } ?: "Share")
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooser)
         }
     }
 
@@ -349,46 +317,34 @@ class AndroidWebBridge(
             return
         }
         mainHandler.post {
-            if (!isInvocationAllowed()) return@post
-            shareDataWithFileInternal(title, text, url, dataUrl, filename, mimeType)
-        }
-    }
+            runCatching {
+                val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl, mimeType) ?: return@runCatching
+                val cleanName = filename?.takeIf { it.isNotBlank() } ?: "aihorde_share.${decoded.extension}"
+                val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, cleanName)
+                val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
-    internal fun shareDataWithFileInternal(
-        title: String?,
-        text: String?,
-        url: String?,
-        dataUrl: String,
-        filename: String?,
-        mimeType: String?,
-    ) {
-        runCatching {
-            val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl, mimeType) ?: return@runCatching
-            val cleanName = filename?.takeIf { it.isNotBlank() } ?: "aihorde_share.${decoded.extension}"
-            val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, cleanName)
-            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-
-            val shareText = buildString {
-                if (!text.isNullOrBlank()) append(text)
-                if (!url.isNullOrBlank()) {
-                    if (isNotEmpty()) append("\n")
-                    append(url)
+                val shareText = buildString {
+                    if (!text.isNullOrBlank()) append(text)
+                    if (!url.isNullOrBlank()) {
+                        if (isNotEmpty()) append("\n")
+                        append(url)
+                    }
                 }
-            }
 
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = decoded.mimeType
-                putExtra(Intent.EXTRA_STREAM, contentUri)
-                if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
-                if (shareText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, shareText)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = decoded.mimeType
+                    putExtra(Intent.EXTRA_STREAM, contentUri)
+                    if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    if (shareText.isNotBlank()) putExtra(Intent.EXTRA_TEXT, shareText)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(intent, title?.takeIf { it.isNotBlank() } ?: "Share")
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+            }.onFailure {
+                shareData(title, text, url)
             }
-            val chooser = Intent.createChooser(intent, title?.takeIf { it.isNotBlank() } ?: "Share")
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooser)
-        }.onFailure {
-            shareDataInternal(title, text, url)
         }
     }
 
@@ -396,7 +352,6 @@ class AndroidWebBridge(
     fun downloadImage(urlOrBase64: String?, filename: String?) {
         if (urlOrBase64.isNullOrBlank()) return
         mainHandler.post {
-            if (!isInvocationAllowed()) return@post
             AiHordeDownloadHelper.downloadUrl(
                 context = context,
                 url = urlOrBase64,
@@ -409,100 +364,11 @@ class AndroidWebBridge(
 }
 
 object AiHordeDownloadHelper {
-    private val CONTENT_DISPOSITION_FILENAME_REGEX = Regex(
-        """(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;\r\n]*))""",
-        RegexOption.IGNORE_CASE,
-    )
-
     data class DecodedDataUri(
         val bytes: ByteArray,
         val mimeType: String,
         val extension: String,
     )
-
-    internal fun extractContentDispositionFilename(contentDisposition: String?): String? {
-        if (contentDisposition.isNullOrBlank()) return null
-        val match = CONTENT_DISPOSITION_FILENAME_REGEX.find(contentDisposition) ?: return null
-        val raw = (match.groups[1]?.value ?: match.groups[2]?.value).orEmpty().trim()
-        return raw.takeIf { it.isNotBlank() }
-    }
-
-    internal fun sanitizeFilename(
-        rawFilename: String?,
-        fallbackPrefix: String = "aihorde",
-        defaultExtension: String = "png",
-    ): String {
-        val normalized = rawFilename
-            ?.trim()
-            ?.trim('"', '\'')
-            ?.replace('\\', '/')
-            ?.substringAfterLast('/')
-            ?.trim()
-            .orEmpty()
-        val replaced = normalized
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trimStart('.')
-        if (replaced.isBlank() || replaced == "." || replaced == "..") {
-            return "${fallbackPrefix}_${System.currentTimeMillis()}.$defaultExtension"
-        }
-        val truncated = if (replaced.length > 120) {
-            val dotIdx = replaced.lastIndexOf('.')
-            if (dotIdx in 1 until replaced.length - 1) {
-                val ext = replaced.substring(dotIdx)
-                val stem = replaced.substring(0, dotIdx)
-                val maxStem = (120 - ext.length).coerceAtLeast(16)
-                stem.take(maxStem) + ext.take(20)
-            } else {
-                replaced.take(120)
-            }
-        } else {
-            replaced
-        }
-        if (truncated.isBlank() || truncated == "." || truncated == "..") {
-            return "${fallbackPrefix}_${System.currentTimeMillis()}.$defaultExtension"
-        }
-        return truncated
-    }
-
-    internal fun resolveContainedFile(
-        parentDir: File,
-        rawFilename: String?,
-        fallbackPrefix: String = "aihorde",
-        defaultExtension: String = "png",
-    ): File {
-        val canonicalParent = parentDir.canonicalFile
-        val safeName = sanitizeFilename(rawFilename, fallbackPrefix, defaultExtension)
-        val candidate = File(canonicalParent, safeName).canonicalFile
-        val parentPrefix = canonicalParent.path.let { path ->
-            if (path.endsWith(File.separator)) path else path + File.separator
-        }
-        if (candidate.parentFile != canonicalParent || !candidate.path.startsWith(parentPrefix)) {
-            throw SecurityException("Resolved path escapes target directory: $safeName")
-        }
-        return candidate
-    }
-
-    internal fun saveBytesToLegacyDirectory(
-        downloadsDir: File,
-        rawFilename: String?,
-        bytes: ByteArray,
-        defaultExtension: String,
-    ): File {
-        if (!downloadsDir.exists()) downloadsDir.mkdirs()
-        val targetFile = resolveContainedFile(
-            parentDir = downloadsDir,
-            rawFilename = rawFilename,
-            fallbackPrefix = "aihorde",
-            defaultExtension = defaultExtension,
-        )
-        runCatching {
-            FileOutputStream(targetFile).use { it.write(bytes) }
-        }.onFailure { err ->
-            runCatching { targetFile.delete() }
-            throw err
-        }
-        return targetFile
-    }
 
     fun decodeDataUri(dataUri: String, fallbackMime: String? = null): DecodedDataUri? {
         val commaIdx = dataUri.indexOf(',')
@@ -514,18 +380,19 @@ object AiHordeDownloadHelper {
         val rawMime = meta.removePrefix("data:").substringBefore(';').trim().takeIf { it.isNotBlank() }
             ?: fallbackMime?.takeIf { it.isNotBlank() }
             ?: "image/png"
-        val ext = ImageFormatDetector.extensionForMimeType(rawMime, defaultExtension = "png")
+        val ext = when {
+            rawMime.contains("webp", ignoreCase = true) -> "webp"
+            rawMime.contains("jpeg", ignoreCase = true) || rawMime.contains("jpg", ignoreCase = true) -> "jpg"
+            rawMime.contains("gif", ignoreCase = true) -> "gif"
+            else -> "png"
+        }
         return DecodedDataUri(bytes = bytes, mimeType = rawMime, extension = ext)
     }
 
     fun writeTempSharedFile(context: Context, bytes: ByteArray, filename: String): File {
         val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-        val file = resolveContainedFile(
-            parentDir = dir,
-            rawFilename = filename,
-            fallbackPrefix = "hordeslop_share",
-            defaultExtension = "png",
-        )
+        val safeName = filename.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val file = File(dir, safeName)
         FileOutputStream(file).use { it.write(bytes) }
         return file
     }
@@ -546,12 +413,11 @@ object AiHordeDownloadHelper {
         runCatching {
             val uri = Uri.parse(url)
             val guessName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val rawName = if (guessName.isNullOrBlank() || guessName == "downloadfile") {
-                null
+            val finalName = if (guessName.isNullOrBlank() || guessName == "downloadfile") {
+                "aihorde_${System.currentTimeMillis()}.png"
             } else {
                 guessName
             }
-            val finalName = sanitizeFilename(rawName, fallbackPrefix = "aihorde", defaultExtension = "png")
             val request = DownloadManager.Request(uri).apply {
                 setTitle(finalName)
                 setDescription("Downloading image from AI Horde")
@@ -581,12 +447,12 @@ object AiHordeDownloadHelper {
     ) {
         runCatching {
             val decoded = decodeDataUri(dataUri, mimeType) ?: throw IllegalArgumentException("Invalid data URI")
-            val requestedName = extractContentDispositionFilename(contentDisposition)
-            val filename = sanitizeFilename(
-                rawFilename = requestedName,
-                fallbackPrefix = "aihorde",
-                defaultExtension = decoded.extension,
-            )
+            val requestedName = contentDisposition
+                ?.substringAfter("filename=", "")
+                ?.trim()
+                ?.trim('"')
+                ?.takeIf { it.isNotBlank() }
+            val filename = requestedName ?: "aihorde_${System.currentTimeMillis()}.${decoded.extension}"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
@@ -604,43 +470,17 @@ object AiHordeDownloadHelper {
 
             @Suppress("DEPRECATION")
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val targetFile = saveBytesToLegacyDirectory(
-                downloadsDir = downloadsDir,
-                rawFilename = filename,
-                bytes = decoded.bytes,
-                defaultExtension = decoded.extension,
-            )
+            if (!downloadsDir.exists()) downloadsDir.mkdirs()
+            val targetFile = File(downloadsDir, filename)
+            FileOutputStream(targetFile).use { it.write(decoded.bytes) }
 
             @Suppress("DEPRECATION")
             context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(targetFile)))
-            onShowMessage("Saved image to Downloads: ${targetFile.name}")
+            onShowMessage("Saved image to Downloads: $filename")
         }.onFailure { err ->
             onShowMessage("Failed to save image: ${err.message ?: "unknown error"}")
         }
     }
-}
-
-internal fun configureHordeJsBridge(
-    webView: WebView,
-    context: Context,
-    restrictToHordeDomains: Boolean,
-    onShowMessage: (String) -> Unit,
-): Boolean {
-    if (!AiHordeDomainValidator.shouldAttachJsBridge(restrictToHordeDomains)) {
-        return false
-    }
-    val jsBridge = AndroidWebBridge(
-        context = context,
-        onShowMessage = onShowMessage,
-        isInvocationAllowed = {
-            AiHordeDomainValidator.isTrustedJsBridgeUrl(
-                url = webView.url,
-                restrictToHordeDomains = restrictToHordeDomains,
-            )
-        },
-    )
-    webView.addJavascriptInterface(jsBridge, "AndroidBridge")
-    return true
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -681,11 +521,9 @@ fun AiHordeWebViewPane(
     }
 
     fun injectApiKeyIfNeeded(view: WebView?, targetUrl: String? = null) {
-        if (!restrictToHordeDomains) return
         val key = apiKey?.trim().orEmpty()
         if (key.isBlank() || key == HordeConstants.ANONYMOUS_KEY) return
         val url = targetUrl ?: view?.url ?: currentUrl
-        if (!AiHordeDomainValidator.isTrustedJsBridgeUrl(url, restrictToHordeDomains)) return
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
         val host = uri.host?.lowercase() ?: return
         if (host == "aihorde.net" || host.endsWith(".aihorde.net")) {
@@ -702,10 +540,7 @@ fun AiHordeWebViewPane(
 
     fun handleNavigation(view: WebView?, rawUrl: String): Boolean {
         if (rawUrl.isBlank()) return true
-        if (rawUrl == "about:blank" || rawUrl.startsWith("blob:", ignoreCase = true)) return false
-        if (rawUrl.startsWith("data:", ignoreCase = true)) {
-            return restrictToHordeDomains && !rawUrl.startsWith("data:image/", ignoreCase = true)
-        }
+        if (rawUrl == "about:blank" || rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) return false
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return true
 
         if (restrictToHordeDomains) {
@@ -884,7 +719,7 @@ fun AiHordeWebViewPane(
                 .fillMaxWidth()
                 .testTag("horde_webview"),
             factory = { ctx ->
-                val nativeBridge = AndroidWebBridge(ctx, onShowMessage)
+                val bridge = AndroidWebBridge(ctx, onShowMessage)
                 WebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -908,25 +743,16 @@ fun AiHordeWebViewPane(
                         setSupportMultipleWindows(false)
                     }
 
-                    configureHordeJsBridge(
-                        webView = this,
-                        context = ctx,
-                        restrictToHordeDomains = restrictToHordeDomains,
-                        onShowMessage = onShowMessage,
-                    )
+                    addJavascriptInterface(bridge, "AndroidBridge")
 
                     setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
                         if (url.startsWith("blob:", ignoreCase = true)) {
-                            if (AiHordeDomainValidator.isTrustedJsBridgeUrl(this.url, restrictToHordeDomains)) {
-                                val guessed = URLUtil.guessFileName(url, contentDisposition, mimetype)
-                                    .takeUnless { it.isBlank() || it == "downloadfile" }
-                                evaluateJavascript(
-                                    AiHordeScriptInjector.buildBlobDownloadScript(url, guessed, mimetype),
-                                    null,
-                                )
-                            } else {
-                                onShowMessage("Blob download requires opening in external browser")
-                            }
+                            val guessed = URLUtil.guessFileName(url, contentDisposition, mimetype)
+                                .takeUnless { it.isBlank() || it == "downloadfile" }
+                            evaluateJavascript(
+                                AiHordeScriptInjector.buildBlobDownloadScript(url, guessed, mimetype),
+                                null,
+                            )
                         } else {
                             AiHordeDownloadHelper.downloadUrl(
                                 context = ctx,
@@ -947,14 +773,10 @@ fun AiHordeWebViewPane(
                                 menu.setHeaderTitle("Image Options")
                                 menu.add(0, 1, 0, "Download Image").setOnMenuItemClickListener {
                                     if (imageUrl.startsWith("blob:", ignoreCase = true)) {
-                                        if (AiHordeDomainValidator.isTrustedJsBridgeUrl(this.url, restrictToHordeDomains)) {
-                                            evaluateJavascript(
-                                                AiHordeScriptInjector.buildBlobDownloadScript(imageUrl, null, "image/png"),
-                                                null,
-                                            )
-                                        } else {
-                                            onShowMessage("Blob download requires opening in external browser")
-                                        }
+                                        evaluateJavascript(
+                                            AiHordeScriptInjector.buildBlobDownloadScript(imageUrl, null, "image/png"),
+                                            null,
+                                        )
                                     } else {
                                         AiHordeDownloadHelper.downloadUrl(
                                             context = ctx,
@@ -966,17 +788,17 @@ fun AiHordeWebViewPane(
                                 }
                                 menu.add(0, 2, 0, "Share Image").setOnMenuItemClickListener {
                                     if (imageUrl.startsWith("data:image/", ignoreCase = true)) {
-                                        nativeBridge.shareDataWithFileInternal("AI Horde Image", "", "", imageUrl, null, null)
+                                        bridge.shareDataWithFile("AI Horde Image", "", "", imageUrl, null, null)
                                     } else {
-                                        nativeBridge.shareDataInternal("AI Horde Image", "", imageUrl)
+                                        bridge.shareData("AI Horde Image", "", imageUrl)
                                     }
                                     true
                                 }
                                 menu.add(0, 3, 0, "Copy Image").setOnMenuItemClickListener {
                                     if (imageUrl.startsWith("data:image/", ignoreCase = true)) {
-                                        nativeBridge.copyImageInternal(imageUrl)
+                                        bridge.copyImage(imageUrl)
                                     } else {
-                                        nativeBridge.copyTextInternal(imageUrl)
+                                        bridge.copyToClipboard(imageUrl)
                                     }
                                     true
                                 }
@@ -989,11 +811,8 @@ fun AiHordeWebViewPane(
                             loadProgress = newProgress
                             isLoading = newProgress < 100
                             if (newProgress >= 25) {
-                                val activeUrl = view?.url ?: currentUrl
-                                if (AiHordeDomainValidator.isTrustedJsBridgeUrl(activeUrl, restrictToHordeDomains)) {
-                                    view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
-                                    injectApiKeyIfNeeded(view, activeUrl)
-                                }
+                                view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
+                                injectApiKeyIfNeeded(view)
                             }
                         }
                     }
@@ -1033,10 +852,8 @@ fun AiHordeWebViewPane(
                             canGoForward = view?.canGoForward() == true
                             isLoading = true
 
-                            if (AiHordeDomainValidator.isTrustedJsBridgeUrl(url, restrictToHordeDomains)) {
-                                view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
-                                injectApiKeyIfNeeded(view, url)
-                            }
+                            view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
+                            injectApiKeyIfNeeded(view, url)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -1048,11 +865,8 @@ fun AiHordeWebViewPane(
                             canGoForward = view?.canGoForward() == true
                             isLoading = false
 
-                            val activeUrl = url ?: view?.url
-                            if (AiHordeDomainValidator.isTrustedJsBridgeUrl(activeUrl, restrictToHordeDomains)) {
-                                view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
-                                injectApiKeyIfNeeded(view, activeUrl)
-                            }
+                            view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
+                            injectApiKeyIfNeeded(view, url)
                         }
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

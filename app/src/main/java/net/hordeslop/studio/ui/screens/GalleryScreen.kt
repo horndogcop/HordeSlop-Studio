@@ -1,7 +1,6 @@
 package net.hordeslop.studio.ui.screens
 
 import android.app.WallpaperManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -136,9 +135,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -157,7 +154,6 @@ import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
-import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ImageMetadataExtractor
 import net.hordeslop.studio.domain.ImageMetadataParameterFormatter
 import net.hordeslop.studio.domain.JobStatus
@@ -248,7 +244,6 @@ fun GalleryScreen(
             viewerItemsSnapshot = null
             inspectedJobId = null
             isFullscreen = false
-            fullscreenHudVisible = false
             pageAnchor = null
             vm.clearPendingGallerySearchQuery()
         }
@@ -842,14 +837,7 @@ fun GalleryScreen(
 
     viewerStartIndex?.let { startIndex ->
         val currentViewerList = activeViewerItems ?: viewerEntries
-        if (currentViewerList.isEmpty()) {
-            LaunchedEffect(startIndex) {
-                viewerStartIndex = null
-                viewerItemsSnapshot = null
-                isFullscreen = false
-                fullscreenHudVisible = false
-            }
-        } else {
+        if (currentViewerList.isNotEmpty()) {
             val safeStart = startIndex.coerceIn(0, currentViewerList.lastIndex)
             GalleryViewerModal(
                 items = currentViewerList,
@@ -955,7 +943,6 @@ fun GalleryScreen(
                 },
                 toastMessage = toastMessage,
                 onClearToast = vm::clearToast,
-                onReportFeedback = vm::reportShareFeedback,
                 onSetWallpaper = { img, flags ->
                     vm.setImageAsWallpaper(img.fileUri, flags)
                 },
@@ -982,28 +969,26 @@ fun GalleryScreen(
                 },
                 onDelete = { img, deleteFile ->
                     vm.deleteImage(img, deleteFile)
-                    val remaining = (viewerItemsSnapshot ?: viewerEntries).filterNot {
+                    val remaining = viewerItemsSnapshot?.filterNot {
                         it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                    }
+                    } ?: emptyList()
                     viewerItemsSnapshot = remaining
                     if (remaining.isEmpty()) {
                         viewerStartIndex = null
                         viewerItemsSnapshot = null
                         isFullscreen = false
-                        fullscreenHudVisible = false
                     }
                 },
                 onDeleteError = { job ->
                     vm.dismissJob(job.id)
-                    val remaining = (viewerItemsSnapshot ?: viewerEntries).filterNot {
+                    val remaining = viewerItemsSnapshot?.filterNot {
                         it is GalleryViewerItem.ErrorResult && it.job.id == job.id
-                    }
+                    } ?: emptyList()
                     viewerItemsSnapshot = remaining
                     if (remaining.isEmpty()) {
                         viewerStartIndex = null
                         viewerItemsSnapshot = null
                         isFullscreen = false
-                        fullscreenHudVisible = false
                     }
                 },
                 onDismiss = {
@@ -1443,20 +1428,6 @@ internal fun ShareMetadataDialog(
     )
 }
 
-internal suspend fun saveJsonExportToUri(
-    context: Context,
-    uri: Uri,
-    content: String,
-): Result<Unit> = withContext(Dispatchers.IO) {
-    runCatching {
-        val out = context.contentResolver.openOutputStream(uri)
-            ?: error("Unable to open output stream")
-        out.use { stream ->
-            stream.write(content.toByteArray(Charsets.UTF_8))
-        }
-    }
-}
-
 @Composable
 internal fun GalleryViewerModal(
     images: List<SavedImage>,
@@ -1483,7 +1454,6 @@ internal fun GalleryViewerModal(
     onInspectMetadata: (SavedImage) -> Unit,
     onDelete: (SavedImage, Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onReportFeedback: (String) -> Unit = {},
 ) {
     GalleryViewerModal(
         items = images.map { GalleryViewerItem.ImageResult(it) },
@@ -1513,7 +1483,6 @@ internal fun GalleryViewerModal(
         onDelete = onDelete,
         onDeleteError = {},
         onDismiss = onDismiss,
-        onReportFeedback = onReportFeedback,
     )
 }
 
@@ -1546,28 +1515,12 @@ internal fun GalleryViewerModal(
     onDelete: (SavedImage, Boolean) -> Unit,
     onDeleteError: (HordeJob) -> Unit = {},
     onDismiss: () -> Unit,
-    onReportFeedback: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
-    val safeInitialIndex = if (items.isEmpty()) 0 else initialIndex.coerceIn(0, items.lastIndex)
-    val pagerState = rememberPagerState(initialPage = safeInitialIndex) { items.size }
-
-    LaunchedEffect(items.size, pagerState.currentPage) {
-        if (items.isEmpty()) {
-            onDismiss()
-        } else if (pagerState.currentPage >= items.size) {
-            pagerState.scrollToPage(items.lastIndex)
-        }
-    }
-
-    if (items.isEmpty()) {
-        return
-    }
-
-    val clampedPage = pagerState.currentPage.coerceIn(0, items.lastIndex)
-    val activeItem = items[clampedPage]
+    val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
+    val activeItem = items.getOrNull(pagerState.currentPage) ?: return
     val activeImage = (activeItem as? GalleryViewerItem.ImageResult)?.image
     val activeErrorJob = (activeItem as? GalleryViewerItem.ErrorResult)?.job
     val effectiveFullscreen = isFullscreen && activeImage != null
@@ -1586,16 +1539,14 @@ internal fun GalleryViewerModal(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val content = jsonToSave ?: return@rememberLauncherForActivityResult
-        jsonToSave = null
         if (uri != null) {
-            scope.launch {
-                val result = saveJsonExportToUri(context, uri, content)
-                result.fold(
-                    onSuccess = { onReportFeedback("Saved JSON to file") },
-                    onFailure = { err -> onReportFeedback("Export failed: ${err.message ?: "Unable to write file"}") },
-                )
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                }
             }
         }
+        jsonToSave = null
     }
 
     @Composable
@@ -1611,10 +1562,7 @@ internal fun GalleryViewerModal(
             HordeIconButton(
                 tooltip = "Close viewer",
                 onClick = onDismiss,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .testTag("gallery_viewer_close_button"),
+                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
             ) {
                 Icon(Icons.Outlined.Close, "Close", tint = Color.White)
             }
@@ -1825,7 +1773,6 @@ internal fun GalleryViewerModal(
                     color = HordeColors.TextPrimary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("gallery_viewer_prompt_text"),
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1890,11 +1837,7 @@ internal fun GalleryViewerModal(
                     if (activeImage.destinationLabel == "App Storage/images") {
                         OverlayPill("Save to external") { onMoveToExternal(activeImage) }
                     }
-                    OverlayPill(
-                        label = "Delete",
-                        isDanger = true,
-                        modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
-                    ) {
+                    OverlayPill("Delete", isDanger = true) {
                         deleteFileChecked = true
                         deleteConfirmTarget = activeImage
                     }
@@ -2003,10 +1946,9 @@ internal fun GalleryViewerModal(
                 ) {
                     HorizontalPager(
                         state = pagerState,
-                        key = { page -> items.getOrNull(page)?.stableId ?: page },
                         modifier = Modifier.fillMaxSize(),
                     ) { page ->
-                        when (val item = items.getOrNull(page) ?: return@HorizontalPager) {
+                        when (val item = items[page]) {
                             is GalleryViewerItem.ImageResult -> {
                                 val img = item.image
                                 Box(
@@ -2053,7 +1995,7 @@ internal fun GalleryViewerModal(
                                 tooltip = "Previous image",
                                 onClick = {
                                     scope.launch {
-                                        val prev = if (clampedPage <= 0) items.lastIndex else clampedPage - 1
+                                        val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
                                         pagerState.animateScrollToPage(prev)
                                     }
                                 },
@@ -2070,7 +2012,7 @@ internal fun GalleryViewerModal(
                                 tooltip = "Next image",
                                 onClick = {
                                     scope.launch {
-                                        val next = (clampedPage + 1) % items.size
+                                        val next = (pagerState.currentPage + 1) % items.size
                                         pagerState.animateScrollToPage(next)
                                     }
                                 },
@@ -2136,10 +2078,9 @@ internal fun GalleryViewerModal(
                             ) {
                                 HorizontalPager(
                                     state = pagerState,
-                                    key = { page -> items.getOrNull(page)?.stableId ?: page },
                                     modifier = Modifier.fillMaxSize(),
                                 ) { page ->
-                                    when (val item = items.getOrNull(page) ?: return@HorizontalPager) {
+                                    when (val item = items[page]) {
                                         is GalleryViewerItem.ImageResult -> {
                                             val img = item.image
                                             Box(
@@ -2178,7 +2119,7 @@ internal fun GalleryViewerModal(
                                         tooltip = "Previous image",
                                         onClick = {
                                             scope.launch {
-                                                val prev = if (clampedPage <= 0) items.lastIndex else clampedPage - 1
+                                                val prev = if (pagerState.currentPage == 0) items.lastIndex else pagerState.currentPage - 1
                                                 pagerState.animateScrollToPage(prev)
                                             }
                                         },
@@ -2196,7 +2137,7 @@ internal fun GalleryViewerModal(
                                         tooltip = "Next image",
                                         onClick = {
                                             scope.launch {
-                                                val next = (clampedPage + 1) % items.size
+                                                val next = (pagerState.currentPage + 1) % items.size
                                                 pagerState.animateScrollToPage(next)
                                             }
                                         },
@@ -2358,7 +2299,6 @@ internal fun GalleryViewerModal(
                         deleteConfirmTarget = null
                         onDelete(target, deleteFileChecked)
                     },
-                    modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON),
                 ) {
                     Text("Delete", color = Color.White)
                 }
@@ -2512,8 +2452,7 @@ private fun GalleryGridCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(HordeColors.CardSurface)
                     .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(14.dp))
-                    .clickable { onImageClick(img) }
-                    .testTag("gallery_grid_card_${img.id}"),
+                    .clickable { onImageClick(img) },
             ) {
                 AsyncImage(
                     model = Uri.parse(img.fileUri),
@@ -2627,8 +2566,7 @@ private fun GalleryJobGridCard(
             .background(HordeColors.CardSurface)
             .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp)
-            .testTag("gallery_job_card_${job.id}"),
+            .padding(8.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -2861,7 +2799,7 @@ private fun buildErrorServerResponseJson(job: HordeJob): String {
             )
         }
     }
-    return HordeJson.pretty.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload)
+    return Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload)
 }
 
 @Composable

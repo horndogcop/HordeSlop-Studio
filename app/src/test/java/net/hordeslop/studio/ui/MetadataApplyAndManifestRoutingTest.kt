@@ -35,7 +35,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -62,7 +61,7 @@ class MetadataApplyAndManifestRoutingTest {
     }
 
     @Test
-    fun applyParsedImageMetadataPropagatesAllRecognizedFields() {
+    fun applyParsedImageMetadataPropagatesAllRecognizedFieldsAndLorasIntoMainViewModelStudioState() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
 
@@ -250,9 +249,8 @@ class MetadataApplyAndManifestRoutingTest {
         }
     }
 
-    @Ignore("Temporarily disabled, test is broken")
     @Test
-    fun ordinaryProviderPageRoutesToExternalBrowserExcludingSelf() {
+    fun ordinaryProviderPageRoutesToExternalBrowserExcludingSelfWhileMetadataLinkStaysInStudio() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val shadowPm = shadowOf(app.packageManager)
 
@@ -318,7 +316,7 @@ class MetadataApplyAndManifestRoutingTest {
     }
 
     @Test
-    fun applyingJobParametersRestoresFailedAndFilteredJobSettings() {
+    fun applyingJobParametersRestoresFailedAndFilteredJobSettingsToStudioIncludingLorasTisAndSeed() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
 

@@ -2,6 +2,7 @@ package net.hordeslop.studio.domain
 
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -93,7 +94,10 @@ data class CivitaiImageMetadata(
 }
 
 object CivitaiImageMetadataParser {
-    private val lenientJson = HordeJson.lenient
+    private val lenientJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     private val LORA_TAG_REGEX = Regex("""<lora:([^:>]+)(?::(-?\d+(?:\.\d+)?))?(?::[^>]+)?>""")
 

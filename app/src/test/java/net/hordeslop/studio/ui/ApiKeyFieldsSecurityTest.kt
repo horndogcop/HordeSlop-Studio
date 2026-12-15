@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -47,8 +48,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
 class ApiKeyFieldsSecurityTest {
 
+    private val composeTestRule = createComposeRule()
+
     @get:Rule
-    val composeTestRule = createCleanComposeRule()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ComposeCleanupRule())
+        .around(composeTestRule)
 
     private fun testCallbacks(
         onSaveHordeKey: (String) -> Unit = {},
@@ -77,7 +82,7 @@ class ApiKeyFieldsSecurityTest {
         setKeepImagesInInternalStorage = {},
         setPreventMediaIndexing = {},
         moveAllInternalImagesToExternal = {},
-        exportDatabase = { _: Uri, _: Boolean -> },
+        exportDatabase = { _: Uri -> },
         importDatabase = { _: Uri, _: Boolean -> },
         setAiNoticeDismissed = {},
     )

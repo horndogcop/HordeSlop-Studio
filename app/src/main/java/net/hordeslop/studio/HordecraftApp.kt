@@ -1,34 +1,18 @@
 package net.hordeslop.studio
 
-import android.app.Activity
 import android.app.Application
-import android.os.Bundle
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
-import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.local.AppSettings
-import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.CivitaiApiService
-import net.hordeslop.studio.data.remote.ConditionalHordeStylesService
 import net.hordeslop.studio.data.remote.HordeApiService
 import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
@@ -36,12 +20,9 @@ import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CollapsibleSectionsState
-import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
-import net.hordeslop.studio.service.ForegroundServiceStarter
 import net.hordeslop.studio.service.NotificationChannels
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.ui.StudioUiState
@@ -50,385 +31,143 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-class AppContainer(
-    private val context: Application,
-    private val isAppInForeground: () -> Boolean = {
-        ForegroundServiceStarter.isAppInForeground(context)
-    },
-    val settingsStore: SettingsDataStore = SettingsDataStore(context),
-    settingsSourceFlow: Flow<AppSettings> = settingsStore.settings,
-    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) {
-    private data class PendingSettingsMutation(
-        val transform: (AppSettings) -> AppSettings,
-        var persistCompleted: Boolean = false,
-        var persistedBeforeFirstEmission: Boolean = false,
-        var emissionsSeenAfterPersist: Int = 0,
-    )
+class AppContainer(context: Application) {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    inner class CurrentSettingsRef {
-        fun get(): AppSettings = _settings.value
-
-        fun set(value: AppSettings) {
-            synchronized(settingsSyncLock) {
-                _settings.value = value
-                currentBaseUrl.set(value.apiBaseUrl)
-                currentApiKey.set(value.hordeApiKey)
-            }
-        }
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        isLenient = true
+        coerceInputValues = true
     }
 
-    val json = HordeJson.app
-
+    val settingsStore = SettingsDataStore(context)
     val database = HordecraftDatabase.build(context)
     val storageManager = WebpStorageManager(context)
 
     private val currentBaseUrl = AtomicReference(HordeConstants.DEFAULT_API_BASE_URL)
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
-    internal val currentHordeApiKey: String
-        get() = currentApiKey.get()
-    internal val currentHordeBaseUrl: String
-        get() = currentBaseUrl.get()
-    internal val currentHordeRateLimitSeconds: Int
-        get() = currentSettings.get().globalRateLimitSeconds
-
-    private val initialSettingsLoaded = CompletableDeferred<Unit>()
-    private val settingsSyncLock = Any()
-    private val settingsWriteMutex = Mutex()
-    private val _settings = MutableStateFlow(AppSettings())
-    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
-    val currentSettings = CurrentSettingsRef()
-
-    private var settingsStoreInitialized: Boolean = false
-    private var persistCollapsedSectionsOverridden: Boolean = false
-    private var nextSettingsMutationId: Long = 0L
-    private val pendingSettingsMutations = LinkedHashMap<Long, PendingSettingsMutation>()
-
+    val currentSettings = AtomicReference(AppSettings())
     val backgroundCollectorEnabled = MutableStateFlow(false)
+    val collapsibleSections = MutableStateFlow(CollapsibleSectionsState())
+    val stylesPickerFilter = MutableStateFlow(StylesPickerFilterState())
+    val modelsPickerFilter = MutableStateFlow(ModelsPickerFilterState())
     @Volatile
     private var collectorStartupResolved: Boolean = false
     @Volatile
-    private var collectorMutatedBeforeInit: Boolean = false
-
-    private val sectionsCoordinator = StartupPreferenceSyncCoordinator(
-        initialValue = CollapsibleSectionsState(),
-        extractFromSettings = { it.collapsibleSections },
-        shouldRestoreFromSettings = { it.persistCollapsedSections },
-        shouldPersistOnStoreResolution = { it.persistCollapsedSections },
-        persistValue = { settingsStore.setCollapsibleSections(it) },
-        scope = appScope,
-    )
-
-    private val stylesPickerCoordinator = StartupPreferenceSyncCoordinator(
-        initialValue = StylesPickerFilterState(),
-        extractFromSettings = { it.stylesPickerFilter },
-        persistValue = { settingsStore.setStylesPickerFilter(it) },
-        scope = appScope,
-    )
-
-    private val modelsPickerCoordinator = StartupPreferenceSyncCoordinator(
-        initialValue = ModelsPickerFilterState(),
-        extractFromSettings = { it.modelsPickerFilter },
-        persistValue = { settingsStore.setModelsPickerFilter(it) },
-        scope = appScope,
-    )
-
-    val collapsibleSections: StateFlow<CollapsibleSectionsState> = sectionsCoordinator.stateFlow
-    val stylesPickerFilter: StateFlow<StylesPickerFilterState> = stylesPickerCoordinator.stateFlow
-    val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = modelsPickerCoordinator.stateFlow
+    private var sectionsStartupResolved: Boolean = false
+    @Volatile
+    private var sectionsMutatedBeforeInit: Boolean = false
+    @Volatile
+    private var stylesPickerStartupResolved: Boolean = false
+    @Volatile
+    private var stylesPickerMutatedBeforeInit: Boolean = false
+    @Volatile
+    private var modelsPickerStartupResolved: Boolean = false
+    @Volatile
+    private var modelsPickerMutatedBeforeInit: Boolean = false
 
     fun updateCollapsibleSections(
         transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
-    ): CollapsibleSectionsState = sectionsCoordinator.update(
-        shouldPersistImmediately = {
-            synchronized(settingsSyncLock) {
-                (settingsStoreInitialized || persistCollapsedSectionsOverridden) &&
-                    _settings.value.persistCollapsedSections
-            }
-        },
-        transform = transform,
-    )
+    ): CollapsibleSectionsState {
+        sectionsMutatedBeforeInit = true
+        return collapsibleSections.updateAndGet(transform)
+    }
 
     fun updateStylesPickerFilter(
         transform: (StylesPickerFilterState) -> StylesPickerFilterState,
-    ): StylesPickerFilterState = stylesPickerCoordinator.update(transform = transform)
+    ): StylesPickerFilterState {
+        stylesPickerMutatedBeforeInit = true
+        val updated = stylesPickerFilter.updateAndGet(transform)
+        appScope.launch {
+            settingsStore.setStylesPickerFilter(stylesPickerFilter.value)
+        }
+        return updated
+    }
 
     fun updateModelsPickerFilter(
         transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
-    ): ModelsPickerFilterState = modelsPickerCoordinator.update(transform = transform)
-
-    suspend fun awaitInitialSettingsLoaded() {
-        initialSettingsLoaded.await()
-    }
-
-    suspend fun syncSettingsFromStore() {
-        onStoreSettingsEmission(settingsStore.settings.first())
-    }
-
-    private fun launchSettingsMutation(
-        transform: (AppSettings) -> AppSettings,
-        persist: suspend (AppSettings) -> Unit,
-    ): Pair<AppSettings, CompletableDeferred<Unit>> {
-        val mutationId: Long
-        val updated: AppSettings
-        val done = CompletableDeferred<Unit>()
-        synchronized(settingsSyncLock) {
-            mutationId = ++nextSettingsMutationId
-            pendingSettingsMutations[mutationId] = PendingSettingsMutation(transform = transform)
-            updated = _settings.updateAndGet(transform)
-            currentBaseUrl.set(updated.apiBaseUrl)
-            currentApiKey.set(updated.hordeApiKey)
-        }
+    ): ModelsPickerFilterState {
+        modelsPickerMutatedBeforeInit = true
+        val updated = modelsPickerFilter.updateAndGet(transform)
         appScope.launch {
-            settingsWriteMutex.withLock {
-                try {
-                    persist(updated)
-                    synchronized(settingsSyncLock) {
-                        val entry = pendingSettingsMutations[mutationId]
-                        if (entry != null) {
-                            entry.persistCompleted = true
-                            if (!settingsStoreInitialized) {
-                                entry.persistedBeforeFirstEmission = true
-                            }
-                        }
-                    }
-                    done.complete(Unit)
-                } catch (t: Throwable) {
-                    synchronized(settingsSyncLock) {
-                        pendingSettingsMutations.remove(mutationId)
-                    }
-                    if (t is CancellationException) {
-                        done.cancel(t)
-                        throw t
-                    }
-                    done.completeExceptionally(t)
-                }
-            }
+            settingsStore.setModelsPickerFilter(modelsPickerFilter.value)
         }
-        return updated to done
-    }
-
-    fun mutateSettingsAndPersist(
-        transform: (AppSettings) -> AppSettings,
-        persist: suspend (AppSettings) -> Unit,
-    ): AppSettings = launchSettingsMutation(transform, persist).first
-
-    suspend fun mutateSettingsAndPersistAndAwait(
-        transform: (AppSettings) -> AppSettings,
-        persist: suspend (AppSettings) -> Unit,
-    ): AppSettings {
-        val (_, done) = launchSettingsMutation(transform, persist)
-        done.await()
-        return _settings.value
-    }
-
-    suspend fun saveHordeApiKey(key: String): AppSettings {
-        val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        return mutateSettingsAndPersistAndAwait(
-            transform = { prev ->
-                if (prev.hordeApiKey != clean) {
-                    prev.copy(
-                        hordeApiKey = clean,
-                        publicWorkersUserId = 0L,
-                        publicWorkersEnabled = false,
-                    )
-                } else {
-                    prev.copy(hordeApiKey = clean)
-                }
-            },
-            persist = { settingsStore.setHordeApiKey(clean) },
-        )
-    }
-
-    suspend fun saveCivitaiApiKey(key: String): AppSettings {
-        val clean = key.trim()
-        return mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(civitaiApiKey = clean) },
-            persist = { settingsStore.setCivitaiApiKey(clean) },
-        )
-    }
-
-    suspend fun saveApiBaseUrl(url: String): AppSettings {
-        val normalized = HordeConstants.normalizeBaseUrl(url)
-        return mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(apiBaseUrl = normalized) },
-            persist = { settingsStore.setApiBaseUrl(normalized) },
-        )
-    }
-
-    suspend fun completeOnboarding(keyInput: String): AppSettings {
-        val clean = keyInput.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
-        return mutateSettingsAndPersistAndAwait(
-            transform = { prev ->
-                if (prev.hordeApiKey != clean) {
-                    prev.copy(
-                        hordeApiKey = clean,
-                        onboardingCompleted = true,
-                        publicWorkersUserId = 0L,
-                        publicWorkersEnabled = false,
-                    )
-                } else {
-                    prev.copy(
-                        hordeApiKey = clean,
-                        onboardingCompleted = true,
-                    )
-                }
-            },
-            persist = { settingsStore.completeOnboarding(clean) },
-        )
-    }
-
-    suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
-        val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        return mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(stylesRepoUrls = clean) },
-            persist = { settingsStore.setStylesRepoUrls(clean) },
-        )
-    }
-
-    suspend fun resetStylesRepoUrls(): AppSettings =
-        mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(stylesRepoUrls = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)) },
-            persist = { settingsStore.resetStylesRepoUrls() },
-        )
-
-    fun setPersistCollapsedSections(enabled: Boolean) {
-        synchronized(settingsSyncLock) {
-            persistCollapsedSectionsOverridden = true
-        }
-        mutateSettingsAndPersist(
-            transform = { it.copy(persistCollapsedSections = enabled) },
-            persist = {
-                val snapshot = sectionsCoordinator.stateFlow.value
-                settingsStore.setPersistCollapsedSections(
-                    enabled = enabled,
-                    currentInMemoryState = snapshot,
-                )
-            },
-        )
-    }
-
-    fun setUseSeparateActivities(enabled: Boolean) {
-        mutateSettingsAndPersist(
-            transform = { it.copy(useSeparateActivities = enabled) },
-            persist = { settingsStore.setUseSeparateActivities(enabled) },
-        )
-    }
-
-    fun setLockStyleSize(enabled: Boolean) {
-        mutateSettingsAndPersist(
-            transform = { it.copy(lockStyleSize = enabled) },
-            persist = { settingsStore.setLockStyleSize(enabled) },
-        )
-    }
-
-    fun setGlobalRateLimitSeconds(seconds: Int): Int {
-        val clamped = seconds.coerceIn(1, 30)
-        mutateSettingsAndPersist(
-            transform = { it.copy(globalRateLimitSeconds = clamped) },
-            persist = { settingsStore.setGlobalRateLimitSeconds(clamped) },
-        )
-        return clamped
-    }
-
-    fun setMaxConcurrentRequests(maxRequests: Int): Int {
-        val clamped = ConcurrentRequestPolicy.clampLimit(maxRequests)
-        mutateSettingsAndPersist(
-            transform = { it.copy(maxConcurrentRequests = clamped) },
-            persist = { settingsStore.setMaxConcurrentRequests(clamped) },
-        )
-        return clamped
-    }
-
-    fun setBackgroundCollectorEnabled(enabled: Boolean) {
-        synchronized(settingsSyncLock) {
-            if (!collectorStartupResolved) {
-                collectorMutatedBeforeInit = true
-            }
-            backgroundCollectorEnabled.value = enabled
-        }
-        mutateSettingsAndPersist(
-            transform = { it.copy(backgroundCollectorLastEnabled = enabled) },
-            persist = { settingsStore.setBackgroundCollectorLastEnabled(enabled) },
-        )
-    }
-
-    private fun onStoreSettingsEmission(storeSettings: AppSettings) {
-        val merged: AppSettings
-        val shouldStartCollector: Boolean
-        synchronized(settingsSyncLock) {
-            settingsStoreInitialized = true
-            var acc = storeSettings
-            val iterator = pendingSettingsMutations.entries.iterator()
-            while (iterator.hasNext()) {
-                val (_, entry) = iterator.next()
-                acc = entry.transform(acc)
-                if (entry.persistCompleted) {
-                    entry.emissionsSeenAfterPersist++
-                    if (entry.persistedBeforeFirstEmission || entry.emissionsSeenAfterPersist >= 2) {
-                        iterator.remove()
-                    }
-                }
-            }
-            merged = acc
-            _settings.value = merged
-            currentBaseUrl.set(merged.apiBaseUrl)
-            currentApiKey.set(merged.hordeApiKey)
-            if (!collectorStartupResolved) {
-                collectorStartupResolved = true
-                if (!collectorMutatedBeforeInit) {
-                    val shouldStart = BackgroundCollectorPolicy.resolveStartupEnabled(
-                        autoMode = merged.backgroundCollectorAutoMode,
-                        lastEnabled = merged.backgroundCollectorLastEnabled,
-                    )
-                    backgroundCollectorEnabled.value = shouldStart
-                    shouldStartCollector = shouldStart && isAppInForeground()
-                } else {
-                    shouldStartCollector = false
-                }
-            } else {
-                shouldStartCollector = false
-            }
-        }
-        initialSettingsLoaded.complete(Unit)
-        sectionsCoordinator.onStoreSettings(merged)
-        stylesPickerCoordinator.onStoreSettings(merged)
-        modelsPickerCoordinator.onStoreSettings(merged)
-        if (shouldStartCollector) {
-            OutsideCollectorService.start(context, requireForeground = true)
-        }
+        return updated
     }
 
     init {
         appScope.launch {
-            DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
-        }
-        appScope.launch {
-            settingsSourceFlow.collect { s ->
-                onStoreSettingsEmission(s)
+            settingsStore.settings.collect { s ->
+                currentSettings.set(s)
+                currentBaseUrl.set(s.apiBaseUrl)
+                currentApiKey.set(s.hordeApiKey)
+                if (!sectionsStartupResolved) {
+                    sectionsStartupResolved = true
+                    if (s.persistCollapsedSections) {
+                        if (sectionsMutatedBeforeInit) {
+                            appScope.launch {
+                                settingsStore.setCollapsibleSections(collapsibleSections.value)
+                            }
+                        } else {
+                            collapsibleSections.value = s.collapsibleSections
+                        }
+                    }
+                }
+                if (!stylesPickerStartupResolved) {
+                    stylesPickerStartupResolved = true
+                    if (stylesPickerMutatedBeforeInit) {
+                        appScope.launch {
+                            settingsStore.setStylesPickerFilter(stylesPickerFilter.value)
+                        }
+                    } else {
+                        stylesPickerFilter.value = s.stylesPickerFilter
+                    }
+                }
+                if (!modelsPickerStartupResolved) {
+                    modelsPickerStartupResolved = true
+                    if (modelsPickerMutatedBeforeInit) {
+                        appScope.launch {
+                            settingsStore.setModelsPickerFilter(modelsPickerFilter.value)
+                        }
+                    } else {
+                        modelsPickerFilter.value = s.modelsPickerFilter
+                    }
+                }
+                if (!collectorStartupResolved) {
+                    collectorStartupResolved = true
+                    val shouldStart = BackgroundCollectorPolicy.resolveStartupEnabled(
+                        autoMode = s.backgroundCollectorAutoMode,
+                        lastEnabled = s.backgroundCollectorLastEnabled,
+                    )
+                    backgroundCollectorEnabled.value = shouldStart
+                    if (shouldStart) {
+                        runCatching { OutsideCollectorService.start(context) }
+                    }
+                }
             }
         }
     }
-    val hordeRateLimiter: HordeRateLimiterInterceptor = HordeRateLimiterInterceptor(
-        baseUrlProvider = { currentBaseUrl.get() },
-        apiKeyProvider = { currentApiKey.get() },
-        minIntervalMsProvider = {
-            HordeRateLimiterInterceptor.effectiveMinIntervalMs(
-                currentSettings.get().globalRateLimitSeconds,
-            )
-        },
-    )
 
     private val hordeOkHttp = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
-        .addInterceptor(hordeRateLimiter)
+        .addInterceptor(
+            HordeRateLimiterInterceptor(
+                baseUrlProvider = { currentBaseUrl.get() },
+                apiKeyProvider = { currentApiKey.get() },
+                minIntervalMsProvider = {
+                    HordeRateLimiterInterceptor.effectiveMinIntervalMs(
+                        currentSettings.get().globalRateLimitSeconds,
+                    )
+                },
+            ),
+        )
         .build()
 
-    val rawOkHttp = OkHttpClient.Builder()
+    private val rawOkHttp = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
@@ -448,8 +187,6 @@ class AppContainer(
         .build()
 
     val hordeApi: HordeApiService = hordeRetrofit.create(HordeApiService::class.java)
-    val conditionalStylesApi: ConditionalHordeStylesService =
-        hordeRetrofit.create(ConditionalHordeStylesService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
     val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
@@ -505,63 +242,17 @@ class AppContainer(
         json = json,
         styleCacheManager = styleCacheManager,
         assetFavoriteDao = database.assetFavoriteDao(),
-        conditionalStylesApi = conditionalStylesApi,
     )
 }
 
-class HordecraftApp : Application(), ImageLoaderFactory {
-    private val startedActivityCount = AtomicInteger(0)
-
+class HordecraftApp : Application() {
     lateinit var container: AppContainer
         private set
 
-    fun hasStartedActivity(): Boolean = startedActivityCount.get() > 0
-
     override fun onCreate() {
         super.onCreate()
-        registerActivityLifecycleCallbacks(
-            object : ActivityLifecycleCallbacks {
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-
-                override fun onActivityStarted(activity: Activity) {
-                    if (startedActivityCount.getAndIncrement() == 0 && ::container.isInitialized) {
-                        if (container.backgroundCollectorEnabled.value && !OutsideCollectorService.isRunning) {
-                            OutsideCollectorService.start(activity, requireForeground = true)
-                        }
-                    }
-                }
-
-                override fun onActivityResumed(activity: Activity) = Unit
-
-                override fun onActivityPaused(activity: Activity) = Unit
-
-                override fun onActivityStopped(activity: Activity) {
-                    startedActivityCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
-                }
-
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-
-                override fun onActivityDestroyed(activity: Activity) = Unit
-            },
-        )
         net.hordeslop.studio.domain.TemplatePrompts.loadFromContext(this)
         NotificationChannels.createAll(this)
         container = AppContainer(this)
     }
-
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
-            .okHttpClient(container.rawOkHttp)
-            .memoryCache {
-                MemoryCache.Builder(this)
-                    .maxSizePercent(HordeConstants.IMAGE_MEMORY_CACHE_MAX_PERCENT)
-                    .build()
-            }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(File(cacheDir, HordeConstants.IMAGE_DISK_CACHE_DIR_NAME))
-                    .maxSizeBytes(HordeConstants.IMAGE_DISK_CACHE_MAX_BYTES)
-                    .build()
-            }
-            .build()
 }
