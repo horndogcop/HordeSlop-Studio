@@ -117,7 +117,7 @@ class PasteGenerationUrlDialogTest {
 
         for (nonMetadataUrl in listOf(
             "https://artbot.site/about",
-            "https://stableui.org/workers",
+            "https://efreak.github.io/stable-ui/workers",
             "https://aqualxx.github.io/stable-ui/?tab=workers",
         )) {
             composeTestRule.onNodeWithTag("paste_url_input").performTextReplacement(nonMetadataUrl)

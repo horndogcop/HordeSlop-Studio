@@ -392,7 +392,7 @@ object GenerationUrlParser {
         val hostSourceHint = when {
             host.contains("artbot") -> "ArtBot"
             host.contains("aihorde") || host.contains("stablehorde") -> "AI Horde"
-            host.contains("stableui") || host.contains("stable-ui") ||
+            host.contains("stable-ui") ||
                 ((host.contains("aqualxx") || host.contains("efreak")) && path.contains("stable-ui")) -> "StableUI"
             host == "horndogcop.github.io" -> "HordeSlop Studio"
             else -> null
