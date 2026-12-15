@@ -691,6 +691,7 @@ class ModelsAndStylesBrowserUiTest {
 
         composeTestRule.onNodeWithTag("nav_drawer_item_models").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_drawer_item_styles").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_drawer_item_workers").assertIsDisplayed()
     }
 
     @Test

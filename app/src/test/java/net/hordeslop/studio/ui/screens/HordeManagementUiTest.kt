@@ -22,7 +22,10 @@ import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.UserStyleRef
+import net.hordeslop.studio.domain.UserWorkersLookupResult
+import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -572,5 +575,193 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("team_edit_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("team_delete_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("team_read_only_notice").assertDoesNotExist()
+    }
+
+    @Test
+    fun workersBrowserContentFiltersByTypeScopeAndUserIdLookup() {
+        val workers = listOf(
+            HordeWorker(id = "w-img-1", name = "ImageNode", type = "image", online = true, owner = "alice#42"),
+            HordeWorker(id = "w-txt-1", name = "TextNode", type = "text", online = true, owner = "bob#99"),
+            HordeWorker(id = "w-alc-1", name = "AlchemyNode", type = "interrogation", online = false, owner = "alice#42"),
+        )
+        var scope by mutableStateOf(WorkerDirectoryScope.ALL_WORKERS)
+        var typeFilter by mutableStateOf(WorkerTypeFilter.ALL)
+        var searchQuery by mutableStateOf("")
+        var lookupResult by mutableStateOf<UserWorkersLookupResult?>(null)
+        val lookedUpIds = mutableListOf<Long>()
+        var loadMoreClicked = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersBrowserContent(
+                    workers = lookupResult?.workers ?: workers,
+                    teams = emptyList(),
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = null,
+                    inspectingWorkerModelName = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = {},
+                    onRefreshWorkerDetail = {},
+                    onInspectModel = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    authMode = AuthMode.ANONYMOUS,
+                    selectedScope = scope,
+                    selectedTypeFilter = typeFilter,
+                    searchQuery = searchQuery,
+                    totalCount = 100,
+                    hasMorePages = true,
+                    userLookupResult = lookupResult,
+                    onSelectScope = { scope = it },
+                    onSelectTypeFilter = { typeFilter = it },
+                    onSearchQueryChange = { searchQuery = it },
+                    onSubmitSearch = {},
+                    onLookupUserId = { userId ->
+                        lookedUpIds += userId
+                        lookupResult = UserWorkersLookupResult(
+                            userId = userId,
+                            username = "alice#$userId",
+                            totalWorkerCount = 2,
+                            workersPrivate = true,
+                        )
+                    },
+                    onClearUserLookup = { lookupResult = null },
+                    onLoadMore = { loadMoreClicked++ },
+                    canManageWorker = { false },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("workers_browser_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_card_w-img-1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_card_w-txt-1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("workers_bulk_pause_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("workers_load_more_button").performScrollTo().performClick()
+        assertEquals(1, loadMoreClicked)
+
+        // Filter to Text type
+        composeTestRule.onNodeWithTag("worker_type_text").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_card_w-txt-1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_card_w-img-1").assertDoesNotExist()
+
+        // Search by user ID triggers inline lookup CTA & banner
+        composeTestRule.onNodeWithTag("worker_type_all").performClick()
+        composeTestRule.onNodeWithTag("worker_search_input").performTextInput("alice#42")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_lookup_user_id_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(42L), lookedUpIds)
+        composeTestRule.onNodeWithTag("worker_user_lookup_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithText("This user's workers are private / hidden by the owner.").assertIsDisplayed()
+    }
+
+    @Test
+    fun workersBrowserHidesManagementActionsForUnownedPublicWorkersAndShowsExpandInModal() {
+        val publicWorker = HordeWorker(
+            id = "w-public",
+            name = "CommunityNode",
+            type = "image",
+            online = true,
+            owner = "community#500",
+        )
+        var inspected by mutableStateOf<HordeWorker?>(null)
+        var fullscreenClicks = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersManagementModalContent(
+                    workers = listOf(publicWorker),
+                    teams = emptyList(),
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = inspected,
+                    inspectingWorkerModelName = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = { inspected = it },
+                    onRefreshWorkerDetail = {},
+                    onInspectModel = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                    authMode = AuthMode.USER_KEY,
+                    selectedScope = WorkerDirectoryScope.ALL_WORKERS,
+                    canManageWorker = { false },
+                    onOpenFullscreen = { fullscreenClicks++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("workers_open_fullscreen_button").assertIsDisplayed().performClick()
+        assertEquals(1, fullscreenClicks)
+
+        // List card hides edit & maintenance controls when read-only
+        composeTestRule.onNodeWithTag("worker_maintenance_switch_w-public").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_edit_button_w-public").assertDoesNotExist()
+
+        // Inspecting unowned worker hides edit/delete/message composer and shows read-only notice
+        composeTestRule.onNodeWithTag("worker_card_w-public").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_inspection_subview").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_inspection_edit_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_inspection_delete_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_message_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_read_only_notice").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun hordeStatusCardImageAndTextWorkerTilesTriggerCallbacks() {
+        var openedImage = 0
+        var openedText = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeStatusCard(
+                    performance = HordePerformanceSummary(
+                        workerCount = 45,
+                        threadCount = 90,
+                        queuedRequests = 3,
+                        queuedMegapixelsteps = 120.0,
+                        pastMinuteMegapixelsteps = 60.0,
+                        textWorkerCount = 12,
+                        textThreadCount = 24,
+                        queuedTextRequests = 1,
+                        pastMinuteTokens = 400.0,
+                    ),
+                    onRefresh = {},
+                    onOpenStyles = {},
+                    onOpenTeams = {},
+                    onOpenImageWorkers = { openedImage++ },
+                    onOpenTextWorkers = { openedText++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("horde_status_image_workers_tile").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("horde_status_text_workers_tile").assertIsDisplayed().performClick()
+        assertEquals(1, openedImage)
+        assertEquals(1, openedText)
     }
 }

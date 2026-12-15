@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
@@ -94,6 +95,7 @@ import net.hordeslop.studio.ui.activities.StylesActivity
 import net.hordeslop.studio.ui.activities.TextGenActivity
 import net.hordeslop.studio.ui.activities.TextStylesActivity
 import net.hordeslop.studio.ui.activities.UserActivity
+import net.hordeslop.studio.ui.activities.WorkersActivity
 import net.hordeslop.studio.ui.theme.HordeColors
 
 private data class NavEntry(
@@ -111,6 +113,7 @@ private val NAV_ENTRIES = listOf(
     NavEntry(ActivityDestination.SETTINGS, Icons.Outlined.Settings, true),
     NavEntry(ActivityDestination.MODELS, Icons.Outlined.Memory, false),
     NavEntry(ActivityDestination.STYLES, Icons.Outlined.Palette, false),
+    NavEntry(ActivityDestination.WORKERS, Icons.Outlined.Dns, false),
     NavEntry(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, false, isStub = true),
     NavEntry(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, false, isStub = true),
     NavEntry(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, false, isStub = true),
@@ -135,6 +138,7 @@ fun buildIntentForDestination(context: Context, destination: ActivityDestination
         ActivityDestination.SETTINGS -> SettingsActivity::class.java
         ActivityDestination.MODELS -> ModelsActivity::class.java
         ActivityDestination.STYLES -> StylesActivity::class.java
+        ActivityDestination.WORKERS -> WorkersActivity::class.java
         ActivityDestination.TEXT_STYLES_STUB -> TextStylesActivity::class.java
         ActivityDestination.TEXT_GEN_STUB -> TextGenActivity::class.java
         ActivityDestination.ALCHEMIST_STUB -> AlchemistActivity::class.java

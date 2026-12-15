@@ -16,6 +16,7 @@ enum class ActivityDestination(val label: String, val routeKey: String) {
     SETTINGS("Settings", "settings"),
     MODELS("Models", "models"),
     STYLES("Styles", "styles"),
+    WORKERS("Workers", "workers"),
     TEXT_STYLES_STUB("Text Styles", "text_styles_stub"),
     TEXT_GEN_STUB("Text", "text_gen_stub"),
     ALCHEMIST_STUB("Alchemist", "alchemist_stub"),
@@ -696,6 +697,33 @@ enum class WorkerFilterChip(val label: String) {
     MAINTENANCE("Maintenance"),
 }
 
+enum class WorkerDirectoryScope(val label: String) {
+    ALL_WORKERS("All Workers"),
+    MY_WORKERS("My Workers"),
+}
+
+enum class WorkerTypeFilter(val label: String, val apiValue: String?) {
+    ALL("All Types", null),
+    IMAGE("Image", "image"),
+    TEXT("Text", "text"),
+    ALCHEMIST("Alchemist", "interrogation"),
+}
+
+data class WorkerDirectoryPage(
+    val workers: List<HordeWorker> = emptyList(),
+    val nextCursor: String? = null,
+    val total: Int = 0,
+)
+
+data class UserWorkersLookupResult(
+    val userId: Long,
+    val username: String? = null,
+    val totalWorkerCount: Int = 0,
+    val workers: List<HordeWorker> = emptyList(),
+    val notFound: Boolean = false,
+    val workersPrivate: Boolean = false,
+)
+
 data class WorkerChatConfig(
     val modelId: String = "",
     val features: List<String> = emptyList(),
@@ -933,6 +961,58 @@ object HordeManagementPolicy {
             WorkerFilterChip.OFFLINE -> workers.filter { !it.online }
             WorkerFilterChip.MAINTENANCE -> workers.filter { it.maintenanceMode }
         }
+
+    fun filterWorkers(
+        workers: List<HordeWorker>,
+        statusChip: WorkerFilterChip,
+        typeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+        searchQuery: String = "",
+        ignoreSearchFilter: Boolean = false,
+    ): List<HordeWorker> {
+        val typeFiltered = when (val apiType = typeFilter.apiValue) {
+            null -> workers
+            else -> workers.filter { it.type.equals(apiType, ignoreCase = true) }
+        }
+        val statusFiltered = filterWorkers(typeFiltered, statusChip)
+        if (ignoreSearchFilter || searchQuery.isBlank()) return statusFiltered
+        val q = searchQuery.trim().lowercase()
+        val parsedUserId = parseUserIdLookupQuery(searchQuery)
+        return statusFiltered.filter { worker ->
+            worker.name.lowercase().contains(q) ||
+                worker.id.lowercase().contains(q) ||
+                (worker.teamName?.lowercase()?.contains(q) == true) ||
+                (worker.owner?.lowercase()?.contains(q) == true) ||
+                worker.models.any { it.lowercase().contains(q) } ||
+                (parsedUserId != null && worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == parsedUserId)
+        }
+    }
+
+    fun parseUserIdLookupQuery(rawQuery: String): Long? {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return null
+        val candidate = when {
+            trimmed.startsWith("#") -> trimmed.drop(1).trim()
+            trimmed.contains("#") -> trimmed.substringAfterLast('#').trim()
+            else -> trimmed
+        }
+        if (candidate.isEmpty() || !candidate.all { it.isDigit() }) return null
+        return candidate.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    fun canManageWorker(
+        worker: HordeWorker,
+        userStats: UserStatsSummary,
+        myWorkerIds: Set<String> = emptySet(),
+    ): Boolean {
+        if (userStats.authMode != AuthMode.USER_KEY) return false
+        if (userStats.moderator) return true
+        if (worker.id in userStats.workerIds || worker.id in myWorkerIds) return true
+        if (userStats.userId > 0L) {
+            val ownerId = worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull()
+            if (ownerId != null && ownerId == userStats.userId) return true
+        }
+        return false
+    }
 
     fun formatDurationSeconds(seconds: Long): String {
         if (seconds <= 0L) return "0m"

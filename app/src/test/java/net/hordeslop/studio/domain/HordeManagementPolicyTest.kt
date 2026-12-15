@@ -114,4 +114,96 @@ class HordeManagementPolicyTest {
         val anonymousUser = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
         assertFalse(HordeManagementPolicy.isTeamOwnedByUser(ownedExact, anonymousUser))
     }
+
+    @Test
+    fun parseUserIdLookupQueryParsesNumericAndHandleForms() {
+        assertEquals(12345L, HordeManagementPolicy.parseUserIdLookupQuery("12345"))
+        assertEquals(12345L, HordeManagementPolicy.parseUserIdLookupQuery("#12345"))
+        assertEquals(12345L, HordeManagementPolicy.parseUserIdLookupQuery("artist#12345"))
+        assertEquals(999L, HordeManagementPolicy.parseUserIdLookupQuery("multi#part#999"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("0"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("-5"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("artist#"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("GPU-Worker-1"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("   "))
+    }
+
+    @Test
+    fun canManageWorkerChecksAuthModeOwnershipAndModeratorStatus() {
+        val ownWorker = HordeWorker(id = "w-own", name = "Mine", owner = "horndog#77")
+        val idMatchedWorker = HordeWorker(id = "w-owner-id", name = "MineByOwner", owner = "horndog#77")
+        val otherWorker = HordeWorker(id = "w-other", name = "PublicRig", owner = "someone#999")
+
+        val ownerUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            workerIds = listOf("w-own"),
+        )
+        assertTrue(HordeManagementPolicy.canManageWorker(ownWorker, ownerUser))
+        assertTrue(HordeManagementPolicy.canManageWorker(idMatchedWorker, ownerUser))
+        assertTrue(HordeManagementPolicy.canManageWorker(otherWorker, ownerUser, myWorkerIds = setOf("w-other")))
+        assertFalse(HordeManagementPolicy.canManageWorker(otherWorker, ownerUser))
+
+        val modUser = ownerUser.copy(moderator = true)
+        assertTrue(HordeManagementPolicy.canManageWorker(otherWorker, modUser))
+
+        val anonUser = UserStatsSummary(authMode = AuthMode.ANONYMOUS, moderator = true, workerIds = listOf("w-own"))
+        assertFalse(HordeManagementPolicy.canManageWorker(ownWorker, anonUser))
+    }
+
+    @Test
+    fun filterWorkersSupportsTypeFilterSearchQueryAndIgnoreSearchFlag() {
+        val w1 = HordeWorker(
+            id = "w-img",
+            name = "PixelForge",
+            type = "image",
+            online = true,
+            owner = "alice#10",
+            models = listOf("SDXL 1.0"),
+        )
+        val w2 = HordeWorker(
+            id = "w-txt",
+            name = "ChatNode",
+            type = "text",
+            online = true,
+            owner = "bob#20",
+            models = listOf("Llama-3"),
+        )
+        val w3 = HordeWorker(
+            id = "w-alch",
+            name = "Interrogator",
+            type = "interrogation",
+            online = false,
+            owner = "alice#10",
+        )
+        val all = listOf(w1, w2, w3)
+
+        assertEquals(
+            listOf("w-txt"),
+            HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.ALL, WorkerTypeFilter.TEXT).map { it.id },
+        )
+        assertEquals(
+            listOf("w-alch"),
+            HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.ALL, WorkerTypeFilter.ALCHEMIST).map { it.id },
+        )
+        assertEquals(
+            listOf("w-img"),
+            HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.ALL, WorkerTypeFilter.ALL, "sdxl").map { it.id },
+        )
+        assertEquals(
+            listOf("w-img", "w-alch"),
+            HordeManagementPolicy.filterWorkers(all, WorkerFilterChip.ALL, WorkerTypeFilter.ALL, "alice#10").map { it.id },
+        )
+        assertEquals(
+            listOf("w-img", "w-txt", "w-alch"),
+            HordeManagementPolicy.filterWorkers(
+                workers = all,
+                statusChip = WorkerFilterChip.ALL,
+                typeFilter = WorkerTypeFilter.ALL,
+                searchQuery = "nonexistent",
+                ignoreSearchFilter = true,
+            ).map { it.id },
+        )
+    }
 }

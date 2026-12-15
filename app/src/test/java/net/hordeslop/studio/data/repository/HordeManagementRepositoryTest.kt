@@ -383,4 +383,123 @@ class HordeManagementRepositoryTest {
         assertEquals(4, fetchedMessages.size)
         assertEquals("Update bridge to latest version", fetchedMessages[0].message)
     }
+
+    @Test
+    fun fetchAllWorkersPageSupportsPaginationAndFallsBackOn404() = runBlocking {
+        var capturedCursor: String? = null
+        var capturedType: String? = null
+        var capturedSearch: String? = null
+        val pagedRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getWorkersPage(
+                    limit: Int?,
+                    cursor: String?,
+                    type: String?,
+                    nameContains: String?,
+                    online: Boolean?,
+                    ownerId: Long?,
+                    teamId: String?,
+                    model: String?,
+                    sort: String?,
+                ): WorkerPageDto {
+                    capturedCursor = cursor
+                    capturedType = type
+                    capturedSearch = nameContains
+                    return WorkerPageDto(
+                        workers = listOf(WorkerDetailsDto(id = "w-p1", name = "PagedImageRig", type = "image", online = true)),
+                        nextCursor = "cursor-2",
+                        total = 42,
+                    )
+                }
+            },
+        )
+        val page = pagedRepo.fetchAllWorkersPage(cursor = "cursor-1", type = "image", nameContains = "Paged")
+        assertEquals("cursor-1", capturedCursor)
+        assertEquals("image", capturedType)
+        assertEquals("Paged", capturedSearch)
+        assertEquals("cursor-2", page.nextCursor)
+        assertEquals(42, page.total)
+        assertEquals(listOf("w-p1"), page.workers.map { it.id })
+
+        val fallbackRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getWorkersPage(
+                    limit: Int?,
+                    cursor: String?,
+                    type: String?,
+                    nameContains: String?,
+                    online: Boolean?,
+                    ownerId: Long?,
+                    teamId: String?,
+                    model: String?,
+                    sort: String?,
+                ): WorkerPageDto {
+                    val body = """{"message":"Not Found"}""".toResponseBody("application/json".toMediaType())
+                    throw HttpException(Response.error<WorkerPageDto>(404, body))
+                }
+
+                override suspend fun getWorkers(type: String?, name: String?): List<WorkerDetailsDto> = listOf(
+                    WorkerDetailsDto(id = "w-fb-1", name = "AlphaGpu", type = "image", online = true),
+                    WorkerDetailsDto(id = "w-fb-2", name = "BetaCpu", type = "image", online = false),
+                )
+            },
+        )
+        val fallbackPage = fallbackRepo.fetchAllWorkersPage(cursor = null, type = "image", nameContains = "Alpha")
+        assertEquals(listOf("w-fb-1"), fallbackPage.workers.map { it.id })
+        assertEquals(null, fallbackPage.nextCursor)
+    }
+
+    @Test
+    fun fetchWorkersForUserIdHandlesPublicPrivateAndNotFoundUsers() = runBlocking {
+        val publicRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(
+                    id = id,
+                    username = "alice#101",
+                    workerCount = 1,
+                    workerIds = listOf("w-101"),
+                )
+
+                override suspend fun getWorker(id: String): WorkerDetailsDto = WorkerDetailsDto(
+                    id = id,
+                    name = "AliceRig",
+                    type = "image",
+                    online = true,
+                )
+            },
+        )
+        val publicRes = publicRepo.fetchWorkersForUserId(101L)
+        assertFalse(publicRes.notFound)
+        assertFalse(publicRes.workersPrivate)
+        assertEquals("alice#101", publicRes.username)
+        assertEquals(listOf("w-101"), publicRes.workers.map { it.id })
+
+        val privateRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(
+                    id = id,
+                    username = "hidden#202",
+                    workerCount = 3,
+                    workerIds = emptyList(),
+                )
+            },
+        )
+        val privateRes = privateRepo.fetchWorkersForUserId(202L)
+        assertFalse(privateRes.notFound)
+        assertTrue(privateRes.workersPrivate)
+        assertEquals(3, privateRes.totalWorkerCount)
+        assertTrue(privateRes.workers.isEmpty())
+
+        val missingRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getUser(id: Long): HordeUserDto {
+                    val body = """{"message":"Not Found"}""".toResponseBody("application/json".toMediaType())
+                    throw HttpException(Response.error<HordeUserDto>(404, body))
+                }
+            },
+        )
+        val missingRes = missingRepo.fetchWorkersForUserId(999999L)
+        assertTrue(missingRes.notFound)
+        assertTrue(missingRes.workers.isEmpty())
+    }
 }

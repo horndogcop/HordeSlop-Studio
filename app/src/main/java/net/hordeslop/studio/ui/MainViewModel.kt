@@ -107,6 +107,14 @@ data class StudioUiState(
     val workersList: List<HordeWorker> = emptyList(),
     val workersLoading: Boolean = false,
     val workersFilter: WorkerFilterChip = WorkerFilterChip.ALL,
+    val workersScope: WorkerDirectoryScope = WorkerDirectoryScope.MY_WORKERS,
+    val workersTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+    val workersSearchQuery: String = "",
+    val workersDirectoryList: List<HordeWorker> = emptyList(),
+    val workersNextCursor: String? = null,
+    val workersTotalCount: Int = 0,
+    val workersLoadingMore: Boolean = false,
+    val workersUserLookupResult: UserWorkersLookupResult? = null,
     val selectedInspectionWorker: HordeWorker? = null,
     val inspectingWorkerModelName: String? = null,
     val sharedKeysList: List<HordeSharedKey> = emptyList(),
@@ -1182,6 +1190,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections
     val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter
     val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter
+
+    private var allWorkersFetchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -2942,18 +2952,99 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (visible) refreshUserStats()
     }
 
-    fun setWorkersModalVisible(visible: Boolean) {
+    fun setWorkersModalVisible(
+        visible: Boolean,
+        scope: WorkerDirectoryScope? = null,
+        typeFilter: WorkerTypeFilter? = null,
+    ) {
+        val current = _studio.value
+        val requestedScope = scope ?: current.workersScope
+        val effectiveScope = if (requestedScope == WorkerDirectoryScope.MY_WORKERS &&
+            current.userStats.authMode != AuthMode.USER_KEY
+        ) {
+            WorkerDirectoryScope.ALL_WORKERS
+        } else {
+            requestedScope
+        }
+        val effectiveType = typeFilter ?: current.workersTypeFilter
         _studio.update {
             it.copy(
                 showWorkersModal = visible,
+                workersScope = effectiveScope,
+                workersTypeFilter = effectiveType,
+                workersUserLookupResult = if (effectiveScope == WorkerDirectoryScope.MY_WORKERS) null else it.workersUserLookupResult,
                 selectedInspectionWorker = if (visible) it.selectedInspectionWorker else null,
                 inspectingWorkerModelName = if (visible) it.inspectingWorkerModelName else null,
             )
         }
         if (visible) {
-            fetchWorkers()
+            refreshActiveWorkers()
             if (_studio.value.teamsList.isEmpty()) {
                 fetchTeams()
+            }
+        }
+    }
+
+    fun prepareWorkersBrowser(
+        scope: WorkerDirectoryScope,
+        typeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+        statusFilter: WorkerFilterChip = WorkerFilterChip.ALL,
+        searchQuery: String = "",
+    ) {
+        val effectiveScope = if (scope == WorkerDirectoryScope.MY_WORKERS &&
+            _studio.value.userStats.authMode != AuthMode.USER_KEY
+        ) {
+            WorkerDirectoryScope.ALL_WORKERS
+        } else {
+            scope
+        }
+        _studio.update {
+            it.copy(
+                workersScope = effectiveScope,
+                workersTypeFilter = typeFilter,
+                workersFilter = statusFilter,
+                workersSearchQuery = searchQuery,
+                workersUserLookupResult = null,
+                selectedInspectionWorker = null,
+                inspectingWorkerModelName = null,
+            )
+        }
+        if (effectiveScope == WorkerDirectoryScope.ALL_WORKERS) {
+            fetchAllWorkers(reset = true)
+        } else {
+            fetchWorkers()
+        }
+        if (_studio.value.teamsList.isEmpty()) {
+            fetchTeams()
+        }
+    }
+
+    fun ensureWorkersLoadedForFullscreen() {
+        val state = _studio.value
+        val needsSwitchToAll = state.workersScope == WorkerDirectoryScope.MY_WORKERS &&
+            state.userStats.authMode != AuthMode.USER_KEY
+        val effectiveScope = if (needsSwitchToAll) {
+            WorkerDirectoryScope.ALL_WORKERS
+        } else {
+            state.workersScope
+        }
+        if (needsSwitchToAll) {
+            _studio.update { it.copy(workersScope = WorkerDirectoryScope.ALL_WORKERS) }
+        }
+        if (state.teamsList.isEmpty()) {
+            fetchTeams()
+        }
+        if (state.workersLoading || state.workersLoadingMore) return
+        val hasData = when {
+            effectiveScope == WorkerDirectoryScope.ALL_WORKERS && state.workersUserLookupResult != null -> true
+            effectiveScope == WorkerDirectoryScope.ALL_WORKERS -> state.workersDirectoryList.isNotEmpty()
+            else -> state.workersList.isNotEmpty()
+        }
+        if (!hasData) {
+            if (effectiveScope == WorkerDirectoryScope.ALL_WORKERS) {
+                fetchAllWorkers(reset = true)
+            } else {
+                fetchWorkers()
             }
         }
     }
@@ -3000,6 +3091,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWorkersFilter(filter: WorkerFilterChip) {
         _studio.update { it.copy(workersFilter = filter) }
+    }
+
+    fun setWorkersScope(scope: WorkerDirectoryScope) {
+        if (scope == WorkerDirectoryScope.MY_WORKERS &&
+            _studio.value.userStats.authMode != AuthMode.USER_KEY
+        ) {
+            showToast("Add a personal API key in Settings to view your workers")
+            return
+        }
+        val changed = _studio.value.workersScope != scope
+        _studio.update {
+            it.copy(
+                workersScope = scope,
+                workersUserLookupResult = if (scope == WorkerDirectoryScope.MY_WORKERS) null else it.workersUserLookupResult,
+            )
+        }
+        if (changed) {
+            refreshActiveWorkers()
+        }
+    }
+
+    fun setWorkersTypeFilter(typeFilter: WorkerTypeFilter) {
+        val changed = _studio.value.workersTypeFilter != typeFilter
+        _studio.update { it.copy(workersTypeFilter = typeFilter) }
+        if (changed && _studio.value.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            _studio.value.workersUserLookupResult == null
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun setWorkersSearchQuery(query: String) {
+        val clearedLookup = query.isBlank() && _studio.value.workersUserLookupResult != null
+        _studio.update {
+            it.copy(
+                workersSearchQuery = query,
+                workersUserLookupResult = if (clearedLookup) null else it.workersUserLookupResult,
+            )
+        }
+        if (clearedLookup && _studio.value.workersScope == WorkerDirectoryScope.ALL_WORKERS) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun submitWorkersSearch() {
+        val state = _studio.value
+        val parsedUserId = HordeManagementPolicy.parseUserIdLookupQuery(state.workersSearchQuery)
+        if (parsedUserId != null) {
+            lookupWorkersByUserId(parsedUserId)
+            return
+        }
+        if (state.workersScope == WorkerDirectoryScope.ALL_WORKERS) {
+            _studio.update { it.copy(workersUserLookupResult = null) }
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun lookupWorkersByUserId(userId: Long) {
+        if (userId <= 0L) return
+        allWorkersFetchJob?.cancel()
+        viewModelScope.launch {
+            _studio.update {
+                it.copy(
+                    workersScope = WorkerDirectoryScope.ALL_WORKERS,
+                    workersLoading = true,
+                    workersUserLookupResult = null,
+                )
+            }
+            try {
+                val result = repo.fetchWorkersForUserId(userId)
+                _studio.update { state ->
+                    val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                        result.workers.firstOrNull { it.id == sel.id } ?: sel
+                    }
+                    state.copy(
+                        workersLoading = false,
+                        workersUserLookupResult = result,
+                        selectedInspectionWorker = refreshedSelected,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _studio.update {
+                    it.copy(
+                        workersLoading = false,
+                        toastMessage = e.message ?: "Failed to look up user #$userId workers",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearWorkersUserLookup() {
+        val hadLookup = _studio.value.workersUserLookupResult != null
+        _studio.update {
+            it.copy(
+                workersUserLookupResult = null,
+                workersSearchQuery = "",
+            )
+        }
+        if (hadLookup && _studio.value.workersScope == WorkerDirectoryScope.ALL_WORKERS) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun refreshActiveWorkers() {
+        val state = _studio.value
+        val lookup = state.workersUserLookupResult
+        when {
+            lookup != null && state.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
+                lookupWorkersByUserId(lookup.userId)
+            state.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
+                fetchAllWorkers(reset = true)
+            else -> fetchWorkers()
+        }
     }
 
     fun clearKudosTransferConfirm() {
@@ -3118,6 +3324,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun applyWorkerTransformToState(
+        state: StudioUiState,
+        workerId: String,
+        transform: (HordeWorker) -> HordeWorker?,
+    ): StudioUiState {
+        val nextMy = state.workersList.mapNotNull { if (it.id == workerId) transform(it) else it }
+        val nextDir = state.workersDirectoryList.mapNotNull { if (it.id == workerId) transform(it) else it }
+        val nextLookup = state.workersUserLookupResult?.let { lookup ->
+            lookup.copy(
+                workers = lookup.workers.mapNotNull { if (it.id == workerId) transform(it) else it },
+            )
+        }
+        val nextSelected = state.selectedInspectionWorker?.let { sel ->
+            if (sel.id == workerId) transform(sel) else sel
+        }
+        return state.copy(
+            workersList = nextMy,
+            workersDirectoryList = nextDir,
+            workersUserLookupResult = nextLookup,
+            selectedInspectionWorker = nextSelected,
+        )
+    }
+
     fun fetchWorkers() {
         viewModelScope.launch {
             _studio.update { it.copy(workersLoading = true) }
@@ -3145,19 +3374,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun fetchAllWorkers(reset: Boolean = true) {
+        val snapshot = _studio.value
+        val cursorToLoad = if (reset) null else snapshot.workersNextCursor
+        if (!reset && (snapshot.workersLoading || snapshot.workersLoadingMore || cursorToLoad.isNullOrBlank())) {
+            return
+        }
+        if (reset) {
+            allWorkersFetchJob?.cancel()
+        }
+        val searchName = snapshot.workersSearchQuery.trim()
+            .takeIf { it.isNotEmpty() && HordeManagementPolicy.parseUserIdLookupQuery(it) == null }
+        val apiType = snapshot.workersTypeFilter.apiValue
+        allWorkersFetchJob = viewModelScope.launch {
+            _studio.update {
+                if (reset) {
+                    it.copy(
+                        workersLoading = true,
+                        workersLoadingMore = false,
+                        workersUserLookupResult = null,
+                    )
+                } else {
+                    it.copy(workersLoadingMore = true)
+                }
+            }
+            try {
+                val page = repo.fetchAllWorkersPage(
+                    cursor = cursorToLoad,
+                    limit = 50,
+                    type = apiType,
+                    nameContains = searchName,
+                )
+                _studio.update { state ->
+                    val combined = if (reset) {
+                        page.workers
+                    } else {
+                        (state.workersDirectoryList + page.workers).distinctBy { it.id }
+                    }
+                    val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                        combined.firstOrNull { it.id == sel.id } ?: sel
+                    }
+                    state.copy(
+                        workersDirectoryList = combined,
+                        workersNextCursor = page.nextCursor,
+                        workersTotalCount = if (page.total > 0) page.total else combined.size,
+                        workersLoading = false,
+                        workersLoadingMore = false,
+                        selectedInspectionWorker = refreshedSelected,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _studio.update {
+                    it.copy(
+                        workersLoading = false,
+                        workersLoadingMore = false,
+                        toastMessage = e.message ?: "Failed to load workers directory",
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreAllWorkers() {
+        fetchAllWorkers(reset = false)
+    }
+
     fun refreshWorkerDetail(workerId: String) {
         viewModelScope.launch {
             try {
                 val detail = repo.fetchWorkerDetail(workerId)
                 _studio.update { state ->
-                    state.copy(
-                        workersList = state.workersList.map { if (it.id == detail.id) detail else it },
-                        selectedInspectionWorker = if (state.selectedInspectionWorker?.id == detail.id) {
-                            detail
-                        } else {
-                            state.selectedInspectionWorker
-                        },
-                    )
+                    applyWorkerTransformToState(state, detail.id) { detail }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -3167,19 +3455,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleWorkerMaintenance(worker: HordeWorker, maintenance: Boolean) {
-        val previous = _studio.value.workersList
-        val previousSelected = _studio.value.selectedInspectionWorker
+        val snapshot = _studio.value
+        val previous = snapshot.workersList
+        val previousDir = snapshot.workersDirectoryList
+        val previousLookup = snapshot.workersUserLookupResult
+        val previousSelected = snapshot.selectedInspectionWorker
         viewModelScope.launch {
             _studio.update { state ->
                 val updated = worker.copy(maintenanceMode = maintenance)
-                state.copy(
-                    workersList = state.workersList.map { if (it.id == worker.id) updated else it },
-                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) {
-                        updated
-                    } else {
-                        state.selectedInspectionWorker
-                    },
-                )
+                applyWorkerTransformToState(state, worker.id) { updated }
             }
             try {
                 repo.updateWorker(id = worker.id, maintenance = maintenance)
@@ -3191,6 +3475,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
+                        workersDirectoryList = previousDir,
+                        workersUserLookupResult = previousLookup,
                         selectedInspectionWorker = previousSelected,
                         toastMessage = e.message ?: "Failed to update maintenance state",
                     )
@@ -3200,18 +3486,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun bulkWorkerMaintenance(maintenance: Boolean) {
+        if (_studio.value.userStats.authMode != AuthMode.USER_KEY) {
+            showToast("Add a personal API key in Settings to manage your workers")
+            return
+        }
         val currentWorkers = _studio.value.workersList
         if (currentWorkers.isEmpty()) {
-            showToast("No workers available")
+            showToast("No personal workers available")
             return
         }
         viewModelScope.launch {
             val previous = currentWorkers
+            val previousDir = _studio.value.workersDirectoryList
+            val previousLookup = _studio.value.workersUserLookupResult
             val previousSelected = _studio.value.selectedInspectionWorker
+            val myIds = currentWorkers.map { it.id }.toSet()
             _studio.update { state ->
                 state.copy(
                     workersList = state.workersList.map { it.copy(maintenanceMode = maintenance) },
-                    selectedInspectionWorker = state.selectedInspectionWorker?.copy(maintenanceMode = maintenance),
+                    workersDirectoryList = state.workersDirectoryList.map {
+                        if (it.id in myIds) it.copy(maintenanceMode = maintenance) else it
+                    },
+                    workersUserLookupResult = state.workersUserLookupResult?.let { lookup ->
+                        lookup.copy(
+                            workers = lookup.workers.map {
+                                if (it.id in myIds) it.copy(maintenanceMode = maintenance) else it
+                            },
+                        )
+                    },
+                    selectedInspectionWorker = state.selectedInspectionWorker?.let { sel ->
+                        if (sel.id in myIds) sel.copy(maintenanceMode = maintenance) else sel
+                    },
                 )
             }
             var failed = 0
@@ -3236,7 +3541,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val selId = previousSelected?.id
                     state.copy(
                         workersList = rolledBack,
-                        selectedInspectionWorker = if (selId != null) rolledBack.firstOrNull { it.id == selId } else null,
+                        workersDirectoryList = previousDir.map { orig ->
+                            if (orig.id in succeededIds) orig.copy(maintenanceMode = maintenance) else orig
+                        },
+                        workersUserLookupResult = previousLookup?.let { lookup ->
+                            lookup.copy(
+                                workers = lookup.workers.map { orig ->
+                                    if (orig.id in succeededIds) orig.copy(maintenanceMode = maintenance) else orig
+                                },
+                            )
+                        },
+                        selectedInspectionWorker = if (selId != null) {
+                            rolledBack.firstOrNull { it.id == selId }
+                                ?: previousDir.firstOrNull { it.id == selId }
+                                ?: previousSelected
+                        } else {
+                            null
+                        },
                         toastMessage = "Bulk update finished: ${succeededIds.size} updated, $failed failed",
                     )
                 }
@@ -3262,8 +3583,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
-        val previous = _studio.value.workersList
-        val previousSelected = _studio.value.selectedInspectionWorker
+        val snapshot = _studio.value
+        val previous = snapshot.workersList
+        val previousDir = snapshot.workersDirectoryList
+        val previousLookup = snapshot.workersUserLookupResult
+        val previousSelected = snapshot.selectedInspectionWorker
         viewModelScope.launch {
             val resolvedTeamName = when {
                 teamId == null -> worker.teamName
@@ -3282,14 +3606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 teamName = resolvedTeamName,
             )
             _studio.update { state ->
-                state.copy(
-                    workersList = state.workersList.map { if (it.id == worker.id) optimistic else it },
-                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) {
-                        optimistic
-                    } else {
-                        state.selectedInspectionWorker
-                    },
-                )
+                applyWorkerTransformToState(state, worker.id) { optimistic }
             }
             try {
                 repo.updateWorker(
@@ -3313,6 +3630,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
+                        workersDirectoryList = previousDir,
+                        workersUserLookupResult = previousLookup,
                         selectedInspectionWorker = previousSelected,
                         toastMessage = e.message ?: "Failed to update worker",
                     )
@@ -3322,14 +3641,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteWorker(worker: HordeWorker) {
-        val previous = _studio.value.workersList
-        val previousSelected = _studio.value.selectedInspectionWorker
+        val snapshot = _studio.value
+        val previous = snapshot.workersList
+        val previousDir = snapshot.workersDirectoryList
+        val previousLookup = snapshot.workersUserLookupResult
+        val previousSelected = snapshot.selectedInspectionWorker
         viewModelScope.launch {
             _studio.update { state ->
-                state.copy(
-                    workersList = state.workersList.filterNot { it.id == worker.id },
-                    selectedInspectionWorker = if (state.selectedInspectionWorker?.id == worker.id) null else state.selectedInspectionWorker,
-                )
+                applyWorkerTransformToState(state, worker.id) { null }
             }
             try {
                 repo.deleteWorker(worker.id)
@@ -3340,6 +3659,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _studio.update { state ->
                     state.copy(
                         workersList = previous,
+                        workersDirectoryList = previousDir,
+                        workersUserLookupResult = previousLookup,
                         selectedInspectionWorker = previousSelected,
                         toastMessage = e.message ?: "Failed to delete worker",
                     )

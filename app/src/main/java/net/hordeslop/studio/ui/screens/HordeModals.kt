@@ -72,6 +72,7 @@ import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.DetailRow
@@ -326,7 +327,7 @@ fun UserProfileModal(
         },
         onOpenWorkers = {
             if (studio.userStats.authMode == AuthMode.USER_KEY) {
-                vm.setWorkersModalVisible(true)
+                vm.setWorkersModalVisible(true, scope = WorkerDirectoryScope.MY_WORKERS)
             } else {
                 vm.showToast("Add a personal API key in Settings to manage workers")
             }

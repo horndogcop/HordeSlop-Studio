@@ -2748,6 +2748,101 @@ class HordecraftRepository(
         }
     }
 
+    suspend fun fetchAllWorkersPage(
+        cursor: String? = null,
+        limit: Int = 50,
+        type: String? = null,
+        nameContains: String? = null,
+        online: Boolean? = null,
+        ownerId: Long? = null,
+    ): WorkerDirectoryPage = withContext(Dispatchers.IO) {
+        val cleanType = type?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanName = nameContains?.trim()?.takeIf { it.isNotEmpty() }
+        try {
+            val page = executeWithAdbLogging("fetch workers page") {
+                hordeApi.getWorkersPage(
+                    limit = limit,
+                    cursor = cursor,
+                    type = cleanType,
+                    nameContains = cleanName,
+                    online = online,
+                    ownerId = ownerId,
+                )
+            }
+            val mapped = page.workers.map { it.toDomain() }
+            WorkerDirectoryPage(
+                workers = mapped,
+                nextCursor = page.nextCursor,
+                total = if (page.total > 0) page.total else mapped.size,
+            )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val http = (t.cause as? HttpException) ?: (t as? HttpException)
+            if (http?.code() == 404 && cursor == null) {
+                val legacyWorkers = executeWithAdbLogging("fetch workers fallback") {
+                    hordeApi.getWorkers(type = cleanType, name = null)
+                }.map { it.toDomain() }
+                val filtered = legacyWorkers.filter { worker ->
+                    val matchesName = cleanName == null ||
+                        worker.name.contains(cleanName, ignoreCase = true) ||
+                        worker.id.contains(cleanName, ignoreCase = true) ||
+                        (worker.owner?.contains(cleanName, ignoreCase = true) == true) ||
+                        (worker.teamName?.contains(cleanName, ignoreCase = true) == true) ||
+                        worker.models.any { it.contains(cleanName, ignoreCase = true) }
+                    val matchesOnline = online == null || worker.online == online
+                    val matchesOwner = ownerId == null ||
+                        worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == ownerId
+                    matchesName && matchesOnline && matchesOwner
+                }
+                WorkerDirectoryPage(
+                    workers = filtered,
+                    nextCursor = null,
+                    total = filtered.size,
+                )
+            } else {
+                throw t
+            }
+        }
+    }
+
+    suspend fun fetchWorkersForUserId(userId: Long): UserWorkersLookupResult = withContext(Dispatchers.IO) {
+        val user = try {
+            executeWithAdbLogging("fetch user $userId for workers") {
+                hordeApi.getUser(userId)
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val http = (t.cause as? HttpException) ?: (t as? HttpException)
+            if (http?.code() == 404) {
+                return@withContext UserWorkersLookupResult(
+                    userId = userId,
+                    notFound = true,
+                )
+            }
+            throw t
+        }
+        val byIds = coroutineScope {
+            user.workerIds.distinct().map { workerId ->
+                async {
+                    runCatchingCancellable { fetchWorkerDetail(workerId) }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val byOwnerPage = runCatchingCancellable {
+            hordeApi.getWorkersPage(limit = 100, ownerId = userId).workers.map { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val merged = (byIds + byOwnerPage).distinctBy { it.id }
+        val resolvedName = user.username.trim().takeIf { it.isNotEmpty() }
+        UserWorkersLookupResult(
+            userId = userId,
+            username = resolvedName,
+            totalWorkerCount = maxOf(user.workerCount, merged.size),
+            workers = merged,
+            notFound = false,
+            workersPrivate = merged.isEmpty() && user.workerCount > 0,
+        )
+    }
+
     suspend fun updateWorker(
         id: String,
         name: String? = null,

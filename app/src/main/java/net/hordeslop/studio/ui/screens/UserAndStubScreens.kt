@@ -96,11 +96,14 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.WorkerDirectoryScope
+import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.AiHordeWebViewPane
@@ -152,6 +155,7 @@ fun MainHubScreen(
         Triple(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, "Text styles (Coming later)"),
         Triple(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, "Text & chat generation (Coming later)"),
         Triple(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, "Interrogation & post-processing (Coming later)"),
+        Triple(ActivityDestination.WORKERS, Icons.Outlined.Dns, "Browse & manage AI Horde workers"),
     )
 
     Column(
@@ -379,6 +383,20 @@ fun UserScreen(
                     onRefresh = vm::refreshUserStats,
                     onOpenStyles = { launchActivityForDestination(context, ActivityDestination.STYLES) },
                     onOpenTeams = { vm.setTeamsModalVisible(true) },
+                    onOpenImageWorkers = {
+                        vm.prepareWorkersBrowser(
+                            scope = WorkerDirectoryScope.ALL_WORKERS,
+                            typeFilter = WorkerTypeFilter.IMAGE,
+                        )
+                        launchActivityForDestination(context, ActivityDestination.WORKERS)
+                    },
+                    onOpenTextWorkers = {
+                        vm.prepareWorkersBrowser(
+                            scope = WorkerDirectoryScope.ALL_WORKERS,
+                            typeFilter = WorkerTypeFilter.TEXT,
+                        )
+                        launchActivityForDestination(context, ActivityDestination.WORKERS)
+                    },
                 )
 
                 AccountSectionCard(
@@ -388,7 +406,7 @@ fun UserScreen(
                     onOpenKudos = { vm.setKudosModalVisible(true) },
                     onOpenWorkers = {
                         if (authMode == AuthMode.USER_KEY) {
-                            vm.setWorkersModalVisible(true)
+                            vm.setWorkersModalVisible(true, scope = WorkerDirectoryScope.MY_WORKERS)
                         } else {
                             vm.showToast("Add a personal API key in Settings to manage workers")
                         }
@@ -644,7 +662,14 @@ fun UserScreen(
         )
     }
     if (studio.showWorkersModal) {
-        WorkersManagementModal(studio = studio, vm = vm)
+        WorkersManagementModal(
+            studio = studio,
+            vm = vm,
+            onOpenFullscreen = {
+                vm.setWorkersModalVisible(false)
+                launchActivityForDestination(context, ActivityDestination.WORKERS)
+            },
+        )
     }
     if (studio.showSharedKeysModal) {
         SharedKeysModal(studio = studio, vm = vm)
@@ -663,6 +688,8 @@ fun HordeStatusCard(
     onOpenStyles: () -> Unit,
     onOpenTeams: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenImageWorkers: () -> Unit = {},
+    onOpenTextWorkers: () -> Unit = {},
 ) {
     StudioCard(modifier = modifier) {
         Row(
@@ -691,9 +718,12 @@ fun HordeStatusCard(
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(
-                    "Image Workers",
-                    "${performance.workerCount} (${performance.threadCount} threads)",
-                    Modifier.weight(1f),
+                    label = "Image Workers",
+                    value = "${performance.workerCount} (${performance.threadCount} threads)",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenImageWorkers,
+                    tooltip = "Browse active image workers on AI Horde",
+                    surfaceModifier = Modifier.testTag("horde_status_image_workers_tile"),
                 )
                 StatTile(
                     "Queued Image",
@@ -715,9 +745,12 @@ fun HordeStatusCard(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(
-                    "Text Workers",
-                    "${performance.textWorkerCount} (${performance.textThreadCount} threads)",
-                    Modifier.weight(1f),
+                    label = "Text Workers",
+                    value = "${performance.textWorkerCount} (${performance.textThreadCount} threads)",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenTextWorkers,
+                    tooltip = "Browse active text workers on AI Horde",
+                    surfaceModifier = Modifier.testTag("horde_status_text_workers_tile"),
                 )
                 StatTile(
                     "Text Queue",
@@ -1314,4 +1347,90 @@ fun StylesScreen(
         filterState = stylesPickerFilter,
         onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
     )
+}
+
+@Composable
+fun WorkersScreen(
+    vm: MainViewModel,
+    studio: StudioUiState,
+) {
+    LaunchedEffect(Unit) {
+        vm.ensureWorkersLoadedForFullscreen()
+    }
+
+    val activeWorkers = when {
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
+            studio.workersUserLookupResult.workers
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
+            studio.workersDirectoryList
+        else ->
+            studio.workersList
+    }
+    val myWorkerIds = remember(studio.workersList) {
+        studio.workersList.map { it.id }.toSet()
+    }
+    val activeTotalCount = when {
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
+            studio.workersUserLookupResult.workers.size
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersTotalCount > 0 ->
+            studio.workersTotalCount
+        else ->
+            activeWorkers.size
+    }
+
+    WorkersBrowserContent(
+        workers = activeWorkers,
+        teams = studio.teamsList,
+        loading = studio.workersLoading,
+        selectedFilter = studio.workersFilter,
+        selectedInspectionWorker = studio.selectedInspectionWorker,
+        inspectingWorkerModelName = studio.inspectingWorkerModelName,
+        toastMessage = studio.toastMessage,
+        onDismissToast = vm::clearToast,
+        onSelectFilter = vm::setWorkersFilter,
+        onRefresh = vm::refreshActiveWorkers,
+        onOpenTeams = { vm.setTeamsModalVisible(true) },
+        onBulkMaintenance = vm::bulkWorkerMaintenance,
+        onToggleMaintenance = vm::toggleWorkerMaintenance,
+        onInspectWorker = vm::setSelectedInspectionWorker,
+        onRefreshWorkerDetail = vm::refreshWorkerDetail,
+        onInspectModel = vm::setInspectingWorkerModelName,
+        onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
+            vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
+        },
+        onDeleteWorker = vm::deleteWorker,
+        onPostMessage = vm::postWorkerMessage,
+        onDeleteMessage = vm::deleteWorkerMessage,
+        onCopyText = vm::copyText,
+        authMode = studio.userStats.authMode,
+        selectedScope = studio.workersScope,
+        selectedTypeFilter = studio.workersTypeFilter,
+        searchQuery = studio.workersSearchQuery,
+        totalCount = activeTotalCount,
+        hasMorePages = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            !studio.workersNextCursor.isNullOrBlank() &&
+            studio.workersUserLookupResult == null,
+        loadingMore = studio.workersLoadingMore,
+        userLookupResult = studio.workersUserLookupResult,
+        onSelectScope = vm::setWorkersScope,
+        onSelectTypeFilter = vm::setWorkersTypeFilter,
+        onSearchQueryChange = vm::setWorkersSearchQuery,
+        onSubmitSearch = vm::submitWorkersSearch,
+        onLookupUserId = vm::lookupWorkersByUserId,
+        onClearUserLookup = vm::clearWorkersUserLookup,
+        onLoadMore = vm::loadMoreAllWorkers,
+        canManageWorker = { worker ->
+            HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+        },
+        showHeader = true,
+        fillListHeight = true,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .testTag("workers_fullscreen_browser"),
+    )
+
+    if (studio.showTeamsModal) {
+        TeamsManagementModal(studio = studio, vm = vm)
+    }
 }
