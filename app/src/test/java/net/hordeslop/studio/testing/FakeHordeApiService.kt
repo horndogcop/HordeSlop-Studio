@@ -72,6 +72,18 @@ open class FakeHordeApiService : HordeApiService {
 
     override suspend fun getMyWorkers(limit: Int?, cursor: String?): WorkerPageDto = WorkerPageDto()
 
+    override suspend fun getWorkersPage(
+        limit: Int?,
+        cursor: String?,
+        type: String?,
+        nameContains: String?,
+        online: Boolean?,
+        ownerId: Long?,
+        teamId: String?,
+        model: String?,
+        sort: String?,
+    ): WorkerPageDto = WorkerPageDto()
+
     override suspend fun getWorkers(type: String?, name: String?): List<WorkerDetailsDto> = emptyList()
 
     override suspend fun getWorker(id: String): WorkerDetailsDto = WorkerDetailsDto(id = id)

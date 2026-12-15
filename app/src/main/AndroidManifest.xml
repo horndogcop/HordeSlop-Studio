@@ -361,6 +361,13 @@
             android:taskAffinity="net.hordeslop.studio.task.styles" />
 
         <activity
+            android:name=".ui.activities.WorkersActivity"
+            android:exported="true"
+            android:label="@string/title_activity_workers"
+            android:launchMode="singleTask"
+            android:taskAffinity="net.hordeslop.studio.task.workers" />
+
+        <activity
             android:name=".ui.activities.TextStylesActivity"
             android:exported="true"
             android:label="@string/title_activity_text_styles"

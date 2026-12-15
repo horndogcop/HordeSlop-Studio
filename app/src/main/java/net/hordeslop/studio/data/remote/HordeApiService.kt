@@ -716,6 +716,19 @@ interface HordeApiService {
         @Query("cursor") cursor: String? = null,
     ): WorkerPageDto
 
+    @GET("workers/page")
+    suspend fun getWorkersPage(
+        @Query("limit") limit: Int? = 50,
+        @Query("cursor") cursor: String? = null,
+        @Query("type") type: String? = null,
+        @Query("name_contains") nameContains: String? = null,
+        @Query("online") online: Boolean? = null,
+        @Query("owner_id") ownerId: Long? = null,
+        @Query("team_id") teamId: String? = null,
+        @Query("model") model: String? = null,
+        @Query("sort") sort: String? = null,
+    ): WorkerPageDto
+
     @GET("workers")
     suspend fun getWorkers(
         @Query("type") type: String? = null,

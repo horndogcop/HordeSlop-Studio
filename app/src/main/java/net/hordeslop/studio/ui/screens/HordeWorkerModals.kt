@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,13 +42,17 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -73,10 +78,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +99,10 @@ import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.UserWorkersLookupResult
+import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.DetailRow
@@ -109,9 +119,30 @@ import net.hordeslop.studio.ui.theme.HordeColors
 fun WorkersManagementModal(
     studio: StudioUiState,
     vm: MainViewModel,
+    onOpenFullscreen: (() -> Unit)? = null,
 ) {
+    val activeWorkers = when {
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
+            studio.workersUserLookupResult.workers
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
+            studio.workersDirectoryList
+        else ->
+            studio.workersList
+    }
+    val myWorkerIds = remember(studio.workersList) {
+        studio.workersList.map { it.id }.toSet()
+    }
+    val activeTotalCount = when {
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
+            studio.workersUserLookupResult.workers.size
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersTotalCount > 0 ->
+            studio.workersTotalCount
+        else ->
+            activeWorkers.size
+    }
+
     WorkersManagementModalContent(
-        workers = studio.workersList,
+        workers = activeWorkers,
         teams = studio.teamsList,
         loading = studio.workersLoading,
         selectedFilter = studio.workersFilter,
@@ -120,7 +151,7 @@ fun WorkersManagementModal(
         toastMessage = studio.toastMessage,
         onDismissToast = vm::clearToast,
         onSelectFilter = vm::setWorkersFilter,
-        onRefresh = vm::fetchWorkers,
+        onRefresh = vm::refreshActiveWorkers,
         onOpenTeams = { vm.setTeamsModalVisible(true) },
         onBulkMaintenance = vm::bulkWorkerMaintenance,
         onToggleMaintenance = vm::toggleWorkerMaintenance,
@@ -135,10 +166,30 @@ fun WorkersManagementModal(
         onDeleteMessage = vm::deleteWorkerMessage,
         onCopyText = vm::copyText,
         onDismiss = { vm.setWorkersModalVisible(false) },
+        authMode = studio.userStats.authMode,
+        selectedScope = studio.workersScope,
+        selectedTypeFilter = studio.workersTypeFilter,
+        searchQuery = studio.workersSearchQuery,
+        totalCount = activeTotalCount,
+        hasMorePages = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            !studio.workersNextCursor.isNullOrBlank() &&
+            studio.workersUserLookupResult == null,
+        loadingMore = studio.workersLoadingMore,
+        userLookupResult = studio.workersUserLookupResult,
+        onSelectScope = vm::setWorkersScope,
+        onSelectTypeFilter = vm::setWorkersTypeFilter,
+        onSearchQueryChange = vm::setWorkersSearchQuery,
+        onSubmitSearch = vm::submitWorkersSearch,
+        onLookupUserId = vm::lookupWorkersByUserId,
+        onClearUserLookup = vm::clearWorkersUserLookup,
+        onLoadMore = vm::loadMoreAllWorkers,
+        canManageWorker = { worker ->
+            HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+        },
+        onOpenFullscreen = onOpenFullscreen,
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkersManagementModalContent(
     workers: List<HordeWorker>,
@@ -171,16 +222,25 @@ fun WorkersManagementModalContent(
     onDeleteMessage: (messageId: String, workerId: String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onDismiss: () -> Unit,
+    authMode: AuthMode = AuthMode.USER_KEY,
+    selectedScope: WorkerDirectoryScope = WorkerDirectoryScope.MY_WORKERS,
+    selectedTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+    searchQuery: String = "",
+    totalCount: Int? = null,
+    hasMorePages: Boolean = false,
+    loadingMore: Boolean = false,
+    userLookupResult: UserWorkersLookupResult? = null,
+    onSelectScope: (WorkerDirectoryScope) -> Unit = {},
+    onSelectTypeFilter: (WorkerTypeFilter) -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSubmitSearch: () -> Unit = {},
+    onLookupUserId: (Long) -> Unit = {},
+    onClearUserLookup: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    canManageWorker: (HordeWorker) -> Boolean = { true },
+    onOpenFullscreen: (() -> Unit)? = null,
 ) {
-    var editingWorker by remember { mutableStateOf<HordeWorker?>(null) }
-    var deletingWorker by remember { mutableStateOf<HordeWorker?>(null) }
-
-    val filteredWorkers = remember(workers, selectedFilter) {
-        HordeManagementPolicy.filterWorkers(workers, selectedFilter)
-    }
-    val groupedWorkers = remember(filteredWorkers) {
-        filteredWorkers.groupBy { it.type.ifBlank { "other" }.lowercase() }
-    }
+    val displayTotalCount = totalCount ?: workers.size
 
     HordeModalDialog(
         onDismiss = onDismiss,
@@ -199,10 +259,193 @@ fun WorkersManagementModalContent(
                 ) {
                     Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
                     Text(
-                        text = "Workers (${workers.size})",
+                        text = "Workers ($displayTotalCount)",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = HordeColors.TextPrimary,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HordeOutlinedButton(
+                        tooltip = "Manage AI Horde teams and worker assignments",
+                        onClick = onOpenTeams,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("workers_open_teams_button"),
+                    ) {
+                        Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Teams", fontSize = 11.sp)
+                    }
+                    if (onOpenFullscreen != null) {
+                        HordeIconButton(
+                            tooltip = "Open Workers in full screen",
+                            onClick = onOpenFullscreen,
+                            modifier = Modifier.size(32.dp).testTag("workers_open_fullscreen_button"),
+                        ) {
+                            Icon(Icons.Outlined.Fullscreen, "Full screen", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    HordeIconButton(
+                        tooltip = "Refresh workers list",
+                        onClick = onRefresh,
+                        modifier = Modifier.size(32.dp).testTag("workers_refresh_button"),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, "Refresh workers", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        },
+        footer = {
+            HordeTextButton(
+                tooltip = "Close workers manager",
+                onClick = onDismiss,
+                modifier = Modifier.testTag("workers_close_button"),
+            ) {
+                Text("Close", color = HordeColors.TealSoft)
+            }
+        },
+    ) {
+        WorkersBrowserContent(
+            workers = workers,
+            teams = teams,
+            loading = loading,
+            selectedFilter = selectedFilter,
+            selectedInspectionWorker = selectedInspectionWorker,
+            inspectingWorkerModelName = inspectingWorkerModelName,
+            toastMessage = toastMessage,
+            onDismissToast = onDismissToast,
+            onSelectFilter = onSelectFilter,
+            onRefresh = onRefresh,
+            onOpenTeams = onOpenTeams,
+            onBulkMaintenance = onBulkMaintenance,
+            onToggleMaintenance = onToggleMaintenance,
+            onInspectWorker = onInspectWorker,
+            onRefreshWorkerDetail = onRefreshWorkerDetail,
+            onInspectModel = onInspectModel,
+            onUpdateWorker = onUpdateWorker,
+            onDeleteWorker = onDeleteWorker,
+            onPostMessage = onPostMessage,
+            onDeleteMessage = onDeleteMessage,
+            onCopyText = onCopyText,
+            authMode = authMode,
+            selectedScope = selectedScope,
+            selectedTypeFilter = selectedTypeFilter,
+            searchQuery = searchQuery,
+            totalCount = totalCount,
+            hasMorePages = hasMorePages,
+            loadingMore = loadingMore,
+            userLookupResult = userLookupResult,
+            onSelectScope = onSelectScope,
+            onSelectTypeFilter = onSelectTypeFilter,
+            onSearchQueryChange = onSearchQueryChange,
+            onSubmitSearch = onSubmitSearch,
+            onLookupUserId = onLookupUserId,
+            onClearUserLookup = onClearUserLookup,
+            onLoadMore = onLoadMore,
+            canManageWorker = canManageWorker,
+            showHeader = false,
+            fillListHeight = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WorkersBrowserContent(
+    workers: List<HordeWorker>,
+    teams: List<HordeTeam>,
+    loading: Boolean,
+    selectedFilter: WorkerFilterChip,
+    selectedInspectionWorker: HordeWorker?,
+    inspectingWorkerModelName: String?,
+    toastMessage: String?,
+    onDismissToast: () -> Unit,
+    onSelectFilter: (WorkerFilterChip) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenTeams: () -> Unit,
+    onBulkMaintenance: (Boolean) -> Unit,
+    onToggleMaintenance: (HordeWorker, Boolean) -> Unit,
+    onInspectWorker: (HordeWorker?) -> Unit,
+    onRefreshWorkerDetail: (String) -> Unit,
+    onInspectModel: (String?) -> Unit,
+    onUpdateWorker: (
+        worker: HordeWorker,
+        newName: String?,
+        maintenance: Boolean?,
+        maintenanceMsg: String?,
+        teamId: String?,
+        info: String?,
+        onSuccess: () -> Unit,
+    ) -> Unit,
+    onDeleteWorker: (HordeWorker) -> Unit,
+    onPostMessage: (workerId: String, message: String, expiryHours: Int?) -> Unit,
+    onDeleteMessage: (messageId: String, workerId: String) -> Unit,
+    onCopyText: (label: String, text: String) -> Unit,
+    authMode: AuthMode = AuthMode.USER_KEY,
+    selectedScope: WorkerDirectoryScope = WorkerDirectoryScope.ALL_WORKERS,
+    selectedTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+    searchQuery: String = "",
+    totalCount: Int? = null,
+    hasMorePages: Boolean = false,
+    loadingMore: Boolean = false,
+    userLookupResult: UserWorkersLookupResult? = null,
+    onSelectScope: (WorkerDirectoryScope) -> Unit = {},
+    onSelectTypeFilter: (WorkerTypeFilter) -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSubmitSearch: () -> Unit = {},
+    onLookupUserId: (Long) -> Unit = {},
+    onClearUserLookup: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    canManageWorker: (HordeWorker) -> Boolean = { true },
+    showHeader: Boolean = true,
+    fillListHeight: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    var editingWorker by remember { mutableStateOf<HordeWorker?>(null) }
+    var deletingWorker by remember { mutableStateOf<HordeWorker?>(null) }
+
+    val ignoreSearchFilter = selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult != null
+    val parsedUserId = remember(searchQuery) {
+        HordeManagementPolicy.parseUserIdLookupQuery(searchQuery)
+    }
+    val filteredWorkers = remember(workers, selectedFilter, selectedTypeFilter, searchQuery, ignoreSearchFilter) {
+        HordeManagementPolicy.filterWorkers(
+            workers = workers,
+            statusChip = selectedFilter,
+            typeFilter = selectedTypeFilter,
+            searchQuery = searchQuery,
+            ignoreSearchFilter = ignoreSearchFilter,
+        )
+    }
+    val groupedWorkers = remember(filteredWorkers) {
+        filteredWorkers.groupBy { it.type.ifBlank { "other" }.lowercase() }
+    }
+    val displayTotalCount = totalCount ?: workers.size
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (showHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
+                    Text(
+                        text = "Workers ($displayTotalCount)",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                        modifier = Modifier.testTag("workers_browser_title"),
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -226,17 +469,8 @@ fun WorkersManagementModalContent(
                     }
                 }
             }
-        },
-        footer = {
-            HordeTextButton(
-                tooltip = "Close workers manager",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("workers_close_button"),
-            ) {
-                Text("Close", color = HordeColors.TealSoft)
-            }
-        },
-    ) {
+        }
+
         ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
 
         FlowRow(
@@ -244,8 +478,171 @@ fun WorkersManagementModalContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            WorkerDirectoryScope.entries.forEach { scope ->
+                val scopeTag = if (scope == WorkerDirectoryScope.ALL_WORKERS) "worker_scope_all" else "worker_scope_my"
+                FilterChip(
+                    selected = selectedScope == scope,
+                    onClick = { onSelectScope(scope) },
+                    label = {
+                        Text(
+                            text = if (scope == WorkerDirectoryScope.MY_WORKERS && authMode != AuthMode.USER_KEY) {
+                                "${scope.label} (Key)"
+                            } else {
+                                scope.label
+                            },
+                            fontSize = 11.sp,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = HordeColors.TealContainer,
+                        selectedLabelColor = HordeColors.TealSoft,
+                        labelColor = HordeColors.TextSecondary,
+                    ),
+                    modifier = Modifier.testTag(scopeTag),
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            singleLine = true,
+            leadingIcon = {
+                Icon(Icons.Outlined.Search, contentDescription = "Search workers", tint = HordeColors.TextMuted)
+            },
+            trailingIcon = if (searchQuery.isNotEmpty() || userLookupResult != null) {
+                {
+                    HordeTooltipBox(tooltip = "Clear worker search") {
+                        HordeIconButton(
+                            tooltip = "Clear worker search",
+                            onClick = {
+                                onSearchQueryChange("")
+                                if (userLookupResult != null) onClearUserLookup()
+                            },
+                            modifier = Modifier.testTag("worker_search_clear_button"),
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = HordeColors.TextSecondary)
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+            placeholder = {
+                Text("Search name, model, owner, or user ID (name#123)...", fontSize = 12.sp)
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    focusManager.clearFocus()
+                    onSubmitSearch()
+                },
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("worker_search_input"),
+        )
+
+        if (parsedUserId != null && (userLookupResult == null || userLookupResult.userId != parsedUserId)) {
+            HordeOutlinedButton(
+                tooltip = "Fetch public workers owned by user #$parsedUserId",
+                onClick = {
+                    focusManager.clearFocus()
+                    onLookupUserId(parsedUserId)
+                },
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("worker_lookup_user_id_button"),
+            ) {
+                Icon(Icons.Outlined.Person, null, modifier = Modifier.size(15.dp), tint = HordeColors.TealSoft)
+                Spacer(Modifier.size(6.dp))
+                Text("Look up User #$parsedUserId workers", fontSize = 12.sp, color = HordeColors.TealSoft)
+            }
+        }
+
+        userLookupResult?.let { lookup ->
+            Surface(
+                color = HordeColors.SubCardSurface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (lookup.notFound) HordeColors.RoseZone.copy(alpha = 0.55f) else HordeColors.TealPrimary.copy(alpha = 0.55f),
+                        RoundedCornerShape(10.dp),
+                    )
+                    .testTag("worker_user_lookup_banner"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (lookup.notFound) {
+                                "User #${lookup.userId} not found"
+                            } else {
+                                "User: ${lookup.username ?: "#${lookup.userId}"} (#${lookup.userId}) · ${lookup.totalWorkerCount} worker(s)"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (lookup.notFound) HordeColors.RoseText else HordeColors.TealSoft,
+                        )
+                        if (lookup.workersPrivate) {
+                            Text(
+                                text = "This user's workers are private / hidden by the owner.",
+                                fontSize = 11.sp,
+                                color = HordeColors.AmberText,
+                            )
+                        }
+                    }
+                    HordeIconButton(
+                        tooltip = "Clear user lookup",
+                        onClick = onClearUserLookup,
+                        modifier = Modifier.size(28.dp).testTag("worker_user_lookup_clear_button"),
+                    ) {
+                        Icon(Icons.Outlined.Close, "Clear lookup", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            WorkerTypeFilter.entries.forEach { typeChip ->
+                FilterChip(
+                    selected = selectedTypeFilter == typeChip,
+                    onClick = { onSelectTypeFilter(typeChip) },
+                    label = { Text(typeChip.label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = HordeColors.TealContainer,
+                        selectedLabelColor = HordeColors.TealSoft,
+                        labelColor = HordeColors.TextSecondary,
+                    ),
+                    modifier = Modifier.testTag("worker_type_${typeChip.name.lowercase()}"),
+                )
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             WorkerFilterChip.entries.forEach { chip ->
-                val count = HordeManagementPolicy.filterWorkers(workers, chip).size
+                val count = HordeManagementPolicy.filterWorkers(
+                    workers = workers,
+                    statusChip = chip,
+                    typeFilter = selectedTypeFilter,
+                    searchQuery = searchQuery,
+                    ignoreSearchFilter = ignoreSearchFilter,
+                ).size
                 FilterChip(
                     selected = selectedFilter == chip,
                     onClick = { onSelectFilter(chip) },
@@ -260,7 +657,10 @@ fun WorkersManagementModalContent(
             }
         }
 
-        if (workers.isNotEmpty()) {
+        if (selectedScope == WorkerDirectoryScope.MY_WORKERS &&
+            authMode == AuthMode.USER_KEY &&
+            workers.any(canManageWorker)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -297,6 +697,7 @@ fun WorkersManagementModalContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = fillListHeight)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -309,10 +710,17 @@ fun WorkersManagementModalContent(
                         .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                 ) {
                     Text(
-                        text = if (workers.isEmpty()) {
-                            "No workers found for your personal API key."
-                        } else {
-                            "No workers match the '${selectedFilter.label}' filter."
+                        text = when {
+                            userLookupResult?.notFound == true ->
+                                "No AI Horde account matches user #${userLookupResult.userId}."
+                            userLookupResult?.workersPrivate == true ->
+                                "This user does not expose their workers publicly."
+                            selectedScope == WorkerDirectoryScope.ALL_WORKERS && workers.isEmpty() ->
+                                "No workers returned from the AI Horde directory."
+                            workers.isEmpty() ->
+                                "No workers found for your personal API key."
+                            else ->
+                                "No workers match the active filters."
                         },
                         fontSize = 12.sp,
                         color = HordeColors.TextMuted,
@@ -329,13 +737,36 @@ fun WorkersManagementModalContent(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     groupWorkers.forEach { worker ->
+                        val manageable = canManageWorker(worker)
                         WorkerListCard(
                             worker = worker,
+                            canManage = manageable,
                             onInspect = { onInspectWorker(worker) },
                             onEdit = { editingWorker = worker },
                             onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
                         )
                     }
+                }
+            }
+
+            if (selectedScope == WorkerDirectoryScope.ALL_WORKERS &&
+                hasMorePages &&
+                userLookupResult == null
+            ) {
+                HordeOutlinedButton(
+                    tooltip = "Load next page of AI Horde workers",
+                    onClick = onLoadMore,
+                    enabled = !loading && !loadingMore,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("workers_load_more_button"),
+                ) {
+                    Text(
+                        text = if (loadingMore) "Loading more workers..." else "Load more workers",
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }
@@ -355,6 +786,7 @@ fun WorkersManagementModalContent(
             onDeleteMessage = { msgId -> onDeleteMessage(msgId, inspected.id) },
             onInspectModel = onInspectModel,
             onCopyText = onCopyText,
+            canManage = canManageWorker(inspected),
         )
     }
 
@@ -429,6 +861,7 @@ fun WorkersManagementModalContent(
 @Composable
 private fun WorkerListCard(
     worker: HordeWorker,
+    canManage: Boolean = true,
     onInspect: () -> Unit,
     onEdit: () -> Unit,
     onToggleMaintenance: (Boolean) -> Unit,
@@ -468,7 +901,8 @@ private fun WorkerListCard(
                             append(if (worker.online) "Online" else "Offline")
                             if (worker.maintenanceMode) append(" · Maintenance")
                             if (worker.paused) append(" · Paused")
-                            worker.teamName?.let { append(" · Team: $it") }
+                            worker.owner?.takeIf { it.isNotBlank() }?.let { append(" · Owner: $it") }
+                            worker.teamName?.takeIf { it.isNotBlank() }?.let { append(" · Team: $it") }
                         },
                         fontSize = 11.sp,
                         color = when {
@@ -479,23 +913,25 @@ private fun WorkerListCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HordeTooltipBox(tooltip = "Toggle maintenance mode for ${worker.name}") {
-                        Switch(
-                            checked = worker.maintenanceMode,
-                            onCheckedChange = onToggleMaintenance,
-                            modifier = Modifier.testTag("worker_maintenance_switch_${worker.id}"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF020617),
-                                checkedTrackColor = HordeColors.AmberZone,
-                            ),
-                        )
-                    }
-                    HordeIconButton(
-                        tooltip = "Edit worker settings (name, maintenance message, team, info)",
-                        onClick = onEdit,
-                        modifier = Modifier.size(32.dp).testTag("worker_edit_button_${worker.id}"),
-                    ) {
-                        Icon(Icons.Outlined.Edit, "Edit worker", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    if (canManage) {
+                        HordeTooltipBox(tooltip = "Toggle maintenance mode for ${worker.name}") {
+                            Switch(
+                                checked = worker.maintenanceMode,
+                                onCheckedChange = onToggleMaintenance,
+                                modifier = Modifier.testTag("worker_maintenance_switch_${worker.id}"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color(0xFF020617),
+                                    checkedTrackColor = HordeColors.AmberZone,
+                                ),
+                            )
+                        }
+                        HordeIconButton(
+                            tooltip = "Edit worker settings (name, maintenance message, team, info)",
+                            onClick = onEdit,
+                            modifier = Modifier.size(32.dp).testTag("worker_edit_button_${worker.id}"),
+                        ) {
+                            Icon(Icons.Outlined.Edit, "Edit worker", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                        }
                     }
                     Icon(Icons.Outlined.ChevronRight, "Inspect worker", tint = HordeColors.TextMuted, modifier = Modifier.size(18.dp))
                 }
@@ -552,6 +988,7 @@ fun WorkerInspectionSubView(
     onInspectModel: (String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     systemBarInsetsOverride: WindowInsets? = null,
+    canManage: Boolean = true,
 ) {
     var newMessageText by remember(worker.id) { mutableStateOf("") }
     var messageExpiryInput by remember(worker.id) { mutableStateOf("12") }
@@ -647,29 +1084,32 @@ fun WorkerInspectionSubView(
                                 ) {
                                     Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary)
                                 }
-                                HordeIconButton(
-                                    tooltip = "Edit worker settings",
-                                    onClick = onEdit,
-                                    modifier = Modifier.testTag("worker_inspection_edit_button"),
-                                ) {
-                                    Icon(Icons.Outlined.Edit, "Edit", tint = HordeColors.TextSecondary)
-                                }
-                                HordeIconButton(
-                                    tooltip = if (worker.maintenanceMode) "Resume worker from maintenance" else "Put worker in maintenance",
-                                    onClick = { onToggleMaintenance(!worker.maintenanceMode) },
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Build,
-                                        "Toggle maintenance",
-                                        tint = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TextSecondary,
-                                    )
-                                }
-                                HordeIconButton(
-                                    tooltip = "Delete this worker",
-                                    onClick = onDelete,
-                                    modifier = Modifier.testTag("worker_inspection_delete_button"),
-                                ) {
-                                    Icon(Icons.Outlined.Delete, "Delete", tint = HordeColors.RoseText)
+                                if (canManage) {
+                                    HordeIconButton(
+                                        tooltip = "Edit worker settings",
+                                        onClick = onEdit,
+                                        modifier = Modifier.testTag("worker_inspection_edit_button"),
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, "Edit", tint = HordeColors.TextSecondary)
+                                    }
+                                    HordeIconButton(
+                                        tooltip = if (worker.maintenanceMode) "Resume worker from maintenance" else "Put worker in maintenance",
+                                        onClick = { onToggleMaintenance(!worker.maintenanceMode) },
+                                        modifier = Modifier.testTag("worker_inspection_maintenance_button"),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Build,
+                                            "Toggle maintenance",
+                                            tint = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TextSecondary,
+                                        )
+                                    }
+                                    HordeIconButton(
+                                        tooltip = "Delete this worker",
+                                        onClick = onDelete,
+                                        modifier = Modifier.testTag("worker_inspection_delete_button"),
+                                    ) {
+                                        Icon(Icons.Outlined.Delete, "Delete", tint = HordeColors.RoseText)
+                                    }
                                 }
                             }
                         }
@@ -867,13 +1307,21 @@ fun WorkerInspectionSubView(
                             fontWeight = FontWeight.SemiBold,
                             color = HordeColors.TextPrimary,
                         )
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val useInlineComposer = maxWidth >= 520.dp
-                            val submitMessage = {
-                                val hrs = messageExpiryInput.trim().toIntOrNull()?.coerceIn(1, 720) ?: 12
-                                onPostMessage(newMessageText, hrs)
-                                newMessageText = ""
-                            }
+                        if (!canManage) {
+                            Text(
+                                text = "Read-only: only the worker owner or a moderator can manage, edit, or send messages to this worker.",
+                                fontSize = 11.sp,
+                                color = HordeColors.TextMuted,
+                                modifier = Modifier.testTag("worker_read_only_notice"),
+                            )
+                        } else {
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                val useInlineComposer = maxWidth >= 520.dp
+                                val submitMessage = {
+                                    val hrs = messageExpiryInput.trim().toIntOrNull()?.coerceIn(1, 720) ?: 12
+                                    onPostMessage(newMessageText, hrs)
+                                    newMessageText = ""
+                                }
                             if (useInlineComposer) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -962,6 +1410,7 @@ fun WorkerInspectionSubView(
                                 }
                             }
                         }
+                        }
 
                         if (worker.messages.isEmpty()) {
                             Text("No active messages for this worker.", fontSize = 12.sp, color = HordeColors.TextMuted)
@@ -1012,7 +1461,7 @@ fun WorkerInspectionSubView(
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
-                                        if (msg.id.isNotBlank()) {
+                                        if (canManage && msg.id.isNotBlank()) {
                                             HordeIconButton(
                                                 tooltip = "Delete worker message",
                                                 onClick = { onDeleteMessage(msg.id) },

@@ -26,6 +26,7 @@ import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.screens.StudioScreen
 import net.hordeslop.studio.ui.screens.StylesScreen
 import net.hordeslop.studio.ui.screens.UserScreen
+import net.hordeslop.studio.ui.screens.WorkersScreen
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 
 abstract class BaseHordeActivity : ComponentActivity() {
@@ -219,6 +220,10 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             vm = vm,
                             studio = studio,
                         )
+                        ActivityDestination.WORKERS -> WorkersScreen(
+                            vm = vm,
+                            studio = studio,
+                        )
                         ActivityDestination.TEXT_STYLES_STUB -> FutureStubScreen(
                             title = "Text Styles",
                             description = "Browse text styles coming later.",
@@ -264,6 +269,10 @@ class ModelsActivity : BaseHordeActivity() {
 
 class StylesActivity : BaseHordeActivity() {
     override val destination = ActivityDestination.STYLES
+}
+
+class WorkersActivity : BaseHordeActivity() {
+    override val destination = ActivityDestination.WORKERS
 }
 
 class TextStylesActivity : BaseHordeActivity() {
