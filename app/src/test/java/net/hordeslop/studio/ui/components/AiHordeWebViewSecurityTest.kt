@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.components
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
@@ -129,6 +130,7 @@ class AiHordeWebViewSecurityTest {
     @Test
     @Config(sdk = [28])
     @Suppress("DEPRECATION")
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
     fun downloadDataUriOnApi28SanitizesFilenameInDownloadsDir() {
         val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val escapedFile = File(downloadsDir.parentFile, "escape_api28.png")
