@@ -4,17 +4,13 @@ import android.app.WallpaperManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.os.Looper
-import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CancellationException
@@ -33,8 +29,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
 import net.hordeslop.studio.domain.ImageMetadataStripper
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.StyleContractEngine
@@ -134,20 +128,7 @@ class WebpStorageManager(private val context: Context) {
             // Internal app storage (when configured or if external storage unavailable)
             val internalDir = File(context.filesDir, "images").apply { mkdirs() }
             val internalFile = File(internalDir, fileName)
-            try {
-                tempWebp.inputStream().use { input ->
-                    FileOutputStream(internalFile).use { output ->
-                        val bytesCopied = input.copyTo(output)
-                        if (tempWebp.length() > 0L && bytesCopied <= 0L) {
-                            throw IOException("Copied 0 bytes to ${internalFile.absolutePath}")
-                        }
-                        output.flush()
-                    }
-                }
-            } catch (t: Throwable) {
-                runCatching { internalFile.delete() }
-                throw t
-            }
+            MediaFileHelper.copyFileVerified(tempWebp, internalFile)
             StoredWebpResult(
                 uriString = Uri.fromFile(internalFile).toString(),
                 destinationLabel = "App Storage/images",
@@ -181,11 +162,7 @@ class WebpStorageManager(private val context: Context) {
             }
         }
         runCatching {
-            @Suppress("DEPRECATION")
-            val downloadsDir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "HordeSlop Studio",
-            )
+            val downloadsDir = MediaFileHelper.legacyDownloadsDirectory(MediaFileHelper.DEFAULT_APP_DOWNLOADS_SUBDIR)
             if (downloadsDir.exists() || enabled) {
                 downloadsDir.mkdirs()
                 val externalNoMedia = File(downloadsDir, ".nomedia")
@@ -253,12 +230,7 @@ class WebpStorageManager(private val context: Context) {
             writeToSaf(sourceFile, fileName, treeUri, settings.safFolderLabel)?.let { return it }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            writeToMediaStoreDownloads(sourceFile, fileName)?.let { return it }
-        } else {
-            writeToLegacyDownloads(sourceFile, fileName)?.let { return it }
-        }
-        return null
+        return writeToDownloads(sourceFile, fileName)
     }
 
     private fun writeToSaf(
@@ -269,7 +241,7 @@ class WebpStorageManager(private val context: Context) {
     ): StoredWebpResult? {
         val parent = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull() ?: return null
         val targetDoc = runCatching { parent.createFile("image/webp", fileName) }.getOrNull() ?: return null
-        val copied = copyFileToContentUri(sourceFile, targetDoc.uri) {
+        val copied = MediaFileHelper.copyFileToContentUri(context, sourceFile, targetDoc.uri) {
             val deleted = runCatching { targetDoc.delete() }.getOrDefault(false)
             if (!deleted) {
                 runCatching { context.contentResolver.delete(targetDoc.uri, null, null) }
@@ -285,93 +257,29 @@ class WebpStorageManager(private val context: Context) {
         }
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun writeToMediaStoreDownloads(
+    private fun writeToDownloads(
         sourceFile: File,
         fileName: String,
     ): StoredWebpResult? {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, "image/webp")
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/HordeSlop Studio")
-        }
-        val itemUri = runCatching {
-            context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        }.getOrNull() ?: return null
-        val copied = copyFileToContentUri(sourceFile, itemUri) {
-            runCatching { context.contentResolver.delete(itemUri, null, null) }
-        }
-        return if (copied) {
-            StoredWebpResult(
-                uriString = itemUri.toString(),
-                destinationLabel = "Downloads/HordeSlop Studio",
+        val saved = try {
+            MediaFileHelper.saveFileToDownloads(
+                context = context,
+                sourceFile = sourceFile,
+                rawFilename = fileName,
+                mimeType = "image/webp",
+                relativeSubdir = MediaFileHelper.DEFAULT_APP_DOWNLOADS_SUBDIR,
+                fallbackPrefix = "hordeslop",
+                defaultExtension = "webp",
+                notifyMediaScannerOnLegacy = false,
             )
-        } else {
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             null
-        }
-    }
-
-    private fun writeToLegacyDownloads(
-        sourceFile: File,
-        fileName: String,
-    ): StoredWebpResult? {
-        @Suppress("DEPRECATION")
-        val downloadsDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "HordeSlop Studio",
+        } ?: return null
+        return StoredWebpResult(
+            uriString = saved.uri.toString(),
+            destinationLabel = saved.destinationLabel,
         )
-        downloadsDir.mkdirs()
-        if (!downloadsDir.canWrite()) return null
-        val outFile = File(downloadsDir, fileName)
-        val copied = try {
-            sourceFile.inputStream().use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val bytesCopied = input.copyTo(output)
-                    if (sourceFile.length() > 0L && bytesCopied <= 0L) {
-                        throw IOException("Copied 0 bytes to ${outFile.absolutePath}")
-                    }
-                    output.flush()
-                }
-            }
-            true
-        } catch (t: Throwable) {
-            runCatching { outFile.delete() }
-            if (t is CancellationException) throw t
-            false
-        }
-        return if (copied) {
-            StoredWebpResult(
-                uriString = Uri.fromFile(outFile).toString(),
-                destinationLabel = "Downloads/HordeSlop Studio",
-            )
-        } else {
-            null
-        }
-    }
-
-    private fun copyFileToContentUri(
-        sourceFile: File,
-        destinationUri: Uri,
-        cleanupDestination: () -> Unit,
-    ): Boolean {
-        return try {
-            val out = context.contentResolver.openOutputStream(destinationUri)
-                ?: throw IOException("ContentResolver returned null output stream for $destinationUri")
-            out.use { output ->
-                sourceFile.inputStream().use { input ->
-                    val bytesCopied = input.copyTo(output)
-                    if (sourceFile.length() > 0L && bytesCopied <= 0L) {
-                        throw IOException("Copied 0 bytes for ${sourceFile.name}")
-                    }
-                }
-                output.flush()
-            }
-            true
-        } catch (t: Throwable) {
-            cleanupDestination()
-            if (t is CancellationException) throw t
-            false
-        }
     }
 
     private fun ensureWebpBytes(rawBytes: ByteArray): ByteArray {
@@ -516,7 +424,7 @@ class WebpStorageManager(private val context: Context) {
 
         val bytes = readBytesForUri(image.fileUri)?.takeIf { it.isNotEmpty() } ?: return@withContext null
         val detectedMime = detectImageMimeType(image.fileUri, bytes)
-        val ext = extensionForMimeType(detectedMime)
+        val ext = MediaFileHelper.extensionForMimeType(detectedMime)
         val currentlyHasMetadata = ImageMetadataStripper.hasEmbeddedMetadata(bytes)
 
         val (contentUri, mimeType) = when (action) {
@@ -526,9 +434,11 @@ class WebpStorageManager(private val context: Context) {
                     prepareShareableContent(image.fileUri)
                 } else {
                     val strippedBytes = ImageMetadataStripper.stripMetadata(bytes)
-                    val uri = writeTempShareFile(
-                        fileName = shareTempFileName(image.generationId, "clean", ext),
+                    val uri = MediaFileHelper.writeTempShareUri(
+                        context = context,
                         bytes = strippedBytes,
+                        rawFilename = MediaFileHelper.buildShareTempFileName(image.generationId, "clean", ext),
+                        defaultExtension = ext,
                     )
                     uri to detectedMime
                 }
@@ -537,8 +447,12 @@ class WebpStorageManager(private val context: Context) {
                 if (currentlyHasMetadata) {
                     prepareShareableContent(image.fileUri)
                 } else {
-                    val shareFile = createTempShareFile(shareTempFileName(image.generationId, "meta", "webp"))
-                    shareFile.writeBytes(ensureWebpBytes(bytes))
+                    val shareFile = MediaFileHelper.createTempShareFile(
+                        context = context,
+                        rawFilename = MediaFileHelper.buildShareTempFileName(image.generationId, "meta", "webp"),
+                        defaultExtension = "webp",
+                    )
+                    MediaFileHelper.writeBytesVerified(shareFile, ensureWebpBytes(bytes))
                     embedExifMetadata(
                         file = shareFile,
                         generationId = image.generationId,
@@ -562,7 +476,7 @@ class WebpStorageManager(private val context: Context) {
                         rawNegativePrompt = image.rawNegativePrompt,
                         generatorName = "HordeSlop Studio",
                     )
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile) to "image/webp"
+                    MediaFileHelper.getShareUriForFile(context, shareFile) to "image/webp"
                 }
             }
         } ?: return@withContext null
@@ -665,41 +579,11 @@ class WebpStorageManager(private val context: Context) {
         return "image/webp"
     }
 
-    private fun extensionForMimeType(mimeType: String): String =
-        ImageFormatDetector.extensionForMimeType(mimeType)
-
-    private fun shareTempFileName(generationId: String, suffix: String, extension: String = "webp"): String {
-        val safeId = generationId.ifBlank { "image" }.take(12).replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val safeExt = extension.lowercase().ifBlank { "webp" }
-        return "hordeslop_share_${safeId}_${suffix}_${System.currentTimeMillis()}.$safeExt"
-    }
-
-    private fun createTempShareFile(fileName: String): File {
-        val shareDir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-        pruneOldShareFiles(shareDir)
-        return File(shareDir, fileName)
-    }
-
-    private fun writeTempShareFile(fileName: String, bytes: ByteArray): Uri {
-        val shareFile = createTempShareFile(fileName)
-        shareFile.writeBytes(bytes)
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
-    }
-
-    private fun pruneOldShareFiles(shareDir: File) {
-        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
-        shareDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.lastModified() < cutoff) {
-                runCatching { file.delete() }
-            }
-        }
-    }
-
     private fun prepareShareableContent(uriString: String): Pair<Uri, String>? {
         val trimmed = uriString.trim()
         if (trimmed.isEmpty()) return null
         val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
-        val fileProviderAuthority = "${context.packageName}.fileprovider"
+        val fileProviderAuthority = MediaFileHelper.fileProviderAuthority(context)
 
         if (uri.scheme == "content") {
             val bytes = runCatching {
@@ -709,10 +593,12 @@ class WebpStorageManager(private val context: Context) {
             if (uri.authority == fileProviderAuthority) {
                 return uri to mimeType
             }
-            val ext = extensionForMimeType(mimeType)
-            val shareUri = writeTempShareFile(
-                fileName = shareTempFileName("content", "raw", ext),
+            val ext = MediaFileHelper.extensionForMimeType(mimeType)
+            val shareUri = MediaFileHelper.writeTempShareUri(
+                context = context,
                 bytes = bytes,
+                rawFilename = MediaFileHelper.buildShareTempFileName("content", "raw", ext),
+                defaultExtension = ext,
             )
             return shareUri to mimeType
         }
@@ -729,26 +615,20 @@ class WebpStorageManager(private val context: Context) {
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
 
         val mimeType = detectImageMimeType(trimmed, header)
-        val expectedExt = extensionForMimeType(mimeType)
+        val expectedExt = MediaFileHelper.extensionForMimeType(mimeType)
         val fileName = if (sourceFile.name.endsWith(".$expectedExt", ignoreCase = true)) {
             sourceFile.name
         } else {
             "${sourceFile.nameWithoutExtension.ifBlank { "hordeslop_share" }}.$expectedExt"
         }
-        val shareFile = createTempShareFile(fileName)
-        runCatching {
-            sourceFile.inputStream().use { input ->
-                FileOutputStream(shareFile).use { output ->
-                    val copied = input.copyTo(output)
-                    if (copied <= 0L) throw IOException("Copied 0 bytes from ${sourceFile.name}")
-                    output.flush()
-                }
-            }
-        }.onFailure {
-            runCatching { shareFile.delete() }
-            return null
-        }
-        val shareUri = FileProvider.getUriForFile(context, fileProviderAuthority, shareFile)
+        val shareUri = runCatching {
+            MediaFileHelper.copyFileToTempShareUri(
+                context = context,
+                sourceFile = sourceFile,
+                rawFilename = fileName,
+                defaultExtension = expectedExt,
+            )
+        }.getOrNull() ?: return null
         return shareUri to mimeType
     }
 
