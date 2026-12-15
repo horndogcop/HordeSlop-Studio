@@ -8,6 +8,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import net.hordeslop.studio.testing.createCleanComposeRule
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -121,5 +126,26 @@ class PasteGenerationUrlDialogTest {
             composeTestRule.onNodeWithTag("open_url_in_browser_button").assertIsDisplayed()
             assertNull(appliedMeta)
         }
+    }
+
+    @Test
+    fun pasteDialogClipboardButtonReadsTrimmedPrimaryText() {
+        val context = RuntimeEnvironment.getApplication()
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("url", "  https://aihorde.net/news  \n"))
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                PasteGenerationUrlDialog(
+                    initialUrl = "",
+                    onApplyMetadata = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Paste from clipboard").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("https://aihorde.net/news").assertIsDisplayed()
     }
 }

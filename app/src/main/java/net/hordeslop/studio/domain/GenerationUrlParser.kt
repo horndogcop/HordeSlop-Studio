@@ -1,9 +1,7 @@
 package net.hordeslop.studio.domain
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -463,41 +461,15 @@ object GenerationUrlParser {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return false
-
         val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
-        val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PackageManager.MATCH_ALL.toLong()
-        } else {
-            PackageManager.MATCH_DEFAULT_ONLY.toLong()
-        }
-        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(browserIntent, PackageManager.ResolveInfoFlags.of(flags))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(browserIntent, flags.toInt())
-        }
-
-        val externalHandlers = resolveList.filter { it.activityInfo.packageName != context.packageName }
-        if (externalHandlers.isEmpty()) return false
-
-        val ownComponents = resolveList
-            .filter { it.activityInfo.packageName == context.packageName }
-            .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-            .toTypedArray()
-
-        val chooser = Intent.createChooser(browserIntent, "Open with").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ownComponents.isNotEmpty()) {
-                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents)
-            }
-        }
-        return runCatching {
-            context.startActivity(chooser)
-            true
-        }.getOrDefault(false)
+        return IntentChooserHelper.launchExternalChooser(
+            context = context,
+            targetIntent = browserIntent,
+            title = "Open with",
+            extraChooserFlags = Intent.FLAG_ACTIVITY_NEW_TASK,
+        )
     }
 
     fun openByDefaultSettings(context: Context) {
