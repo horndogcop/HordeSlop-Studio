@@ -16,6 +16,7 @@ import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
@@ -406,10 +407,8 @@ class HordeManagementUiTest {
     }
 
     @Test
-    fun accountSectionCardContainsWorkersStylesTeamsAndSharedKeysActions() {
+    fun accountSectionCardContainsWorkersAndSharedKeysActions() {
         var openedWorkers = 0
-        var openedStyles = 0
-        var openedTeams = 0
         var openedSharedKeys = 0
         var quickCreatedSharedKey = 0
 
@@ -427,8 +426,6 @@ class HordeManagementUiTest {
                     onOpenProfile = {},
                     onOpenKudos = {},
                     onOpenWorkers = { openedWorkers++ },
-                    onOpenStyles = { openedStyles++ },
-                    onOpenTeams = { openedTeams++ },
                     onOpenSharedKeys = { openedSharedKeys++ },
                     onQuickCreateSharedKey = { quickCreatedSharedKey++ },
                 )
@@ -440,17 +437,82 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithText("2 configured shared key(s)").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("account_workers_tile").performClick()
-        composeTestRule.onNodeWithTag("manage_workers_button").performClick()
-        composeTestRule.onNodeWithTag("manage_styles_stub_button").performClick()
-        composeTestRule.onNodeWithTag("manage_teams_button").performClick()
+        composeTestRule.onNodeWithTag("manage_workers_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("manage_styles_stub_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("manage_teams_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("shared_keys_card_trigger").performClick()
         composeTestRule.onNodeWithTag("shared_keys_quick_create_button").performClick()
 
-        assertEquals(2, openedWorkers)
-        assertEquals(1, openedStyles)
-        assertEquals(1, openedTeams)
+        assertEquals(1, openedWorkers)
         assertEquals(1, openedSharedKeys)
         assertEquals(1, quickCreatedSharedKey)
+    }
+
+    @Test
+    fun hordeStatusCardContainsStylesAndTeamsStatTiles() {
+        var openedStyles = 0
+        var openedTeams = 0
+        var refreshed = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeStatusCard(
+                    performance = HordePerformanceSummary(
+                        workerCount = 10,
+                        threadCount = 20,
+                        queuedRequests = 5,
+                        queuedMegapixelsteps = 100.0,
+                        pastMinuteMegapixelsteps = 50.0,
+                        textWorkerCount = 4,
+                        textThreadCount = 8,
+                        queuedTextRequests = 2,
+                        pastMinuteTokens = 300.0,
+                    ),
+                    stylesCount = 12,
+                    teamsCount = 3,
+                    onRefresh = { refreshed++ },
+                    onOpenStyles = { openedStyles++ },
+                    onOpenTeams = { openedTeams++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Horde Status").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("horde_status_styles_tile").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("horde_status_teams_tile").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("12").assertIsDisplayed()
+        composeTestRule.onNodeWithText("3").assertIsDisplayed()
+
+        assertEquals(1, openedStyles)
+        assertEquals(1, openedTeams)
+    }
+
+    @Test
+    fun hordeStatusCardDisplaysBrowseWhenEmptyOrPerformanceNull() {
+        var openedStyles = 0
+        var openedTeams = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeStatusCard(
+                    performance = null,
+                    stylesCount = 0,
+                    teamsCount = 0,
+                    onRefresh = {},
+                    onOpenStyles = { openedStyles++ },
+                    onOpenTeams = { openedTeams++ },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Loading Horde performance stats...").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("horde_status_styles_tile").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("horde_status_teams_tile").assertIsDisplayed().performClick()
+
+        assertEquals(1, openedStyles)
+        assertEquals(1, openedTeams)
     }
 
     @Test
