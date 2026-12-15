@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowWallpaperManager
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class WallpaperTest {
     @Test
     fun setsSystemWallpaper() {
