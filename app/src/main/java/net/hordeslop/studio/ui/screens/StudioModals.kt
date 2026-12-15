@@ -1900,7 +1900,21 @@ private fun ModelBrowserBody(
                         if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
                         RoundedCornerShape(12.dp),
                     )
-                    .clickable { onTapModel(model) },
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        onClickLabel = if (selectable) {
+                            if (selected) "Deselect ${model.name}" else "Select ${model.name}"
+                        } else {
+                            "Inspect ${model.name} details"
+                        },
+                    ) {
+                        if (selectable) {
+                            onToggleModel(model.name)
+                        } else {
+                            onTapModel(model)
+                        }
+                    }
+                    .testTag("model_card_${model.name}"),
             ) {
                 Box(
                     modifier = Modifier
@@ -1937,17 +1951,39 @@ private fun ModelBrowserBody(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                OutlinedText(
-                                    text = model.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (hasPreview) Color.White else HordeColors.TextPrimary,
-                                    outlineColor = Color.Black,
-                                    hasOutline = hasPreview,
-                                    maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(
+                                            role = Role.Button,
+                                            onClickLabel = "Inspect ${model.name} details",
+                                            onClick = { onTapModel(model) },
+                                        )
+                                        .padding(top = 4.dp, bottom = 4.dp, end = 6.dp)
+                                        .testTag("model_name_button_${model.name}"),
+                                ) {
+                                    OutlinedText(
+                                        text = model.name,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hasPreview) Color.White else HordeColors.TextPrimary,
+                                        outlineColor = Color.Black,
+                                        hasOutline = hasPreview,
+                                        maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "Inspect ${model.name}",
+                                        tint = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                                 OutlinedText(
                                     text = "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
                                     fontSize = 11.sp,
@@ -1986,7 +2022,9 @@ private fun ModelBrowserBody(
                                         color = HordeColors.TealSoft,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onApplyModel(model) },
+                                        modifier = Modifier
+                                            .clickable { onApplyModel(model) }
+                                            .testTag("model_use_defaults_button_${model.name}"),
                                     )
                                 }
                                 HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
@@ -1996,7 +2034,9 @@ private fun ModelBrowserBody(
                                         color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextSecondary,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onSaveDefaults(model.name) },
+                                        modifier = Modifier
+                                            .clickable { onSaveDefaults(model.name) }
+                                            .testTag("model_save_defaults_button_${model.name}"),
                                     )
                                 }
                                 HordeTooltipBox(tooltip = "Reset to original defaults") {
@@ -2006,7 +2046,9 @@ private fun ModelBrowserBody(
                                         color = if (hasPreview) Color.White.copy(alpha = 0.75f) else HordeColors.TextMuted,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onResetDefaults(model.name) },
+                                        modifier = Modifier
+                                            .clickable { onResetDefaults(model.name) }
+                                            .testTag("model_reset_defaults_button_${model.name}"),
                                     )
                                 }
                             }
@@ -2595,7 +2637,21 @@ private fun StylesBrowserBody(
                         if (active) HordeColors.TealPrimary else HordeColors.BorderSubtle,
                         RoundedCornerShape(10.dp),
                     )
-                    .clickable { onTapStyle(style) },
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        onClickLabel = when {
+                            selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
+                            selectable -> "Select ${style.name}"
+                            else -> "Inspect ${style.name} details"
+                        },
+                    ) {
+                        if (selectable) {
+                            onSelect(style)
+                        } else if (style.id != "none") {
+                            onTapStyle(style)
+                        }
+                    }
+                    .testTag("style_card_${style.id}"),
             ) {
                 Box(
                     modifier = Modifier
@@ -2638,17 +2694,53 @@ private fun StylesBrowserBody(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                OutlinedText(
-                                    text = style.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (hasPreview) Color.White else HordeColors.TextPrimary,
-                                    outlineColor = Color.Black,
-                                    hasOutline = hasPreview,
-                                    maxLines = if (twoColumnsActive) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
+                                if (style.id != "none") {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Inspect ${style.name} details",
+                                                onClick = { onTapStyle(style) },
+                                            )
+                                            .padding(top = 4.dp, bottom = 4.dp, end = 6.dp)
+                                            .testTag("style_name_button_${style.id}"),
+                                    ) {
+                                        OutlinedText(
+                                            text = style.name,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (hasPreview) Color.White else HordeColors.TextPrimary,
+                                            outlineColor = Color.Black,
+                                            hasOutline = hasPreview,
+                                            maxLines = if (twoColumnsActive) 2 else 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = "Inspect ${style.name}",
+                                            tint = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                } else {
+                                    OutlinedText(
+                                        text = style.name,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = HordeColors.TextPrimary,
+                                        outlineColor = Color.Black,
+                                        hasOutline = false,
+                                        maxLines = if (twoColumnsActive) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
                                 if (style.isUserCreated) {
                                     Text(
                                         text = "Yours",
