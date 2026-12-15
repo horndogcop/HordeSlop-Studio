@@ -284,8 +284,19 @@ class ModelsAndStylesBrowserUiTest {
         assertTrue(afterSelect.multiModelEnabled)
         assertEquals(MultiModelDispatchMode.COMBINED, afterSelect.dispatchMode)
         assertEquals(expectedSdxlModels, afterSelect.selectedModels)
-        composeTestRule.onNodeWithText(MultiModelDispatchMode.COMBINED.label).assertIsDisplayed()
         composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL_REALISTIC.displayName} defaults").assertDoesNotExist()
+
+        val expectedRandomModels = PseudoModels.resolveGroupModels(PseudoModel.RANDOM_MODEL, vm.studio.value.models)
+        assertTrue(expectedRandomModels.size > 1)
+        composeTestRule.onNodeWithText(PseudoModel.RANDOM_MODEL.displayName).performClick()
+        composeTestRule.waitForIdle()
+
+        val afterRandom = vm.studio.value
+        assertTrue(afterRandom.multiModelEnabled)
+        assertEquals(MultiModelDispatchMode.COMBINED, afterRandom.dispatchMode)
+        assertEquals(expectedRandomModels, afterRandom.selectedModels)
+        composeTestRule.onNodeWithText(MultiModelDispatchMode.COMBINED.label).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Locked to ${PseudoModel.RANDOM_MODEL.displayName} defaults").assertDoesNotExist()
     }
 
     @Test
