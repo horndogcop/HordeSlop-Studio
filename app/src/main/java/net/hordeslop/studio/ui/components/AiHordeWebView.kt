@@ -5,16 +5,13 @@ import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -24,7 +21,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,14 +72,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import net.hordeslop.studio.data.local.MediaFileHelper
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.ImageFormatDetector
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.ui.theme.HordeColors
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 
 const val AI_HORDE_HOME_URL = "https://aihorde.net"
 
@@ -288,8 +283,13 @@ class AndroidWebBridge(
         if (dataUrl.isBlank()) return
         runCatching {
             val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl) ?: return@runCatching
-            val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, "clipboard_${System.currentTimeMillis()}.${decoded.extension}")
-            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val contentUri = MediaFileHelper.writeTempShareUri(
+                context = context,
+                bytes = decoded.bytes,
+                rawFilename = "clipboard_${System.currentTimeMillis()}.${decoded.extension}",
+                fallbackPrefix = "hordeslop_share",
+                defaultExtension = decoded.extension,
+            )
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(
                 ClipData(
@@ -365,8 +365,13 @@ class AndroidWebBridge(
         runCatching {
             val decoded = AiHordeDownloadHelper.decodeDataUri(dataUrl, mimeType) ?: return@runCatching
             val cleanName = filename?.takeIf { it.isNotBlank() } ?: "aihorde_share.${decoded.extension}"
-            val file = AiHordeDownloadHelper.writeTempSharedFile(context, decoded.bytes, cleanName)
-            val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val contentUri = MediaFileHelper.writeTempShareUri(
+                context = context,
+                bytes = decoded.bytes,
+                rawFilename = cleanName,
+                fallbackPrefix = "hordeslop_share",
+                defaultExtension = decoded.extension,
+            )
 
             val shareText = buildString {
                 if (!text.isNullOrBlank()) append(text)
@@ -409,100 +414,49 @@ class AndroidWebBridge(
 }
 
 object AiHordeDownloadHelper {
-    private val CONTENT_DISPOSITION_FILENAME_REGEX = Regex(
-        """(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;\r\n]*))""",
-        RegexOption.IGNORE_CASE,
-    )
-
     data class DecodedDataUri(
         val bytes: ByteArray,
         val mimeType: String,
         val extension: String,
     )
 
-    internal fun extractContentDispositionFilename(contentDisposition: String?): String? {
-        if (contentDisposition.isNullOrBlank()) return null
-        val match = CONTENT_DISPOSITION_FILENAME_REGEX.find(contentDisposition) ?: return null
-        val raw = (match.groups[1]?.value ?: match.groups[2]?.value).orEmpty().trim()
-        return raw.takeIf { it.isNotBlank() }
-    }
+    internal fun extractContentDispositionFilename(contentDisposition: String?): String? =
+        MediaFileHelper.extractContentDispositionFilename(contentDisposition)
 
     internal fun sanitizeFilename(
         rawFilename: String?,
         fallbackPrefix: String = "aihorde",
         defaultExtension: String = "png",
-    ): String {
-        val normalized = rawFilename
-            ?.trim()
-            ?.trim('"', '\'')
-            ?.replace('\\', '/')
-            ?.substringAfterLast('/')
-            ?.trim()
-            .orEmpty()
-        val replaced = normalized
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trimStart('.')
-        if (replaced.isBlank() || replaced == "." || replaced == "..") {
-            return "${fallbackPrefix}_${System.currentTimeMillis()}.$defaultExtension"
-        }
-        val truncated = if (replaced.length > 120) {
-            val dotIdx = replaced.lastIndexOf('.')
-            if (dotIdx in 1 until replaced.length - 1) {
-                val ext = replaced.substring(dotIdx)
-                val stem = replaced.substring(0, dotIdx)
-                val maxStem = (120 - ext.length).coerceAtLeast(16)
-                stem.take(maxStem) + ext.take(20)
-            } else {
-                replaced.take(120)
-            }
-        } else {
-            replaced
-        }
-        if (truncated.isBlank() || truncated == "." || truncated == "..") {
-            return "${fallbackPrefix}_${System.currentTimeMillis()}.$defaultExtension"
-        }
-        return truncated
-    }
+    ): String = MediaFileHelper.sanitizeFilename(
+        rawFilename = rawFilename,
+        fallbackPrefix = fallbackPrefix,
+        defaultExtension = defaultExtension,
+    )
 
     internal fun resolveContainedFile(
         parentDir: File,
         rawFilename: String?,
         fallbackPrefix: String = "aihorde",
         defaultExtension: String = "png",
-    ): File {
-        val canonicalParent = parentDir.canonicalFile
-        val safeName = sanitizeFilename(rawFilename, fallbackPrefix, defaultExtension)
-        val candidate = File(canonicalParent, safeName).canonicalFile
-        val parentPrefix = canonicalParent.path.let { path ->
-            if (path.endsWith(File.separator)) path else path + File.separator
-        }
-        if (candidate.parentFile != canonicalParent || !candidate.path.startsWith(parentPrefix)) {
-            throw SecurityException("Resolved path escapes target directory: $safeName")
-        }
-        return candidate
-    }
+    ): File = MediaFileHelper.resolveContainedFile(
+        parentDir = parentDir,
+        rawFilename = rawFilename,
+        fallbackPrefix = fallbackPrefix,
+        defaultExtension = defaultExtension,
+    )
 
     internal fun saveBytesToLegacyDirectory(
         downloadsDir: File,
         rawFilename: String?,
         bytes: ByteArray,
         defaultExtension: String,
-    ): File {
-        if (!downloadsDir.exists()) downloadsDir.mkdirs()
-        val targetFile = resolveContainedFile(
-            parentDir = downloadsDir,
-            rawFilename = rawFilename,
-            fallbackPrefix = "aihorde",
-            defaultExtension = defaultExtension,
-        )
-        runCatching {
-            FileOutputStream(targetFile).use { it.write(bytes) }
-        }.onFailure { err ->
-            runCatching { targetFile.delete() }
-            throw err
-        }
-        return targetFile
-    }
+    ): File = MediaFileHelper.saveBytesToDirectory(
+        directory = downloadsDir,
+        rawFilename = rawFilename,
+        bytes = bytes,
+        fallbackPrefix = "aihorde",
+        defaultExtension = defaultExtension,
+    )
 
     fun decodeDataUri(dataUri: String, fallbackMime: String? = null): DecodedDataUri? {
         val commaIdx = dataUri.indexOf(',')
@@ -514,21 +468,18 @@ object AiHordeDownloadHelper {
         val rawMime = meta.removePrefix("data:").substringBefore(';').trim().takeIf { it.isNotBlank() }
             ?: fallbackMime?.takeIf { it.isNotBlank() }
             ?: "image/png"
-        val ext = ImageFormatDetector.extensionForMimeType(rawMime, defaultExtension = "png")
+        val ext = MediaFileHelper.extensionForMimeType(rawMime, defaultExtension = "png")
         return DecodedDataUri(bytes = bytes, mimeType = rawMime, extension = ext)
     }
 
-    fun writeTempSharedFile(context: Context, bytes: ByteArray, filename: String): File {
-        val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-        val file = resolveContainedFile(
-            parentDir = dir,
+    fun writeTempSharedFile(context: Context, bytes: ByteArray, filename: String): File =
+        MediaFileHelper.writeTempShareFile(
+            context = context,
+            bytes = bytes,
             rawFilename = filename,
             fallbackPrefix = "hordeslop_share",
             defaultExtension = "png",
         )
-        FileOutputStream(file).use { it.write(bytes) }
-        return file
-    }
 
     fun downloadUrl(
         context: Context,
@@ -581,39 +532,18 @@ object AiHordeDownloadHelper {
     ) {
         runCatching {
             val decoded = decodeDataUri(dataUri, mimeType) ?: throw IllegalArgumentException("Invalid data URI")
-            val requestedName = extractContentDispositionFilename(contentDisposition)
-            val filename = sanitizeFilename(
+            val requestedName = MediaFileHelper.extractContentDispositionFilename(contentDisposition)
+            val saved = MediaFileHelper.saveBytesToDownloads(
+                context = context,
+                bytes = decoded.bytes,
                 rawFilename = requestedName,
+                mimeType = decoded.mimeType,
+                relativeSubdir = null,
                 fallbackPrefix = "aihorde",
                 defaultExtension = decoded.extension,
+                notifyMediaScannerOnLegacy = true,
             )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, filename)
-                    put(MediaStore.Downloads.MIME_TYPE, decoded.mimeType)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val itemUri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("Unable to create download entry")
-                context.contentResolver.openOutputStream(itemUri)?.use { it.write(decoded.bytes) }
-                    ?: throw IllegalStateException("Unable to open download output stream")
-                onShowMessage("Saved image to Downloads: $filename")
-                return
-            }
-
-            @Suppress("DEPRECATION")
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val targetFile = saveBytesToLegacyDirectory(
-                downloadsDir = downloadsDir,
-                rawFilename = filename,
-                bytes = decoded.bytes,
-                defaultExtension = decoded.extension,
-            )
-
-            @Suppress("DEPRECATION")
-            context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(targetFile)))
-            onShowMessage("Saved image to Downloads: ${targetFile.name}")
+            onShowMessage("Saved image to Downloads: ${saved.fileName}")
         }.onFailure { err ->
             onShowMessage("Failed to save image: ${err.message ?: "unknown error"}")
         }
