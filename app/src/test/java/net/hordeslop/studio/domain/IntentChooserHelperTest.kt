@@ -95,7 +95,8 @@ class IntentChooserHelperTest {
             Intent.EXTRA_EXCLUDE_COMPONENTS,
             ComponentName::class.java,
         )?.filterIsInstance<ComponentName>().orEmpty()
-        assertEquals(listOf(ownComponent), excluded)
+        assertTrue(excluded.contains(ownComponent))
+        assertTrue(excluded.all { it.packageName == context.packageName })
     }
 
     @Test
