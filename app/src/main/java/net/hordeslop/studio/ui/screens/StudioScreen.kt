@@ -1105,6 +1105,7 @@ fun StudioScreen(
                                                     },
                                                     decimals = 2,
                                                     zone = SliderMath.strengthZone(lora.strengthModel),
+                                                    enabled = true,
                                                 )
                                             }
                                             Box(Modifier.weight(1f)) {
@@ -1120,6 +1121,7 @@ fun StudioScreen(
                                                     },
                                                     decimals = 2,
                                                     zone = SliderMath.strengthZone(lora.strengthClip),
+                                                    enabled = true,
                                                 )
                                             }
                                         }
@@ -1293,6 +1295,7 @@ fun StudioScreen(
                                         },
                                         decimals = 2,
                                         zone = SliderMath.strengthZone(ti.strength),
+                                        enabled = true,
                                     )
 
                                     val apiActive = ti.injectTi != TiInjectMode.NONE
