@@ -226,7 +226,7 @@ class ModelsAndStylesBrowserUiTest {
         // Inline card actions invoke only their callbacks without toggling selection or opening info
         composeTestRule.onNodeWithText("Use defaults").performClick()
         composeTestRule.onNodeWithText("Save (30 / k_euler)").performClick()
-        composeTestRule.onNodeWithText("Reset").performClick()
+        composeTestRule.onNodeWithTag("model_reset_defaults_button_SDXL 1.0 Base").performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf("SDXL 1.0 Base"), appliedModels)
         assertEquals(listOf("SDXL 1.0 Base"), savedModels)

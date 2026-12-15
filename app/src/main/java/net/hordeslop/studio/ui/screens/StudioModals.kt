@@ -2022,7 +2022,9 @@ private fun ModelBrowserBody(
                                         color = HordeColors.TealSoft,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onApplyModel(model) },
+                                        modifier = Modifier
+                                            .clickable { onApplyModel(model) }
+                                            .testTag("model_use_defaults_button_${model.name}"),
                                     )
                                 }
                                 HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
@@ -2032,7 +2034,9 @@ private fun ModelBrowserBody(
                                         color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextSecondary,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onSaveDefaults(model.name) },
+                                        modifier = Modifier
+                                            .clickable { onSaveDefaults(model.name) }
+                                            .testTag("model_save_defaults_button_${model.name}"),
                                     )
                                 }
                                 HordeTooltipBox(tooltip = "Reset to original defaults") {
@@ -2042,7 +2046,9 @@ private fun ModelBrowserBody(
                                         color = if (hasPreview) Color.White.copy(alpha = 0.75f) else HordeColors.TextMuted,
                                         outlineColor = Color.Black,
                                         hasOutline = hasPreview,
-                                        modifier = Modifier.clickable { onResetDefaults(model.name) },
+                                        modifier = Modifier
+                                            .clickable { onResetDefaults(model.name) }
+                                            .testTag("model_reset_defaults_button_${model.name}"),
                                     )
                                 }
                             }
