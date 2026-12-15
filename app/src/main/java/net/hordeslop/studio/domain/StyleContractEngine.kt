@@ -51,7 +51,6 @@ data class StudioSubmissionSpec(
     val hasManualHeightOverride: Boolean = false,
     val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val availableModels: List<HordeModel> = emptyList(),
-    val lastRandomModel: String? = null,
 )
 
 data class StyleSizeResolution(
@@ -263,7 +262,6 @@ object StyleContractEngine {
             .ifEmpty { listOfNotNull(spec.activeStyle?.takeIf { it.id != "none" }) }
         val styleTargets: List<HordeStyle?> = if (effectiveStyles.isEmpty()) listOf(null) else effectiveStyles
 
-        var lastRandomModelName: String? = spec.lastRandomModel
         val chunks = mutableListOf<GenerationChunk>()
         for (styleTarget in styleTargets) {
             val isPseudoStyleTarget = styleTarget != null && PseudoModels.isPseudoStyle(styleTarget)
@@ -332,65 +330,15 @@ object StyleContractEngine {
             for (groupModels in modelGroups) {
                 val pseudo = groupModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
                 for (chunkN in perGroupCounts) {
-                    var effectiveChunkSpec = perStyleSpec
+                    val effectiveChunkSpec = perStyleSpec
                     val payloadModels: List<String> = when (pseudo) {
                         null -> groupModels
                         PseudoModel.LET_HORDE_DECIDE -> emptyList()
-                        PseudoModel.RANDOM_MODEL -> {
-                            val picked = PseudoModels.pickRandomModel(
-                                models = spec.availableModels,
-                                excludeName = lastRandomModelName,
-                                random = random,
-                            )
-                            lastRandomModelName = picked.name
-                            effectiveChunkSpec = perStyleSpec.copy(
-                                activeStyle = null,
-                                activeStyles = emptyList(),
-                                selectedModels = listOf(picked.name),
-                                seed = "",
-                                steps = picked.defaultSteps,
-                                cfg = PseudoModels.defaultCfgFor(picked),
-                                clipSkip = picked.defaultClipSkip,
-                                sampler = picked.defaultSampler,
-                                scheduler = picked.defaultScheduler,
-                                width = SizeMathEngine.snapTo64(picked.suggestedWidth),
-                                height = SizeMathEngine.snapTo64(picked.suggestedHeight),
-                                hiresFix = false,
-                                transparent = false,
-                                loras = emptyList(),
-                                tis = emptyList(),
-                                sizeLockEnabled = false,
-                                hasManualSizeOverride = false,
-                            )
-                            listOf(picked.name)
-                        }
+                        PseudoModel.RANDOM_MODEL,
                         PseudoModel.SD15_REALISTIC,
                         PseudoModel.SD15_ANIME,
                         PseudoModel.SDXL_REALISTIC,
-                        PseudoModel.SDXL_ANIME -> {
-                            val defaults = PseudoModels.resolveGroupDefaults(pseudo)
-                            val groupModelNames = PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
-                            effectiveChunkSpec = perStyleSpec.copy(
-                                activeStyle = null,
-                                activeStyles = emptyList(),
-                                selectedModels = groupModelNames,
-                                seed = "",
-                                steps = defaults.steps,
-                                cfg = defaults.cfg,
-                                clipSkip = defaults.clipSkip,
-                                sampler = defaults.sampler,
-                                scheduler = defaults.scheduler,
-                                width = SizeMathEngine.snapTo64(defaults.width),
-                                height = SizeMathEngine.snapTo64(defaults.height),
-                                hiresFix = false,
-                                transparent = false,
-                                loras = emptyList(),
-                                tis = emptyList(),
-                                sizeLockEnabled = false,
-                                hasManualSizeOverride = false,
-                            )
-                            groupModelNames
-                        }
+                        PseudoModel.SDXL_ANIME -> PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
                     }
 
                     val payload = buildSinglePayload(effectiveChunkSpec, payloadModels, chunkN)

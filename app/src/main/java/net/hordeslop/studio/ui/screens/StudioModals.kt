@@ -2217,14 +2217,14 @@ private fun PseudoModelInfoDialog(
             DetailRow(label = "Description", value = pseudo.subtitle)
             DetailRow(label = "Category", value = PseudoModels.STYLE_CATEGORY)
             DetailRow(
-                label = "Parameter Lock",
-                value = if (pseudo.locksAllParameters) {
-                    "Locks sampler, steps, CFG, clip skip, and size to defaults"
+                label = "Selection Behavior",
+                value = if (pseudo == PseudoModel.LET_HORDE_DECIDE) {
+                    "Omits models from the request and keeps all your current settings"
                 } else {
-                    "Uses your current sampling settings"
+                    "Enables Multi-Model (Any selected model), selects matching models, and applies editable starting defaults"
                 },
             )
-            if (pseudo != PseudoModel.LET_HORDE_DECIDE && pseudo != PseudoModel.RANDOM_MODEL) {
+            if (pseudo != PseudoModel.LET_HORDE_DECIDE) {
                 val matched = PseudoModels.matchingModels(pseudo, models)
                 val activeCount = matched.count { it.workers > 0 }
                 val defaults = PseudoModels.resolveGroupDefaults(pseudo)

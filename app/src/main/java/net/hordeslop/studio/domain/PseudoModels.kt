@@ -7,43 +7,36 @@ enum class PseudoModel(
     val styleId: String,
     val displayName: String,
     val subtitle: String,
-    val locksAllParameters: Boolean,
 ) {
     LET_HORDE_DECIDE(
         styleId = "pseudo_let_horde_decide",
         displayName = "Let Horde Decide",
         subtitle = "Omit models from request so the Horde chooses automatically",
-        locksAllParameters = false,
     ),
     RANDOM_MODEL(
         styleId = "pseudo_random_model",
         displayName = "Random Model",
-        subtitle = "Pick a different real model & its defaults for each request",
-        locksAllParameters = true,
+        subtitle = "Select all active models in Multi-Model (Any selected model) with editable defaults",
     ),
     SD15_REALISTIC(
         styleId = "pseudo_sd15_realistic",
         displayName = "SD 1.5 Realistic",
-        subtitle = "SD 1.5 photorealistic models with SD 1.5 defaults",
-        locksAllParameters = true,
+        subtitle = "SD 1.5 photorealistic models with editable SD 1.5 defaults",
     ),
     SD15_ANIME(
         styleId = "pseudo_sd15_anime",
         displayName = "SD 1.5 Anime",
-        subtitle = "SD 1.5 anime & illustration models with SD 1.5 defaults",
-        locksAllParameters = true,
+        subtitle = "SD 1.5 anime & illustration models with editable SD 1.5 defaults",
     ),
     SDXL_REALISTIC(
         styleId = "pseudo_sdxl_realistic",
         displayName = "SDXL Realistic",
-        subtitle = "SDXL photorealistic models with SDXL defaults",
-        locksAllParameters = true,
+        subtitle = "SDXL photorealistic models with editable SDXL defaults",
     ),
     SDXL_ANIME(
         styleId = "pseudo_sdxl_anime",
         displayName = "SDXL Anime",
-        subtitle = "SDXL / Pony / Illustrious anime models with SDXL defaults",
-        locksAllParameters = true,
+        subtitle = "SDXL / Pony / Illustrious anime models with editable SDXL defaults",
     ),
 }
 
@@ -112,18 +105,7 @@ object PseudoModels {
             categories = listOf(STYLE_CATEGORY),
             inApi = false,
             inRepo = false,
-            lockedFields = if (pseudo.locksAllParameters) {
-                setOf(
-                    StyleFieldLock.STEPS,
-                    StyleFieldLock.CFG,
-                    StyleFieldLock.SAMPLER,
-                    StyleFieldLock.SCHEDULER,
-                    StyleFieldLock.CLIP_SKIP,
-                    StyleFieldLock.SIZE,
-                )
-            } else {
-                emptySet()
-            },
+            lockedFields = emptySet(),
         )
 
     fun allAsStyles(): List<HordeStyle> = PseudoModel.entries.map(::toStyle)

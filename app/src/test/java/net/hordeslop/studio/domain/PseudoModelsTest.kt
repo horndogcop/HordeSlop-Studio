@@ -7,10 +7,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.data.repository.SubmissionQueueCoordinator
+import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,7 +128,6 @@ class PseudoModelsTest {
     private fun baseSpec(
         selectedModels: List<String>,
         imageCount: Int = 1,
-        lastRandomModel: String? = null,
     ): StudioSubmissionSpec = StudioSubmissionSpec(
         prompt = "a scenic mountain village at dawn",
         negativePrompt = "blurry, lowres",
@@ -168,7 +167,6 @@ class PseudoModelsTest {
         ),
         hiresFix = true,
         availableModels = sampleModels,
-        lastRandomModel = lastRandomModel,
     )
 
     @Test
@@ -186,44 +184,76 @@ class PseudoModelsTest {
 
         val state = StudioUiState(selectedModels = listOf(PseudoModel.LET_HORDE_DECIDE.displayName))
         assertEquals(PseudoModel.LET_HORDE_DECIDE, state.activePseudoModel)
-        assertFalse(state.isPseudoModelLocked)
-        assertFalse(state.isFieldLocked(StyleFieldLock.STEPS))
-        assertFalse(state.isFieldLocked(StyleFieldLock.SIZE))
+        StyleFieldLock.entries.forEach { lock ->
+            assertFalse(state.isFieldLocked(lock))
+        }
     }
 
     @Test
-    fun randomModelPicksDifferentRealModelsAndAppliesModelDefaults() {
-        val spec = baseSpec(
-            selectedModels = listOf(PseudoModel.RANDOM_MODEL.displayName),
-            imageCount = 25, // splits into 2 chunks (20 + 5)
-            lastRandomModel = "Deliberate",
+    fun randomModelAndGroupPseudoModelsResolveToMultiModelAnySelectedWithEditableDefaults() {
+        val initial = StudioUiState(
+            models = sampleModels,
+            selectedModels = listOf("Deliberate"),
+            multiModelEnabled = false,
+            dispatchMode = MultiModelDispatchMode.FAN_OUT,
+            seed = "999",
+            hiresFix = true,
+            loras = listOf(
+                AttachedLora(
+                    id = "lora-1",
+                    modelId = 100L,
+                    name = "TestLora",
+                    versionName = "v1",
+                    modelVersionId = 200L,
+                ),
+            ),
+            tis = listOf(
+                AttachedTi(
+                    id = "ti-1",
+                    modelId = 300L,
+                    modelVersionId = 301L,
+                    name = "TestTi",
+                    versionLabel = "v1",
+                    injectTi = TiInjectMode.NEGPROMPT,
+                ),
+            ),
         )
-        val chunks = StyleContractEngine.buildSubmissionChunks(spec, random = Random(1234))
-        assertEquals(2, chunks.size)
 
-        val firstModelName = chunks[0].payload["models"]!!.jsonArray.single().jsonPrimitive.content
-        val secondModelName = chunks[1].payload["models"]!!.jsonArray.single().jsonPrimitive.content
-        assertNotEquals("Deliberate", firstModelName)
-        assertNotEquals(firstModelName, secondModelName)
-        assertFalse(PseudoModels.isPseudoModelName(firstModelName))
-        assertFalse(PseudoModels.isPseudoModelName(secondModelName))
+        val randomApplied = MainViewModel.applyPseudoModelToState(initial, PseudoModel.RANDOM_MODEL)
+        assertTrue(randomApplied.multiModelEnabled)
+        assertEquals(MultiModelDispatchMode.COMBINED, randomApplied.dispatchMode)
+        assertEquals(
+            PseudoModels.resolveGroupModels(PseudoModel.RANDOM_MODEL, sampleModels),
+            randomApplied.selectedModels,
+        )
+        assertFalse(randomApplied.selectedModels.contains("OfflineAnime15"))
+        assertTrue(randomApplied.selectedModels.none { PseudoModels.isPseudoModelName(it) })
+        assertEquals(30, randomApplied.steps)
+        assertEquals(1024, randomApplied.width)
+        assertEquals(1024, randomApplied.height)
+        assertEquals("999", randomApplied.seed)
+        assertTrue(randomApplied.hiresFix)
+        assertEquals(1, randomApplied.loras.size)
+        assertEquals(1, randomApplied.tis.size)
+        StyleFieldLock.entries.forEach { lock ->
+            assertFalse(randomApplied.isFieldLocked(lock))
+        }
 
-        val pickedModel = sampleModels.first { it.name == firstModelName }
-        val firstParams = chunks[0].payload["params"]!!.jsonObject
-        assertEquals(pickedModel.defaultSteps, firstParams["steps"]?.jsonPrimitive?.intOrNull)
-        assertEquals(pickedModel.defaultSampler, firstParams["sampler_name"]?.jsonPrimitive?.content)
-        assertEquals(pickedModel.defaultScheduler, firstParams["scheduler"]?.jsonPrimitive?.content)
-        assertEquals(pickedModel.defaultClipSkip, firstParams["clip_skip"]?.jsonPrimitive?.intOrNull)
-        assertEquals(pickedModel.suggestedWidth, firstParams["width"]?.jsonPrimitive?.intOrNull)
-        assertEquals(pickedModel.suggestedHeight, firstParams["height"]?.jsonPrimitive?.intOrNull)
-        assertFalse(firstParams.containsKey("seed"))
-        assertFalse(firstParams.containsKey("hires_fix"))
-        assertFalse(firstParams.containsKey("loras"))
-        assertFalse(firstParams.containsKey("tis"))
+        val sd15AnimeApplied = MainViewModel.applyPseudoModelToState(initial, PseudoModel.SD15_ANIME)
+        assertTrue(sd15AnimeApplied.multiModelEnabled)
+        assertEquals(MultiModelDispatchMode.COMBINED, sd15AnimeApplied.dispatchMode)
+        assertEquals(listOf("MeinaMix"), sd15AnimeApplied.selectedModels)
+        assertEquals(28, sd15AnimeApplied.steps)
+        assertEquals(512, sd15AnimeApplied.width)
+        assertEquals(512, sd15AnimeApplied.height)
+        assertEquals("k_euler", sd15AnimeApplied.sampler)
+        assertEquals("normal", sd15AnimeApplied.scheduler)
+        assertEquals(1, sd15AnimeApplied.loras.size)
+        assertEquals(1, sd15AnimeApplied.tis.size)
     }
 
     @Test
-    fun baselineCategoryGroupsMatchCorrectModelsAndApplyGroupDefaults() {
+    fun baselineCategoryGroupsMatchCorrectModelsAndBuildSubmissionChunksPreservesUserEdits() {
         assertEquals(
             listOf("Deliberate"),
             PseudoModels.resolveGroupModels(PseudoModel.SD15_REALISTIC, sampleModels),
@@ -241,36 +271,60 @@ class PseudoModelsTest {
             PseudoModels.resolveGroupModels(PseudoModel.SDXL_ANIME, sampleModels),
         )
 
-        val sdxlAnimeChunk = StyleContractEngine.buildSubmissionChunks(
+        val resolvedSdxlRealistic = MainViewModel.applyPseudoModelToState(
+            StudioUiState(models = sampleModels),
+            PseudoModel.SDXL_REALISTIC,
+        )
+        val userCustomizedSpec = baseSpec(
+            selectedModels = resolvedSdxlRealistic.selectedModels,
+        )
+        val chunk = StyleContractEngine.buildSubmissionChunks(userCustomizedSpec).single()
+        val sentModels = chunk.payload["models"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("Juggernaut XL", "CyberRealistic Pony"), sentModels)
+
+        val params = chunk.payload["params"]!!.jsonObject
+        assertEquals(40, params["steps"]?.jsonPrimitive?.intOrNull)
+        assertEquals(9.0f, params["cfg_scale"]?.jsonPrimitive?.floatOrNull)
+        assertEquals(2, params["clip_skip"]?.jsonPrimitive?.intOrNull)
+        assertEquals(768, params["width"]?.jsonPrimitive?.intOrNull)
+        assertEquals(512, params["height"]?.jsonPrimitive?.intOrNull)
+        assertEquals("k_heun", params["sampler_name"]?.jsonPrimitive?.content)
+        assertEquals("exponential", params["scheduler"]?.jsonPrimitive?.content)
+        assertEquals("42", params["seed"]?.jsonPrimitive?.content)
+        assertTrue(params["hires_fix"]?.jsonPrimitive?.content?.toBoolean() == true)
+        assertTrue(params.containsKey("loras"))
+        assertTrue(params.containsKey("tis"))
+
+        // Even legacy persisted group pseudo-model names resolve models without overwriting user params/LoRAs/TIs
+        val legacyChunk = StyleContractEngine.buildSubmissionChunks(
             baseSpec(selectedModels = listOf(PseudoModel.SDXL_ANIME.displayName)),
         ).single()
-        val sentModels = sdxlAnimeChunk.payload["models"]!!.jsonArray.map { it.jsonPrimitive.content }
-        assertEquals(listOf("Illustrious-XL"), sentModels)
-
-        val params = sdxlAnimeChunk.payload["params"]!!.jsonObject
-        assertEquals(30, params["steps"]?.jsonPrimitive?.intOrNull)
-        assertEquals(7.0f, params["cfg_scale"]?.jsonPrimitive?.floatOrNull)
-        assertEquals(1024, params["width"]?.jsonPrimitive?.intOrNull)
-        assertEquals(1024, params["height"]?.jsonPrimitive?.intOrNull)
-        assertEquals("k_euler", params["sampler_name"]?.jsonPrimitive?.content)
-        assertEquals("normal", params["scheduler"]?.jsonPrimitive?.content)
-        assertFalse(params.containsKey("seed"))
-        assertFalse(params.containsKey("hires_fix"))
-        assertFalse(params.containsKey("loras"))
-        assertFalse(params.containsKey("tis"))
+        assertEquals(
+            listOf("Illustrious-XL"),
+            legacyChunk.payload["models"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        val legacyParams = legacyChunk.payload["params"]!!.jsonObject
+        assertEquals(40, legacyParams["steps"]?.jsonPrimitive?.intOrNull)
+        assertEquals(768, legacyParams["width"]?.jsonPrimitive?.intOrNull)
+        assertTrue(legacyParams.containsKey("loras"))
+        assertTrue(legacyParams.containsKey("tis"))
     }
 
     @Test
-    fun lockedPseudoModelsLockAllNonPromptParameterFieldsWhileKeepingModelPickerUnlocked() {
-        val state = StudioUiState(selectedModels = listOf(PseudoModel.SD15_ANIME.displayName))
-        assertTrue(state.isPseudoModelLocked)
-        assertFalse(state.isFieldLocked(StyleFieldLock.MODEL))
-        assertTrue(state.isFieldLocked(StyleFieldLock.STEPS))
-        assertTrue(state.isFieldLocked(StyleFieldLock.CFG))
-        assertTrue(state.isFieldLocked(StyleFieldLock.SAMPLER))
-        assertTrue(state.isFieldLocked(StyleFieldLock.SCHEDULER))
-        assertTrue(state.isFieldLocked(StyleFieldLock.CLIP_SKIP))
-        assertTrue(state.isFieldLocked(StyleFieldLock.SIZE))
+    fun pseudoModelsNeverLockAnyParameterFields() {
+        for (pseudo in PseudoModel.entries) {
+            assertTrue(PseudoModels.toStyle(pseudo).lockedFields.isEmpty())
+            val state = StudioUiState(
+                models = sampleModels,
+                selectedModels = listOf(pseudo.displayName),
+            )
+            StyleFieldLock.entries.forEach { lock ->
+                assertFalse(
+                    "Expected $lock to remain unlocked for ${pseudo.displayName}",
+                    state.isFieldLocked(lock),
+                )
+            }
+        }
     }
 
     @Test
