@@ -152,8 +152,11 @@ class ModelsAndStylesBrowserUiTest {
     }
 
     @Test
-    fun modelPickerModalKeepsSelectionControlsWhileCardTapOpensInfo() {
+    fun modelPickerModalSelectsOnCardTapAndOpensInfoOnNameTap() {
         val toggledModels = mutableListOf<String>()
+        val appliedModels = mutableListOf<String>()
+        val savedModels = mutableListOf<String>()
+        val resetModels = mutableListOf<String>()
 
         composeTestRule.setContent {
             HordecraftTheme {
@@ -171,9 +174,9 @@ class ModelsAndStylesBrowserUiTest {
                     onToggleModel = { toggledModels += it },
                     onChangeDispatchMode = {},
                     onTogglePreviews = {},
-                    onSaveDefaults = {},
-                    onResetDefaults = {},
-                    onApplyModel = {},
+                    onSaveDefaults = { savedModels += it },
+                    onResetDefaults = { resetModels += it },
+                    onApplyModel = { appliedModels += it.name },
                     onDismiss = {},
                 )
             }
@@ -186,6 +189,9 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Inspect SDXL 1.0 Base").assertIsDisplayed()
+        val nameBounds = composeTestRule.onNodeWithTag("model_name_button_SDXL 1.0 Base").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected >= 48dp touch height, was ${nameBounds.height}", nameBounds.height >= 48f)
 
         // Toggling Pseudo-models reveals pseudo-models alongside regular models
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
@@ -196,20 +202,37 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
         composeTestRule.waitForIdle()
 
-        // Tapping the card opens model info instead of selecting
-        composeTestRule.onNodeWithText("SDXL 1.0 Base").performClick()
+        // Tapping the card selects/toggles the model without opening model info
+        composeTestRule.onNodeWithTag("model_card_SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
+
+        // Tapping specifically on the model name opens model info without toggling selection
+        composeTestRule.onNodeWithTag("model_name_button_SDXL 1.0 Base").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("model_info_dialog").assertIsDisplayed()
-        assertTrue(toggledModels.isEmpty())
+        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
 
         composeTestRule.onNodeWithTag("model_info_close_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
 
-        // Tapping the selection control toggles selection
+        // Tapping the selection control toggles selection once without double-triggering
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").performClick()
         composeTestRule.waitForIdle()
-        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
+        assertEquals(listOf("SDXL 1.0 Base", "SDXL 1.0 Base"), toggledModels)
+
+        // Inline card actions invoke only their callbacks without toggling selection or opening info
+        composeTestRule.onNodeWithText("Use defaults").performClick()
+        composeTestRule.onNodeWithText("Save (30 / k_euler)").performClick()
+        composeTestRule.onNodeWithText("Reset").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("SDXL 1.0 Base"), appliedModels)
+        assertEquals(listOf("SDXL 1.0 Base"), savedModels)
+        assertEquals(listOf("SDXL 1.0 Base"), resetModels)
+        assertEquals(2, toggledModels.size)
+        composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
     }
 
     @Test
@@ -250,7 +273,7 @@ class ModelsAndStylesBrowserUiTest {
     }
 
     @Test
-    fun stylesPickerModalKeepsSelectionControlsWhileCardTapOpensInfo() {
+    fun stylesPickerModalSelectsOnCardTapAndOpensInfoOnNameTap() {
         val selected = mutableListOf<HordeStyle>()
 
         composeTestRule.setContent {
@@ -273,21 +296,37 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertDoesNotExist()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("style_name_button_none").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Inspect Cyberpunk City").assertIsDisplayed()
+        val nameBounds = composeTestRule.onNodeWithTag("style_name_button_cyberpunk_style").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected >= 48dp touch height, was ${nameBounds.height}", nameBounds.height >= 48f)
 
-        // Tapping a real style card opens style info instead of selecting
-        composeTestRule.onNodeWithText("Cyberpunk City").performClick()
+        // Tapping a style card selects the style without opening style info
+        composeTestRule.onNodeWithTag("style_card_cyberpunk_style").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("cyberpunk_style"), selected.map { it.id })
+
+        // Tapping specifically the style name opens style info without selecting again
+        composeTestRule.onNodeWithTag("style_name_button_cyberpunk_style").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
-        assertTrue(selected.isEmpty())
+        assertEquals(listOf("cyberpunk_style"), selected.map { it.id })
 
         composeTestRule.onNodeWithTag("style_info_close_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
 
-        // Tapping the selection control selects the style
+        // Tapping the selection control selects once without double-triggering
         composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").performClick()
         composeTestRule.waitForIdle()
-        assertEquals(listOf("cyberpunk_style"), selected.map { it.id })
+        assertEquals(listOf("cyberpunk_style", "cyberpunk_style"), selected.map { it.id })
+
+        // Tapping "Raw Prompt" ("none") selects it cleanly and does not open an empty info dialog
+        composeTestRule.onNodeWithText("Raw Prompt").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("cyberpunk_style", "cyberpunk_style", "none"), selected.map { it.id })
     }
 
     @Test
@@ -319,10 +358,13 @@ class ModelsAndStylesBrowserUiTest {
             inRepo = true,
         )
 
+        val selected = mutableListOf<String>()
+
         composeTestRule.setContent {
             HordecraftTheme {
                 StylesBrowserContent(
                     styles = listOf(rawStyle, apiStyleOne, apiStyleTwo, secondaryRepoStyle),
+                    onSelect = { selected += it.id },
                     selectable = true,
                 )
             }
@@ -338,14 +380,83 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("Styles API · BetaTag").assertIsDisplayed()
         composeTestRule.onNodeWithText("Styles repo · RepoCat").assertIsDisplayed()
 
-        // Opening info on the second API style shows only its own prompt & tags
+        // Tapping the subtitle area selects the style without opening info
         composeTestRule.onNodeWithText("Styles API · BetaTag").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("api-dup-2"), selected)
+
+        // Opening info on the second API style via its name button shows only its own prompt & tags
+        composeTestRule.onNodeWithTag("style_name_button_api-dup-2").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithText("{p}, style two").assertIsDisplayed()
         composeTestRule.onNodeWithText("BetaTag").assertIsDisplayed()
+        assertEquals(listOf("api-dup-2"), selected)
         composeTestRule.onNodeWithTag("style_info_close_button").performClick()
         composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun modelSelectableBrowserContentSupportsCardToggleAndNameDetails() {
+        val toggledModels = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(720.dp).height(640.dp)) {
+                    ModelBrowserContent(
+                        models = listOf(sampleModel),
+                        selectedModels = listOf("SDXL 1.0 Base"),
+                        multiModelEnabled = true,
+                        onToggleModel = { toggledModels += it },
+                        selectable = true,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("model_card_SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
+
+        composeTestRule.onNodeWithTag("model_name_button_SDXL 1.0 Base").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_dialog").assertIsDisplayed()
+        assertEquals(listOf("SDXL 1.0 Base"), toggledModels)
+        composeTestRule.onNodeWithTag("model_info_close_button").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun stylesSelectableBrowserContentSupportsCardToggleAndNameDetails() {
+        val selectedStyles = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(720.dp).height(640.dp)) {
+                    StylesBrowserContent(
+                        styles = listOf(rawStyle, sampleStyle),
+                        selectedStyleIds = listOf("cyberpunk_style"),
+                        multiStyleEnabled = true,
+                        onSelect = { selectedStyles += it.id },
+                        selectable = true,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_card_cyberpunk_style").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
+        assertEquals(listOf("cyberpunk_style"), selectedStyles)
+
+        composeTestRule.onNodeWithTag("style_name_button_cyberpunk_style").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
+        assertEquals(listOf("cyberpunk_style"), selectedStyles)
     }
 
     @Test
