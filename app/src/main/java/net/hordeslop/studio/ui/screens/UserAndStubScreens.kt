@@ -96,6 +96,8 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordePerformanceSummary
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.UserStatsSummary
@@ -369,70 +371,15 @@ fun UserScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                StudioCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
-                            Text("Horde Status", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        }
-                        HordeIconButton(
-                            tooltip = "Refresh user stats",
-                            onClick = vm::refreshUserStats,
-                            modifier = Modifier.size(30.dp),
-                        ) {
-                            Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
-                        }
-                    }
-
-                    if (performance == null) {
-                        Text(
-                            text = "Loading Horde performance stats...",
-                            fontSize = 12.sp,
-                            color = HordeColors.TextMuted,
-                        )
-                    } else {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile(
-                                "Image Workers",
-                                "${performance.workerCount} (${performance.threadCount} threads)",
-                                Modifier.weight(1f),
-                            )
-                            StatTile(
-                                "Queued Image",
-                                "${performance.queuedRequests} reqs",
-                                Modifier.weight(1f),
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile(
-                                "Queued Work",
-                                "${String.format(Locale.getDefault(), "%,.0f", performance.queuedMegapixelsteps)} MPsteps",
-                                Modifier.weight(1f),
-                            )
-                            StatTile(
-                                "Speed (1m)",
-                                "${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteMegapixelsteps)} MPsteps",
-                                Modifier.weight(1f),
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile(
-                                "Text Workers",
-                                "${performance.textWorkerCount} (${performance.textThreadCount} threads)",
-                                Modifier.weight(1f),
-                            )
-                            StatTile(
-                                "Text Queue",
-                                "${performance.queuedTextRequests} reqs · ${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteTokens)} tok/m",
-                                Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
+                val eligibleStylesCount = studio.styles.count { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+                HordeStatusCard(
+                    performance = performance,
+                    stylesCount = eligibleStylesCount,
+                    teamsCount = studio.teamsList.size,
+                    onRefresh = vm::refreshUserStats,
+                    onOpenStyles = { launchActivityForDestination(context, ActivityDestination.STYLES) },
+                    onOpenTeams = { vm.setTeamsModalVisible(true) },
+                )
 
                 AccountSectionCard(
                     stats = stats,
@@ -709,7 +656,101 @@ fun UserScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HordeStatusCard(
+    performance: HordePerformanceSummary?,
+    stylesCount: Int = 0,
+    teamsCount: Int = 0,
+    onRefresh: () -> Unit,
+    onOpenStyles: () -> Unit,
+    onOpenTeams: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    StudioCard(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
+                Text("Horde Status", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+            }
+            HordeIconButton(
+                tooltip = "Refresh user stats",
+                onClick = onRefresh,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+            }
+        }
+        if (performance == null) {
+            Text(
+                text = "Loading Horde performance stats...",
+                fontSize = 12.sp,
+                color = HordeColors.TextMuted,
+            )
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(
+                    "Image Workers",
+                    "${performance.workerCount} (${performance.threadCount} threads)",
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    "Queued Image",
+                    "${performance.queuedRequests} reqs",
+                    Modifier.weight(1f),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(
+                    "Queued Work",
+                    "${String.format(Locale.getDefault(), "%,.0f", performance.queuedMegapixelsteps)} MPsteps",
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    "Speed (1m)",
+                    "${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteMegapixelsteps)} MPsteps",
+                    Modifier.weight(1f),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(
+                    "Text Workers",
+                    "${performance.textWorkerCount} (${performance.textThreadCount} threads)",
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    "Text Queue",
+                    "${performance.queuedTextRequests} reqs · ${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteTokens)} tok/m",
+                    Modifier.weight(1f),
+                )
+            }
+        }
+        val stylesValue = if (stylesCount > 0) "$stylesCount" else "Browse"
+        val teamsValue = if (teamsCount > 0) "$teamsCount" else "Browse"
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(
+                label = "Styles",
+                value = stylesValue,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenStyles,
+                tooltip = "Browse styles (Issue 57)",
+                surfaceModifier = Modifier.testTag("horde_status_styles_tile"),
+            )
+            StatTile(
+                label = "Teams",
+                value = teamsValue,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenTeams,
+                tooltip = "Browse, create, and manage AI Horde teams",
+                surfaceModifier = Modifier.testTag("horde_status_teams_tile"),
+            )
+        }
+    }
+}
+
 @Composable
 fun AccountSectionCard(
     stats: UserStatsSummary,
@@ -717,8 +758,6 @@ fun AccountSectionCard(
     onOpenProfile: () -> Unit,
     onOpenKudos: () -> Unit,
     onOpenWorkers: () -> Unit,
-    onOpenStyles: () -> Unit,
-    onOpenTeams: () -> Unit,
     onOpenSharedKeys: () -> Unit,
     onQuickCreateSharedKey: () -> Unit,
 ) {
@@ -844,51 +883,6 @@ fun AccountSectionCard(
                             color = HordeColors.TextMuted,
                         )
                     }
-                }
-            }
-        }
-        HorizontalDivider(color = HordeColors.BorderSubtle)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Workers, Styles & Teams",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HordeColors.TextSecondary,
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                HordeOutlinedButton(
-                    tooltip = "Manage your AI Horde workers, maintenance, and messages",
-                    onClick = onOpenWorkers,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.testTag("manage_workers_button"),
-                ) {
-                    Icon(Icons.Outlined.Dns, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Workers", fontSize = 12.sp)
-                }
-                HordeOutlinedButton(
-                    tooltip = "Browse styles (Issue 57)",
-                    onClick = onOpenStyles,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.testTag("manage_styles_stub_button"),
-                ) {
-                    Icon(Icons.Outlined.Palette, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Styles", fontSize = 12.sp)
-                }
-                HordeOutlinedButton(
-                    tooltip = "Browse, create, and manage AI Horde teams",
-                    onClick = onOpenTeams,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.testTag("manage_teams_button"),
-                ) {
-                    Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Teams", fontSize = 12.sp)
                 }
             }
         }
