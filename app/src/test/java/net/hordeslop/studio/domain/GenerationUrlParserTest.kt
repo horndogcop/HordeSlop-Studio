@@ -89,13 +89,13 @@ class GenerationUrlParserTest {
         assertEquals(2, stableUiHosted.metadata.clipSkip)
         assertEquals(listOf("detail_tweaker (0.65)"), stableUiHosted.metadata.loras)
 
-        val stableUiOrg = GenerationUrlParser.parseString(
-            "https://stableui.org/?prompt=cozy%20library&steps=20&width=768&height=512",
+        val stableUiHosted2 = GenerationUrlParser.parseString(
+            "https://efreak.github.io/stable-ui/?prompt=cozy%20library&steps=20&width=768&height=512",
         )
-        assertNotNull(stableUiOrg)
-        assertTrue(stableUiOrg!!.hasMetadata)
-        assertEquals("StableUI", stableUiOrg.metadata.generatorSource)
-        assertEquals("cozy library", stableUiOrg.metadata.prompt)
+        assertNotNull(stableUiHosted2)
+        assertTrue(stableUiHosted2!!.hasMetadata)
+        assertEquals("StableUI", stableUiHosted2.metadata.generatorSource)
+        assertEquals("cozy library", stableUiHosted2.metadata.prompt)
     }
 
     private fun createCompressedShareQuery(
@@ -144,7 +144,7 @@ class GenerationUrlParserTest {
         assertEquals("42", result.metadata.seed)
         assertEquals(2, result.metadata.clipSkip)
 
-        // Also verify efreak.github.io/stable-ui and stableui.net with URL-safe Base64
+        // Also verify efreak.github.io/stable-ui with URL-safe Base64 and standard Base64
         val shareUrlSafe = createCompressedShareQuery(queryStr, urlSafe = true, nowrap = true)
         val efreakRes = GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/?share=$shareUrlSafe")
         assertNotNull(efreakRes)
@@ -152,11 +152,11 @@ class GenerationUrlParserTest {
         assertEquals("StableUI", efreakRes.metadata.generatorSource)
         assertEquals("ICBINP", efreakRes.metadata.model)
 
-        val netRes = GenerationUrlParser.parseString("https://stableui.net/images?share=$shareStandardB64")
-        assertNotNull(netRes)
-        assertTrue(netRes!!.hasMetadata)
-        assertEquals("StableUI", netRes.metadata.generatorSource)
-        assertEquals("ICBINP", netRes.metadata.model)
+        val efreakImagesRes = GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/images?share=$shareStandardB64")
+        assertNotNull(efreakImagesRes)
+        assertTrue(efreakImagesRes!!.hasMetadata)
+        assertEquals("StableUI", efreakImagesRes.metadata.generatorSource)
+        assertEquals("ICBINP", efreakImagesRes.metadata.model)
     }
 
     @Test
@@ -317,7 +317,7 @@ class GenerationUrlParserTest {
             "https://aihorde.net/news",
             "https://artbot.site/about",
             "https://artbot.site/privacy",
-            "https://stableui.org/docs",
+            "https://efreak.github.io/stable-ui/docs",
             "https://aqualxx.github.io/stable-ui/workers",
         )
         for (page in pages) {
@@ -490,7 +490,7 @@ class GenerationUrlParserTest {
     fun rejectsCorruptAndOversizedCompressedPayloadsGracefully() {
         // Corrupt/truncated deflate stream inside valid base64
         val corruptDeflate = Base64.getEncoder().encodeToString(byteArrayOf(0x78, 0x9c.toByte(), 0x01, 0x02))
-        val corruptShare = GenerationUrlParser.parseString("https://stableui.net/?share=$corruptDeflate")
+        val corruptShare = GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/?share=$corruptDeflate")
         assertNotNull(corruptShare)
         assertFalse(corruptShare!!.hasMetadata)
 
@@ -548,10 +548,10 @@ class GenerationUrlParserTest {
 
         // Malformed share=, request=, and r= URLs must fail cleanly with hasMetadata = false
         val malformedUrls = listOf(
-            "https://stableui.org/?share=YWJj%20ZGVm",
-            "https://stableui.org/?share=ab%2Bc-d%3D%3D",
+            "https://efreak.github.io/stable-ui/?share=YWJj%20ZGVm",
+            "https://efreak.github.io/stable-ui/?share=ab%2Bc-d%3D%3D",
             "https://artbot.site/create#share=ab%3D%3Dcdef",
-            "https://stableui.org/?request=QR%3D%3D",
+            "https://efreak.github.io/stable-ui/?request=QR%3D%3D",
             "https://aihorde.net/studio?r=ab%2Bc",
             "https://aihorde.net/studio?r=QQ%3D%3D",
             "https://aihorde.net/studio?r=QUJ",
@@ -634,7 +634,7 @@ class GenerationUrlParserTest {
 
         // 2. Direct query overrides StableUI decompressed share= query
         val shareConflict = GenerationUrlParser.parseString(
-            "https://stableui.org/?share=${java.net.URLEncoder.encode(stableUiShare, "UTF-8")}&steps=42",
+            "https://efreak.github.io/stable-ui/?share=${java.net.URLEncoder.encode(stableUiShare, "UTF-8")}&steps=42",
         )!!
         assertEquals("from-share", shareConflict.metadata.prompt)
         assertEquals(42, shareConflict.metadata.steps)
@@ -669,10 +669,6 @@ class GenerationUrlParserTest {
             "https://artbot.site/settings",
             "https://artbot.site/privacy",
             "https://artbot.site/about",
-            "https://stableui.org/",
-            "https://www.stableui.org/workers",
-            "https://stableui.net/",
-            "https://stableui.net/about",
             "https://aqualxx.github.io/stable-ui/",
             "https://aqualxx.github.io/stable-ui/?tab=workers",
             "https://efreak.github.io/stable-ui/faq",
@@ -705,7 +701,7 @@ class GenerationUrlParserTest {
         // Oversized encoded share= (>16384 chars) and r= (>4096 chars)
         val oversizedShare = "A".repeat(16385)
         assertNull(StudioLinkDecoder.decodeSharePayload(oversizedShare))
-        assertFalse(GenerationUrlParser.parseString("https://stableui.org/?share=$oversizedShare")!!.hasMetadata)
+        assertFalse(GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/?share=$oversizedShare")!!.hasMetadata)
 
         val oversizedR = "A".repeat(StudioLinkDecoder.STUDIO_LINK_MAX_PARAM_CHARS + 1)
         assertNull(StudioLinkDecoder.fromBase64Url(oversizedR))

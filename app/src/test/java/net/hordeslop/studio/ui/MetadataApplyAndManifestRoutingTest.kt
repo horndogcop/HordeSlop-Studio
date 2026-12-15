@@ -182,7 +182,7 @@ class MetadataApplyAndManifestRoutingTest {
             "prompt=cozy%20cafe&model_name=deliberate&sampler_name=K_EULER&karras=true&steps=22&cfg_scale=7.5&width=512&height=768&seed=31415&clip_skip=2",
             nowrap = true,
         )
-        val stableUiParsed = GenerationUrlParser.parseString("https://stableui.org/?share=$stableUiShare")!!
+        val stableUiParsed = GenerationUrlParser.parseString("https://efreak.github.io/stable-ui/?share=$stableUiShare")!!
         val appliedStable = baseState.applyingParsedMetadata(stableUiParsed.metadata)
         assertEquals(listOf("Deliberate"), appliedStable.selectedModels)
         assertEquals("k_euler", appliedStable.sampler)
@@ -217,11 +217,6 @@ class MetadataApplyAndManifestRoutingTest {
         }
 
         val supportedUrls = listOf(
-            "https://stableui.org/?share=abc",
-            "http://stableui.org/",
-            "https://www.stableui.org/images",
-            "https://stableui.net/?share=abc",
-            "https://www.stableui.net/",
             "https://aqualxx.github.io/stable-ui/?share=abc",
             "https://efreak.github.io/stable-ui/?share=abc",
             "https://artbot.site/create#share=abc",
@@ -238,6 +233,11 @@ class MetadataApplyAndManifestRoutingTest {
         }
 
         val excludedUrls = listOf(
+            "https://stableui.org/?share=abc",
+            "http://stableui.org/",
+            "https://www.stableui.org/images",
+            "https://stableui.net/?share=abc",
+            "https://www.stableui.net/",
             "https://aqualxx.github.io/other-project",
             "https://efreak.github.io/other-project",
             "https://horndogcop.github.io/other-project",
@@ -257,7 +257,7 @@ class MetadataApplyAndManifestRoutingTest {
         val shadowPm = shadowOf(app.packageManager)
 
         // Before an external browser is present, forwardToBrowser returns false gracefully
-        assertFalse(GenerationUrlParser.forwardToBrowser(app, "https://stableui.org/workers"))
+        assertFalse(GenerationUrlParser.forwardToBrowser(app, "https://efreak.github.io/stable-ui/workers"))
 
         // Register a mock external browser in PackageManager
         val externalBrowser = ComponentName("org.example.browser", "org.example.browser.MainActivity")
@@ -273,12 +273,12 @@ class MetadataApplyAndManifestRoutingTest {
         )
 
         // Direct forwardToBrowser excludes HordeSlop Studio's own ImageGenActivity component
-        assertTrue(GenerationUrlParser.forwardToBrowser(app, "https://stableui.org/workers"))
+        assertTrue(GenerationUrlParser.forwardToBrowser(app, "https://efreak.github.io/stable-ui/workers"))
         val startedChooser = shadowOf(app).nextStartedActivity
         assertNotNull(startedChooser)
         assertEquals(Intent.ACTION_CHOOSER, startedChooser.action)
         val innerIntent = startedChooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-        assertEquals("https://stableui.org/workers", innerIntent?.dataString)
+        assertEquals("https://efreak.github.io/stable-ui/workers", innerIntent?.dataString)
         val excluded = startedChooser.getParcelableArrayExtra(
             Intent.EXTRA_EXCLUDE_COMPONENTS,
             ComponentName::class.java,
@@ -286,7 +286,7 @@ class MetadataApplyAndManifestRoutingTest {
         assertTrue(excluded.any { it.className == ImageGenActivity::class.java.name })
 
         // Driving ImageGenActivity with an ordinary StableUI page forwards to browser and finishes cleanly
-        val ordinaryIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://stableui.org/workers"))
+        val ordinaryIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://efreak.github.io/stable-ui/workers"))
         val ordinaryController = Robolectric.buildActivity(ImageGenActivity::class.java, ordinaryIntent)
         try {
             val activity = ordinaryController.create().get()
