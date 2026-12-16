@@ -1654,6 +1654,7 @@ class HordecraftRepository(
                                 styleName = job.styleName,
                                 rawPrompt = job.rawPrompt,
                                 rawNegativePrompt = job.rawNegativePrompt,
+                                apiNsfw = gen.isApiNsfw(),
                             ),
                         )
                         rowId != -1L
@@ -2153,6 +2154,7 @@ class HordecraftRepository(
             styleName = meta.styleName,
             rawPrompt = meta.rawPrompt,
             rawNegativePrompt = meta.rawNegativePrompt,
+            apiNsfw = HordeNsfwDetector.isNsfwStatusJson(importStatusJson),
         )
         try {
             savedImageDao.upsert(entity)

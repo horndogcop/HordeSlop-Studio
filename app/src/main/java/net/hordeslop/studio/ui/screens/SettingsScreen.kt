@@ -56,6 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import net.hordeslop.studio.ui.components.AiHordeWebViewDialog
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -94,6 +95,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
@@ -656,6 +658,24 @@ fun SettingsScreen(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                                     square = true,
                                     onClick = { callbacks.setGalleryColumns(count) },
+                                )
+                            }
+                        }
+                    },
+                    {
+                        SettingsChipGroupCard(
+                            title = "Gallery NSFW",
+                            subtitle = "Default display mode for NSFW gallery images",
+                            cardTestTag = SettingsTestTags.INTERFACE_GALLERY_NSFW_CARD,
+                        ) {
+                            GalleryNsfwDisplayMode.entries.forEach { mode ->
+                                ToggleChipButton(
+                                    text = mode.label,
+                                    selected = settings.galleryNsfwDisplayMode == mode,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.galleryNsfwChip(mode)),
+                                    onClick = { callbacks.setGalleryNsfwDisplayMode(mode) },
                                 )
                             }
                         }

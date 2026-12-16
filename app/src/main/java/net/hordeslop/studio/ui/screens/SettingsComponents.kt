@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -133,9 +134,12 @@ object SettingsTestTags {
 
     const val APP_ICON_ROW = "app_icon_setting_row"
     const val INTERFACE_NAV_CARD = "interface_nav_card"
+    const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
     const val INTERFACE_TOGGLES_GRID = "interface_controls_dual_grid"
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
+
+    fun galleryNsfwChip(mode: GalleryNsfwDisplayMode): String = "gallery_nsfw_chip_${mode.storageKey}"
 
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
     const val HORDE_KEY_INPUT = "horde_api_key_input"
@@ -187,6 +191,7 @@ data class SettingsCallbacks(
     val setSkipGalleryModalToFullscreen: (Boolean) -> Unit,
     val setShowGalleryPromptOverlay: (Boolean) -> Unit,
     val setGalleryPagedMode: (Boolean) -> Unit,
+    val setGalleryNsfwDisplayMode: (GalleryNsfwDisplayMode) -> Unit = {},
     val setAutoClearCompletedQueue: (Boolean) -> Unit,
     val setUseSeparateActivities: (Boolean) -> Unit,
     val setShowRawRequestReview: (Boolean) -> Unit,
@@ -227,6 +232,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setSkipGalleryModalToFullscreen = ::setSkipGalleryModalToFullscreen,
     setShowGalleryPromptOverlay = ::setShowGalleryPromptOverlay,
     setGalleryPagedMode = ::setGalleryPagedMode,
+    setGalleryNsfwDisplayMode = ::setGalleryNsfwDisplayMode,
     setAutoClearCompletedQueue = ::setAutoClearCompletedQueue,
     setUseSeparateActivities = ::setUseSeparateActivities,
     setShowRawRequestReview = ::setShowRawRequestReview,

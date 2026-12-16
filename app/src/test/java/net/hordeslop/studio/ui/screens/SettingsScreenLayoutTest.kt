@@ -27,6 +27,7 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -91,6 +92,7 @@ class SettingsScreenLayoutTest {
             setSkipGalleryModalToFullscreen = { currentSettings = currentSettings.copy(skipGalleryModalToFullscreen = it) },
             setShowGalleryPromptOverlay = { currentSettings = currentSettings.copy(showGalleryPromptOverlay = it) },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
+            setGalleryNsfwDisplayMode = { currentSettings = currentSettings.copy(galleryNsfwDisplayMode = it) },
             setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
             setUseSeparateActivities = { currentSettings = currentSettings.copy(useSeparateActivities = it) },
             setShowRawRequestReview = { currentSettings = currentSettings.copy(showRawRequestReview = it) },
@@ -666,5 +668,34 @@ class SettingsScreenLayoutTest {
         val wideImport = nodeForTag(SettingsTestTags.DB_IMPORT_BUTTON).boundsInRoot
         assertTrue("Wide width aligns Export and Import top edges", abs(wideExport.top - wideImport.top) <= 2f)
         assertTrue("Wide width places Export left of Import", wideExport.right < wideImport.left)
+    }
+
+    @Test
+    fun galleryNsfwSelectorDefaultsToBlurAndUpdatesPreference() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp, height = 1200.dp)
+
+        assertEquals(GalleryNsfwDisplayMode.BLUR, recorder.currentSettings.galleryNsfwDisplayMode)
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_GALLERY_NSFW_CARD)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.galleryNsfwChip(GalleryNsfwDisplayMode.SHOW_ALL))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GalleryNsfwDisplayMode.SHOW_ALL, recorder.currentSettings.galleryNsfwDisplayMode)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.galleryNsfwChip(GalleryNsfwDisplayMode.HIDE))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GalleryNsfwDisplayMode.HIDE, recorder.currentSettings.galleryNsfwDisplayMode)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.galleryNsfwChip(GalleryNsfwDisplayMode.BLUR))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GalleryNsfwDisplayMode.BLUR, recorder.currentSettings.galleryNsfwDisplayMode)
     }
 }

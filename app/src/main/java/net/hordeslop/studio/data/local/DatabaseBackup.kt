@@ -10,6 +10,7 @@ import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -57,6 +58,7 @@ data class AppSettingsBackupDto(
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
+    val galleryNsfwDisplayMode: String = GalleryNsfwDisplayMode.BLUR.storageKey,
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
     val embedMetadataOnSave: Boolean = true,
@@ -86,6 +88,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     galleryColumns = galleryColumns,
     showGalleryPromptOverlay = showGalleryPromptOverlay,
     galleryPagedMode = galleryPagedMode,
+    galleryNsfwDisplayMode = galleryNsfwDisplayMode.storageKey,
     lockStyleSize = lockStyleSize,
     backgroundCollectorAutoMode = backgroundCollectorAutoMode.storageKey,
     embedMetadataOnSave = embedMetadataOnSave,
@@ -191,6 +194,7 @@ object DatabaseBackupCodec {
         galleryColumns = dto.galleryColumns.coerceIn(1, 6),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
+        galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(dto.galleryNsfwDisplayMode),
         lockStyleSize = dto.lockStyleSize,
         backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
         embedMetadataOnSave = dto.embedMetadataOnSave,
@@ -332,6 +336,8 @@ object DatabaseBackupCodec {
                     styleName = c.nullableStr("styleName"),
                     rawPrompt = c.nullableStr("rawPrompt"),
                     rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
+                    apiNsfw = c.bool("apiNsfw", false),
+                    nsfwOverride = c.nullableBool("nsfwOverride"),
                 )
             }
 
@@ -458,6 +464,11 @@ object DatabaseBackupCodec {
     private fun Cursor.bool(col: String, fallback: Boolean = false): Boolean {
         val idx = getColumnIndex(col)
         return if (idx >= 0 && !isNull(idx)) getInt(idx) != 0 else fallback
+    }
+
+    private fun Cursor.nullableBool(col: String): Boolean? {
+        val idx = getColumnIndex(col)
+        return if (idx >= 0 && !isNull(idx)) getInt(idx) != 0 else null
     }
 }
 
