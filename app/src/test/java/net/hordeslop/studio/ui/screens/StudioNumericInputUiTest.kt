@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -44,7 +43,12 @@ class StudioNumericInputUiTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        app.container.updateCollapsibleSections { CollapsibleSectionsState(studioSamplingCollapsed = false) }
+        app.container.updateCollapsibleSections {
+            CollapsibleSectionsState(
+                studioSamplingCollapsed = false,
+                studioAdvancedCollapsed = false,
+            )
+        }
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -158,6 +162,60 @@ class StudioNumericInputUiTest {
     }
 
     @Test
+    fun logFloatSliderRowCfgScaleHandlesTypingSmallValuesWithoutClampClobber() {
+        // Simulates ViewModel clamp behavior (e.g. coerceIn(1f, 30f)) during CFG scale typing
+        var cfgValue by mutableFloatStateOf(7.0f)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box {
+                    LogFloatSliderRow(
+                        label = "CFG Scale",
+                        value = cfgValue,
+                        sliderPosition = 0.5f,
+                        onSliderChange = {},
+                        onManualChange = { raw ->
+                            // ViewModel clamps values into 1f..30f
+                            cfgValue = raw.coerceIn(1f, 30f)
+                        },
+                        decimals = 1,
+                        zone = SliderZone.NORMAL,
+                        enabled = true,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val cfgNode = composeTestRule.onNodeWithTag("cfg_scale_input")
+        cfgNode.assertIsDisplayed().assertTextEquals("7.0")
+
+        // Clear and type "0", then ".", then "8"
+        // Even though 0.0f < 1f is clamped to 1f by the parent, the local text must not clobber to "1.0" mid-keystroke!
+        cfgNode.performTextClearance()
+        composeTestRule.waitForIdle()
+        cfgNode.assertTextEquals("")
+
+        cfgNode.performTextInput("0")
+        composeTestRule.waitForIdle()
+        cfgNode.assertTextEquals("0")
+
+        cfgNode.performTextInput(".")
+        composeTestRule.waitForIdle()
+        cfgNode.assertTextEquals("0.")
+
+        cfgNode.performTextInput("8")
+        composeTestRule.waitForIdle()
+        cfgNode.assertTextEquals("0.8")
+
+        // Once IME Done is pressed, value commits and clamps to 1.0
+        cfgNode.performImeAction()
+        composeTestRule.waitForIdle()
+        assertEquals(1.0f, cfgValue, 1e-4f)
+        cfgNode.assertTextEquals("1.0")
+    }
+
+    @Test
     fun linearIntSliderRowSupportsMultiDigitEntryAndClearing() {
         var clipSkipValue by mutableIntStateOf(1)
 
@@ -239,18 +297,19 @@ class StudioNumericInputUiTest {
         composeTestRule.waitForIdle()
         assertEquals(38, vm.studio.value.steps)
 
-        // 3. Sampling section: CFG
+        // 3. Sampling section: CFG (multi-digit decimal typing)
         val cfgInput = composeTestRule.onNodeWithTag("cfg_scale_input")
         cfgInput.performScrollTo().assertIsDisplayed()
         cfgInput.performTextClearance()
         composeTestRule.waitForIdle()
-        cfgInput.performTextInput("6")
+        cfgInput.performTextInput("1")
+        cfgInput.performTextInput("4")
         cfgInput.performTextInput(".")
         cfgInput.performTextInput("5")
         composeTestRule.waitForIdle()
-        assertEquals(6.5f, vm.studio.value.cfg, 1e-4f)
+        assertEquals(14.5f, vm.studio.value.cfg, 1e-4f)
 
-        // 4. Sampling section: Clip Skip
+        // 4. Clip Skip (in advanced section)
         val clipSkipInput = composeTestRule.onNodeWithTag("clip_skip_input")
         clipSkipInput.performScrollTo().assertIsDisplayed()
         clipSkipInput.performTextClearance()

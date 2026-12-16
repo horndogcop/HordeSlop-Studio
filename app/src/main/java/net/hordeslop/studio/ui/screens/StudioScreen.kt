@@ -2056,7 +2056,7 @@ private fun GenerateActionBar(
         var countInputHadFocus by remember { mutableStateOf(false) }
 
         LaunchedEffect(imageCount) {
-            if (draftCount != imageCount) {
+            if (!countInputHadFocus && draftCount != imageCount) {
                 draftCount = imageCount
                 textDraft = imageCount.toString()
             }
@@ -2369,6 +2369,7 @@ private fun CompactSliderInputLayout(
     draft: String,
     onDraftChange: (String) -> Unit,
     onCommit: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
     keyboardType: KeyboardType,
     inputWidthDp: androidx.compose.ui.unit.Dp,
     accent: Color,
@@ -2393,8 +2394,10 @@ private fun CompactSliderInputLayout(
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) {
                         inputHadFocus = true
+                        onFocusChanged?.invoke(true)
                     } else if (inputHadFocus) {
                         inputHadFocus = false
+                        onFocusChanged?.invoke(false)
                         onCommit?.invoke()
                     }
                 }
@@ -2473,9 +2476,10 @@ fun LogIntSliderRow(
     val accent = sliderZoneColor(zone)
     var lastCommittedValue by remember { mutableIntStateOf(value) }
     var draft by remember { mutableStateOf(value.toString()) }
+    var isFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(value) {
-        if (lastCommittedValue != value) {
+        if (!isFocused && lastCommittedValue != value) {
             lastCommittedValue = value
             draft = value.toString()
         }
@@ -2502,6 +2506,7 @@ fun LogIntSliderRow(
             }
         },
         onCommit = commit,
+        onFocusChanged = { focused -> isFocused = focused },
         keyboardType = KeyboardType.Number,
         inputWidthDp = 56.dp,
         accent = accent,
@@ -2510,7 +2515,10 @@ fun LogIntSliderRow(
     ) { mod ->
         Slider(
             value = sliderPosition,
-            onValueChange = onSliderChange,
+            onValueChange = { pos ->
+                isFocused = false
+                onSliderChange(pos)
+            },
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
@@ -2535,9 +2543,10 @@ fun LogFloatSliderRow(
     val accent = sliderZoneColor(zone)
     var lastCommittedValue by remember { mutableFloatStateOf(value) }
     var draft by remember { mutableStateOf(String.format(Locale.US, "%.${decimals}f", value)) }
+    var isFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(value) {
-        if (abs(value - lastCommittedValue) > 1e-4f) {
+        if (!isFocused && abs(value - lastCommittedValue) > 1e-4f) {
             lastCommittedValue = value
             draft = String.format(Locale.US, "%.${decimals}f", value)
         }
@@ -2565,6 +2574,7 @@ fun LogFloatSliderRow(
             }
         },
         onCommit = commit,
+        onFocusChanged = { focused -> isFocused = focused },
         keyboardType = KeyboardType.Decimal,
         inputWidthDp = 62.dp,
         accent = accent,
@@ -2573,7 +2583,10 @@ fun LogFloatSliderRow(
     ) { mod ->
         Slider(
             value = sliderPosition,
-            onValueChange = onSliderChange,
+            onValueChange = { pos ->
+                isFocused = false
+                onSliderChange(pos)
+            },
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
@@ -2597,9 +2610,10 @@ fun LinearIntSliderRow(
     val accent = sliderZoneColor(zone)
     var lastCommittedValue by remember { mutableIntStateOf(value) }
     var draft by remember { mutableStateOf(value.toString()) }
+    var isFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(value) {
-        if (lastCommittedValue != value) {
+        if (!isFocused && lastCommittedValue != value) {
             lastCommittedValue = value
             draft = value.toString()
         }
@@ -2626,6 +2640,7 @@ fun LinearIntSliderRow(
             }
         },
         onCommit = commit,
+        onFocusChanged = { focused -> isFocused = focused },
         keyboardType = KeyboardType.Number,
         inputWidthDp = 56.dp,
         accent = accent,
@@ -2636,8 +2651,9 @@ fun LinearIntSliderRow(
             value = value.toFloat(),
             valueRange = minVal.toFloat()..maxVal.toFloat(),
             steps = (maxVal - minVal - 1).coerceAtLeast(0),
-            onValueChange = {
-                val rounded = it.roundToInt()
+            onValueChange = { pos ->
+                isFocused = false
+                val rounded = pos.roundToInt()
                 lastCommittedValue = rounded
                 draft = rounded.toString()
                 onValueChange(rounded)
