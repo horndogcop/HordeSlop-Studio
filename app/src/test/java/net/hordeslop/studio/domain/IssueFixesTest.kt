@@ -549,9 +549,9 @@ class IssueFixesTest {
     }
 
     @Test
-    fun useSeparateActivitiesDefaultsToTrue() {
+    fun useSeparateActivitiesDefaultsToFalse() {
         val defaults = net.hordeslop.studio.data.local.AppSettings()
-        assertTrue(defaults.useSeparateActivities)
+        assertFalse(defaults.useSeparateActivities)
     }
 
     @Test

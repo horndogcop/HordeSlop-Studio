@@ -123,7 +123,7 @@ const val EXTRA_SINGLE_ACTIVITY_DEST = "single_activity_dest"
 
 fun buildIntentForDestination(context: Context, destination: ActivityDestination): Intent {
     val container = (context.applicationContext as? HordecraftApp)?.container
-    val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: true
+    val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: false
     if (!useSeparate) {
         return Intent(context, MainActivity::class.java).apply {
             putExtra(EXTRA_SINGLE_ACTIVITY_DEST, destination.routeKey)
@@ -148,9 +148,9 @@ fun buildIntentForDestination(context: Context, destination: ActivityDestination
 
 fun launchActivityForDestination(context: Context, destination: ActivityDestination) {
     val container = (context.applicationContext as? HordecraftApp)?.container
-    val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: true
+    val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: false
     if (!useSeparate) {
-        container.pushSingleActivityDestination(destination)
+        container?.pushSingleActivityDestination(destination)
         if (context is MainActivity) {
             return
         }

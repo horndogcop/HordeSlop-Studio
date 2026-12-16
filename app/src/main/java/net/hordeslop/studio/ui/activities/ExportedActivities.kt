@@ -58,7 +58,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     toastOverride = "Applied settings from ${parsed.metadata.generatorSource} link",
                 )
                 val useSeparate = (applicationContext as? net.hordeslop.studio.HordecraftApp)
-                    ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
+                    ?.container?.currentSettings?.get()?.useSeparateActivities ?: false
                 if (!useSeparate || this is MainActivity) {
                     vm.setSingleActivityDestination(ActivityDestination.IMAGE_GEN)
                 } else if (this !is ImageGenActivity) {
@@ -92,7 +92,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
         setIntent(intent)
         val handledMetadataLink = dispatchIncomingIntent(intent)
         val useSeparate = (applicationContext as? net.hordeslop.studio.HordecraftApp)
-            ?.container?.currentSettings?.get()?.useSeparateActivities ?: true
+            ?.container?.currentSettings?.get()?.useSeparateActivities ?: false
         if (!useSeparate && this !is MainActivity && !isFinishing && !isDestroyed) {
             val targetDest = if (handledMetadataLink) ActivityDestination.IMAGE_GEN else destination
             vm.setSingleActivityDestination(targetDest)
