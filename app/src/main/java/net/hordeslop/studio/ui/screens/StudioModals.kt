@@ -3831,11 +3831,25 @@ fun EditAssetFavoriteDialog(
             LogFloatSliderRow(
                 label = if (favorite is AssetFavorite.Lora) "Preferred model weight" else "Preferred weight",
                 value = strengthModel,
-                sliderPosition = SliderMath.strengthToSlider(strengthModel),
-                onSliderChange = { pos -> strengthModel = SliderMath.sliderToStrength(pos) },
+                sliderPosition = SliderMath.strengthToSlider(
+                    value = strengthModel,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
+                onSliderChange = { pos ->
+                    strengthModel = SliderMath.sliderToStrength(
+                        t = pos,
+                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                    )
+                },
                 onManualChange = { v -> strengthModel = v },
                 decimals = 2,
-                zone = SliderMath.strengthZone(strengthModel),
+                zone = SliderMath.strengthZone(
+                    value = strengthModel,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
                 enabled = true,
             )
 
@@ -3843,11 +3857,25 @@ fun EditAssetFavoriteDialog(
                 LogFloatSliderRow(
                     label = "Preferred CLIP weight",
                     value = strengthClip,
-                    sliderPosition = SliderMath.strengthToSlider(strengthClip),
-                    onSliderChange = { pos -> strengthClip = SliderMath.sliderToStrength(pos) },
+                    sliderPosition = SliderMath.strengthToSlider(
+                        value = strengthClip,
+                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                    ),
+                    onSliderChange = { pos ->
+                        strengthClip = SliderMath.sliderToStrength(
+                            t = pos,
+                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                        )
+                    },
                     onManualChange = { v -> strengthClip = v },
                     decimals = 2,
-                    zone = SliderMath.strengthZone(strengthClip),
+                    zone = SliderMath.strengthZone(
+                        value = strengthClip,
+                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                    ),
                     enabled = true,
                 )
             } else if (favorite is AssetFavorite.TextualInversion) {
@@ -4192,22 +4220,54 @@ fun LoraDetailDialog(
             LogFloatSliderRow(
                 label = "Model weight",
                 value = draft.strengthModel,
-                sliderPosition = SliderMath.strengthToSlider(draft.strengthModel),
-                onSliderChange = { pos -> draft = draft.copy(strengthModel = SliderMath.sliderToStrength(pos)) },
+                sliderPosition = SliderMath.strengthToSlider(
+                    value = draft.strengthModel,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
+                onSliderChange = { pos ->
+                    draft = draft.copy(
+                        strengthModel = SliderMath.sliderToStrength(
+                            t = pos,
+                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                        ),
+                    )
+                },
                 onManualChange = { v -> draft = draft.copy(strengthModel = v) },
                 decimals = 2,
-                zone = SliderMath.strengthZone(draft.strengthModel),
+                zone = SliderMath.strengthZone(
+                    value = draft.strengthModel,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
                 enabled = true,
             )
 
             LogFloatSliderRow(
                 label = "Clip weight",
                 value = draft.strengthClip,
-                sliderPosition = SliderMath.strengthToSlider(draft.strengthClip),
-                onSliderChange = { pos -> draft = draft.copy(strengthClip = SliderMath.sliderToStrength(pos)) },
+                sliderPosition = SliderMath.strengthToSlider(
+                    value = draft.strengthClip,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
+                onSliderChange = { pos ->
+                    draft = draft.copy(
+                        strengthClip = SliderMath.sliderToStrength(
+                            t = pos,
+                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                        ),
+                    )
+                },
                 onManualChange = { v -> draft = draft.copy(strengthClip = v) },
                 decimals = 2,
-                zone = SliderMath.strengthZone(draft.strengthClip),
+                zone = SliderMath.strengthZone(
+                    value = draft.strengthClip,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
                 enabled = true,
             )
 
@@ -4498,11 +4558,27 @@ fun TiDetailDialog(
             LogFloatSliderRow(
                 label = "Weight",
                 value = draft.strength,
-                sliderPosition = SliderMath.strengthToSlider(draft.strength),
-                onSliderChange = { pos -> draft = draft.copy(strength = SliderMath.sliderToStrength(pos)) },
+                sliderPosition = SliderMath.strengthToSlider(
+                    value = draft.strength,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
+                onSliderChange = { pos ->
+                    draft = draft.copy(
+                        strength = SliderMath.sliderToStrength(
+                            t = pos,
+                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                        ),
+                    )
+                },
                 onManualChange = { v -> draft = draft.copy(strength = v) },
                 decimals = 2,
-                zone = SliderMath.strengthZone(draft.strength),
+                zone = SliderMath.strengthZone(
+                    value = draft.strength,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
                 enabled = true,
             )
 
