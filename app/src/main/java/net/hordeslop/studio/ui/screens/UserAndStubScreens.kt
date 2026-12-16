@@ -860,7 +860,11 @@ fun AccountSectionCard(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile("Requests", "${stats.recordsRequests}", Modifier.weight(1f))
-                    StatTile("Megapixels", "${String.format(Locale.getDefault(), "%.1f", stats.recordsMegapixels)} MP", Modifier.weight(1f))
+                    StatTile(
+                        "Usage MPsteps",
+                        String.format(Locale.getDefault(), "%,.1f", stats.recordsMegapixelsteps),
+                        Modifier.weight(1f),
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile(
@@ -871,7 +875,11 @@ fun AccountSectionCard(
                         tooltip = "Manage your AI Horde workers, maintenance, and messages",
                         surfaceModifier = Modifier.testTag("account_workers_tile"),
                     )
-                    StatTile("Contributed MP", String.format(Locale.getDefault(), "%.0f", stats.kudosEarnedWorkers), Modifier.weight(1f))
+                    StatTile(
+                        "Contributed MPsteps",
+                        String.format(Locale.getDefault(), "%,.1f", stats.contributedMegapixelsteps),
+                        Modifier.weight(1f),
+                    )
                 }
             }
             AuthMode.SHARED_KEY -> {

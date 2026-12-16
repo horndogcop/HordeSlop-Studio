@@ -191,10 +191,55 @@ class HordeManagementRepositoryTest {
         assertEquals("newuser#42", stats.username)
         assertEquals(0.0, stats.usageMegapixelsteps, 0.0001)
         assertEquals(0L, stats.usageRequests)
-        assertEquals(0.0, stats.recordsMegapixels, 0.0001)
+        assertEquals(0.0, stats.recordsMegapixelsteps, 0.0001)
+        assertEquals(0.0, stats.contributedMegapixelsteps, 0.0001)
         assertEquals(0.0, stats.contributionsMegapixelsteps, 0.0001)
         assertEquals(0L, stats.contributionsFulfillments)
         assertEquals(0.0, stats.records?.usage?.megapixelsteps ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun fetchUserStatsPreservesRawMegapixelstepsWithoutFixedStepDivision() = runBlocking {
+        val app = context as HordecraftApp
+        app.container.settingsStore.setHordeApiKey("user-api-key-mps-1")
+
+        val directRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = HordeUserDto(
+                    id = 701L,
+                    username = "mpsuser",
+                    usage = UserUsageDto(megapixelsteps = 1500.0, requests = 25L),
+                    contributions = UserContributionDto(megapixelsteps = 420.5, fulfillments = 10L),
+                    records = UserRecordsDto(
+                        usage = UserThingRecordsDto(megapixelsteps = 999.0, requests = 12L),
+                        contribution = UserThingRecordsDto(megapixelsteps = 300.0, requests = 8L),
+                    ),
+                )
+            },
+        )
+        val directStats = directRepo.fetchUserStats()
+        assertEquals(1500.0, directStats.recordsMegapixelsteps, 0.0001)
+        assertEquals(1500.0, directStats.usageMegapixelsteps, 0.0001)
+        assertEquals(420.5, directStats.contributedMegapixelsteps, 0.0001)
+        assertEquals(420.5, directStats.contributionsMegapixelsteps, 0.0001)
+
+        val fallbackRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun findUser(): HordeUserDto = HordeUserDto(
+                    id = 702L,
+                    username = "mpsfallback",
+                    usage = null,
+                    contributions = null,
+                    records = UserRecordsDto(
+                        usage = UserThingRecordsDto(megapixelsteps = 900.0, requests = 15L),
+                        contribution = UserThingRecordsDto(megapixelsteps = 250.25, requests = 9L),
+                    ),
+                )
+            },
+        )
+        val fallbackStats = fallbackRepo.fetchUserStats()
+        assertEquals(900.0, fallbackStats.recordsMegapixelsteps, 0.0001)
+        assertEquals(250.25, fallbackStats.contributedMegapixelsteps, 0.0001)
     }
 
     @Test
