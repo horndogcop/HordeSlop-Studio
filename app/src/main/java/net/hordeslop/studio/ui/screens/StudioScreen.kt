@@ -105,7 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
+import net.hordeslop.studio.domain.NumberFormatters
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AssetFavorite
@@ -1170,7 +1170,7 @@ fun StudioScreen(
                                                 else -> ""
                                             }
                                             Text(
-                                                text = "Model ${String.format(Locale.US, "%.2f", lora.strengthModel)} · Clip ${String.format(Locale.US, "%.2f", lora.strengthClip)}$versionSuffix",
+                                                text = "Model ${NumberFormatters.formatFixed(lora.strengthModel, 2)} · Clip ${NumberFormatters.formatFixed(lora.strengthClip, 2)}$versionSuffix",
                                                 fontSize = 11.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = HordeColors.TextMuted,
@@ -2554,14 +2554,15 @@ fun LogFloatSliderRow(
 ) {
     val accent = sliderZoneColor(zone)
     var lastCommittedValue by remember { mutableFloatStateOf(value) }
-    var draft by remember { mutableStateOf(String.format(Locale.US, "%.${decimals}f", value)) }
+    var draft by remember { mutableStateOf(NumberFormatters.formatFixed(value, decimals)) }
     var isFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(value, isFocused) {
         if (!isFocused) {
-            if (abs(value - lastCommittedValue) > 1e-4f || draft != String.format(Locale.US, "%.${decimals}f", value)) {
+            val formattedValue = NumberFormatters.formatFixed(value, decimals)
+            if (abs(value - lastCommittedValue) > 1e-4f || draft != formattedValue) {
                 lastCommittedValue = value
-                draft = String.format(Locale.US, "%.${decimals}f", value)
+                draft = formattedValue
             }
         }
     }
@@ -2570,7 +2571,7 @@ fun LogFloatSliderRow(
         val parsed = draft.toFloatOrNull()
         val resolved = parsed ?: lastCommittedValue
         lastCommittedValue = resolved
-        draft = String.format(Locale.US, "%.${decimals}f", resolved)
+        draft = NumberFormatters.formatFixed(resolved, decimals)
         onManualChange(resolved)
     }
 

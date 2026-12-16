@@ -310,9 +310,9 @@ object CivitaiModelHelper {
         if (sizeKb == null || !sizeKb.isFinite() || sizeKb <= 0.0) return null
         val mb = sizeKb / 1024.0
         return when {
-            mb < 1.0 -> String.format(Locale.US, "%.0f KB", sizeKb)
-            mb >= 1024.0 -> String.format(Locale.US, "%.2f GB", mb / 1024.0)
-            else -> String.format(Locale.US, "%.1f MB", mb)
+            mb < 1.0 -> "${NumberFormatters.formatFixed(sizeKb, 0)} KB"
+            mb >= 1024.0 -> "${NumberFormatters.formatFixed(mb / 1024.0, 2)} GB"
+            else -> "${NumberFormatters.formatFixed(mb, 1)} MB"
         }
     }
 

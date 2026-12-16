@@ -615,8 +615,6 @@ object ImageMetadataParameterFormatter {
             "$kind provided ($value)"
         }
 
-    internal fun formatFloat(value: Float): String {
-        val formatted = String.format(Locale.US, "%.3f", value)
-        return formatted.trimEnd('0').trimEnd('.')
-    }
+    internal fun formatFloat(value: Float): String =
+        NumberFormatters.formatTrimmed(value, decimals = 3)
 }

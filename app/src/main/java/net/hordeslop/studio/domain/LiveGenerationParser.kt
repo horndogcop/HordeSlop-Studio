@@ -20,21 +20,7 @@ object LiveGenerationParser {
     ): LiveRemoteGeneration {
         val rawPrompt = requestJson?.stringOrNull("prompt")
         val promptOmittedLegacy = requestJson != null && rawPrompt == null
-        val prompt: String
-        val negativePrompt: String
-        if (rawPrompt != null) {
-            val splitIdx = rawPrompt.indexOf("###")
-            if (splitIdx >= 0) {
-                prompt = rawPrompt.substring(0, splitIdx).trim()
-                negativePrompt = rawPrompt.substring(splitIdx + 3).trim()
-            } else {
-                prompt = rawPrompt.trim()
-                negativePrompt = ""
-            }
-        } else {
-            prompt = ""
-            negativePrompt = ""
-        }
+        val (prompt, negativePrompt) = HordePromptFormat.splitCombinedPrompt(rawPrompt)
 
         val models = requestJson?.arrayOrNull("models")
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null } }

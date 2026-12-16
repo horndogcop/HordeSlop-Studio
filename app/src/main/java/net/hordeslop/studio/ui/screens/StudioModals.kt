@@ -131,7 +131,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import java.util.Locale
+import net.hordeslop.studio.domain.NumberFormatters
 import kotlin.math.roundToInt
 import net.hordeslop.studio.domain.AspectRatioPreset
 import net.hordeslop.studio.domain.AssetFavorite
@@ -1064,7 +1064,7 @@ fun SizePickerDialog(
                     contentDescription = "Lock target resolution",
                     stateDescriptionText = if (effectiveTargetResolutionLocked) {
                         val lockedLabel = selectedMpPreset?.label
-                            ?: String.format(Locale.US, "%.2f MP", lockedTargetMpState)
+                            ?: NumberFormatters.formatMegapixels(lockedTargetMpState)
                         "Target resolution locked at $lockedLabel"
                     } else {
                         "Target resolution unlocked"
@@ -1118,7 +1118,7 @@ fun SizePickerDialog(
                 }
                 val displayCustomMp = if (isCustomMpSelectedAndLocked) lockedTargetMpState else currentActualMp
                 ToggleChipButton(
-                    text = String.format(Locale.US, "Custom %.2f MP", displayCustomMp),
+                    text = "Custom ${NumberFormatters.formatMegapixels(displayCustomMp)}",
                     selected = !effectiveTargetResolutionLocked || selectedMpPreset == null,
                     enabled = !anyDimensionHardLocked,
                     modifier = Modifier.testTag("size_picker_target_resolution_custom"),
@@ -3354,9 +3354,9 @@ fun CivitaiSearchDialog(
                                                 )
                                                 val metaText = when (fav) {
                                                     is AssetFavorite.Lora ->
-                                                        "M ${String.format(Locale.US, "%.2f", fav.strengthModel)} · C ${String.format(Locale.US, "%.2f", fav.strengthClip)} · #${fav.modelId} · v${fav.modelVersionId}"
+                                                        "M ${NumberFormatters.formatFixed(fav.strengthModel, 2)} · C ${NumberFormatters.formatFixed(fav.strengthClip, 2)} · #${fav.modelId} · v${fav.modelVersionId}"
                                                     is AssetFavorite.TextualInversion ->
-                                                        "W ${String.format(Locale.US, "%.2f", fav.strength)} · #${fav.modelId}${if (fav.triggerText.isNotBlank()) " · ${fav.triggerText}" else ""}"
+                                                        "W ${NumberFormatters.formatFixed(fav.strength, 2)} · #${fav.modelId}${if (fav.triggerText.isNotBlank()) " · ${fav.triggerText}" else ""}"
                                                 }
                                                 Text(
                                                     text = metaText,
@@ -4315,7 +4315,7 @@ fun TiDetailDialog(
     val cleanModelDesc = remember(draft.description) {
         CivitaiModelHelper.formatDescription(draft.description)
     }
-    val snippet = "(embedding:${draft.modelId}:${String.format(Locale.US, "%.2f", draft.strength)})"
+    val snippet = "(embedding:${draft.modelId}:${NumberFormatters.formatFixed(draft.strength, 2)})"
     val apiActive = draft.injectTi != TiInjectMode.NONE
 
     HordeModalDialog(

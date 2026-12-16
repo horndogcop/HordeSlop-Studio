@@ -17,7 +17,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import java.util.Locale
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -706,9 +705,9 @@ object ImageMetadataExtractor {
     ): ParsedImageMetadata {
         val root = json.parseToJsonElement(jsonStr).jsonObject
         val rawPrompt = root["prompt"]?.jsonPrimitive?.contentOrNull ?: ""
-        val positivePrompt = rawPrompt.substringBefore("###").trim()
-        val negativePrompt = if (rawPrompt.contains("###")) {
-            rawPrompt.substringAfter("###").trim()
+        val (positivePrompt, splitNegative) = HordePromptFormat.splitCombinedPrompt(rawPrompt)
+        val negativePrompt = if (rawPrompt.contains(HordePromptFormat.DELIMITER)) {
+            splitNegative
         } else {
             root["negative_prompt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         }
@@ -817,7 +816,7 @@ object ImageMetadataExtractor {
             )
         }.orEmpty()
         val loras = loraSpecs.map { spec ->
-            val w = String.format(Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
+            val w = NumberFormatters.formatTrimmed(spec.strengthModel, decimals = 2)
             val label = spec.displayName?.takeIf { it.isNotBlank() } ?: spec.name
             "$label ($w)"
         }
@@ -969,7 +968,7 @@ object ImageMetadataExtractor {
             parsedReq?.loras.orEmpty()
         } else if (mergedLoraSpecs.any { !it.displayName.isNullOrBlank() }) {
             mergedLoraSpecs.map { spec ->
-                val w = String.format(Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
+                val w = NumberFormatters.formatTrimmed(spec.strengthModel, decimals = 2)
                 val label = spec.displayName?.takeIf { it.isNotBlank() } ?: spec.name
                 "$label ($w)"
             }

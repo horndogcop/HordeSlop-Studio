@@ -17,6 +17,7 @@ import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.SavedImage
@@ -420,19 +421,11 @@ object ActiveJobFactory {
         if (rawCombined == null) {
             return fallbackPrompt to fallbackNegative
         }
-        val delimIdx = rawCombined.indexOf("###")
-        return if (delimIdx >= 0) {
-            val rawPos = rawCombined.substring(0, delimIdx).trim()
-            val pos = if (preserveFallbackOnEmptyPositive) rawPos.ifEmpty { fallbackPrompt } else rawPos
-            val neg = rawCombined.substring(delimIdx + 3).trim()
-            pos to neg
-        } else {
-            val rawPos = rawCombined.trim()
-            val pos = if (preserveFallbackOnEmptyPositive) rawPos.ifEmpty { fallbackPrompt } else rawPos
-            pos to ""
-        }
+        val (rawPos, neg) = HordePromptFormat.splitCombinedPrompt(rawCombined)
+        val pos = if (preserveFallbackOnEmptyPositive) rawPos.ifEmpty { fallbackPrompt } else rawPos
+        return pos to neg
     }
 
     private fun combinePrompt(prompt: String, negativePrompt: String): String =
-        if (negativePrompt.isBlank()) prompt else "$prompt ### $negativePrompt"
+        HordePromptFormat.joinCombinedPrompt(prompt, negativePrompt)
 }
