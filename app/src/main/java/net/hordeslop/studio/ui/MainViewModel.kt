@@ -2470,11 +2470,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setBackgroundCollectorEnabled(enabled: Boolean) {
-        app.container.setBackgroundCollectorEnabled(enabled)
         if (enabled) {
-            OutsideCollectorService.start(app, requireForeground = true)
-            showToast("Background collector enabled (polling every 30s)")
+            val started = OutsideCollectorService.start(app, requireForeground = true)
+            app.container.setBackgroundCollectorEnabled(started)
+            if (started) {
+                showToast("Background collector enabled (polling every 30s)")
+            } else {
+                showToast("Failed to start background collector; check background and notification permissions")
+            }
         } else {
+            app.container.setBackgroundCollectorEnabled(false)
             OutsideCollectorService.stop(app)
             showToast("Background collector stopped")
         }
