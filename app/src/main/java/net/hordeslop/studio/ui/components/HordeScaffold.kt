@@ -26,9 +26,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
@@ -37,7 +35,6 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -106,7 +103,6 @@ private data class NavEntry(
     val dest: ActivityDestination,
     val icon: ImageVector,
     val isMvpTab: Boolean,
-    val isStub: Boolean = false,
 )
 
 private val NAV_ENTRIES = listOf(
@@ -118,9 +114,6 @@ private val NAV_ENTRIES = listOf(
     NavEntry(ActivityDestination.MODELS, Icons.Outlined.Memory, false),
     NavEntry(ActivityDestination.STYLES, Icons.Outlined.Palette, false),
     NavEntry(ActivityDestination.WORKERS, Icons.Outlined.Dns, false),
-    NavEntry(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, false, isStub = true),
-    NavEntry(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, false, isStub = true),
-    NavEntry(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, false, isStub = true),
 )
 
 const val EXTRA_SINGLE_ACTIVITY_DEST = "single_activity_dest"
@@ -427,17 +420,7 @@ fun HordeModeScaffold(
                                         }
                                     },
                                     icon = { Icon(entry.icon, contentDescription = entry.dest.label) },
-                                    label = {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(entry.dest.label)
-                                            if (entry.isStub) {
-                                                Text("Soon", fontSize = 11.sp, color = HordeColors.TextMuted)
-                                            }
-                                        }
-                                    },
+                                    label = { Text(entry.dest.label) },
                                     modifier = Modifier
                                         .testTag("nav_drawer_item_${entry.dest.routeKey}")
                                         .padding(horizontal = 8.dp, vertical = 2.dp),

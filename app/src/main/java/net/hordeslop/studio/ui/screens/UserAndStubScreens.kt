@@ -31,6 +31,8 @@ import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Key
@@ -76,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -149,14 +152,32 @@ fun MainHubScreen(
             apiBaseUrl.removePrefix("https://").removeSuffix("/"),
         ),
     )
-    val futureCards = listOf(
+    val moreToolsCards = listOf(
         Triple(ActivityDestination.MODELS, Icons.Outlined.Memory, "Browse active AI Horde models"),
         Triple(ActivityDestination.STYLES, Icons.Outlined.Palette, "Browse AI Horde styles & templates"),
-        Triple(ActivityDestination.TEXT_STYLES_STUB, Icons.Outlined.Style, "Text styles (Coming later)"),
-        Triple(ActivityDestination.TEXT_GEN_STUB, Icons.Outlined.Description, "Text & chat generation (Coming later)"),
-        Triple(ActivityDestination.ALCHEMIST_STUB, Icons.Outlined.AutoAwesome, "Interrogation & post-processing (Coming later)"),
         Triple(ActivityDestination.WORKERS, Icons.Outlined.Dns, "Browse & manage AI Horde workers"),
     )
+    val plannedTools = listOf(
+        PlannedHubTool(
+            title = "Text Styles",
+            icon = Icons.Outlined.Style,
+            subtitle = "Text styles (Planned)",
+            testTag = "main_hub_planned_text_styles",
+        ),
+        PlannedHubTool(
+            title = "Text",
+            icon = Icons.Outlined.Description,
+            subtitle = "Text & chat generation (Planned)",
+            testTag = "main_hub_planned_text",
+        ),
+        PlannedHubTool(
+            title = "Alchemist",
+            icon = Icons.Outlined.AutoAwesome,
+            subtitle = "Interrogation & post-processing (Planned)",
+            testTag = "main_hub_planned_alchemist",
+        ),
+    )
+    var plannedCollapsed by rememberSaveable { mutableStateOf(true) }
 
     Column(
         modifier = Modifier
@@ -213,7 +234,7 @@ fun MainHubScreen(
         StudioCard {
             Text("More Tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
             if (isWide) {
-                futureCards.chunked(2).forEach { rowItems ->
+                moreToolsCards.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -233,7 +254,7 @@ fun MainHubScreen(
                     }
                 }
             } else {
-                futureCards.forEach { (dest, icon, subtitle) ->
+                moreToolsCards.forEach { (dest, icon, subtitle) ->
                     HubDestinationButton(
                         title = dest.label,
                         subtitle = subtitle,
@@ -242,6 +263,110 @@ fun MainHubScreen(
                         onClick = { onOpenDestination(dest) },
                     )
                 }
+            }
+        }
+
+        StudioCard(modifier = Modifier.testTag("main_hub_planned_section")) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { plannedCollapsed = !plannedCollapsed }
+                    .testTag("main_hub_planned_header"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Planned",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                Icon(
+                    imageVector = if (plannedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                    contentDescription = if (plannedCollapsed) "Expand Planned" else "Collapse Planned",
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (!plannedCollapsed) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("main_hub_planned_body"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isWide) {
+                        plannedTools.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowItems.forEach { item ->
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        PlannedToolCard(
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            icon = item.icon,
+                                            modifier = Modifier.testTag(item.testTag),
+                                        )
+                                    }
+                                }
+                                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        plannedTools.forEach { item ->
+                            PlannedToolCard(
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                icon = item.icon,
+                                modifier = Modifier.testTag(item.testTag),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class PlannedHubTool(
+    val title: String,
+    val icon: ImageVector,
+    val subtitle: String,
+    val testTag: String,
+)
+
+@Composable
+private fun PlannedToolCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(0.55f)
+            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp)),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = HordeColors.TextMuted,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextSecondary)
+                Text(subtitle, fontSize = 11.sp, color = HordeColors.TextMuted)
             }
         }
     }
@@ -659,6 +784,7 @@ fun UserScreen(
             studio = studio,
             vm = vm,
             onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+            onOpenStyles = { launchActivityForDestination(context, ActivityDestination.STYLES) },
         )
     }
     if (studio.showWorkersModal) {
@@ -767,7 +893,7 @@ fun HordeStatusCard(
                 value = stylesValue,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenStyles,
-                tooltip = "Browse styles (Issue 57)",
+                tooltip = "Browse AI Horde styles & templates",
                 surfaceModifier = Modifier.testTag("horde_status_styles_tile"),
             )
             StatTile(
@@ -1392,7 +1518,6 @@ fun WorkersScreen(
         loading = studio.workersLoading,
         selectedFilter = studio.workersFilter,
         selectedInspectionWorker = studio.selectedInspectionWorker,
-        inspectingWorkerModelName = studio.inspectingWorkerModelName,
         toastMessage = studio.toastMessage,
         onDismissToast = vm::clearToast,
         onSelectFilter = vm::setWorkersFilter,
@@ -1402,7 +1527,6 @@ fun WorkersScreen(
         onToggleMaintenance = vm::toggleWorkerMaintenance,
         onInspectWorker = vm::setSelectedInspectionWorker,
         onRefreshWorkerDetail = vm::refreshWorkerDetail,
-        onInspectModel = vm::setInspectingWorkerModelName,
         onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
             vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
         },

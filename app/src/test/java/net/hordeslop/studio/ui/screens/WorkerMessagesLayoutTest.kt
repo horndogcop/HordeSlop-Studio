@@ -69,7 +69,6 @@ class WorkerMessagesLayoutTest {
                     onDelete = {},
                     onPostMessage = { text, hrs -> posted += text to hrs },
                     onDeleteMessage = { id -> deleted += id },
-                    onInspectModel = {},
                     onCopyText = { _, _ -> },
                 )
             }
@@ -191,7 +190,6 @@ class WorkerMessagesLayoutTest {
                     onDelete = {},
                     onPostMessage = { _, _ -> },
                     onDeleteMessage = {},
-                    onInspectModel = {},
                     onCopyText = { _, _ -> },
                     systemBarInsetsOverride = WindowInsets(
                         top = statusBarHeightDp.dp,
