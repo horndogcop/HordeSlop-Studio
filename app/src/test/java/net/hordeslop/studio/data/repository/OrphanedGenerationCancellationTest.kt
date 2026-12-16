@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class OrphanedGenerationCancellationTest {
 
     private lateinit var harness: TestRepositoryHarness

@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class AiHordeWebViewSecurityTest {
 
     private lateinit var context: Context

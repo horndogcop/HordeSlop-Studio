@@ -38,7 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h5500dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h5500dp-mdpi")
 class SettingsScreenLayoutTest {
 
     @get:Rule

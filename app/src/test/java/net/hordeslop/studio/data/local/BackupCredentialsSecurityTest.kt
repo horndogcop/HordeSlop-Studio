@@ -40,7 +40,7 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h5500dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h5500dp-mdpi")
 class BackupCredentialsSecurityTest {
 
     @get:Rule

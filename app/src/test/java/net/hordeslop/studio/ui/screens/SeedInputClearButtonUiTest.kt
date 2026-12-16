@@ -28,7 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h5000dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h5000dp-mdpi")
 class SeedInputClearButtonUiTest {
 
     @get:Rule
@@ -78,7 +78,7 @@ class SeedInputClearButtonUiTest {
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "w360dp-h5000dp-mdpi")
+    @Config(sdk = [34], qualifiers = "w360dp-h5000dp-mdpi")
     fun compactLayoutClearButtonClearsSeedToBlank() {
         val vm = MainViewModel(app)
         vm.updateSeed("123456789")

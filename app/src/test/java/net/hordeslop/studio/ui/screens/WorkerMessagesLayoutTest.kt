@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-mdpi")
 class WorkerMessagesLayoutTest {
 
     @get:Rule
@@ -138,7 +138,7 @@ class WorkerMessagesLayoutTest {
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "w1024dp-h600dp-mdpi")
+    @Config(sdk = [34], qualifiers = "w1024dp-h600dp-mdpi")
     fun tabletLandscapeScrollsWorkerMessagesAboveBottomNavbar() {
         assertTabletMessagesScrollAboveNavbar(
             statusBarHeightDp = 24f,
@@ -147,7 +147,7 @@ class WorkerMessagesLayoutTest {
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "w800dp-h1000dp-mdpi")
+    @Config(sdk = [34], qualifiers = "w800dp-h1000dp-mdpi")
     fun tabletPortraitScrollsWorkerMessagesAboveBottomNavbar() {
         assertTabletMessagesScrollAboveNavbar(
             statusBarHeightDp = 24f,

@@ -44,7 +44,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class MetadataApplyAndManifestRoutingTest {
 
     private fun compressToStandardBase64(text: String, nowrap: Boolean): String {

@@ -22,7 +22,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], shadows = [WallpaperTest.CompatShadowWallpaperManager::class])
+@Config(sdk = [34], shadows = [WallpaperTest.CompatShadowWallpaperManager::class])
 class WallpaperTest {
     /**
      * Robolectric 4.18.1's built-in ShadowWallpaperManager declares methods referencing
