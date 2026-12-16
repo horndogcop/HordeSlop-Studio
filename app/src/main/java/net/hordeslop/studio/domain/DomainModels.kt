@@ -219,8 +219,7 @@ object HordeNsfwDetector {
         return false
     }
 
-    fun isNsfwStatusJson(statusMetadataJson: String): Boolean {
-        val root = HordeJson.parseObjectOrNull(statusMetadataJson) ?: return false
+    fun isNsfwJsonObject(root: JsonObject): Boolean {
         for (key in TOP_LEVEL_NSFW_KEYS) {
             val elem = root[key] ?: continue
             if (elem.primitiveBooleanOrNull() == true) return true
@@ -234,6 +233,13 @@ object HordeNsfwDetector {
             if (isNsfwGenMetadataEntry(type, value)) return true
         }
         return false
+    }
+
+    fun isNsfwStatusJson(statusMetadataJson: String): Boolean {
+        val root = HordeJson.parseObjectOrNull(statusMetadataJson) ?: return false
+        if (isNsfwJsonObject(root)) return true
+        val nestedResponse = root["generation_response"].jsonObjectOrNull()
+        return nestedResponse != null && isNsfwJsonObject(nestedResponse)
     }
 }
 

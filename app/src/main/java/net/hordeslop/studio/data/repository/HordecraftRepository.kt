@@ -2832,10 +2832,26 @@ class HordecraftRepository(
         fun shouldResurfaceDismissedJob(dismissedAtFinishedCount: Int, apiFinishedCount: Int): Boolean =
             apiFinishedCount > dismissedAtFinishedCount
 
-        internal fun buildImportStatusJson(meta: ParsedImageMetadata): String = buildJsonObject {
-            put("imported", true)
-            put("generator", meta.generatorSource)
-            put("format", meta.format)
-        }.toString()
+        internal fun buildImportStatusJson(meta: ParsedImageMetadata): String {
+            val rawObj = meta.rawPayloadJson
+                ?.takeIf { it.isNotBlank() }
+                ?.let { HordeJson.parseObjectOrNull(it) }
+            val embeddedGenResp = (rawObj?.get("generation_response") as? kotlinx.serialization.json.JsonObject)
+                ?.let { resp ->
+                    buildJsonObject {
+                        resp.forEach { (k, v) ->
+                            if (k != "img") put(k, v)
+                        }
+                    }.takeIf { it.isNotEmpty() }
+                }
+            return buildJsonObject {
+                put("imported", true)
+                put("generator", meta.generatorSource)
+                put("format", meta.format)
+                if (embeddedGenResp != null) {
+                    put("generation_response", embeddedGenResp)
+                }
+            }.toString()
+        }
     }
 }

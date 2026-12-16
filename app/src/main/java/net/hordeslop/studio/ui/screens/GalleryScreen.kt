@@ -308,6 +308,28 @@ fun GalleryScreen(
         }
     }
 
+    val modalFilteredImages = remember(images, searchQuery, favoritesOnly, filterState) {
+        GalleryPaginationEngine.filterCompleted(
+            images = images,
+            searchQuery = searchQuery,
+            favoritesOnly = favoritesOnly,
+            filterState = filterState,
+            nsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+        )
+    }
+
+    val modalViewerEntries = remember(modalFilteredImages, filteredJobs) {
+        val completed = modalFilteredImages.map { GalleryGridEntry.Completed(it) }
+        val jobItems = filteredJobs.map { GalleryGridEntry.JobItem(it) }
+        GalleryPaginationEngine.sortEntries(completed + jobItems).mapNotNull { entry ->
+            when (entry) {
+                is GalleryGridEntry.Completed -> GalleryViewerItem.ImageResult(entry.image)
+                is GalleryGridEntry.JobItem ->
+                    if (entry.job.status.isError) GalleryViewerItem.ErrorResult(entry.job) else null
+            }
+        }
+    }
+
     LaunchedEffect(
         settings.galleryPagedMode,
         searchQuery,
@@ -623,30 +645,67 @@ fun GalleryScreen(
                             )
                         }
                     }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GalleryControlsCluster(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
-                    }
+                    GalleryControlsCluster(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    )
                 }
             }
         }
 
         if (gridEntries.isEmpty()) {
+            val hiddenByNsfw = nsfwDisplayMode == GalleryNsfwDisplayMode.HIDE && modalFilteredImages.isNotEmpty()
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = when {
-                        filterState.selectedCategories.isEmpty() -> "No filter categories selected"
-                        !filterState.isDefault || searchQuery.isNotBlank() || (favoritesEnabled && favoritesOnly) ->
-                            "No matching items"
-                        else -> "No saved WebP images yet"
-                    },
-                    fontSize = 13.sp,
-                    color = HordeColors.TextMuted,
-                )
+                if (hiddenByNsfw) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag(GalleryNsfwTags.GRID_HIDDEN_PLACEHOLDER),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VisibilityOff,
+                            contentDescription = null,
+                            tint = HordeColors.RoseText,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = "NSFW images are hidden",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.TextPrimary,
+                        )
+                        Text(
+                            text = "${modalFilteredImages.size} matching NSFW item(s) hidden by Gallery filter",
+                            fontSize = 12.sp,
+                            color = HordeColors.TextMuted,
+                            textAlign = TextAlign.Center,
+                        )
+                        HordeOutlinedButton(
+                            tooltip = "Switch Gallery NSFW mode to Blur NSFW",
+                            modifier = Modifier.testTag(GalleryNsfwTags.GRID_HIDDEN_BLUR_BUTTON),
+                            onClick = {
+                                hasLocalNsfwModeOverride = true
+                                nsfwDisplayMode = GalleryNsfwDisplayMode.BLUR
+                            },
+                        ) {
+                            Text("Blur NSFW instead")
+                        }
+                    }
+                } else {
+                    Text(
+                        text = when {
+                            filterState.selectedCategories.isEmpty() -> "No filter categories selected"
+                            !filterState.isDefault || searchQuery.isNotBlank() || (favoritesEnabled && favoritesOnly) ->
+                                "No matching items"
+                            else -> "No saved WebP images yet"
+                        },
+                        fontSize = 13.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
             }
         } else if (!settings.galleryPagedMode) {
             LazyVerticalGrid(
@@ -664,22 +723,22 @@ fun GalleryScreen(
                         isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
                         onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                         onImageClick = { img ->
-                            val imgIdx = viewerEntries.indexOfFirst {
+                            val imgIdx = modalViewerEntries.indexOfFirst {
                                 it is GalleryViewerItem.ImageResult && it.image.id == img.id
                             }.coerceAtLeast(0)
                             viewerStartIndex = imgIdx
-                            viewerItemsSnapshot = viewerEntries
+                            viewerItemsSnapshot = modalViewerEntries
                             isFullscreen = settings.skipGalleryModalToFullscreen
                             fullscreenHudVisible = false
                         },
                         onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
                         onJobClick = { job ->
                             if (job.status.isError) {
-                                val jobIdx = viewerEntries.indexOfFirst {
+                                val jobIdx = modalViewerEntries.indexOfFirst {
                                     it is GalleryViewerItem.ErrorResult && it.job.id == job.id
                                 }.coerceAtLeast(0)
                                 viewerStartIndex = jobIdx
-                                viewerItemsSnapshot = viewerEntries
+                                viewerItemsSnapshot = modalViewerEntries
                                 isFullscreen = false
                                 fullscreenHudVisible = false
                             } else {
@@ -735,22 +794,22 @@ fun GalleryScreen(
                                 isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
                                 onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                                 onImageClick = { img ->
-                                    val imgIdx = viewerEntries.indexOfFirst {
+                                    val imgIdx = modalViewerEntries.indexOfFirst {
                                         it is GalleryViewerItem.ImageResult && it.image.id == img.id
                                     }.coerceAtLeast(0)
                                     viewerStartIndex = imgIdx
-                                    viewerItemsSnapshot = viewerEntries
+                                    viewerItemsSnapshot = modalViewerEntries
                                     isFullscreen = settings.skipGalleryModalToFullscreen
                                     fullscreenHudVisible = false
                                 },
                                 onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
                                 onJobClick = { job ->
                                     if (job.status.isError) {
-                                        val jobIdx = viewerEntries.indexOfFirst {
+                                        val jobIdx = modalViewerEntries.indexOfFirst {
                                             it is GalleryViewerItem.ErrorResult && it.job.id == job.id
                                         }.coerceAtLeast(0)
                                         viewerStartIndex = jobIdx
-                                        viewerItemsSnapshot = viewerEntries
+                                        viewerItemsSnapshot = modalViewerEntries
                                         isFullscreen = false
                                         fullscreenHudVisible = false
                                     } else {
@@ -1229,7 +1288,10 @@ internal sealed interface GalleryViewerItem {
 internal object GalleryNsfwTags {
     const val GALLERY_TOGGLE = "gallery_nsfw_toggle"
     const val VIEWER_TOGGLE = "gallery_viewer_nsfw_toggle"
+    const val GRID_HIDDEN_PLACEHOLDER = "gallery_grid_nsfw_hidden_placeholder"
+    const val GRID_HIDDEN_BLUR_BUTTON = "gallery_grid_nsfw_blur_button"
     const val VIEWER_HIDDEN_PLACEHOLDER = "gallery_viewer_nsfw_hidden_placeholder"
+    const val VIEWER_HIDDEN_BLUR_BUTTON = "gallery_viewer_nsfw_blur_button"
     fun gridOverlay(imageId: String): String = "gallery_grid_nsfw_overlay_$imageId"
     fun viewerOverlay(imageId: String): String = "gallery_viewer_nsfw_overlay_$imageId"
 }
@@ -1788,13 +1850,14 @@ internal fun GalleryViewerModal(
                     .padding(start = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 NsfwModeToggleChip(
                     mode = viewerNsfwMode,
                     onDarkOverlay = true,
                     onClick = { viewerNsfwMode = viewerNsfwMode.next() },
-                    modifier = Modifier.testTag(GalleryNsfwTags.VIEWER_TOGGLE),
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag(GalleryNsfwTags.VIEWER_TOGGLE),
                 )
                 if (activeImage != null) {
                     HordeIconButton(
@@ -2371,6 +2434,7 @@ internal fun GalleryViewerModal(
                                         )
                                         HordeOutlinedButton(
                                             tooltip = "Switch viewer NSFW mode to Blur NSFW",
+                                            modifier = Modifier.testTag(GalleryNsfwTags.VIEWER_HIDDEN_BLUR_BUTTON),
                                             onClick = { viewerNsfwMode = GalleryNsfwDisplayMode.BLUR },
                                         ) {
                                             Text("Blur NSFW instead")
