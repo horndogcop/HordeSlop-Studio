@@ -1,11 +1,12 @@
+[![Android CI Build](https://github.com/horndogcop/HordeSlop-Studio/actions/workflows/android-build.yml/badge.svg)](https://github.com/horndogcop/HordeSlop-Studio/actions/workflows/android-build.yml)
+
 # HordeSlop Studio
 
 > **AI Notice ("Vibeslopped")**: All code and writing in this app are 100% **vibeslopped** by AI:
-> - `models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest` via Google AI Studio
+> - `models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest` via Google AI Studio *(and occasionally Google search AI mode)*
 > - Grok (via grok.com)
 > - Claude (via duck.ai)
-
-    - *Human-written notes are in italics. They are mostly corrections*
+> - *Human-written notes are in italics. They are mostly corrections*
 
 HordeSlop Studio is a feature-packed Android app for creating AI images through [AI Horde](https://aihorde.net), a free, crowd-sourced network of ~~Stable Diffusion and Flux~~ workers provided by volunteers worldwide.
     - *we have more than that, but we also have text workers*
