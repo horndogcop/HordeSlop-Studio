@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
@@ -89,9 +93,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,6 +139,7 @@ import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.theme.HordeColors
 import net.hordeslop.studio.ui.theme.sliderZoneColor
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2044,7 +2051,25 @@ private fun GenerateActionBar(
 ) {
     val genLabel = if (imageCount > 1) "Generate ($imageCount)" else "Generate"
     val countBox: @Composable (Modifier) -> Unit = { mod ->
-        var textDraft by remember(imageCount) { mutableStateOf(imageCount.toString()) }
+        var draftCount by remember { mutableIntStateOf(imageCount) }
+        var textDraft by remember { mutableStateOf(imageCount.toString()) }
+        var countInputHadFocus by remember { mutableStateOf(false) }
+
+        LaunchedEffect(imageCount) {
+            if (draftCount != imageCount) {
+                draftCount = imageCount
+                textDraft = imageCount.toString()
+            }
+        }
+
+        val commitTextDraft: () -> Unit = {
+            val parsed = textDraft.toIntOrNull()
+            val resolved = if (parsed != null) parsed.coerceIn(1, 100) else draftCount
+            draftCount = resolved
+            textDraft = resolved.toString()
+            onChangeCount(resolved)
+        }
+
         Row(
             modifier = mod
                 .height(44.dp)
@@ -2054,29 +2079,61 @@ private fun GenerateActionBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                onClick = { onChangeCount((imageCount - 1).coerceAtLeast(1)) },
+                onClick = {
+                    val next = (imageCount - 1).coerceAtLeast(1)
+                    draftCount = next
+                    textDraft = next.toString()
+                    onChangeCount(next)
+                },
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(Icons.Outlined.ChevronLeft, "Decrease count", tint = HordeColors.TextPrimary)
             }
-            androidx.compose.foundation.text.BasicTextField(
+            BasicTextField(
                 value = textDraft,
                 onValueChange = { raw ->
-                    textDraft = raw
-                    raw.toIntOrNull()?.let { onChangeCount(it.coerceIn(1, 100)) }
+                    val digits = raw.filter { it.isDigit() }
+                    textDraft = digits
+                    digits.toIntOrNull()?.let { parsed ->
+                        val clamped = parsed.coerceIn(1, 100)
+                        draftCount = clamped
+                        onChangeCount(clamped)
+                    }
                 },
                 singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
+                cursorBrush = SolidColor(HordeColors.TextPrimary),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { commitTextDraft() },
+                ),
+                textStyle = TextStyle(
                     color = HordeColors.TextPrimary,
                     fontSize = 13.sp,
                     fontFamily = FontFamily.Monospace,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 ),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.width(38.dp),
+                modifier = Modifier
+                    .width(38.dp)
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            countInputHadFocus = true
+                        } else if (countInputHadFocus) {
+                            countInputHadFocus = false
+                            commitTextDraft()
+                        }
+                    }
+                    .testTag("generate_count_input"),
             )
             IconButton(
-                onClick = { onChangeCount((imageCount + 1).coerceAtMost(100)) },
+                onClick = {
+                    val next = (imageCount + 1).coerceAtMost(100)
+                    draftCount = next
+                    textDraft = next.toString()
+                    onChangeCount(next)
+                },
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(Icons.Outlined.ChevronRight, "Increase count", tint = HordeColors.TextPrimary)
@@ -2311,12 +2368,15 @@ private fun CompactSliderInputLayout(
     label: String,
     draft: String,
     onDraftChange: (String) -> Unit,
+    onCommit: (() -> Unit)? = null,
     keyboardType: KeyboardType,
     inputWidthDp: androidx.compose.ui.unit.Dp,
     accent: Color,
     enabled: Boolean,
+    inputTestTag: String? = null,
     sliderContent: @Composable (Modifier) -> Unit,
 ) {
+    var inputHadFocus by remember { mutableStateOf(false) }
     val numberInput: @Composable () -> Unit = {
         Box(
             contentAlignment = Alignment.Center,
@@ -2328,20 +2388,42 @@ private fun CompactSliderInputLayout(
                 .border(1.dp, accent.copy(alpha = if (enabled) 0.65f else 0.3f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
+            val baseModifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        inputHadFocus = true
+                    } else if (inputHadFocus) {
+                        inputHadFocus = false
+                        onCommit?.invoke()
+                    }
+                }
+            val fieldModifier = if (inputTestTag != null) {
+                baseModifier.testTag(inputTestTag)
+            } else {
+                baseModifier
+            }
+
             BasicTextField(
                 value = draft,
                 onValueChange = onDraftChange,
                 enabled = enabled,
                 singleLine = true,
                 cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                textStyle = androidx.compose.ui.text.TextStyle(
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboardType,
+                    imeAction = if (onCommit != null) ImeAction.Done else ImeAction.Default,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { onCommit?.invoke() },
+                ),
+                textStyle = TextStyle(
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = if (enabled) accent else HordeColors.TextMuted,
                     textAlign = TextAlign.Center,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = fieldModifier,
             )
         }
     }
@@ -2389,18 +2471,42 @@ fun LogIntSliderRow(
     enabled: Boolean,
 ) {
     val accent = sliderZoneColor(zone)
-    var draft by remember(value) { mutableStateOf(value.toString()) }
+    var lastCommittedValue by remember { mutableIntStateOf(value) }
+    var draft by remember { mutableStateOf(value.toString()) }
+
+    LaunchedEffect(value) {
+        if (lastCommittedValue != value) {
+            lastCommittedValue = value
+            draft = value.toString()
+        }
+    }
+
+    val commit: () -> Unit = {
+        val parsed = draft.toIntOrNull()
+        val resolved = if (parsed != null) parsed.coerceIn(minVal, maxVal) else lastCommittedValue
+        lastCommittedValue = resolved
+        draft = resolved.toString()
+        onManualChange(resolved)
+    }
+
     CompactSliderInputLayout(
         label = label,
         draft = draft,
         onDraftChange = { raw ->
-            draft = raw
-            raw.toIntOrNull()?.let { onManualChange(it.coerceIn(minVal, maxVal)) }
+            val digits = raw.filter { it.isDigit() }
+            draft = digits
+            digits.toIntOrNull()?.let { parsed ->
+                val clamped = parsed.coerceIn(minVal, maxVal)
+                lastCommittedValue = clamped
+                onManualChange(clamped)
+            }
         },
+        onCommit = commit,
         keyboardType = KeyboardType.Number,
         inputWidthDp = 56.dp,
         accent = accent,
         enabled = enabled,
+        inputTestTag = "${label.lowercase().replace(' ', '_')}_input",
     ) { mod ->
         Slider(
             value = sliderPosition,
@@ -2427,18 +2533,43 @@ fun LogFloatSliderRow(
     enabled: Boolean,
 ) {
     val accent = sliderZoneColor(zone)
-    var draft by remember(value) { mutableStateOf(String.format(Locale.US, "%.${decimals}f", value)) }
+    var lastCommittedValue by remember { mutableFloatStateOf(value) }
+    var draft by remember { mutableStateOf(String.format(Locale.US, "%.${decimals}f", value)) }
+
+    LaunchedEffect(value) {
+        if (abs(value - lastCommittedValue) > 1e-4f) {
+            lastCommittedValue = value
+            draft = String.format(Locale.US, "%.${decimals}f", value)
+        }
+    }
+
+    val commit: () -> Unit = {
+        val parsed = draft.toFloatOrNull()
+        val resolved = parsed ?: lastCommittedValue
+        lastCommittedValue = resolved
+        draft = String.format(Locale.US, "%.${decimals}f", resolved)
+        onManualChange(resolved)
+    }
+
     CompactSliderInputLayout(
         label = label,
         draft = draft,
         onDraftChange = { raw ->
-            draft = raw
-            raw.toFloatOrNull()?.let(onManualChange)
+            val filtered = raw.filterIndexed { index, c ->
+                c.isDigit() || (c == '.' && raw.indexOf('.') == index) || (c == '-' && index == 0)
+            }
+            draft = filtered
+            filtered.toFloatOrNull()?.let { parsed ->
+                lastCommittedValue = parsed
+                onManualChange(parsed)
+            }
         },
+        onCommit = commit,
         keyboardType = KeyboardType.Decimal,
         inputWidthDp = 62.dp,
         accent = accent,
         enabled = enabled,
+        inputTestTag = "${label.lowercase().replace(' ', '_')}_input",
     ) { mod ->
         Slider(
             value = sliderPosition,
@@ -2464,24 +2595,53 @@ fun LinearIntSliderRow(
     enabled: Boolean,
 ) {
     val accent = sliderZoneColor(zone)
-    var draft by remember(value) { mutableStateOf(value.toString()) }
+    var lastCommittedValue by remember { mutableIntStateOf(value) }
+    var draft by remember { mutableStateOf(value.toString()) }
+
+    LaunchedEffect(value) {
+        if (lastCommittedValue != value) {
+            lastCommittedValue = value
+            draft = value.toString()
+        }
+    }
+
+    val commit: () -> Unit = {
+        val parsed = draft.toIntOrNull()
+        val resolved = if (parsed != null) parsed.coerceIn(minVal, maxVal) else lastCommittedValue
+        lastCommittedValue = resolved
+        draft = resolved.toString()
+        onValueChange(resolved)
+    }
+
     CompactSliderInputLayout(
         label = label,
         draft = draft,
         onDraftChange = { raw ->
-            draft = raw
-            raw.toIntOrNull()?.let { onValueChange(it.coerceIn(minVal, maxVal)) }
+            val digits = raw.filter { it.isDigit() }
+            draft = digits
+            digits.toIntOrNull()?.let { parsed ->
+                val clamped = parsed.coerceIn(minVal, maxVal)
+                lastCommittedValue = clamped
+                onValueChange(clamped)
+            }
         },
+        onCommit = commit,
         keyboardType = KeyboardType.Number,
         inputWidthDp = 56.dp,
         accent = accent,
         enabled = enabled,
+        inputTestTag = "${label.lowercase().replace(' ', '_')}_input",
     ) { mod ->
         Slider(
             value = value.toFloat(),
             valueRange = minVal.toFloat()..maxVal.toFloat(),
             steps = (maxVal - minVal - 1).coerceAtLeast(0),
-            onValueChange = { onValueChange(it.roundToInt()) },
+            onValueChange = {
+                val rounded = it.roundToInt()
+                lastCommittedValue = rounded
+                draft = rounded.toString()
+                onValueChange(rounded)
+            },
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
