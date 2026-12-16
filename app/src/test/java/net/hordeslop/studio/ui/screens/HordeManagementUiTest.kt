@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import java.util.Locale
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeSharedKey
@@ -763,5 +764,38 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("horde_status_text_workers_tile").assertIsDisplayed().performClick()
         assertEquals(1, openedImage)
         assertEquals(1, openedText)
+    }
+
+    @Test
+    fun accountSectionCardDisplaysMegapixelstepsLabelsAndValues() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                AccountSectionCard(
+                    stats = UserStatsSummary(
+                        authMode = AuthMode.USER_KEY,
+                        userId = 91L,
+                        username = "mps_tester",
+                        recordsRequests = 42L,
+                        recordsMegapixelsteps = 1234.5,
+                        workerCount = 2,
+                        contributedMegapixelsteps = 678.9,
+                    ),
+                    authMode = AuthMode.USER_KEY,
+                    onOpenProfile = {},
+                    onOpenKudos = {},
+                    onOpenWorkers = {},
+                    onOpenSharedKeys = {},
+                    onQuickCreateSharedKey = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Usage MPsteps").assertIsDisplayed()
+        composeTestRule.onNodeWithText(String.format(Locale.getDefault(), "%,.1f", 1234.5)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Contributed MPsteps").assertIsDisplayed()
+        composeTestRule.onNodeWithText(String.format(Locale.getDefault(), "%,.1f", 678.9)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Megapixels").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Contributed MP").assertDoesNotExist()
     }
 }
