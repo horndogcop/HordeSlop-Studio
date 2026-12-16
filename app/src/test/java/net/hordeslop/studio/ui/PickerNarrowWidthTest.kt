@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w360dp-h760dp-mdpi")
+@Config(sdk = [34], qualifiers = "w360dp-h760dp-mdpi")
 class PickerNarrowWidthTest {
 
     @get:Rule

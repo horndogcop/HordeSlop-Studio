@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -2055,8 +2056,11 @@ private fun GenerateActionBar(
         var textDraft by remember { mutableStateOf(imageCount.toString()) }
         var countInputHadFocus by remember { mutableStateOf(false) }
 
+        val focusManager = LocalFocusManager.current
+
         LaunchedEffect(imageCount) {
-            if (!countInputHadFocus && draftCount != imageCount) {
+            val userIsDrafting = countInputHadFocus && (textDraft.isBlank() || textDraft.toIntOrNull() != draftCount)
+            if (!userIsDrafting && draftCount != imageCount) {
                 draftCount = imageCount
                 textDraft = imageCount.toString()
             }
@@ -2107,7 +2111,10 @@ private fun GenerateActionBar(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = { commitTextDraft() },
+                    onDone = {
+                        commitTextDraft()
+                        focusManager.clearFocus()
+                    },
                 ),
                 textStyle = TextStyle(
                     color = HordeColors.TextPrimary,
@@ -2389,6 +2396,7 @@ private fun CompactSliderInputLayout(
                 .border(1.dp, accent.copy(alpha = if (enabled) 0.65f else 0.3f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
+            val focusManager = LocalFocusManager.current
             val baseModifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { focusState ->
@@ -2418,7 +2426,10 @@ private fun CompactSliderInputLayout(
                     imeAction = if (onCommit != null) ImeAction.Done else ImeAction.Default,
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = { onCommit?.invoke() },
+                    onDone = {
+                        onCommit?.invoke()
+                        focusManager.clearFocus()
+                    },
                 ),
                 textStyle = TextStyle(
                     fontSize = 12.sp,
@@ -2478,8 +2489,9 @@ fun LogIntSliderRow(
     var draft by remember { mutableStateOf(value.toString()) }
     var isFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value) {
-        if (!isFocused && lastCommittedValue != value) {
+    LaunchedEffect(value, isFocused) {
+        val userIsDrafting = isFocused && (draft.isBlank() || (draft.toIntOrNull() ?: lastCommittedValue) != lastCommittedValue)
+        if (!userIsDrafting && lastCommittedValue != value) {
             lastCommittedValue = value
             draft = value.toString()
         }
@@ -2545,10 +2557,12 @@ fun LogFloatSliderRow(
     var draft by remember { mutableStateOf(String.format(Locale.US, "%.${decimals}f", value)) }
     var isFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value) {
-        if (!isFocused && abs(value - lastCommittedValue) > 1e-4f) {
-            lastCommittedValue = value
-            draft = String.format(Locale.US, "%.${decimals}f", value)
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            if (abs(value - lastCommittedValue) > 1e-4f || draft != String.format(Locale.US, "%.${decimals}f", value)) {
+                lastCommittedValue = value
+                draft = String.format(Locale.US, "%.${decimals}f", value)
+            }
         }
     }
 
@@ -2612,8 +2626,9 @@ fun LinearIntSliderRow(
     var draft by remember { mutableStateOf(value.toString()) }
     var isFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value) {
-        if (!isFocused && lastCommittedValue != value) {
+    LaunchedEffect(value, isFocused) {
+        val userIsDrafting = isFocused && (draft.isBlank() || (draft.toIntOrNull() ?: lastCommittedValue) != lastCommittedValue)
+        if (!userIsDrafting && lastCommittedValue != value) {
             lastCommittedValue = value
             draft = value.toString()
         }

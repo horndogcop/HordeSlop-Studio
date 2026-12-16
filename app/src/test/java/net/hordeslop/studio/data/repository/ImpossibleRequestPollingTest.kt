@@ -31,7 +31,7 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class ImpossibleRequestPollingTest {
 
     private lateinit var harness: TestRepositoryHarness

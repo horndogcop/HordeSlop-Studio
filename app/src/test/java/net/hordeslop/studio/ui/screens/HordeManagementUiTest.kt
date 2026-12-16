@@ -36,7 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w800dp-h1600dp-mdpi")
+@Config(sdk = [34], qualifiers = "w800dp-h1600dp-mdpi")
 class HordeManagementUiTest {
 
     @get:Rule

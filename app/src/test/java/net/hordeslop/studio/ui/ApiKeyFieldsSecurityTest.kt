@@ -44,7 +44,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1000dp-h4500dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h4500dp-mdpi")
 class ApiKeyFieldsSecurityTest {
 
     @get:Rule

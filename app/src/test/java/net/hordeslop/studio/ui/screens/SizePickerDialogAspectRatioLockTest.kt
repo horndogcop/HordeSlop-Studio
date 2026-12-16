@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-mdpi")
+@Config(sdk = [34], qualifiers = "w412dp-h900dp-mdpi")
 class SizePickerDialogAspectRatioLockTest {
 
     @get:Rule

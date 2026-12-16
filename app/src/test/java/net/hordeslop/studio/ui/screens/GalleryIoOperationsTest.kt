@@ -19,7 +19,7 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class GalleryIoOperationsTest {
 
     private val context: Context

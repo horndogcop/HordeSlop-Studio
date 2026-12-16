@@ -45,7 +45,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w800dp-h1280dp-mdpi")
+@Config(sdk = [34], qualifiers = "w800dp-h1280dp-mdpi")
 class PickerFiltersPersistenceTest {
 
     @get:Rule

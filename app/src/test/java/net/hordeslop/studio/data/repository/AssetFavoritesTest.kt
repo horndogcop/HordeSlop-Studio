@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class AssetFavoritesTest {
 
     private lateinit var harness: TestRepositoryHarness

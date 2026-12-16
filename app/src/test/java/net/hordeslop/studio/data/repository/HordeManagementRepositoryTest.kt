@@ -31,7 +31,7 @@ import retrofit2.Response
 private typealias FakeHordeApi = FakeHordeApiService
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [34])
 class HordeManagementRepositoryTest {
 
     private lateinit var harness: TestRepositoryHarness
