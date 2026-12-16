@@ -1609,14 +1609,18 @@ internal fun GalleryViewerModal(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HordeIconButton(
-                tooltip = "Close viewer",
-                onClick = onDismiss,
+                tooltip = if (fullscreenMode) "Close full screen" else "Close viewer",
+                onClick = if (fullscreenMode) onExitFullscreen else onDismiss,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
                     .testTag("gallery_viewer_close_button"),
             ) {
-                Icon(Icons.Outlined.Close, "Close", tint = Color.White)
+                Icon(
+                    Icons.Outlined.Close,
+                    if (fullscreenMode) "Close full screen" else "Close",
+                    tint = Color.White,
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1707,7 +1711,10 @@ internal fun GalleryViewerModal(
                     HordeIconButton(
                         tooltip = if (fullscreenMode) "Exit full screen" else "Enter full screen",
                         onClick = if (fullscreenMode) onExitFullscreen else onEnterFullscreen,
-                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .testTag("gallery_viewer_fullscreen_toggle_button"),
                     ) {
                         Icon(
                             if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
@@ -1960,7 +1967,7 @@ internal fun GalleryViewerModal(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = if (effectiveFullscreen) onExitFullscreen else onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -1999,7 +2006,8 @@ internal fun GalleryViewerModal(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
+                        .background(Color.Black)
+                        .testTag("gallery_viewer_fullscreen_container"),
                 ) {
                     HorizontalPager(
                         state = pagerState,
@@ -2012,7 +2020,14 @@ internal fun GalleryViewerModal(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clickable(onClick = onToggleHudVisibility),
+                                        .clickable(onClick = onToggleHudVisibility)
+                                        .then(
+                                            if (page == clampedPage) {
+                                                Modifier.testTag("gallery_viewer_fullscreen_image_preview")
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AsyncImage(
@@ -2116,7 +2131,8 @@ internal fun GalleryViewerModal(
                             .heightIn(max = maxModalHeight)
                             .wrapContentHeight()
                             .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
-                            .clickable(enabled = false) {},
+                            .clickable(enabled = false) {}
+                            .testTag("gallery_viewer_modal_surface"),
                     ) {
                         Column(
                             modifier = Modifier
@@ -2145,7 +2161,14 @@ internal fun GalleryViewerModal(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .clickable(onClick = onEnterFullscreen),
+                                                    .clickable(onClick = onEnterFullscreen)
+                                                    .then(
+                                                        if (page == clampedPage) {
+                                                            Modifier.testTag("gallery_viewer_modal_image_preview")
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 AsyncImage(
