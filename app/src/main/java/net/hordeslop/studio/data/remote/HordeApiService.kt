@@ -1,5 +1,7 @@
 package net.hordeslop.studio.data.remote
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -23,6 +25,7 @@ import net.hordeslop.studio.domain.stringOrNull
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeNsfwDetector
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -134,7 +137,21 @@ data class GeneratedImageDto(
     /** Generation state from the worker: ok, censored, faulted, or csam. Prefer gen_metadata when present. */
     val state: String = "ok",
     @SerialName("gen_metadata") val genMetadata: List<GenerationMetadataStableDto> = emptyList(),
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("nsfw") val nsfw: Boolean? = null,
 ) {
+    /**
+     * Classifies whether this generation is NSFW according to the API result metadata/fields,
+     * ignoring [censored] and `type == "censorship"` placeholder tags.
+     */
+    fun isApiNsfw(): Boolean {
+        if (nsfw == true) return true
+        return genMetadata.any { entry ->
+            HordeNsfwDetector.isNsfwGenMetadataEntry(entry.type, entry.value)
+        }
+    }
+
     /**
      * Classifies whether this generation is a discarded safety placeholder.
      *

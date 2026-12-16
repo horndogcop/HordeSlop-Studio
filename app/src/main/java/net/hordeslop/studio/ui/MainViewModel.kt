@@ -2442,6 +2442,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.settingsStore.setGalleryPagedMode(enabled) }
     }
 
+    fun setGalleryNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
+        viewModelScope.launch { repo.settingsStore.setGalleryNsfwDisplayMode(mode) }
+    }
+
     fun setLockStyleSize(enabled: Boolean) {
         app.container.setLockStyleSize(enabled)
         _studio.update { state ->

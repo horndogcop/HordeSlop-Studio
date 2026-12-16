@@ -49,12 +49,14 @@ object GalleryPaginationEngine {
         searchQuery: String,
         favoritesOnly: Boolean,
         filterState: GalleryFilterState,
+        nsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
     ): List<SavedImage> {
         if (!filterState.includesCompleteGenerations) {
             return emptyList()
         }
         return images.filter { img ->
             if (favoritesOnly && !img.isFavorite) return@filter false
+            if (nsfwDisplayMode == GalleryNsfwDisplayMode.HIDE && img.effectiveIsNsfw) return@filter false
             GallerySearchFilter.matches(img, searchQuery)
         }
     }
@@ -79,8 +81,15 @@ object GalleryPaginationEngine {
         searchQuery: String,
         favoritesOnly: Boolean,
         filterState: GalleryFilterState,
+        nsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
     ): List<GalleryGridEntry> {
-        val completed = filterCompleted(images, searchQuery, favoritesOnly, filterState)
+        val completed = filterCompleted(
+            images = images,
+            searchQuery = searchQuery,
+            favoritesOnly = favoritesOnly,
+            filterState = filterState,
+            nsfwDisplayMode = nsfwDisplayMode,
+        )
             .map { GalleryGridEntry.Completed(it) }
         val jobItems = filterJobs(jobs, searchQuery, favoritesOnly, filterState)
             .map { GalleryGridEntry.JobItem(it) }
@@ -225,6 +234,7 @@ object GalleryPaginationEngine {
         targetPage: Int? = null,
         fallbackIndex: Int = 0,
         fallbackKeys: List<String> = emptyList(),
+        nsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
     ): GalleryPageResult<GalleryGridEntry> {
         val entries = buildEntries(
             images = images,
@@ -232,6 +242,7 @@ object GalleryPaginationEngine {
             searchQuery = searchQuery,
             favoritesOnly = favoritesOnly,
             filterState = filterState,
+            nsfwDisplayMode = nsfwDisplayMode,
         )
         return paginate(
             entries = entries,

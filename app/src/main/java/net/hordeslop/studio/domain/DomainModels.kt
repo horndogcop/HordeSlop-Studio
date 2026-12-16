@@ -152,6 +152,91 @@ enum class ShareMetadataPreference(val storageKey: String, val label: String) {
     }
 }
 
+enum class GalleryNsfwDisplayMode(val storageKey: String, val label: String) {
+    SHOW_ALL("show_all", "Show all"),
+    BLUR("blur", "Blur NSFW"),
+    HIDE("hide", "Hide NSFW"),
+    ;
+
+    fun next(): GalleryNsfwDisplayMode = when (this) {
+        BLUR -> HIDE
+        HIDE -> SHOW_ALL
+        SHOW_ALL -> BLUR
+    }
+
+    companion object {
+        fun fromKey(key: String?): GalleryNsfwDisplayMode =
+            entries.firstOrNull { it.storageKey == key } ?: BLUR
+    }
+}
+
+object HordeNsfwDetector {
+    private val TOP_LEVEL_NSFW_KEYS = listOf("nsfw", "is_nsfw", "isNsfw", "nsfw_detected")
+    private val SAFETY_METADATA_TYPES = setOf(
+        "nsfw",
+        "safety",
+        "nsfw_check",
+        "safety_check",
+        "nsfw_detection",
+        "safety_checker",
+        "rating",
+        "content_rating",
+        "classification",
+    )
+    private val EXPLICIT_FALSE_VALUES = setOf("false", "0", "no", "safe", "sfw", "clean", "none", "ok")
+    private val TRUTHY_NSFW_VALUES = setOf(
+        "true",
+        "1",
+        "yes",
+        "nsfw",
+        "detected",
+        "flagged",
+        "explicit",
+        "mature",
+        "adult",
+        "r18",
+        "unsafe",
+    )
+
+    fun isTruthyNsfwFlag(raw: String?): Boolean {
+        val norm = raw?.trim()?.lowercase() ?: return false
+        return norm in TRUTHY_NSFW_VALUES
+    }
+
+    fun isNsfwGenMetadataEntry(type: String, value: String): Boolean {
+        val typeNorm = type.trim().lowercase()
+        val valNorm = value.trim().lowercase()
+        // Ignore "censorship" metadata entries: censorship tags represent discarded placeholders or
+        // filter actions rather than API NSFW classification of a saved image.
+        if (typeNorm == "censorship") return false
+        if (typeNorm == "nsfw") {
+            if (valNorm in EXPLICIT_FALSE_VALUES) return false
+            return valNorm.isEmpty() || valNorm in TRUTHY_NSFW_VALUES
+        }
+        if (typeNorm in SAFETY_METADATA_TYPES) {
+            return valNorm in TRUTHY_NSFW_VALUES
+        }
+        return false
+    }
+
+    fun isNsfwStatusJson(statusMetadataJson: String): Boolean {
+        val root = HordeJson.parseObjectOrNull(statusMetadataJson) ?: return false
+        for (key in TOP_LEVEL_NSFW_KEYS) {
+            val elem = root[key] ?: continue
+            if (elem.primitiveBooleanOrNull() == true) return true
+            if (isTruthyNsfwFlag(elem.primitiveContentOrNull())) return true
+        }
+        val genMeta = root.arrayOrNull("gen_metadata") ?: root.arrayOrNull("genMetadata") ?: return false
+        for (item in genMeta) {
+            val obj = item.jsonObjectOrNull() ?: continue
+            val type = obj.stringOrNull("type").orEmpty()
+            val value = obj.stringOrNull("value").orEmpty()
+            if (isNsfwGenMetadataEntry(type, value)) return true
+        }
+        return false
+    }
+}
+
 enum class SliderZone {
     NORMAL,
     YELLOW,
@@ -588,7 +673,12 @@ data class SavedImage(
     val styleName: String? = null,
     val rawPrompt: String? = null,
     val rawNegativePrompt: String? = null,
-)
+    val apiNsfw: Boolean = false,
+    val nsfwOverride: Boolean? = null,
+) {
+    val effectiveIsNsfw: Boolean
+        get() = nsfwOverride ?: (apiNsfw || HordeNsfwDetector.isNsfwStatusJson(statusMetadataJson))
+}
 
 data class PromptRecord(
     val id: String,
