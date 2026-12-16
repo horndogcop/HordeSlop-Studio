@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
 import net.hordeslop.studio.HordecraftApp
+import net.hordeslop.studio.ui.MainViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +48,8 @@ class ForegroundServiceStartSafetyTest {
     fun tearDown() {
         OutsideCollectorService.isRunning = false
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        app.container.setBackgroundCollectorEnabled(false)
+        OutsideCollectorService.stop(app)
         val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         shadowOf(am).setProcesses(emptyList())
     }
@@ -186,5 +189,47 @@ class ForegroundServiceStartSafetyTest {
 
         controller.destroy()
         stopController.destroy()
+    }
+
+    @Test
+    fun setBackgroundCollectorEnabled_showsErrorAndDisablesWhenServiceStartFails() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        shadowOf(am).setProcesses(
+            listOf(
+                ActivityManager.RunningAppProcessInfo().apply {
+                    pid = Process.myPid()
+                    processName = app.packageName
+                    importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+                },
+            ),
+        )
+        val vm = MainViewModel(app)
+        vm.setBackgroundCollectorEnabled(true)
+
+        assertFalse(app.container.backgroundCollectorEnabled.value)
+        val toast = vm.studio.value.toastMessage.orEmpty()
+        assertTrue("Expected failure/permission warning toast, got: $toast", toast.contains("Failed to start background collector"))
+        assertFalse("Must not display success toast on failure", toast.contains("enabled"))
+    }
+
+    @Test
+    fun setBackgroundCollectorEnabled_showsSuccessToastWhenServiceStarts() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        shadowOf(am).setProcesses(
+            listOf(
+                ActivityManager.RunningAppProcessInfo().apply {
+                    pid = Process.myPid()
+                    processName = app.packageName
+                    importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                },
+            ),
+        )
+        val vm = MainViewModel(app)
+        vm.setBackgroundCollectorEnabled(true)
+
+        assertTrue(app.container.backgroundCollectorEnabled.value)
+        assertEquals("Background collector enabled (polling every 30s)", vm.studio.value.toastMessage)
     }
 }
