@@ -115,7 +115,6 @@ data class StudioUiState(
     val workersLoadingMore: Boolean = false,
     val workersUserLookupResult: UserWorkersLookupResult? = null,
     val selectedInspectionWorker: HordeWorker? = null,
-    val inspectingWorkerModelName: String? = null,
     val sharedKeysList: List<HordeSharedKey> = emptyList(),
     val sharedKeysLoading: Boolean = false,
     val createdSharedKeyBanner: HordeSharedKey? = null,
@@ -2920,7 +2919,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 workersTypeFilter = effectiveType,
                 workersUserLookupResult = if (effectiveScope == WorkerDirectoryScope.MY_WORKERS) null else it.workersUserLookupResult,
                 selectedInspectionWorker = if (visible) it.selectedInspectionWorker else null,
-                inspectingWorkerModelName = if (visible) it.inspectingWorkerModelName else null,
             )
         }
         if (visible) {
@@ -2952,7 +2950,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 workersSearchQuery = searchQuery,
                 workersUserLookupResult = null,
                 selectedInspectionWorker = null,
-                inspectingWorkerModelName = null,
             )
         }
         if (effectiveScope == WorkerDirectoryScope.ALL_WORKERS) {
@@ -3029,10 +3026,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (worker != null) {
             refreshWorkerDetail(worker.id)
         }
-    }
-
-    fun setInspectingWorkerModelName(modelName: String?) {
-        _studio.update { it.copy(inspectingWorkerModelName = modelName) }
     }
 
     fun setWorkersFilter(filter: WorkerFilterChip) {

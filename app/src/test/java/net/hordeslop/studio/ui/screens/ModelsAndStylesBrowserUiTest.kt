@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.screens
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -553,7 +554,7 @@ class ModelsAndStylesBrowserUiTest {
     }
 
     @Test
-    fun mainHubWideScreenDisplaysModelsStylesTextStylesAndTextInTwoByTwoGrid() {
+    fun mainHubWideScreenDisplaysMoreToolsAndCollapsedDisabledPlannedSection() {
         val opened = mutableListOf<ActivityDestination>()
 
         composeTestRule.setContent {
@@ -571,26 +572,49 @@ class ModelsAndStylesBrowserUiTest {
 
         val modelsNode = composeTestRule.onNodeWithText("Models").assertIsDisplayed().fetchSemanticsNode()
         val stylesNode = composeTestRule.onNodeWithText("Styles").assertIsDisplayed().fetchSemanticsNode()
+        val workersNode = composeTestRule.onNodeWithText("Workers").assertIsDisplayed().fetchSemanticsNode()
+
+        // 2x2 configuration in More Tools: Models + Styles in row 1, Workers below
+        assertTrue(abs(modelsNode.boundsInRoot.center.y - stylesNode.boundsInRoot.center.y) <= 12f)
+        assertTrue(modelsNode.boundsInRoot.center.x < stylesNode.boundsInRoot.center.x)
+        assertTrue(workersNode.boundsInRoot.center.y > modelsNode.boundsInRoot.center.y)
+
+        // Planned section starts collapsed by default
+        composeTestRule.onNodeWithTag("main_hub_planned_header").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Planned").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("main_hub_planned_body").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Text Styles").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Text").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Alchemist").assertDoesNotExist()
+
+        // Expanding Planned reveals disabled, non-clickable cards
+        composeTestRule.onNodeWithTag("main_hub_planned_header").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("main_hub_planned_body").assertIsDisplayed()
+
         val textStylesNode = composeTestRule.onNodeWithText("Text Styles").assertIsDisplayed().fetchSemanticsNode()
         val textNode = composeTestRule.onNodeWithText("Text").assertIsDisplayed().fetchSemanticsNode()
         val alchemistNode = composeTestRule.onNodeWithText("Alchemist").assertIsDisplayed().fetchSemanticsNode()
 
-        // 2x2 configuration: Models + Styles in row 1, Text Styles + Text in row 2, Alchemist below
-        assertTrue(abs(modelsNode.boundsInRoot.center.y - stylesNode.boundsInRoot.center.y) <= 12f)
-        assertTrue(modelsNode.boundsInRoot.center.x < stylesNode.boundsInRoot.center.x)
         assertTrue(abs(textStylesNode.boundsInRoot.center.y - textNode.boundsInRoot.center.y) <= 12f)
         assertTrue(textStylesNode.boundsInRoot.center.x < textNode.boundsInRoot.center.x)
-        assertTrue(textStylesNode.boundsInRoot.center.y > modelsNode.boundsInRoot.center.y)
         assertTrue(alchemistNode.boundsInRoot.center.y > textStylesNode.boundsInRoot.center.y)
+
+        composeTestRule.onNodeWithTag("main_hub_planned_text_styles").assertHasNoClickAction()
+        composeTestRule.onNodeWithTag("main_hub_planned_text").assertHasNoClickAction()
+        composeTestRule.onNodeWithTag("main_hub_planned_alchemist").assertHasNoClickAction()
 
         composeTestRule.onNodeWithText("Models").performClick()
         composeTestRule.onNodeWithText("Styles").performClick()
-        composeTestRule.onNodeWithText("Text Styles").performClick()
+        composeTestRule.onNodeWithText("Workers").performClick()
+        composeTestRule.onNodeWithTag("main_hub_planned_text_styles").performClick()
+        composeTestRule.onNodeWithTag("main_hub_planned_text").performClick()
+        composeTestRule.onNodeWithTag("main_hub_planned_alchemist").performClick()
         assertEquals(
             listOf(
                 ActivityDestination.MODELS,
                 ActivityDestination.STYLES,
-                ActivityDestination.TEXT_STYLES_STUB,
+                ActivityDestination.WORKERS,
             ),
             opened,
         )
@@ -785,6 +809,10 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("nav_drawer_item_models").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_drawer_item_styles").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_drawer_item_workers").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_drawer_item_text_styles_stub").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("nav_drawer_item_text_gen_stub").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("nav_drawer_item_alchemist_stub").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Soon").assertDoesNotExist()
     }
 
     @Test

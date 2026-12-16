@@ -147,7 +147,6 @@ fun WorkersManagementModal(
         loading = studio.workersLoading,
         selectedFilter = studio.workersFilter,
         selectedInspectionWorker = studio.selectedInspectionWorker,
-        inspectingWorkerModelName = studio.inspectingWorkerModelName,
         toastMessage = studio.toastMessage,
         onDismissToast = vm::clearToast,
         onSelectFilter = vm::setWorkersFilter,
@@ -157,7 +156,6 @@ fun WorkersManagementModal(
         onToggleMaintenance = vm::toggleWorkerMaintenance,
         onInspectWorker = vm::setSelectedInspectionWorker,
         onRefreshWorkerDetail = vm::refreshWorkerDetail,
-        onInspectModel = vm::setInspectingWorkerModelName,
         onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
             vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
         },
@@ -197,7 +195,6 @@ fun WorkersManagementModalContent(
     loading: Boolean,
     selectedFilter: WorkerFilterChip,
     selectedInspectionWorker: HordeWorker?,
-    inspectingWorkerModelName: String?,
     toastMessage: String?,
     onDismissToast: () -> Unit,
     onSelectFilter: (WorkerFilterChip) -> Unit,
@@ -207,7 +204,6 @@ fun WorkersManagementModalContent(
     onToggleMaintenance: (HordeWorker, Boolean) -> Unit,
     onInspectWorker: (HordeWorker?) -> Unit,
     onRefreshWorkerDetail: (String) -> Unit,
-    onInspectModel: (String?) -> Unit,
     onUpdateWorker: (
         worker: HordeWorker,
         newName: String?,
@@ -312,7 +308,6 @@ fun WorkersManagementModalContent(
             loading = loading,
             selectedFilter = selectedFilter,
             selectedInspectionWorker = selectedInspectionWorker,
-            inspectingWorkerModelName = inspectingWorkerModelName,
             toastMessage = toastMessage,
             onDismissToast = onDismissToast,
             onSelectFilter = onSelectFilter,
@@ -322,7 +317,6 @@ fun WorkersManagementModalContent(
             onToggleMaintenance = onToggleMaintenance,
             onInspectWorker = onInspectWorker,
             onRefreshWorkerDetail = onRefreshWorkerDetail,
-            onInspectModel = onInspectModel,
             onUpdateWorker = onUpdateWorker,
             onDeleteWorker = onDeleteWorker,
             onPostMessage = onPostMessage,
@@ -359,7 +353,6 @@ fun WorkersBrowserContent(
     loading: Boolean,
     selectedFilter: WorkerFilterChip,
     selectedInspectionWorker: HordeWorker?,
-    inspectingWorkerModelName: String?,
     toastMessage: String?,
     onDismissToast: () -> Unit,
     onSelectFilter: (WorkerFilterChip) -> Unit,
@@ -369,7 +362,6 @@ fun WorkersBrowserContent(
     onToggleMaintenance: (HordeWorker, Boolean) -> Unit,
     onInspectWorker: (HordeWorker?) -> Unit,
     onRefreshWorkerDetail: (String) -> Unit,
-    onInspectModel: (String?) -> Unit,
     onUpdateWorker: (
         worker: HordeWorker,
         newName: String?,
@@ -784,18 +776,8 @@ fun WorkersBrowserContent(
             onDelete = { deletingWorker = inspected },
             onPostMessage = { msg, expiryHours -> onPostMessage(inspected.id, msg, expiryHours) },
             onDeleteMessage = { msgId -> onDeleteMessage(msgId, inspected.id) },
-            onInspectModel = onInspectModel,
             onCopyText = onCopyText,
             canManage = canManageWorker(inspected),
-        )
-    }
-
-    inspectingWorkerModelName?.let { modelName ->
-        WorkerModelBrowserStubDialog(
-            modelName = modelName,
-            workerName = selectedInspectionWorker?.name ?: "",
-            workerType = selectedInspectionWorker?.type ?: "image",
-            onDismiss = { onInspectModel(null) },
         )
     }
 
@@ -985,7 +967,6 @@ fun WorkerInspectionSubView(
     onDelete: () -> Unit,
     onPostMessage: (message: String, expiryHours: Int?) -> Unit,
     onDeleteMessage: (messageId: String) -> Unit,
-    onInspectModel: (String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     systemBarInsetsOverride: WindowInsets? = null,
     canManage: Boolean = true,
@@ -1245,7 +1226,7 @@ fun WorkerInspectionSubView(
                         }
                     }
 
-                    // 2. Loaded Models (tappable for future single-worker model browser modal)
+                    // 2. Loaded Models (read-only stats)
                     StudioCard {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.Memory, null, tint = HordeColors.TealSoft)
@@ -1256,44 +1237,25 @@ fun WorkerInspectionSubView(
                                 color = HordeColors.TextPrimary,
                             )
                         }
-                        Text(
-                            text = if (worker.type.equals("image", ignoreCase = true)) {
-                                "Tap any loaded image model to preview single-worker model browser integration."
-                            } else {
-                                "Tap a loaded model to inspect planned model browser details."
-                            },
-                            fontSize = 11.sp,
-                            color = HordeColors.TextMuted,
-                        )
                         if (worker.models.isEmpty()) {
                             Text("No loaded models reported for this worker.", fontSize = 12.sp, color = HordeColors.TextMuted)
                         } else {
                             worker.models.forEach { modelName ->
-                                HordeTooltipBox(tooltip = "Inspect model '$modelName' on this worker") {
-                                    Surface(
-                                        color = HordeColors.SubCardSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                            .clickable { onInspectModel(modelName) }
-                                            .testTag("worker_loaded_model_$modelName"),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = modelName,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = HordeColors.TextPrimary,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Icon(Icons.Outlined.ChevronRight, null, tint = HordeColors.TealSoft, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
+                                Surface(
+                                    color = HordeColors.SubCardSurface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+                                        .testTag("worker_loaded_model_$modelName"),
+                                ) {
+                                    Text(
+                                        text = modelName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = HordeColors.TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
                                 }
                             }
                         }
@@ -1479,40 +1441,6 @@ fun WorkerInspectionSubView(
             }
         }
     }
-}
-
-@Composable
-private fun WorkerModelBrowserStubDialog(
-    modelName: String,
-    workerName: String,
-    workerType: String,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HordeColors.CardSurface,
-        modifier = Modifier.testTag("worker_model_stub_dialog"),
-        icon = { Icon(Icons.Outlined.Memory, null, tint = HordeColors.TealSoft) },
-        title = {
-            Text(modelName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-        },
-        text = {
-            Text(
-                text = "Planned Model Browser Integration: Once the dedicated Model Browser modal is built, tapping loaded $workerType models on '$workerName' will open a single-worker modal view displaying detailed baseline, performance, and capability stats filtered to this worker.",
-                fontSize = 13.sp,
-                color = HordeColors.TextSecondary,
-            )
-        },
-        confirmButton = {
-            HordeTextButton(
-                tooltip = "Close model browser preview dialog",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("worker_model_stub_close_button"),
-            ) {
-                Text("OK", color = HordeColors.TealSoft)
-            }
-        },
-    )
 }
 
 @Composable

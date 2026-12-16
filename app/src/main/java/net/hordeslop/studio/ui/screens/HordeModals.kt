@@ -313,6 +313,7 @@ fun UserProfileModal(
     studio: StudioUiState,
     vm: MainViewModel,
     onOpenAppSettings: () -> Unit,
+    onOpenStyles: () -> Unit = {},
 ) {
     UserProfileModalContent(
         stats = studio.userStats,
@@ -339,7 +340,10 @@ fun UserProfileModal(
                 vm.showToast("Add a personal API key in Settings to manage shared keys")
             }
         },
-        onOpenStyles = { vm.showToast("Styles browser (Issue 57) coming soon") },
+        onOpenStyles = {
+            vm.setProfileModalVisible(false)
+            onOpenStyles()
+        },
         onDismiss = { vm.setProfileModalVisible(false) },
     )
 }
@@ -657,7 +661,7 @@ fun UserProfileModalContent(
                         ClickableProfileListRow(
                             label = "Styles (${stats.userStyles.size})",
                             value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
-                            tooltip = "Browse styles (Issue 57)",
+                            tooltip = "Browse AI Horde styles & templates",
                             testTagValue = "profile_styles_trigger",
                             onClick = onOpenStyles,
                         )

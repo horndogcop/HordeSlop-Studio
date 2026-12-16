@@ -3,6 +3,7 @@ package net.hordeslop.studio.ui.screens
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
@@ -110,7 +111,6 @@ class HordeManagementUiTest {
         )
         var filterChip by mutableStateOf(WorkerFilterChip.ALL)
         var inspectedWorker by mutableStateOf<HordeWorker?>(null)
-        var inspectingModel by mutableStateOf<String?>(null)
 
         composeTestRule.setContent {
             HordecraftTheme {
@@ -120,7 +120,6 @@ class HordeManagementUiTest {
                     loading = false,
                     selectedFilter = filterChip,
                     selectedInspectionWorker = inspectedWorker,
-                    inspectingWorkerModelName = inspectingModel,
                     toastMessage = null,
                     onDismissToast = {},
                     onSelectFilter = { filterChip = it },
@@ -130,7 +129,6 @@ class HordeManagementUiTest {
                     onToggleMaintenance = { _, _ -> },
                     onInspectWorker = { inspectedWorker = it },
                     onRefreshWorkerDetail = {},
-                    onInspectModel = { inspectingModel = it },
                     onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
                     onDeleteWorker = {},
                     onPostMessage = { _, _, _ -> },
@@ -159,11 +157,11 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("worker_inspection_subview").assertIsDisplayed()
         composeTestRule.onNodeWithTag("worker_loaded_model_Juggernaut XL")
             .performScrollTo()
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
             .performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("worker_model_stub_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("worker_model_stub_close_button").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_model_stub_dialog").assertDoesNotExist()
 
         // Edit online worker -> rename input disabled with stop notice
         composeTestRule.onNodeWithTag("worker_inspection_edit_button").performClick()
@@ -600,7 +598,6 @@ class HordeManagementUiTest {
                     loading = false,
                     selectedFilter = WorkerFilterChip.ALL,
                     selectedInspectionWorker = null,
-                    inspectingWorkerModelName = null,
                     toastMessage = null,
                     onDismissToast = {},
                     onSelectFilter = {},
@@ -610,7 +607,6 @@ class HordeManagementUiTest {
                     onToggleMaintenance = { _, _ -> },
                     onInspectWorker = {},
                     onRefreshWorkerDetail = {},
-                    onInspectModel = {},
                     onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
                     onDeleteWorker = {},
                     onPostMessage = { _, _, _ -> },
@@ -688,7 +684,6 @@ class HordeManagementUiTest {
                     loading = false,
                     selectedFilter = WorkerFilterChip.ALL,
                     selectedInspectionWorker = inspected,
-                    inspectingWorkerModelName = null,
                     toastMessage = null,
                     onDismissToast = {},
                     onSelectFilter = {},
@@ -698,7 +693,6 @@ class HordeManagementUiTest {
                     onToggleMaintenance = { _, _ -> },
                     onInspectWorker = { inspected = it },
                     onRefreshWorkerDetail = {},
-                    onInspectModel = {},
                     onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
                     onDeleteWorker = {},
                     onPostMessage = { _, _, _ -> },
