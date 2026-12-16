@@ -21,6 +21,7 @@ import java.security.MessageDigest
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.StyleFieldLock
@@ -360,7 +361,7 @@ class ModelReferenceRepository(
             val obj = elem as? JsonObject ?: continue
             val key = styleName.trim().lowercase()
             val rawPrompt = obj["prompt"]?.jsonPrimitiveOrNull()?.contentOrNull ?: "{p}###{np}"
-            val parts = rawPrompt.split("###", limit = 2)
+            val (promptTemplate, negativeTemplate) = HordePromptFormat.splitPromptTemplate(rawPrompt)
             val modelName = obj["model"]?.jsonPrimitiveOrNull()?.contentOrNull
                 ?: (obj["models"] as? JsonArray)?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
 
@@ -383,8 +384,8 @@ class ModelReferenceRepository(
                 name = styleName,
                 source = "Styles repo",
                 model = modelName,
-                promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
-                negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
+                promptTemplate = promptTemplate,
+                negativeTemplate = negativeTemplate,
                 steps = steps,
                 cfg = cfg,
                 sampler = sampler,
@@ -566,7 +567,7 @@ class ModelReferenceRepository(
         dto: HordeStyleDto,
         currentUsername: String? = null,
     ): HordeStyle {
-        val parts = dto.prompt.split("###", limit = 2)
+        val (promptTemplate, negativeTemplate) = HordePromptFormat.splitPromptTemplate(dto.prompt)
         val params = dto.params
         val modelName = dto.models.firstOrNull()
 
@@ -602,8 +603,8 @@ class ModelReferenceRepository(
             name = dto.name,
             source = "Styles API",
             model = modelName,
-            promptTemplate = parts.getOrElse(0) { "{p}" }.trim(),
-            negativeTemplate = parts.getOrElse(1) { "{np}" }.trim(),
+            promptTemplate = promptTemplate,
+            negativeTemplate = negativeTemplate,
             steps = steps,
             cfg = cfg,
             sampler = sampler,

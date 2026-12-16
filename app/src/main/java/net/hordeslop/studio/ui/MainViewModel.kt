@@ -589,14 +589,7 @@ data class StudioUiState(
         val nextStyleIds = listOf(nextStyleId)
 
         val payloadPromptRaw = parsedPayload?.stringOrNull("prompt")
-        val splitPayloadPrompt = payloadPromptRaw?.let { raw ->
-            val idx = raw.indexOf("###")
-            if (idx >= 0) {
-                raw.substring(0, idx).trim() to raw.substring(idx + 3).trim()
-            } else {
-                raw.trim() to ""
-            }
-        }
+        val splitPayloadPrompt = payloadPromptRaw?.let(HordePromptFormat::splitCombinedPrompt)
         val basePos = explicitPrompt?.trim()?.ifBlank { null }
             ?: splitPayloadPrompt?.first?.ifBlank { null }
             ?: ""
@@ -2020,7 +2013,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!changed) return meta
         val updatedLoras = enrichedSpecs.map { spec ->
-            val w = String.format(java.util.Locale.US, "%.2f", spec.strengthModel).trimEnd('0').trimEnd('.')
+            val w = NumberFormatters.formatTrimmed(spec.strengthModel, decimals = 2)
             val label = spec.displayName?.takeIf { it.isNotBlank() } ?: spec.name
             "$label ($w)"
         }

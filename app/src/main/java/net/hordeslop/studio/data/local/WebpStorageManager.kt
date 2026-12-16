@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.ImageFormatDetector
 import net.hordeslop.studio.domain.IntentChooserHelper
 import kotlinx.serialization.json.JsonArray
@@ -749,11 +750,7 @@ class WebpStorageManager(private val context: Context) {
                 }
             }
 
-            val combinedPrompt = if (negativePrompt.isBlank()) {
-                prompt
-            } else {
-                "$prompt ### $negativePrompt"
-            }
+            val combinedPrompt = HordePromptFormat.joinCombinedPrompt(prompt, negativePrompt)
             return buildJsonObject {
                 put("generator", generatorName.ifBlank { "HordeSlop Studio" })
                 if (requestId.isNotBlank()) put("request_id", requestId)

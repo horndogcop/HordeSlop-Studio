@@ -2,7 +2,6 @@ package net.hordeslop.studio.domain
 
 import com.hordeslop.lzstring4kotlin.LZString
 import java.net.URLEncoder
-import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -183,9 +182,9 @@ object GenerationShareEncoder {
         val paramsObj = rawParsed?.get("params") as? JsonObject
 
         val jsonPromptRaw = rawParsed?.get("prompt")?.primitiveContentOrNull().orEmpty()
-        val (jsonPos, jsonNeg) = splitPrompt(jsonPromptRaw)
+        val (jsonPos, jsonNeg) = HordePromptFormat.splitCombinedPrompt(jsonPromptRaw)
         val rawPos = jsonPos.ifBlank { image.prompt.trim() }
-        val (splitPos, splitNegFromImage) = splitPrompt(rawPos)
+        val (splitPos, splitNegFromImage) = HordePromptFormat.splitCombinedPrompt(rawPos)
         val positivePrompt = splitPos
         val negativePrompt = jsonNeg
             .ifBlank {
@@ -399,13 +398,7 @@ object GenerationShareEncoder {
             }
         }
 
-        val combinedPrompt = when {
-            data.prompt.isNotBlank() && data.negativePrompt.isNotBlank() ->
-                "${data.prompt} ### ${data.negativePrompt}"
-            data.prompt.isNotBlank() -> data.prompt
-            data.negativePrompt.isNotBlank() -> "### ${data.negativePrompt}"
-            else -> ""
-        }
+        val combinedPrompt = HordePromptFormat.joinCombinedPrompt(data.prompt, data.negativePrompt)
 
         val entries = mutableListOf<Pair<String, String>>()
         if (combinedPrompt.isNotBlank()) {
@@ -421,7 +414,7 @@ object GenerationShareEncoder {
             entries += "steps" to data.steps.toString()
         }
         if (data.cfg.isFinite() && data.cfg > 0f) {
-            entries += "cfg_scale" to formatNumber(data.cfg)
+            entries += "cfg_scale" to NumberFormatters.formatTrimmed(data.cfg, decimals = 4)
         }
         if (data.sampler.isNotBlank()) {
             entries += "sampler_name" to encodeUriComponent(data.sampler)
@@ -482,13 +475,7 @@ object GenerationShareEncoder {
             }
         }
 
-        val combinedPrompt = when {
-            data.prompt.isNotBlank() && data.negativePrompt.isNotBlank() ->
-                "${data.prompt} ### ${data.negativePrompt}"
-            data.prompt.isNotBlank() -> data.prompt
-            data.negativePrompt.isNotBlank() -> "### ${data.negativePrompt}"
-            else -> ""
-        }
+        val combinedPrompt = HordePromptFormat.joinCombinedPrompt(data.prompt, data.negativePrompt)
 
         val rawParams = data.rawRequestObject?.get("params") as? JsonObject
         val paramsObject = buildJsonObject {
@@ -614,25 +601,5 @@ object GenerationShareEncoder {
             .replace("%27", "'")
             .replace("%28", "(")
             .replace("%29", ")")
-
-    private fun formatNumber(value: Float): String {
-        val asInt = value.toInt()
-        return if (value == asInt.toFloat()) {
-            asInt.toString()
-        } else {
-            String.format(Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
-        }
-    }
-
-    private fun splitPrompt(raw: String): Pair<String, String> {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return "" to ""
-        val idx = trimmed.indexOf("###")
-        return if (idx >= 0) {
-            trimmed.substring(0, idx).trim() to trimmed.substring(idx + 3).trim()
-        } else {
-            trimmed to ""
-        }
-    }
 
 }

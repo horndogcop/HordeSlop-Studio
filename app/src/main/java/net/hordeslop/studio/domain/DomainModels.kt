@@ -1423,10 +1423,10 @@ typealias JsonMap = JsonObject
 object GallerySearchFilter {
     fun matches(image: SavedImage, rawQuery: String): Boolean {
         if (rawQuery.isBlank()) return true
-        val idx = rawQuery.indexOf("###")
-        if (idx >= 0) {
-            val posQuery = rawQuery.substring(0, idx).trim().lowercase()
-            val negQuery = rawQuery.substring(idx + 3).trim().lowercase()
+        if (rawQuery.contains(HordePromptFormat.DELIMITER)) {
+            val (rawPos, rawNeg) = HordePromptFormat.splitCombinedPrompt(rawQuery)
+            val posQuery = rawPos.lowercase()
+            val negQuery = rawNeg.lowercase()
             val posMatches = if (posQuery.isEmpty()) true else matchesPositiveOrMeta(image, posQuery)
             val negMatches = if (negQuery.isEmpty()) true else image.negativePrompt.lowercase().contains(negQuery)
             return posMatches && negMatches
@@ -1436,10 +1436,10 @@ object GallerySearchFilter {
 
     fun matchesJob(job: HordeJob, rawQuery: String): Boolean {
         if (rawQuery.isBlank()) return true
-        val idx = rawQuery.indexOf("###")
-        if (idx >= 0) {
-            val posQuery = rawQuery.substring(0, idx).trim().lowercase()
-            val negQuery = rawQuery.substring(idx + 3).trim().lowercase()
+        if (rawQuery.contains(HordePromptFormat.DELIMITER)) {
+            val (rawPos, rawNeg) = HordePromptFormat.splitCombinedPrompt(rawQuery)
+            val posQuery = rawPos.lowercase()
+            val negQuery = rawNeg.lowercase()
             val posMatches = if (posQuery.isEmpty()) true else matchesJobPositiveOrMeta(job, posQuery)
             val negMatches = if (negQuery.isEmpty()) true else job.negativePrompt.lowercase().contains(negQuery)
             return posMatches && negMatches

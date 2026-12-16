@@ -135,9 +135,10 @@ object GenerationUrlParser {
 
         if (rootJson != null) {
             val rawPrompt = rootJson["prompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            if (rawPrompt.contains("###")) {
-                jsonPrompt = rawPrompt.substringBefore("###").trim()
-                jsonNegPrompt = rawPrompt.substringAfter("###").trim()
+            if (rawPrompt.contains(HordePromptFormat.DELIMITER)) {
+                val (parsedPos, parsedNeg) = HordePromptFormat.splitCombinedPrompt(rawPrompt)
+                jsonPrompt = parsedPos
+                jsonNegPrompt = parsedNeg
             } else {
                 jsonPrompt = rawPrompt
                 jsonNegPrompt = rootJson["negative_prompt"]?.jsonPrimitive?.contentOrNull
@@ -288,11 +289,11 @@ object GenerationUrlParser {
                 ?: jsonNegPrompt
             ).trim()
 
-        if (prompt.contains("###")) {
-            val parts = prompt.split("###", limit = 2)
-            prompt = parts[0].trim()
+        if (prompt.contains(HordePromptFormat.DELIMITER)) {
+            val (pos, neg) = HordePromptFormat.splitCombinedPrompt(prompt)
+            prompt = pos
             if (negativePrompt.isBlank()) {
-                negativePrompt = parts[1].trim()
+                negativePrompt = neg
             }
         }
 

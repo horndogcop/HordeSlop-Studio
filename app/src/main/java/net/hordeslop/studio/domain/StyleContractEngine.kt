@@ -524,21 +524,19 @@ object StyleContractEngine {
             var curNeg = spec.negativePrompt
             for (cs in clientStyles) {
                 val expanded = expandClientStylePrompt(cs, curPos, curNeg)
-                if (expanded.contains("###")) {
-                    val parts = expanded.split("###", limit = 2)
-                    curPos = parts[0].trim()
-                    curNeg = parts[1].trim()
+                if (expanded.contains(HordePromptFormat.DELIMITER)) {
+                    val (nextPos, nextNeg) = HordePromptFormat.splitCombinedPrompt(expanded)
+                    curPos = nextPos
+                    curNeg = nextNeg
                 } else {
                     curPos = expanded.trim()
                 }
             }
-            if (curNeg.isBlank()) curPos else "$curPos ### $curNeg"
+            HordePromptFormat.joinCombinedPrompt(curPos, curNeg)
         } else if (style != null && serverStyle == null) {
             expandClientStylePrompt(style, spec.prompt, spec.negativePrompt)
-        } else if (spec.negativePrompt.isBlank()) {
-            spec.prompt.trim()
         } else {
-            "${spec.prompt.trim()} ### ${spec.negativePrompt.trim()}"
+            HordePromptFormat.joinCombinedPrompt(spec.prompt, spec.negativePrompt)
         }
 
         return buildJsonObject {
@@ -580,23 +578,21 @@ object StyleContractEngine {
     ): String {
         val effectiveStyles = activeStyles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
         if (effectiveStyles.isEmpty()) {
-            val pos = prompt.trim()
-            val neg = negativePrompt.trim()
-            return if (neg.isBlank()) pos else "$pos ### $neg"
+            return HordePromptFormat.joinCombinedPrompt(prompt, negativePrompt)
         }
         var curPos = prompt
         var curNeg = negativePrompt
         for (st in effectiveStyles) {
             val expanded = expandClientStylePrompt(st, curPos, curNeg)
-            if (expanded.contains("###")) {
-                val parts = expanded.split("###", limit = 2)
-                curPos = parts[0].trim()
-                curNeg = parts[1].trim()
+            if (expanded.contains(HordePromptFormat.DELIMITER)) {
+                val (nextPos, nextNeg) = HordePromptFormat.splitCombinedPrompt(expanded)
+                curPos = nextPos
+                curNeg = nextNeg
             } else {
                 curPos = expanded.trim()
             }
         }
-        return if (curNeg.isBlank()) curPos else "$curPos ### $curNeg"
+        return HordePromptFormat.joinCombinedPrompt(curPos, curNeg)
     }
 
     fun maxExpandedPromptLength(
@@ -759,9 +755,8 @@ object StyleContractEngine {
         val currentPrompt = payload["prompt"]?.let { elem ->
             runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
         }.orEmpty()
-        val mergedPrompt = if (extractedNeg.isNotBlank() && !currentPrompt.contains("###")) {
-            val trimmedPos = currentPrompt.trim()
-            if (trimmedPos.isBlank()) "### $extractedNeg" else "$trimmedPos ### $extractedNeg"
+        val mergedPrompt = if (extractedNeg.isNotBlank() && !currentPrompt.contains(HordePromptFormat.DELIMITER)) {
+            HordePromptFormat.joinCombinedPrompt(currentPrompt, extractedNeg)
         } else {
             currentPrompt
         }
@@ -789,22 +784,21 @@ object StyleContractEngine {
     }
 
     fun expandClientStylePrompt(style: HordeStyle, positive: String, negative: String): String {
-        val raw = style.rawPromptTemplate ?: "${style.promptTemplate}###${style.negativeTemplate}"
+        val raw = style.rawPromptTemplate ?: "${style.promptTemplate}${HordePromptFormat.DELIMITER}${style.negativeTemplate}"
         val cleanPos = positive.trim()
         val cleanNeg = negative.trim()
-        if (raw.contains("###")) {
-            val parts = raw.split("###", limit = 2)
-            val expandedPos = parts.getOrElse(0) { "{p}" }.replace("{p}", cleanPos).trim()
-            val negTpl = parts.getOrElse(1) { "{np}" }
+        if (raw.contains(HordePromptFormat.DELIMITER)) {
+            val (posTpl, negTpl) = HordePromptFormat.splitPromptTemplate(raw)
+            val expandedPos = posTpl.replace("{p}", cleanPos).trim()
             val expandedNeg = negTpl.replace("{np}", cleanNeg)
                 .trim()
                 .trimStart(',')
                 .trimEnd(',')
                 .trim()
-            return if (expandedNeg.isBlank()) expandedPos else "$expandedPos ### $expandedNeg"
+            return HordePromptFormat.joinCombinedPrompt(expandedPos, expandedNeg)
         }
         val withoutNp = raw.replace("{np}", "").replace("{p}", cleanPos).trim().trimEnd(',').trim()
-        return if (cleanNeg.isBlank()) withoutNp else "$withoutNp ### $cleanNeg"
+        return HordePromptFormat.joinCombinedPrompt(withoutNp, cleanNeg)
     }
 
     fun unexpandClientStylePrompt(
@@ -812,11 +806,13 @@ object StyleContractEngine {
         expandedPrompt: String,
         expandedNegative: String,
     ): Pair<String, String> {
-        val raw = style.rawPromptTemplate ?: "${style.promptTemplate}###${style.negativeTemplate}"
+        val raw = style.rawPromptTemplate ?: "${style.promptTemplate}${HordePromptFormat.DELIMITER}${style.negativeTemplate}"
         val cleanPos = expandedPrompt.trim()
         val cleanNeg = expandedNegative.trim()
 
-        val posTplRaw = if (raw.contains("###")) raw.substringBefore("###") else raw
+        val hasDelim = raw.contains(HordePromptFormat.DELIMITER)
+        val (splitPosTpl, splitNegTpl) = HordePromptFormat.splitPromptTemplate(raw)
+        val posTplRaw = if (hasDelim) splitPosTpl else raw
         val posTpl = posTplRaw.replace("{np}", "").trim().trimEnd(',').trim()
         val unexpandedPos = if (posTpl.contains("{p}")) {
             val idx = posTpl.indexOf("{p}")
@@ -827,8 +823,8 @@ object StyleContractEngine {
             cleanPos
         }
 
-        val unexpandedNeg = if (raw.contains("###")) {
-            val negTpl = raw.substringAfter("###").trim()
+        val unexpandedNeg = if (hasDelim) {
+            val negTpl = splitNegTpl
             if (negTpl.contains("{np}")) {
                 val idx = negTpl.indexOf("{np}")
                 val prefix = negTpl.substring(0, idx)

@@ -2,7 +2,6 @@ package net.hordeslop.studio.domain
 
 import android.content.Context
 import java.io.File
-import java.util.Locale
 import kotlin.random.Random
 
 object TemplatePrompts {
@@ -130,5 +129,5 @@ object TemplatePrompts {
     }
 
     fun formatEmbeddingSnippet(modelId: Long, weight: Float): String =
-        "(embedding:$modelId:${String.format(Locale.US, "%.2f", weight)})"
+        "(embedding:$modelId:${NumberFormatters.formatFixed(weight, 2)})"
 }
