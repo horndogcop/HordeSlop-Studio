@@ -455,17 +455,29 @@ fun StudioScreen(
                     headerTestTag = "studio_header_sampling",
                 )
                 if (!sections.studioSamplingCollapsed) {
-                    // Steps (Logarithmic 1..50, mid half 10..25, manual up to 100)
+                    // Steps (Logarithmic 1..50 centered on suggested range, manual up to 100)
                     val stepsZone = SliderMath.stepsZone(studio.steps, primaryModel.suggestedMinSteps, primaryModel.suggestedMaxSteps)
-                    // CFG (Logarithmic 1..20, first 2/3 1..6)
+                    // CFG (Logarithmic 1..20 centered on suggested range)
                     val cfgZone = SliderMath.cfgZone(studio.cfg, primaryModel.suggestedMinCfg, primaryModel.suggestedMaxCfg)
                     val renderStepsSlider: @Composable () -> Unit = {
                         Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.STEPS)) 0.7f else enabledParamAlpha)) {
                             LogIntSliderRow(
                                 label = "Steps",
                                 value = studio.steps,
-                                sliderPosition = SliderMath.stepsToSlider(studio.steps),
-                                onSliderChange = { pos -> vm.updateSteps(SliderMath.sliderToSteps(pos)) },
+                                sliderPosition = SliderMath.stepsToSlider(
+                                    steps = studio.steps,
+                                    suggestedMinSteps = primaryModel.suggestedMinSteps,
+                                    suggestedMaxSteps = primaryModel.suggestedMaxSteps,
+                                ),
+                                onSliderChange = { pos ->
+                                    vm.updateSteps(
+                                        SliderMath.sliderToSteps(
+                                            t = pos,
+                                            suggestedMinSteps = primaryModel.suggestedMinSteps,
+                                            suggestedMaxSteps = primaryModel.suggestedMaxSteps,
+                                        ),
+                                    )
+                                },
                                 onManualChange = vm::updateSteps,
                                 minVal = 1,
                                 maxVal = SliderMath.STEPS_MANUAL_MAX,
@@ -479,8 +491,20 @@ fun StudioScreen(
                             LogFloatSliderRow(
                                 label = "CFG Scale",
                                 value = studio.cfg,
-                                sliderPosition = SliderMath.cfgToSlider(studio.cfg),
-                                onSliderChange = { pos -> vm.updateCfg(SliderMath.sliderToCfg(pos)) },
+                                sliderPosition = SliderMath.cfgToSlider(
+                                    cfg = studio.cfg,
+                                    suggestedMinCfg = primaryModel.suggestedMinCfg,
+                                    suggestedMaxCfg = primaryModel.suggestedMaxCfg,
+                                ),
+                                onSliderChange = { pos ->
+                                    vm.updateCfg(
+                                        SliderMath.sliderToCfg(
+                                            t = pos,
+                                            suggestedMinCfg = primaryModel.suggestedMinCfg,
+                                            suggestedMaxCfg = primaryModel.suggestedMaxCfg,
+                                        ),
+                                    )
+                                },
                                 onManualChange = vm::updateCfg,
                                 decimals = 1,
                                 zone = cfgZone,
@@ -721,14 +745,13 @@ fun StudioScreen(
                                 vm.updateFaceFixer(if (selected == "None") null else selected)
                             },
                         )
-                        LogFloatSliderRow(
+                        LinearFloatSliderRow(
                             label = "Face Fixer Strength",
                             value = studio.faceFixerStrength,
-                            sliderPosition = studio.faceFixerStrength.coerceIn(0f, 1f),
-                            onSliderChange = { pos ->
-                                vm.updateFaceFixerStrength((pos * 20f).roundToInt() / 20f)
-                            },
-                            onManualChange = vm::updateFaceFixerStrength,
+                            minVal = 0f,
+                            maxVal = 1f,
+                            step = 0.05f,
+                            onValueChange = vm::updateFaceFixerStrength,
                             decimals = 2,
                             zone = SliderZone.NORMAL,
                             enabled = true,
@@ -1104,15 +1127,31 @@ fun StudioScreen(
                                                 LogFloatSliderRow(
                                                     label = "Model",
                                                     value = lora.strengthModel,
-                                                    sliderPosition = SliderMath.strengthToSlider(lora.strengthModel),
+                                                    sliderPosition = SliderMath.strengthToSlider(
+                                                        value = lora.strengthModel,
+                                                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                    ),
                                                     onSliderChange = { pos ->
-                                                        vm.updateLoraItem(lora.id) { it.copy(strengthModel = SliderMath.sliderToStrength(pos)) }
+                                                        vm.updateLoraItem(lora.id) {
+                                                            it.copy(
+                                                                strengthModel = SliderMath.sliderToStrength(
+                                                                    t = pos,
+                                                                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                                ),
+                                                            )
+                                                        }
                                                     },
                                                     onManualChange = { v ->
                                                         vm.updateLoraItem(lora.id) { it.copy(strengthModel = v) }
                                                     },
                                                     decimals = 2,
-                                                    zone = SliderMath.strengthZone(lora.strengthModel),
+                                                    zone = SliderMath.strengthZone(
+                                                        value = lora.strengthModel,
+                                                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                    ),
                                                     enabled = true,
                                                 )
                                             }
@@ -1120,15 +1159,31 @@ fun StudioScreen(
                                                 LogFloatSliderRow(
                                                     label = "Clip",
                                                     value = lora.strengthClip,
-                                                    sliderPosition = SliderMath.strengthToSlider(lora.strengthClip),
+                                                    sliderPosition = SliderMath.strengthToSlider(
+                                                        value = lora.strengthClip,
+                                                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                    ),
                                                     onSliderChange = { pos ->
-                                                        vm.updateLoraItem(lora.id) { it.copy(strengthClip = SliderMath.sliderToStrength(pos)) }
+                                                        vm.updateLoraItem(lora.id) {
+                                                            it.copy(
+                                                                strengthClip = SliderMath.sliderToStrength(
+                                                                    t = pos,
+                                                                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                                ),
+                                                            )
+                                                        }
                                                     },
                                                     onManualChange = { v ->
                                                         vm.updateLoraItem(lora.id) { it.copy(strengthClip = v) }
                                                     },
                                                     decimals = 2,
-                                                    zone = SliderMath.strengthZone(lora.strengthClip),
+                                                    zone = SliderMath.strengthZone(
+                                                        value = lora.strengthClip,
+                                                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                    ),
                                                     enabled = true,
                                                 )
                                             }
@@ -1294,15 +1349,31 @@ fun StudioScreen(
                                     LogFloatSliderRow(
                                         label = "Weight",
                                         value = ti.strength,
-                                        sliderPosition = SliderMath.strengthToSlider(ti.strength),
+                                        sliderPosition = SliderMath.strengthToSlider(
+                                            value = ti.strength,
+                                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                        ),
                                         onSliderChange = { pos ->
-                                            vm.updateTiItem(ti.id) { it.copy(strength = SliderMath.sliderToStrength(pos)) }
+                                            vm.updateTiItem(ti.id) {
+                                                it.copy(
+                                                    strength = SliderMath.sliderToStrength(
+                                                        t = pos,
+                                                        suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                                        suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                                    ),
+                                                )
+                                            }
                                         },
                                         onManualChange = { v ->
                                             vm.updateTiItem(ti.id) { it.copy(strength = v) }
                                         },
                                         decimals = 2,
-                                        zone = SliderMath.strengthZone(ti.strength),
+                                        zone = SliderMath.strengthZone(
+                                            value = ti.strength,
+                                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                                        ),
                                         enabled = true,
                                     )
 
@@ -2601,6 +2672,89 @@ fun LogFloatSliderRow(
             onValueChange = { pos ->
                 isFocused = false
                 onSliderChange(pos)
+            },
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+            ),
+            modifier = mod,
+        )
+    }
+}
+
+@Composable
+fun LinearFloatSliderRow(
+    label: String,
+    value: Float,
+    minVal: Float,
+    maxVal: Float,
+    step: Float,
+    onValueChange: (Float) -> Unit,
+    decimals: Int,
+    zone: SliderZone,
+    enabled: Boolean,
+) {
+    val accent = sliderZoneColor(zone)
+    var lastCommittedValue by remember { mutableFloatStateOf(value) }
+    var draft by remember { mutableStateOf(NumberFormatters.formatFixed(value, decimals)) }
+    var isFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            val formattedValue = NumberFormatters.formatFixed(value, decimals)
+            if (abs(value - lastCommittedValue) > 1e-4f || draft != formattedValue) {
+                lastCommittedValue = value
+                draft = formattedValue
+            }
+        }
+    }
+
+    val commit: () -> Unit = {
+        val parsed = draft.toFloatOrNull()
+        val resolved = (parsed ?: lastCommittedValue).coerceIn(minVal, maxVal)
+        lastCommittedValue = resolved
+        draft = NumberFormatters.formatFixed(resolved, decimals)
+        onValueChange(resolved)
+    }
+
+    CompactSliderInputLayout(
+        label = label,
+        draft = draft,
+        onDraftChange = { raw ->
+            val filtered = raw.filterIndexed { index, c ->
+                c.isDigit() || (c == '.' && raw.indexOf('.') == index) || (c == '-' && index == 0 && minVal < 0f)
+            }
+            draft = filtered
+            filtered.toFloatOrNull()?.let { parsed ->
+                val clamped = parsed.coerceIn(minVal, maxVal)
+                lastCommittedValue = clamped
+                onValueChange(clamped)
+            }
+        },
+        onCommit = commit,
+        onFocusChanged = { focused -> isFocused = focused },
+        keyboardType = KeyboardType.Decimal,
+        inputWidthDp = 62.dp,
+        accent = accent,
+        enabled = enabled,
+        inputTestTag = "${label.lowercase().replace(' ', '_')}_input",
+    ) { mod ->
+        Slider(
+            value = value.coerceIn(minVal, maxVal),
+            valueRange = minVal..maxVal,
+            onValueChange = { pos ->
+                isFocused = false
+                val snapped = if (step > 0f) {
+                    (minVal + ((pos - minVal) / step).roundToInt().toDouble() * step.toDouble())
+                        .toFloat()
+                        .coerceIn(minVal, maxVal)
+                } else {
+                    pos.coerceIn(minVal, maxVal)
+                }
+                lastCommittedValue = snapped
+                draft = NumberFormatters.formatFixed(snapped, decimals)
+                onValueChange(snapped)
             },
             enabled = enabled,
             colors = SliderDefaults.colors(
