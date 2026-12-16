@@ -17,6 +17,7 @@ import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.data.local.toDomain
 import net.hordeslop.studio.data.remote.GeneratedImageDto
 import net.hordeslop.studio.data.remote.GenerationMetadataStableDto
+import net.hordeslop.studio.data.repository.HordecraftRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -277,15 +278,56 @@ class GalleryNsfwPolicyTest {
     fun settingsDataStorePersistsGalleryNsfwDisplayModeWithBlurDefault() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = SettingsDataStore(context)
-        assertEquals(GalleryNsfwDisplayMode.BLUR, store.settingsFlow.first().galleryNsfwDisplayMode)
+        assertEquals(GalleryNsfwDisplayMode.BLUR, store.settings.first().galleryNsfwDisplayMode)
 
         store.setGalleryNsfwDisplayMode(GalleryNsfwDisplayMode.SHOW_ALL)
-        assertEquals(GalleryNsfwDisplayMode.SHOW_ALL, store.settingsFlow.first().galleryNsfwDisplayMode)
+        assertEquals(GalleryNsfwDisplayMode.SHOW_ALL, store.settings.first().galleryNsfwDisplayMode)
 
         store.setGalleryNsfwDisplayMode(GalleryNsfwDisplayMode.HIDE)
-        assertEquals(GalleryNsfwDisplayMode.HIDE, store.settingsFlow.first().galleryNsfwDisplayMode)
+        assertEquals(GalleryNsfwDisplayMode.HIDE, store.settings.first().galleryNsfwDisplayMode)
 
         store.setGalleryNsfwDisplayMode(GalleryNsfwDisplayMode.BLUR)
-        assertEquals(GalleryNsfwDisplayMode.BLUR, store.settingsFlow.first().galleryNsfwDisplayMode)
+        assertEquals(GalleryNsfwDisplayMode.BLUR, store.settings.first().galleryNsfwDisplayMode)
+    }
+
+    @Test
+    fun importedImageStatusJsonPreservesEmbeddedApiNsfwResponseWithoutUsingRequestFlag() {
+        val nsfwExportMeta = ParsedImageMetadata(
+            format = "WebP",
+            generatorSource = "HordeSlop Studio",
+            rawPayloadJson = """
+                {
+                  "prompt": "test",
+                  "nsfw": false,
+                  "generation_response": {
+                    "id": "gen-1",
+                    "nsfw": true,
+                    "censored": false,
+                    "gen_metadata": []
+                  }
+                }
+            """.trimIndent(),
+        )
+        val nsfwImportStatus = HordecraftRepository.buildImportStatusJson(nsfwExportMeta)
+        assertTrue(HordeNsfwDetector.isNsfwStatusJson(nsfwImportStatus))
+
+        val requestOnlyNsfwMeta = ParsedImageMetadata(
+            format = "WebP",
+            generatorSource = "AI Horde",
+            nsfw = true,
+            rawPayloadJson = """
+                {
+                  "prompt": "test",
+                  "nsfw": true,
+                  "generation_response": {
+                    "id": "gen-2",
+                    "censored": true,
+                    "gen_metadata": [{"type": "censorship", "value": "nsfw"}]
+                  }
+                }
+            """.trimIndent(),
+        )
+        val safeImportStatus = HordecraftRepository.buildImportStatusJson(requestOnlyNsfwMeta)
+        assertFalse(HordeNsfwDetector.isNsfwStatusJson(safeImportStatus))
     }
 }

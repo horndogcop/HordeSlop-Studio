@@ -329,9 +329,203 @@ class GalleryNsfwToggleUiTest {
             .assertIsDisplayed()
 
         // Tapping "Blur NSFW instead" switches back to Blur NSFW and displays the blurred image overlay
-        composeTestRule.onNodeWithText("Blur NSFW instead", useUnmergedTree = true).performClick()
+        composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_HIDDEN_BLUR_BUTTON, useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(GalleryNsfwTags.viewerOverlay("only_nsfw"), useUnmergedTree = true)
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun galleryGridHideNsfwShowsEmptyRecoveryAndViewerToggleCanRevealHiddenNsfw() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val dao = app.container.database.savedImageDao()
+        val onlyNsfwId = "img_grid_hide_only"
+        val sfwId = "img_grid_hide_sfw"
+        runBlocking {
+            dao.upsert(sampleEntity(id = onlyNsfwId, prompt = "hidden nsfw", createdAtMillis = 2_000L, apiNsfw = true))
+        }
+        val vm = MainViewModel(app)
+
+        try {
+            composeTestRule.setContent {
+                val savedImages by vm.savedImages.collectAsStateWithLifecycle()
+                HordecraftTheme {
+                    GalleryScreen(
+                        vm = vm,
+                        images = savedImages,
+                        settings = AppSettings(galleryNsfwDisplayMode = GalleryNsfwDisplayMode.HIDE),
+                        toastMessage = null,
+                        jobs = emptyList(),
+                    )
+                }
+            }
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                composeTestRule
+                    .onAllNodes(hasTestTag(GalleryNsfwTags.GRID_HIDDEN_PLACEHOLDER), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.GALLERY_TOGGLE)
+                .assertTextContains(GalleryNsfwDisplayMode.HIDE.label)
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.GRID_HIDDEN_PLACEHOLDER, useUnmergedTree = true)
+                .assertIsDisplayed()
+
+            // Recovering from grid placeholder switches Gallery back to Blur NSFW
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.GRID_HIDDEN_BLUR_BUTTON, useUnmergedTree = true)
+                .performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.GALLERY_TOGGLE)
+                .assertTextContains(GalleryNsfwDisplayMode.BLUR.label)
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.gridOverlay(onlyNsfwId), useUnmergedTree = true)
+                .assertIsDisplayed()
+
+            // Add an SFW image, switch back to Hide NSFW, open SFW in viewer, and toggle viewer to Show all
+            runBlocking {
+                dao.upsert(sampleEntity(id = sfwId, prompt = "visible sfw", createdAtMillis = 3_000L, apiNsfw = false))
+            }
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                composeTestRule
+                    .onAllNodes(hasTestTag("gallery_grid_card_$sfwId"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.GALLERY_TOGGLE).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_grid_card_$onlyNsfwId", useUnmergedTree = true)
+                .assertDoesNotExist()
+
+            composeTestRule.onNodeWithTag("gallery_grid_card_$sfwId", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE)
+                .assertTextContains(GalleryNsfwDisplayMode.HIDE.label)
+
+            // Cycle viewer: Hide NSFW -> Show all -> NSFW image is now accessible inside the viewer
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE)
+                .assertTextContains(GalleryNsfwDisplayMode.SHOW_ALL.label)
+            composeTestRule.onNodeWithContentDescription("Next").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                composeTestRule
+                    .onAllNodes(hasTestTag("gallery_viewer_prompt_text"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .any { node ->
+                        node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                            .any { it.text.contains("hidden nsfw") }
+                    }
+            }
+        } finally {
+            runBlocking {
+                dao.deleteById(onlyNsfwId)
+                dao.deleteById(sfwId)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+    }
+
+    @Test
+    fun fullscreenViewerRevealsNsfwOnFirstTapThenShowsHudOnSecondTapAndSyncsToPagedGrid() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        val dao = app.container.database.savedImageDao()
+        val sfwId = "img_fs_paged_sfw"
+        val nsfwId = "img_fs_paged_nsfw"
+        val pagedNsfwId = "img_paged_only_nsfw"
+        runBlocking {
+            dao.upsert(sampleEntity(id = sfwId, prompt = "fs sfw", createdAtMillis = 3_000L, apiNsfw = false))
+            dao.upsert(sampleEntity(id = nsfwId, prompt = "fs nsfw", createdAtMillis = 2_000L, apiNsfw = true))
+            dao.upsert(sampleEntity(id = pagedNsfwId, prompt = "paged nsfw", createdAtMillis = 1_000L, apiNsfw = true))
+        }
+        val vm = MainViewModel(app)
+
+        try {
+            composeTestRule.setContent {
+                val savedImages by vm.savedImages.collectAsStateWithLifecycle()
+                HordecraftTheme {
+                    GalleryScreen(
+                        vm = vm,
+                        images = savedImages,
+                        settings = AppSettings(
+                            galleryPagedMode = true,
+                            skipGalleryModalToFullscreen = true,
+                            galleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
+                        ),
+                        toastMessage = null,
+                        jobs = emptyList(),
+                    )
+                }
+            }
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                composeTestRule
+                    .onAllNodes(hasTestTag("gallery_grid_card_$pagedNsfwId"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            // Two-tap reveal & open directly into fullscreen in paged grid mode
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.gridOverlay(nsfwId), useUnmergedTree = true)
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_grid_card_$nsfwId", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.gridOverlay(nsfwId), useUnmergedTree = true)
+                .assertDoesNotExist()
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_container", useUnmergedTree = true)
+                .assertDoesNotExist()
+
+            // Navigate viewer to unrevealed pagedNsfwId via modal from SFW card -> fullscreen
+            composeTestRule.onNodeWithTag("gallery_grid_card_$sfwId", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_container", useUnmergedTree = true)
+                .assertIsDisplayed()
+
+            // Tap once to reveal HUD, exit fullscreen to modal to step to pagedNsfwId, or test fullscreen reveal on standalone viewer
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_image_preview", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+
+            // Navigate to pagedNsfwId in modal, re-enter fullscreen via toggle button BEFORE revealing? No: modal shows blurred overlay
+            composeTestRule.onNodeWithContentDescription("Next").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithContentDescription("Next").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                composeTestRule
+                    .onAllNodes(hasTestTag(GalleryNsfwTags.viewerOverlay(pagedNsfwId)), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_toggle_button", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+
+            // In fullscreen on blurred NSFW: 1st tap reveals overlay WITHOUT revealing HUD
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.viewerOverlay(pagedNsfwId), useUnmergedTree = true)
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_image_preview", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.viewerOverlay(pagedNsfwId), useUnmergedTree = true)
+                .assertDoesNotExist()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE, useUnmergedTree = true)
+                .assertDoesNotExist()
+
+            // 2nd tap shows HUD; exit fullscreen & modal -> paged grid shows pagedNsfwId unblurred
+            composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_image_preview", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE, useUnmergedTree = true)
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.gridOverlay(pagedNsfwId), useUnmergedTree = true)
+                .assertDoesNotExist()
+        } finally {
+            runBlocking {
+                dao.deleteById(sfwId)
+                dao.deleteById(nsfwId)
+                dao.deleteById(pagedNsfwId)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
     }
 }
