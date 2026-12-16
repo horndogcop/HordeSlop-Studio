@@ -89,6 +89,7 @@ class SettingsScreenLayoutTest {
             setGenerateButtonPlacement = { currentSettings = currentSettings.copy(generateButtonPlacement = it) },
             setGalleryColumns = { currentSettings = currentSettings.copy(galleryColumns = it) },
             setShowModelPreviews = { currentSettings = currentSettings.copy(showModelPreviews = it) },
+            setPinNonSdModels = { currentSettings = currentSettings.copy(pinNonSdModels = it) },
             setSkipGalleryModalToFullscreen = { currentSettings = currentSettings.copy(skipGalleryModalToFullscreen = it) },
             setShowGalleryPromptOverlay = { currentSettings = currentSettings.copy(showGalleryPromptOverlay = it) },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
@@ -697,5 +698,19 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         assertEquals(GalleryNsfwDisplayMode.BLUR, recorder.currentSettings.galleryNsfwDisplayMode)
+    }
+
+    @Test
+    fun pinNonSdModelsToggleUpdatesPreference() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp, height = 1200.dp)
+
+        assertEquals(false, recorder.currentSettings.pinNonSdModels)
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_PIN_NON_SD_TOGGLE)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, recorder.currentSettings.pinNonSdModels)
     }
 }

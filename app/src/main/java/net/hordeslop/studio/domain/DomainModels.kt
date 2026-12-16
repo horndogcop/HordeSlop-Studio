@@ -1270,40 +1270,19 @@ object HordeConstants {
         "2xModernSpanimationV1",
     )
 
-    fun supportsHiresFix(model: HordeModel): Boolean {
-        val b = model.baseline.lowercase()
-        val n = model.name.lowercase()
-        return b.contains("sd 1") || b.contains("sd 2") || b.contains("sdxl") ||
-            b.contains("pony") || b.contains("illustrious") || b.contains("noob") ||
-            b.contains("stable_diffusion_1") || b.contains("stable diffusion 1") ||
-            b.contains("stable_diffusion_xl") || b.contains("stable diffusion xl") ||
-            b.contains("stable_cascade") || b == "stable_diffusion" ||
-            n.contains("sd 1") || n.contains("sd 2") || n.contains("sdxl") ||
-            n.contains("pony") || n.contains("illustrious") || n.contains("noob")
-    }
-
-    private val ANIMA_MODEL_REGEX = Regex("""(?:^|[^a-z0-9])anima(?:$|[^a-z0-9])""")
-
-    fun supportsTransparentGeneration(model: HordeModel): Boolean {
-        val b = model.baseline.lowercase()
-        val n = model.name.lowercase()
-        if (b.contains("flux") || b.contains("sd 2") || b.contains("sd2") ||
-            b.contains("stable diffusion 2") || b.contains("stable_diffusion_2") ||
-            b.contains("sd 3") || b.contains("sd3") || b.contains("cascade") ||
-            b.contains("qwen") || b.contains("z_image") || b.contains("zimage") ||
-            b.contains("z-image") || b.contains("krea") || b.contains("moss") ||
-            ANIMA_MODEL_REGEX.containsMatchIn("$b $n")
-        ) {
-            return false
+    fun supportsHiresFix(model: HordeModel): Boolean =
+        ModelBaselines.classifyModel(model).let {
+            it.isSdFamily || it == ModelBaselineKind.STABLE_CASCADE
         }
-        return b.contains("sd 1") || b.contains("sd1") || b.contains("1.5") ||
-            b.contains("stable diffusion 1") || b.contains("stable_diffusion_1") ||
-            b == "stable_diffusion" || b.contains("sdxl") ||
-            b.contains("stable_diffusion_xl") || b.contains("stable diffusion xl") ||
-            b.contains("pony") || b.contains("illustrious") || b.contains("noob") ||
-            n.contains("sd 1") || n.contains("sdxl") || n.contains("pony") ||
-            n.contains("illustrious") || n.contains("noob")
-    }
+
+    fun supportsTransparentGeneration(model: HordeModel): Boolean =
+        ModelBaselines.classifyModel(model) in setOf(
+            ModelBaselineKind.SD_15,
+            ModelBaselineKind.STANDARD_SDXL,
+            ModelBaselineKind.PONY,
+            ModelBaselineKind.ILLUSTRIOUS,
+            ModelBaselineKind.NOOBAI,
+        )
 
     val OFFICIAL_SCHEDULERS = listOf(
         "karras",
@@ -1477,7 +1456,7 @@ object HordeConstants {
         ),
         HordeModel(
             name = "Juggernaut XL",
-            baseline = "SDXL",
+            baseline = "Standard SDXL",
             workers = 0,
             queued = 0,
             etaSeconds = 0,
@@ -1502,7 +1481,7 @@ object HordeConstants {
             defaultSteps = 30,
             defaultSampler = "k_euler",
             defaultScheduler = "normal",
-            defaultClipSkip = 1,
+            defaultClipSkip = 2,
             suggestedMinSteps = 20,
             suggestedMaxSteps = 40,
             suggestedMinCfg = 4f,
@@ -1813,9 +1792,10 @@ data class ModelsPickerFilterState(
 
     fun matchesModel(model: HordeModel): Boolean {
         if (selectedCategory != "All") {
+            val classified = ModelBaselines.classifyModel(model)
             val matchesCat = model.baseline.equals(selectedCategory, ignoreCase = true) ||
-                model.modelStyle.equals(selectedCategory, ignoreCase = true) ||
-                model.tags.any { it.equals(selectedCategory, ignoreCase = true) }
+                classified.displayLabel.equals(selectedCategory, ignoreCase = true) ||
+                (selectedCategory.equals("SDXL", ignoreCase = true) && classified == ModelBaselineKind.STANDARD_SDXL)
             if (!matchesCat) return false
         }
         if (query.isBlank()) return true
@@ -1828,8 +1808,15 @@ data class ModelsPickerFilterState(
     fun filterPseudoModels(): List<PseudoModel> =
         PseudoModel.entries.filter(::matchesPseudo)
 
-    fun filterModels(models: List<HordeModel>): List<HordeModel> =
-        models.filter(::matchesModel)
+    fun filterModels(
+        models: List<HordeModel>,
+        pinNonSdModels: Boolean = false,
+    ): List<HordeModel> {
+        val matched = models.filter(::matchesModel)
+        if (!pinNonSdModels) return matched
+        val (sdFamily, nonSd) = matched.partition { ModelBaselines.isSdFamily(it) }
+        return nonSd.sortedByDescending { it.workers } + sdFamily.sortedByDescending { it.workers }
+    }
 
     companion object {
         fun availableCategories(
@@ -1839,7 +1826,6 @@ data class ModelsPickerFilterState(
             buildList {
                 models.forEach { model ->
                     model.baseline.trim().takeIf { it.isNotEmpty() }?.let(::add)
-                    model.modelStyle.trim().takeIf { it.isNotEmpty() }?.let(::add)
                 }
                 if (includePseudo && PseudoModel.entries.isNotEmpty()) {
                     add(PseudoModels.STYLE_CATEGORY)

@@ -371,7 +371,7 @@ class PickerFiltersPersistenceTest {
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
         composeTestRule.waitForIdle()
         // Regular models remain visible alongside pseudo-models when Pseudo-models is checked
-        composeTestRule.onNodeWithText("Select Models (8)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Select Models (10)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Let Horde Decide").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_picker_grid_1col").performScrollToNode(hasText("Flux.1 Schnell"))
         composeTestRule.onNodeWithText("Flux.1 Schnell").assertIsDisplayed()

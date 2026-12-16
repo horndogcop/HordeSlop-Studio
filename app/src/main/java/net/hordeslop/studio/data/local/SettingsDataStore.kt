@@ -78,6 +78,7 @@ data class AppSettings(
     val navLayout: NavLayoutMode = NavLayoutMode.BOTTOM,
     val generateButtonPlacement: GenerateButtonPlacement = GenerateButtonPlacement.SCROLLING,
     val showModelPreviews: Boolean = true,
+    val pinNonSdModels: Boolean = false,
     val skipGalleryModalToFullscreen: Boolean = false,
     val autoClearCompletedQueue: Boolean = false,
     val useSeparateActivities: Boolean = false,
@@ -124,6 +125,7 @@ class SettingsDataStore(private val context: Context) {
         val NAV_LAYOUT = stringPreferencesKey("nav_layout")
         val GENERATE_BUTTON_PLACEMENT = stringPreferencesKey("generate_button_placement")
         val SHOW_MODEL_PREVIEWS = booleanPreferencesKey("show_model_previews")
+        val PIN_NON_SD_MODELS = booleanPreferencesKey("pin_non_sd_models")
         val SKIP_GALLERY_TO_FULLSCREEN = booleanPreferencesKey("skip_gallery_to_fullscreen")
         val AUTO_CLEAR_COMPLETED_QUEUE = booleanPreferencesKey("auto_clear_completed_queue")
         val USE_SEPARATE_ACTIVITIES = booleanPreferencesKey("use_separate_activities")
@@ -264,6 +266,7 @@ class SettingsDataStore(private val context: Context) {
             navLayout = NavLayoutMode.fromKey(prefs[Keys.NAV_LAYOUT]),
             generateButtonPlacement = GenerateButtonPlacement.fromKey(prefs[Keys.GENERATE_BUTTON_PLACEMENT]),
             showModelPreviews = prefs[Keys.SHOW_MODEL_PREVIEWS] ?: true,
+            pinNonSdModels = prefs[Keys.PIN_NON_SD_MODELS] ?: false,
             skipGalleryModalToFullscreen = prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] ?: false,
             autoClearCompletedQueue = prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] ?: false,
             useSeparateActivities = prefs[Keys.USE_SEPARATE_ACTIVITIES] ?: false,
@@ -373,6 +376,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setShowModelPreviews(enabled: Boolean) {
         editPrefs { it[Keys.SHOW_MODEL_PREVIEWS] = enabled }
+    }
+
+    suspend fun setPinNonSdModels(enabled: Boolean) {
+        editPrefs { it[Keys.PIN_NON_SD_MODELS] = enabled }
     }
 
     suspend fun setSkipGalleryModalToFullscreen(enabled: Boolean) {
@@ -596,6 +603,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.NAV_LAYOUT] = merged.navLayout.storageKey
                     prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey
                     prefs[Keys.SHOW_MODEL_PREVIEWS] = merged.showModelPreviews
+                    prefs[Keys.PIN_NON_SD_MODELS] = merged.pinNonSdModels
                     prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] = merged.skipGalleryModalToFullscreen
                     prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = merged.autoClearCompletedQueue
                     prefs[Keys.SHOW_RAW_REQUEST_REVIEW] = merged.showRawRequestReview

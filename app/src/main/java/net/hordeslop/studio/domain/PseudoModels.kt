@@ -18,25 +18,35 @@ enum class PseudoModel(
         displayName = "Random Model",
         subtitle = "Select all active models in Multi-Model (Any selected model) with editable defaults",
     ),
-    SD15_REALISTIC(
-        styleId = "pseudo_sd15_realistic",
-        displayName = "SD 1.5 Realistic",
-        subtitle = "SD 1.5 photorealistic models with editable SD 1.5 defaults",
+    SD_15(
+        styleId = "pseudo_sd15",
+        displayName = "SD 1.5",
+        subtitle = "SD 1.5 baseline models with 512×512 (0.25 MP locked) editable defaults",
     ),
-    SD15_ANIME(
-        styleId = "pseudo_sd15_anime",
-        displayName = "SD 1.5 Anime",
-        subtitle = "SD 1.5 anime & illustration models with editable SD 1.5 defaults",
+    SD_2X(
+        styleId = "pseudo_sd2x",
+        displayName = "SD 2.x",
+        subtitle = "SD 2.x / 2.1 baseline models with 768×768 (0.6 MP locked) editable defaults",
     ),
-    SDXL_REALISTIC(
-        styleId = "pseudo_sdxl_realistic",
-        displayName = "SDXL Realistic",
-        subtitle = "SDXL photorealistic models with editable SDXL defaults",
+    SDXL(
+        styleId = "pseudo_sdxl",
+        displayName = "SDXL",
+        subtitle = "Standard SDXL baseline models with 1024×1024 (1 MP locked) editable defaults",
     ),
-    SDXL_ANIME(
-        styleId = "pseudo_sdxl_anime",
-        displayName = "SDXL Anime",
-        subtitle = "SDXL / Pony / Illustrious anime models with editable SDXL defaults",
+    PONY(
+        styleId = "pseudo_pony",
+        displayName = "Pony",
+        subtitle = "Pony Diffusion XL baseline models with 1024×1024 (1 MP locked) & Clip Skip 2",
+    ),
+    ILLUSTRIOUS(
+        styleId = "pseudo_illustrious",
+        displayName = "Illustrious",
+        subtitle = "Illustrious-XL baseline models with 1024×1024 (1 MP locked) & Clip Skip 2",
+    ),
+    NOOBAI(
+        styleId = "pseudo_noobai",
+        displayName = "NoobAI",
+        subtitle = "NoobAI-XL baseline models with 1024×1024 (1 MP locked) & Clip Skip 2",
     ),
 }
 
@@ -48,52 +58,25 @@ data class PseudoGroupDefaults(
     val scheduler: String,
     val width: Int,
     val height: Int,
+    val targetResolutionLocked: Boolean = false,
+    val lockedTargetMp: Double? = null,
 )
 
 object PseudoModels {
     const val STYLE_CATEGORY = "Pseudo-models"
 
-    private val ANIME_KEYWORDS = listOf(
-        "anime",
-        "hentai",
-        "manga",
-        "waifu",
-        "cel",
-        "2d",
-        "cartoon",
-        "toon",
-        "illustrious",
-        "noobai",
-        "noob",
-        "anything",
-        "abyssorange",
-        "counterfeit",
-        "meinamix",
-        "meinapastel",
-        "hassaku",
-        "cetus",
-        "pony",
-        "nijijourney",
+    private val LEGACY_MODEL_NAME_ALIASES = mapOf(
+        "sd 1.5 realistic" to PseudoModel.SD_15,
+        "sd 1.5 anime" to PseudoModel.SD_15,
+        "sdxl realistic" to PseudoModel.SDXL,
+        "sdxl anime" to PseudoModel.SDXL,
     )
 
-    private val REALISTIC_KEYWORDS = listOf(
-        "photorealistic",
-        "realistic",
-        "realism",
-        "photo",
-        "portrait",
-        "cinematic",
-        "deliberate",
-        "juggernaut",
-        "epicrealism",
-        "cyberrealistic",
-        "absolutereality",
-        "majicmix",
-        "dreamshaper",
-        "icbinp",
-        "analog",
-        "albedobase",
-        "realvis",
+    private val LEGACY_STYLE_ID_ALIASES = mapOf(
+        "pseudo_sd15_realistic" to PseudoModel.SD_15,
+        "pseudo_sd15_anime" to PseudoModel.SD_15,
+        "pseudo_sdxl_realistic" to PseudoModel.SDXL,
+        "pseudo_sdxl_anime" to PseudoModel.SDXL,
     )
 
     fun toStyle(pseudo: PseudoModel): HordeStyle =
@@ -112,15 +95,18 @@ object PseudoModels {
 
     fun fromModelName(name: String?): PseudoModel? {
         val clean = name?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val lower = clean.lowercase()
         return PseudoModel.entries.firstOrNull {
             it.displayName.equals(clean, ignoreCase = true) ||
                 it.styleId.equals(clean, ignoreCase = true)
-        }
+        } ?: LEGACY_MODEL_NAME_ALIASES[lower] ?: LEGACY_STYLE_ID_ALIASES[lower]
     }
 
     fun fromStyleId(styleId: String?): PseudoModel? {
         val clean = styleId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val lower = clean.lowercase()
         return PseudoModel.entries.firstOrNull { it.styleId.equals(clean, ignoreCase = true) }
+            ?: LEGACY_STYLE_ID_ALIASES[lower]
     }
 
     fun isPseudoModelName(name: String?): Boolean = fromModelName(name) != null
@@ -140,7 +126,7 @@ object PseudoModels {
 
     fun resolveGroupDefaults(group: PseudoModel): PseudoGroupDefaults =
         when (group) {
-            PseudoModel.SD15_REALISTIC, PseudoModel.SD15_ANIME -> PseudoGroupDefaults(
+            PseudoModel.SD_15 -> PseudoGroupDefaults(
                 steps = 28,
                 cfg = 7.0f,
                 clipSkip = 1,
@@ -148,9 +134,23 @@ object PseudoModels {
                 scheduler = "normal",
                 width = 512,
                 height = 512,
+                targetResolutionLocked = true,
+                lockedTargetMp = 0.25,
             )
 
-            PseudoModel.SDXL_REALISTIC, PseudoModel.SDXL_ANIME -> PseudoGroupDefaults(
+            PseudoModel.SD_2X -> PseudoGroupDefaults(
+                steps = 28,
+                cfg = 7.0f,
+                clipSkip = 1,
+                sampler = "k_euler",
+                scheduler = "normal",
+                width = 768,
+                height = 768,
+                targetResolutionLocked = true,
+                lockedTargetMp = 0.589824,
+            )
+
+            PseudoModel.SDXL -> PseudoGroupDefaults(
                 steps = 30,
                 cfg = 7.0f,
                 clipSkip = 1,
@@ -158,6 +158,22 @@ object PseudoModels {
                 scheduler = "normal",
                 width = 1024,
                 height = 1024,
+                targetResolutionLocked = true,
+                lockedTargetMp = 1.0,
+            )
+
+            PseudoModel.PONY,
+            PseudoModel.ILLUSTRIOUS,
+            PseudoModel.NOOBAI -> PseudoGroupDefaults(
+                steps = 30,
+                cfg = 7.0f,
+                clipSkip = 2,
+                sampler = "k_euler",
+                scheduler = "normal",
+                width = 1024,
+                height = 1024,
+                targetResolutionLocked = true,
+                lockedTargetMp = 1.0,
             )
 
             PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> PseudoGroupDefaults(
@@ -168,6 +184,8 @@ object PseudoModels {
                 scheduler = "normal",
                 width = 1024,
                 height = 1024,
+                targetResolutionLocked = false,
+                lockedTargetMp = null,
             )
         }
 
@@ -191,10 +209,12 @@ object PseudoModels {
     fun matchingModels(group: PseudoModel, models: List<HordeModel>): List<HordeModel> {
         val realModels = models.filter { !isPseudoModelName(it.name) && it.name.isNotBlank() }
         return when (group) {
-            PseudoModel.SD15_REALISTIC -> realModels.filter { isSd15(it) && classifyStyle(it) == ModelVisualStyle.REALISTIC }
-            PseudoModel.SD15_ANIME -> realModels.filter { isSd15(it) && classifyStyle(it) == ModelVisualStyle.ANIME }
-            PseudoModel.SDXL_REALISTIC -> realModels.filter { isSdxlFamily(it) && classifyStyle(it) == ModelVisualStyle.REALISTIC }
-            PseudoModel.SDXL_ANIME -> realModels.filter { isSdxlFamily(it) && classifyStyle(it) == ModelVisualStyle.ANIME }
+            PseudoModel.SD_15 -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.SD_15 }
+            PseudoModel.SD_2X -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.SD_2X }
+            PseudoModel.SDXL -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.STANDARD_SDXL }
+            PseudoModel.PONY -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.PONY }
+            PseudoModel.ILLUSTRIOUS -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.ILLUSTRIOUS }
+            PseudoModel.NOOBAI -> realModels.filter { ModelBaselines.classifyModel(it) == ModelBaselineKind.NOOBAI }
             PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> realModels
         }
     }
@@ -217,91 +237,13 @@ object PseudoModels {
 
     private fun fallbackGroupModelNames(group: PseudoModel): List<String> =
         when (group) {
-            PseudoModel.SD15_REALISTIC -> listOf("Deliberate", "epiCRealism")
-            PseudoModel.SD15_ANIME -> listOf("MeinaMix", "Anything Diffusion")
-            PseudoModel.SDXL_REALISTIC -> listOf("Juggernaut XL", "AlbedoBase XL (SDXL)")
-            PseudoModel.SDXL_ANIME -> listOf("Illustrious-XL", "Pony Diffusion XL")
+            PseudoModel.SD_15 -> listOf("Deliberate", "MeinaMix")
+            PseudoModel.SD_2X -> listOf("stable_diffusion_2.1")
+            PseudoModel.SDXL -> listOf("Juggernaut XL", "AlbedoBase XL (SDXL)")
+            PseudoModel.PONY -> listOf("Pony Diffusion XL", "CyberRealistic Pony")
+            PseudoModel.ILLUSTRIOUS -> listOf("Illustrious-XL", "Hassaku XL")
+            PseudoModel.NOOBAI -> listOf("noobEvo", "Mistoon Anime")
             PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL ->
                 HordeConstants.FALLBACK_SEED_MODELS.map { it.name }
         }
-
-    private enum class ModelVisualStyle {
-        REALISTIC,
-        ANIME,
-        OTHER,
-    }
-
-    private fun isSdxlFamily(model: HordeModel): Boolean {
-        val b = model.baseline.lowercase()
-        val n = model.name.lowercase()
-        if (b.contains("flux") || b.contains("sd 1") || b.contains("sd1") || b.contains("stable diffusion 1") || b.contains("stable_diffusion_1")) {
-            return false
-        }
-        if (b.contains("sd 2") || b.contains("sd2") || b.contains("stable diffusion 2") || b.contains("sd 3") || b.contains("sd3")) {
-            return false
-        }
-        return b.contains("xl") ||
-            b.contains("pony") ||
-            b.contains("illustrious") ||
-            b.contains("noob") ||
-            n.contains("sdxl") ||
-            n.contains(" xl") ||
-            n.endsWith("xl") ||
-            n.contains("pony") ||
-            n.contains("illustrious") ||
-            n.contains("noob")
-    }
-
-    private fun isSd15(model: HordeModel): Boolean {
-        if (isSdxlFamily(model)) return false
-        val b = model.baseline.lowercase()
-        val n = model.name.lowercase()
-        if (b.contains("flux") || b.contains("sd 2") || b.contains("sd2") || b.contains("stable diffusion 2") || b.contains("sd 3") || b.contains("sd3") || b.contains("cascade") || b.contains("pixart")) {
-            return false
-        }
-        return b.contains("1.5") ||
-            b.contains("sd 1") ||
-            b.contains("sd1") ||
-            b.contains("stable diffusion 1") ||
-            b.contains("stable_diffusion_1") ||
-            b == "stable_diffusion" ||
-            n == "stable_diffusion" ||
-            b.isBlank()
-    }
-
-    private fun classifyStyle(model: HordeModel): ModelVisualStyle {
-        val refStyle = model.modelStyle.trim().lowercase()
-        if (refStyle.contains("anime")) return ModelVisualStyle.ANIME
-        if (refStyle.contains("photo") || refStyle.contains("real")) return ModelVisualStyle.REALISTIC
-
-        val tagsLower = model.tags.map { it.lowercase() }
-        if (tagsLower.any { tag -> ANIME_KEYWORDS.any { k -> tag.contains(k) } }) {
-            if (tagsLower.none { tag -> REALISTIC_KEYWORDS.any { k -> tag.contains(k) } }) {
-                return ModelVisualStyle.ANIME
-            }
-        }
-        if (tagsLower.any { tag -> REALISTIC_KEYWORDS.any { k -> tag.contains(k) } }) {
-            return ModelVisualStyle.REALISTIC
-        }
-
-        val combined = "${model.name} ${model.baseline} ${model.showcaseText}".lowercase()
-        val hasRealistic = REALISTIC_KEYWORDS.any { combined.contains(it) }
-        val hasAnime = ANIME_KEYWORDS.any { combined.contains(it) }
-        return when {
-            hasRealistic && !hasAnime -> ModelVisualStyle.REALISTIC
-            hasRealistic && hasAnime -> {
-                // e.g. "CyberRealistic Pony": realistic takes priority over Pony baseline
-                if (model.name.lowercase().let { n ->
-                        n.contains("realistic") || n.contains("photo") || n.contains("realism")
-                    }
-                ) {
-                    ModelVisualStyle.REALISTIC
-                } else {
-                    ModelVisualStyle.ANIME
-                }
-            }
-            hasAnime -> ModelVisualStyle.ANIME
-            else -> ModelVisualStyle.OTHER
-        }
-    }
 }

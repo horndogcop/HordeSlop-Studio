@@ -693,6 +693,15 @@ fun SettingsScreen(
                     },
                     {
                         SettingsToggleRow(
+                            title = "Pin non-SD models",
+                            subtitle = "Show Flux, Z-Image, Qwen, Anima, Krea, MOSS, and Cascade models right below pseudo-models",
+                            checked = settings.pinNonSdModels,
+                            onCheckedChange = callbacks.setPinNonSdModels,
+                            rowTestTag = SettingsTestTags.INTERFACE_PIN_NON_SD_TOGGLE,
+                        )
+                    },
+                    {
+                        SettingsToggleRow(
                             title = "Full-screen gallery",
                             subtitle = "Open tapped images in full screen",
                             checked = settings.skipGalleryModalToFullscreen,

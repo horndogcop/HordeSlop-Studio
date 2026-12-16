@@ -123,6 +123,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.LoraTriggerMode
+import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
 import net.hordeslop.studio.domain.SizeMathEngine
@@ -525,6 +526,9 @@ fun StudioScreen(
                         renderCfgSlider()
                     }
 
+                    val supportsClipSkip = remember(studio.selectedModels, studio.models) {
+                        ModelBaselines.supportsClipSkip(studio.selectedModels, studio.models)
+                    }
                     // Clip Skip (1..12 slider + numeric input)
                     val clipZone = SliderMath.clipSkipZone(studio.clipSkip)
                     val renderClipSkipSlider: @Composable () -> Unit = {
@@ -540,7 +544,7 @@ fun StudioScreen(
                             )
                         }
                     }
-                    if (!studio.clipSkipInAdvanced) {
+                    if (supportsClipSkip && !studio.clipSkipInAdvanced) {
                         renderClipSkipSlider()
                     }
 
@@ -633,7 +637,7 @@ fun StudioScreen(
                             }
                         }
 
-                        if (studio.clipSkipInAdvanced) {
+                        if (supportsClipSkip && studio.clipSkipInAdvanced) {
                             renderClipSkipSlider()
                         }
 
@@ -1650,6 +1654,7 @@ fun StudioScreen(
             onDismiss = { showModelModal = false },
             filterState = modelsPickerFilter,
             onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
+            pinNonSdModels = settings.pinNonSdModels,
         )
     }
 

@@ -540,12 +540,26 @@ class IssueFixesTest {
             suggestedHeight = 1024,
         )
         val ponyModel = sdxlModel.copy(name = "Pony Diffusion V6 XL", baseline = "Pony")
+        val illustriousModel = sdxlModel.copy(name = "Hassaku XL", baseline = "Illustrious")
+        val noobModel = sdxlModel.copy(name = "Mistoon Anime", baseline = "NoobAI")
         val styledClip = HordeStyle(id = "style-1", name = "Styled", source = "Styles API", clipSkip = 2)
         assertTrue(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(sdxlModel, 1))
         assertFalse(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(sdxlModel, 2))
         assertTrue(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(ponyModel, 2))
         assertFalse(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(ponyModel, 1))
+        assertTrue(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(illustriousModel, 2))
+        assertFalse(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(illustriousModel, 1))
+        assertTrue(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(noobModel, 2))
+        assertFalse(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(noobModel, 1))
         assertTrue(net.hordeslop.studio.ui.StudioUiState.shouldMoveClipSkipToAdvanced(sdxlModel, 2, styledClip))
+
+        val settingsDto = net.hordeslop.studio.data.local.AppSettings(pinNonSdModels = true).toBackupDto()
+        assertTrue(settingsDto.pinNonSdModels)
+        val mergedSettings = net.hordeslop.studio.data.local.DatabaseBackupCodec.mergeSettings(
+            settingsDto,
+            net.hordeslop.studio.data.local.AppSettings(),
+        )
+        assertTrue(mergedSettings.pinNonSdModels)
     }
 
     @Test
