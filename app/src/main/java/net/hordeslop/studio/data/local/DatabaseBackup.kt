@@ -12,122 +12,15 @@ import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
-import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
-import net.hordeslop.studio.domain.StorageMode
 import java.io.File
 
-@Serializable
-data class PromptHistoryBackupDto(
-    val id: String,
-    val title: String? = null,
-    val prompt: String,
-    val negativePrompt: String = "",
-    val model: String = "",
-    val steps: Int = 30,
-    val cfg: Float = 7.0f,
-    val clipSkip: Int = 1,
-    val sampler: String = "k_euler",
-    val scheduler: String = "normal",
-    val timestampMillis: Long = 0L,
-    val isFavorite: Boolean = false,
-    val requestJson: String = "{}",
-    val styleId: String? = null,
-    val rawPrompt: String? = null,
-    val rawNegativePrompt: String? = null,
-)
-
-@Serializable
-data class ModelDefaultsBackupDto(
-    val modelName: String,
-    val steps: Int = 30,
-    val sampler: String = "k_euler",
-    val scheduler: String = "normal",
-    val clipSkip: Int = 1,
-)
-
-@Serializable
-data class SavedImageBackupDto(
-    val id: String,
-    val requestId: String,
-    val generationId: String,
-    val fileUri: String,
-    val prompt: String,
-    val negativePrompt: String = "",
-    val model: String = "",
-    val seed: String = "",
-    val steps: Int = 30,
-    val cfg: Float = 7.0f,
-    val clipSkip: Int = 1,
-    val sampler: String = "k_euler",
-    val scheduler: String = "normal",
-    val width: Int = 1024,
-    val height: Int = 1024,
-    val destinationLabel: String = "",
-    val isFavorite: Boolean = false,
-    val partialFromCancel: Boolean = false,
-    val requestJson: String = "{}",
-    val statusMetadataJson: String = "{}",
-    val createdAtMillis: Long = 0L,
-    val styleId: String? = null,
-    val styleName: String? = null,
-    val rawPrompt: String? = null,
-    val rawNegativePrompt: String? = null,
-)
-
-@Serializable
-data class ActiveJobBackupDto(
-    val id: String,
-    val requestId: String,
-    val prompt: String,
-    val negativePrompt: String = "",
-    val modelsJoined: String = "",
-    val status: String = "COMPLETED",
-    val waitTimeSeconds: Int = 0,
-    val queuePosition: Int = 0,
-    val finished: Int = 0,
-    val processing: Int = 0,
-    val total: Int = 0,
-    val seed: String = "",
-    val steps: Int = 30,
-    val cfg: Float = 7.0f,
-    val clipSkip: Int = 1,
-    val sampler: String = "k_euler",
-    val scheduler: String = "normal",
-    val width: Int = 1024,
-    val height: Int = 1024,
-    val submittedPayloadJson: String = "{}",
-    val errorMessage: String? = null,
-    val createdAtMillis: Long = 0L,
-    val dismissed: Boolean = false,
-    val dismissedAtFinishedCount: Int = 0,
-    val warningsJson: String = "[]",
-    val styleId: String? = null,
-    val styleName: String? = null,
-    val rawPrompt: String? = null,
-    val rawNegativePrompt: String? = null,
-)
-
-@Serializable
-data class AssetFavoriteBackupDto(
-    val id: String,
-    val type: String,
-    val modelId: Long,
-    val modelVersionId: Long = 0L,
-    val name: String,
-    val assetName: String = "",
-    val versionLabel: String = "",
-    val baseModel: String = "",
-    val strengthModel: Float = 1.0f,
-    val strengthClip: Float = 1.0f,
-    val triggerText: String = "",
-    val sourceUrl: String = "",
-    val createdAtMillis: Long = 0L,
-    val sortOrder: Int = 0,
-    val isAvailable: Boolean = true,
-    val isNsfw: Boolean = false,
-)
+typealias PromptHistoryBackupDto = PromptHistoryEntity
+typealias ModelDefaultsBackupDto = ModelDefaultsEntity
+typealias SavedImageBackupDto = SavedImageEntity
+typealias ActiveJobBackupDto = ActiveJobEntity
+typealias AssetFavoriteBackupDto = AssetFavoriteEntity
 
 /**
  * Portable app settings included in a backup.
@@ -143,6 +36,9 @@ data class AssetFavoriteBackupDto(
  *   device-specific, omitted.
  * - apiBaseUrl: included because it may point to a private/self-hosted instance the user intentionally
  *   configured.
+ *
+ * Kept distinct from [AppSettings] because [AppSettings] holds device-bound preferences and typed
+ * enums, whereas this schema stores portable string keys for forward compatibility across versions.
  */
 @Serializable
 data class AppSettingsBackupDto(
@@ -174,17 +70,52 @@ data class AppSettingsBackupDto(
     val civitaiApiKey: String? = null,
 )
 
+fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupDto = AppSettingsBackupDto(
+    apiBaseUrl = apiBaseUrl,
+    navLayout = navLayout.storageKey,
+    generateButtonPlacement = generateButtonPlacement.storageKey,
+    showModelPreviews = showModelPreviews,
+    skipGalleryModalToFullscreen = skipGalleryModalToFullscreen,
+    autoClearCompletedQueue = autoClearCompletedQueue,
+    showRawRequestReview = showRawRequestReview,
+    stylesRepoUrls = stylesRepoUrls,
+    preventMediaIndexing = preventMediaIndexing,
+    persistCollapsedSections = persistCollapsedSections,
+    globalRateLimitSeconds = globalRateLimitSeconds,
+    maxConcurrentRequests = maxConcurrentRequests,
+    galleryColumns = galleryColumns,
+    showGalleryPromptOverlay = showGalleryPromptOverlay,
+    galleryPagedMode = galleryPagedMode,
+    lockStyleSize = lockStyleSize,
+    backgroundCollectorAutoMode = backgroundCollectorAutoMode.storageKey,
+    embedMetadataOnSave = embedMetadataOnSave,
+    shareMetadataPreference = shareMetadataPreference.storageKey,
+    civitaiLinkPreference = civitaiLinkPreference.storageKey,
+    hordeApiKey = if (includeApiKeys) {
+        hordeApiKey.trim().takeIf { key ->
+            key.isNotEmpty() && key != HordeConstants.ANONYMOUS_KEY
+        }
+    } else {
+        null
+    },
+    civitaiApiKey = if (includeApiKeys) {
+        civitaiApiKey.trim().takeIf { key -> key.isNotEmpty() }
+    } else {
+        null
+    },
+)
+
 @Serializable
 data class DatabaseBackupBundle(
     val app: String = "hordeslop-studio",
     val formatVersion: Int = 2,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val appSettings: AppSettingsBackupDto? = null,
-    val promptHistory: List<PromptHistoryBackupDto> = emptyList(),
-    val modelDefaults: List<ModelDefaultsBackupDto> = emptyList(),
-    val savedImages: List<SavedImageBackupDto> = emptyList(),
-    val activeJobs: List<ActiveJobBackupDto> = emptyList(),
-    val assetFavorites: List<AssetFavoriteBackupDto> = emptyList(),
+    val promptHistory: List<PromptHistoryEntity> = emptyList(),
+    val modelDefaults: List<ModelDefaultsEntity> = emptyList(),
+    val savedImages: List<SavedImageEntity> = emptyList(),
+    val activeJobs: List<ActiveJobEntity> = emptyList(),
+    val assetFavorites: List<AssetFavoriteEntity> = emptyList(),
 )
 
 data class DatabaseSyncCounts(
@@ -219,153 +150,12 @@ object DatabaseBackupCodec {
         exportedAtMillis: Long = System.currentTimeMillis(),
     ): DatabaseBackupBundle = DatabaseBackupBundle(
         exportedAtMillis = exportedAtMillis,
-        appSettings = settings?.let {
-            AppSettingsBackupDto(
-                apiBaseUrl = it.apiBaseUrl,
-                navLayout = it.navLayout.storageKey,
-                generateButtonPlacement = it.generateButtonPlacement.storageKey,
-                showModelPreviews = it.showModelPreviews,
-                skipGalleryModalToFullscreen = it.skipGalleryModalToFullscreen,
-                autoClearCompletedQueue = it.autoClearCompletedQueue,
-                showRawRequestReview = it.showRawRequestReview,
-                stylesRepoUrls = it.stylesRepoUrls,
-                preventMediaIndexing = it.preventMediaIndexing,
-                persistCollapsedSections = it.persistCollapsedSections,
-                globalRateLimitSeconds = it.globalRateLimitSeconds,
-                maxConcurrentRequests = it.maxConcurrentRequests,
-                galleryColumns = it.galleryColumns,
-                showGalleryPromptOverlay = it.showGalleryPromptOverlay,
-                galleryPagedMode = it.galleryPagedMode,
-                lockStyleSize = it.lockStyleSize,
-                backgroundCollectorAutoMode = it.backgroundCollectorAutoMode.storageKey,
-                embedMetadataOnSave = it.embedMetadataOnSave,
-                shareMetadataPreference = it.shareMetadataPreference.storageKey,
-                civitaiLinkPreference = it.civitaiLinkPreference.storageKey,
-                hordeApiKey = if (includeApiKeys) {
-                    it.hordeApiKey.trim().takeIf { key ->
-                        key.isNotEmpty() && key != HordeConstants.ANONYMOUS_KEY
-                    }
-                } else {
-                    null
-                },
-                civitaiApiKey = if (includeApiKeys) {
-                    it.civitaiApiKey.trim().takeIf { key -> key.isNotEmpty() }
-                } else {
-                    null
-                },
-            )
-        },
-        promptHistory = promptHistory.map {
-            PromptHistoryBackupDto(
-                id = it.id,
-                title = it.title,
-                prompt = it.prompt,
-                negativePrompt = it.negativePrompt,
-                model = it.model,
-                steps = it.steps,
-                cfg = it.cfg,
-                clipSkip = it.clipSkip,
-                sampler = it.sampler,
-                scheduler = it.scheduler,
-                timestampMillis = it.timestampMillis,
-                isFavorite = it.isFavorite,
-                requestJson = it.requestJson,
-                styleId = it.styleId,
-                rawPrompt = it.rawPrompt,
-                rawNegativePrompt = it.rawNegativePrompt,
-            )
-        },
-        modelDefaults = modelDefaults.map {
-            ModelDefaultsBackupDto(
-                modelName = it.modelName,
-                steps = it.steps,
-                sampler = it.sampler,
-                scheduler = it.scheduler,
-                clipSkip = it.clipSkip,
-            )
-        },
-        savedImages = savedImages.map {
-            SavedImageBackupDto(
-                id = it.id,
-                requestId = it.requestId,
-                generationId = it.generationId,
-                fileUri = it.fileUri,
-                prompt = it.prompt,
-                negativePrompt = it.negativePrompt,
-                model = it.model,
-                seed = it.seed,
-                steps = it.steps,
-                cfg = it.cfg,
-                clipSkip = it.clipSkip,
-                sampler = it.sampler,
-                scheduler = it.scheduler,
-                width = it.width,
-                height = it.height,
-                destinationLabel = it.destinationLabel,
-                isFavorite = it.isFavorite,
-                partialFromCancel = it.partialFromCancel,
-                requestJson = it.requestJson,
-                statusMetadataJson = it.statusMetadataJson,
-                createdAtMillis = it.createdAtMillis,
-                styleId = it.styleId,
-                styleName = it.styleName,
-                rawPrompt = it.rawPrompt,
-                rawNegativePrompt = it.rawNegativePrompt,
-            )
-        },
-        activeJobs = activeJobs.map {
-            ActiveJobBackupDto(
-                id = it.id,
-                requestId = it.requestId,
-                prompt = it.prompt,
-                negativePrompt = it.negativePrompt,
-                modelsJoined = it.modelsJoined,
-                status = it.status,
-                waitTimeSeconds = it.waitTimeSeconds,
-                queuePosition = it.queuePosition,
-                finished = it.finished,
-                processing = it.processing,
-                total = it.total,
-                seed = it.seed,
-                steps = it.steps,
-                cfg = it.cfg,
-                clipSkip = it.clipSkip,
-                sampler = it.sampler,
-                scheduler = it.scheduler,
-                width = it.width,
-                height = it.height,
-                submittedPayloadJson = it.submittedPayloadJson,
-                errorMessage = it.errorMessage,
-                createdAtMillis = it.createdAtMillis,
-                dismissed = it.dismissed,
-                dismissedAtFinishedCount = it.dismissedAtFinishedCount,
-                warningsJson = it.warningsJson,
-                styleId = it.styleId,
-                styleName = it.styleName,
-                rawPrompt = it.rawPrompt,
-                rawNegativePrompt = it.rawNegativePrompt,
-            )
-        },
-        assetFavorites = assetFavorites.map {
-            AssetFavoriteBackupDto(
-                id = it.id,
-                type = it.type,
-                modelId = it.modelId,
-                modelVersionId = it.modelVersionId,
-                name = it.name,
-                assetName = it.assetName,
-                versionLabel = it.versionLabel,
-                baseModel = it.baseModel,
-                strengthModel = it.strengthModel,
-                strengthClip = it.strengthClip,
-                triggerText = it.triggerText,
-                sourceUrl = it.sourceUrl,
-                createdAtMillis = it.createdAtMillis,
-                sortOrder = it.sortOrder,
-                isAvailable = it.isAvailable,
-                isNsfw = it.isNsfw,
-            )
-        },
+        appSettings = settings?.toBackupDto(includeApiKeys = includeApiKeys),
+        promptHistory = promptHistory,
+        modelDefaults = modelDefaults,
+        savedImages = savedImages,
+        activeJobs = activeJobs,
+        assetFavorites = assetFavorites,
     )
 
     fun encodeJson(bundle: DatabaseBackupBundle): String = backupJson.encodeToString(bundle)
@@ -484,170 +274,120 @@ object DatabaseBackupCodec {
             val expectedAny = listOf("prompt_history", "model_defaults", "saved_images", "active_jobs", "asset_favorites")
             require(expectedAny.any { it in tables }) { "SQLite file is not a HordeSlop Studio database" }
 
-            val promptHistory = if ("prompt_history" in tables) {
-                buildList {
-                    sqlite.rawQuery("SELECT * FROM prompt_history", null).use { c ->
-                        while (c.moveToNext()) {
-                            add(
-                                PromptHistoryBackupDto(
-                                    id = c.str("id"),
-                                    title = c.nullableStr("title"),
-                                    prompt = c.str("prompt"),
-                                    negativePrompt = c.str("negativePrompt"),
-                                    model = c.str("model"),
-                                    steps = c.int("steps", 30),
-                                    cfg = c.flt("cfg", 7.0f),
-                                    clipSkip = c.int("clipSkip", 1),
-                                    sampler = c.str("sampler", "k_euler"),
-                                    scheduler = c.str("scheduler", "normal"),
-                                    timestampMillis = c.lng("timestampMillis", 0L),
-                                    isFavorite = c.bool("isFavorite", false),
-                                    requestJson = c.str("requestJson", "{}"),
-                                    styleId = c.nullableStr("styleId"),
-                                    rawPrompt = c.nullableStr("rawPrompt"),
-                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
-                                ),
-                            )
-                        }
-                    }
-                }
-            } else {
-                emptyList()
+            val promptHistory = sqlite.readTableIfPresent(tables, "prompt_history") { c ->
+                PromptHistoryEntity(
+                    id = c.str("id"),
+                    title = c.nullableStr("title"),
+                    prompt = c.str("prompt"),
+                    negativePrompt = c.str("negativePrompt"),
+                    model = c.str("model"),
+                    steps = c.int("steps", 30),
+                    cfg = c.flt("cfg", 7.0f),
+                    clipSkip = c.int("clipSkip", 1),
+                    sampler = c.str("sampler", "k_euler"),
+                    scheduler = c.str("scheduler", "normal"),
+                    timestampMillis = c.lng("timestampMillis", 0L),
+                    isFavorite = c.bool("isFavorite", false),
+                    requestJson = c.str("requestJson", "{}"),
+                    styleId = c.nullableStr("styleId"),
+                    rawPrompt = c.nullableStr("rawPrompt"),
+                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
+                )
             }
 
-            val modelDefaults = if ("model_defaults" in tables) {
-                buildList {
-                    sqlite.rawQuery("SELECT * FROM model_defaults", null).use { c ->
-                        while (c.moveToNext()) {
-                            add(
-                                ModelDefaultsBackupDto(
-                                    modelName = c.str("modelName"),
-                                    steps = c.int("steps", 30),
-                                    sampler = c.str("sampler", "k_euler"),
-                                    scheduler = c.str("scheduler", "normal"),
-                                    clipSkip = c.int("clipSkip", 1),
-                                ),
-                            )
-                        }
-                    }
-                }
-            } else {
-                emptyList()
+            val modelDefaults = sqlite.readTableIfPresent(tables, "model_defaults") { c ->
+                ModelDefaultsEntity(
+                    modelName = c.str("modelName"),
+                    steps = c.int("steps", 30),
+                    sampler = c.str("sampler", "k_euler"),
+                    scheduler = c.str("scheduler", "normal"),
+                    clipSkip = c.int("clipSkip", 1),
+                )
             }
 
-            val savedImages = if ("saved_images" in tables) {
-                buildList {
-                    sqlite.rawQuery("SELECT * FROM saved_images", null).use { c ->
-                        while (c.moveToNext()) {
-                            add(
-                                SavedImageBackupDto(
-                                    id = c.str("id"),
-                                    requestId = c.str("requestId"),
-                                    generationId = c.str("generationId"),
-                                    fileUri = c.str("fileUri"),
-                                    prompt = c.str("prompt"),
-                                    negativePrompt = c.str("negativePrompt"),
-                                    model = c.str("model"),
-                                    seed = c.str("seed"),
-                                    steps = c.int("steps", 30),
-                                    cfg = c.flt("cfg", 7.0f),
-                                    clipSkip = c.int("clipSkip", 1),
-                                    sampler = c.str("sampler", "k_euler"),
-                                    scheduler = c.str("scheduler", "normal"),
-                                    width = c.int("width", 1024),
-                                    height = c.int("height", 1024),
-                                    destinationLabel = c.str("destinationLabel"),
-                                    isFavorite = c.bool("isFavorite", false),
-                                    partialFromCancel = c.bool("partialFromCancel", false),
-                                    requestJson = c.str("requestJson", "{}"),
-                                    statusMetadataJson = c.str("statusMetadataJson", "{}"),
-                                    createdAtMillis = c.lng("createdAtMillis", 0L),
-                                    styleId = c.nullableStr("styleId"),
-                                    styleName = c.nullableStr("styleName"),
-                                    rawPrompt = c.nullableStr("rawPrompt"),
-                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
-                                ),
-                            )
-                        }
-                    }
-                }
-            } else {
-                emptyList()
+            val savedImages = sqlite.readTableIfPresent(tables, "saved_images") { c ->
+                SavedImageEntity(
+                    id = c.str("id"),
+                    requestId = c.str("requestId"),
+                    generationId = c.str("generationId"),
+                    fileUri = c.str("fileUri"),
+                    prompt = c.str("prompt"),
+                    negativePrompt = c.str("negativePrompt"),
+                    model = c.str("model"),
+                    seed = c.str("seed"),
+                    steps = c.int("steps", 30),
+                    cfg = c.flt("cfg", 7.0f),
+                    clipSkip = c.int("clipSkip", 1),
+                    sampler = c.str("sampler", "k_euler"),
+                    scheduler = c.str("scheduler", "normal"),
+                    width = c.int("width", 1024),
+                    height = c.int("height", 1024),
+                    destinationLabel = c.str("destinationLabel"),
+                    isFavorite = c.bool("isFavorite", false),
+                    partialFromCancel = c.bool("partialFromCancel", false),
+                    requestJson = c.str("requestJson", "{}"),
+                    statusMetadataJson = c.str("statusMetadataJson", "{}"),
+                    createdAtMillis = c.lng("createdAtMillis", 0L),
+                    styleId = c.nullableStr("styleId"),
+                    styleName = c.nullableStr("styleName"),
+                    rawPrompt = c.nullableStr("rawPrompt"),
+                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
+                )
             }
 
-            val activeJobs = if ("active_jobs" in tables) {
-                buildList {
-                    sqlite.rawQuery("SELECT * FROM active_jobs", null).use { c ->
-                        while (c.moveToNext()) {
-                            add(
-                                ActiveJobBackupDto(
-                                    id = c.str("id"),
-                                    requestId = c.str("requestId"),
-                                    prompt = c.str("prompt"),
-                                    negativePrompt = c.str("negativePrompt"),
-                                    modelsJoined = c.str("modelsJoined"),
-                                    status = c.str("status", "COMPLETED"),
-                                    waitTimeSeconds = c.int("waitTimeSeconds", 0),
-                                    queuePosition = c.int("queuePosition", 0),
-                                    finished = c.int("finished", 0),
-                                    processing = c.int("processing", 0),
-                                    total = c.int("total", 0),
-                                    seed = c.str("seed"),
-                                    steps = c.int("steps", 30),
-                                    cfg = c.flt("cfg", 7.0f),
-                                    clipSkip = c.int("clipSkip", 1),
-                                    sampler = c.str("sampler", "k_euler"),
-                                    scheduler = c.str("scheduler", "normal"),
-                                    width = c.int("width", 1024),
-                                    height = c.int("height", 1024),
-                                    submittedPayloadJson = c.str("submittedPayloadJson", "{}"),
-                                    errorMessage = c.nullableStr("errorMessage"),
-                                    createdAtMillis = c.lng("createdAtMillis", 0L),
-                                    dismissed = c.bool("dismissed", false),
-                                    dismissedAtFinishedCount = c.int("dismissedAtFinishedCount", 0),
-                                    warningsJson = c.str("warningsJson", "[]"),
-                                    styleId = c.nullableStr("styleId"),
-                                    styleName = c.nullableStr("styleName"),
-                                    rawPrompt = c.nullableStr("rawPrompt"),
-                                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
-                                ),
-                            )
-                        }
-                    }
-                }
-            } else {
-                emptyList()
+            val activeJobs = sqlite.readTableIfPresent(tables, "active_jobs") { c ->
+                ActiveJobEntity(
+                    id = c.str("id"),
+                    requestId = c.str("requestId"),
+                    prompt = c.str("prompt"),
+                    negativePrompt = c.str("negativePrompt"),
+                    modelsJoined = c.str("modelsJoined"),
+                    status = c.str("status", "COMPLETED"),
+                    waitTimeSeconds = c.int("waitTimeSeconds", 0),
+                    queuePosition = c.int("queuePosition", 0),
+                    finished = c.int("finished", 0),
+                    processing = c.int("processing", 0),
+                    total = c.int("total", 0),
+                    seed = c.str("seed"),
+                    steps = c.int("steps", 30),
+                    cfg = c.flt("cfg", 7.0f),
+                    clipSkip = c.int("clipSkip", 1),
+                    sampler = c.str("sampler", "k_euler"),
+                    scheduler = c.str("scheduler", "normal"),
+                    width = c.int("width", 1024),
+                    height = c.int("height", 1024),
+                    submittedPayloadJson = c.str("submittedPayloadJson", "{}"),
+                    errorMessage = c.nullableStr("errorMessage"),
+                    createdAtMillis = c.lng("createdAtMillis", 0L),
+                    dismissed = c.bool("dismissed", false),
+                    dismissedAtFinishedCount = c.int("dismissedAtFinishedCount", 0),
+                    warningsJson = c.str("warningsJson", "[]"),
+                    styleId = c.nullableStr("styleId"),
+                    styleName = c.nullableStr("styleName"),
+                    rawPrompt = c.nullableStr("rawPrompt"),
+                    rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
+                )
             }
 
-            val assetFavorites = if ("asset_favorites" in tables) {
-                buildList {
-                    sqlite.rawQuery("SELECT * FROM asset_favorites", null).use { c ->
-                        while (c.moveToNext()) {
-                            add(
-                                AssetFavoriteBackupDto(
-                                    id = c.str("id"),
-                                    type = c.str("type", "LORA"),
-                                    modelId = c.lng("modelId", 0L),
-                                    modelVersionId = c.lng("modelVersionId", 0L),
-                                    name = c.str("name"),
-                                    assetName = c.str("assetName"),
-                                    versionLabel = c.str("versionLabel"),
-                                    baseModel = c.str("baseModel"),
-                                    strengthModel = c.flt("strengthModel", 0.75f),
-                                    strengthClip = c.flt("strengthClip", 0.75f),
-                                    triggerText = c.str("triggerText"),
-                                    sourceUrl = c.str("sourceUrl"),
-                                    createdAtMillis = c.lng("createdAtMillis", 0L),
-                                    sortOrder = c.int("sortOrder", 0),
-                                    isAvailable = c.bool("isAvailable", true),
-                                    isNsfw = c.bool("isNsfw", false),
-                                ),
-                            )
-                        }
-                    }
-                }
-            } else {
-                emptyList()
+            val assetFavorites = sqlite.readTableIfPresent(tables, "asset_favorites") { c ->
+                AssetFavoriteEntity(
+                    id = c.str("id"),
+                    type = c.str("type", "LORA"),
+                    modelId = c.lng("modelId", 0L),
+                    modelVersionId = c.lng("modelVersionId", 0L),
+                    name = c.str("name"),
+                    assetName = c.str("assetName"),
+                    versionLabel = c.str("versionLabel"),
+                    baseModel = c.str("baseModel"),
+                    strengthModel = c.flt("strengthModel", 0.75f),
+                    strengthClip = c.flt("strengthClip", 0.75f),
+                    triggerText = c.str("triggerText"),
+                    sourceUrl = c.str("sourceUrl"),
+                    createdAtMillis = c.lng("createdAtMillis", 0L),
+                    sortOrder = c.int("sortOrder", 0),
+                    isAvailable = c.bool("isAvailable", true),
+                    isNsfw = c.bool("isNsfw", false),
+                )
             }
 
             return DatabaseBackupBundle(
@@ -660,111 +400,35 @@ object DatabaseBackupCodec {
         }
     }
 
-    fun PromptHistoryBackupDto.toEntity() = PromptHistoryEntity(
-        id = id,
-        title = title,
-        prompt = prompt,
-        negativePrompt = negativePrompt,
-        model = model,
-        steps = steps,
-        cfg = cfg,
-        clipSkip = clipSkip,
-        sampler = sampler,
-        scheduler = scheduler,
-        timestampMillis = timestampMillis,
-        isFavorite = isFavorite,
-        requestJson = requestJson,
-        styleId = styleId,
-        rawPrompt = rawPrompt,
-        rawNegativePrompt = rawNegativePrompt,
-    )
+    private inline fun <T> SQLiteDatabase.readTableIfPresent(
+        tables: Set<String>,
+        tableName: String,
+        rowMapper: (Cursor) -> T,
+    ): List<T> {
+        if (tableName !in tables) return emptyList()
+        return buildList {
+            rawQuery("SELECT * FROM $tableName", null).use { c ->
+                while (c.moveToNext()) {
+                    add(rowMapper(c))
+                }
+            }
+        }
+    }
 
-    fun ModelDefaultsBackupDto.toEntity() = ModelDefaultsEntity(
-        modelName = modelName,
-        steps = steps,
-        sampler = sampler,
-        scheduler = scheduler,
-        clipSkip = clipSkip,
-    )
+    @JvmName("promptHistoryToEntity")
+    fun PromptHistoryEntity.toEntity(): PromptHistoryEntity = this
 
-    fun SavedImageBackupDto.toEntity() = SavedImageEntity(
-        id = id,
-        requestId = requestId,
-        generationId = generationId,
-        fileUri = fileUri,
-        prompt = prompt,
-        negativePrompt = negativePrompt,
-        model = model,
-        seed = seed,
-        steps = steps,
-        cfg = cfg,
-        clipSkip = clipSkip,
-        sampler = sampler,
-        scheduler = scheduler,
-        width = width,
-        height = height,
-        destinationLabel = destinationLabel,
-        isFavorite = isFavorite,
-        partialFromCancel = partialFromCancel,
-        requestJson = requestJson,
-        statusMetadataJson = statusMetadataJson,
-        createdAtMillis = createdAtMillis,
-        styleId = styleId,
-        styleName = styleName,
-        rawPrompt = rawPrompt,
-        rawNegativePrompt = rawNegativePrompt,
-    )
+    @JvmName("modelDefaultsToEntity")
+    fun ModelDefaultsEntity.toEntity(): ModelDefaultsEntity = this
 
-    fun ActiveJobBackupDto.toEntity() = ActiveJobEntity(
-        id = id,
-        requestId = requestId,
-        prompt = prompt,
-        negativePrompt = negativePrompt,
-        modelsJoined = modelsJoined,
-        status = status,
-        waitTimeSeconds = waitTimeSeconds,
-        queuePosition = queuePosition,
-        finished = finished,
-        processing = processing,
-        total = total,
-        seed = seed,
-        steps = steps,
-        cfg = cfg,
-        clipSkip = clipSkip,
-        sampler = sampler,
-        scheduler = scheduler,
-        width = width,
-        height = height,
-        submittedPayloadJson = submittedPayloadJson,
-        errorMessage = errorMessage,
-        createdAtMillis = createdAtMillis,
-        dismissed = dismissed,
-        dismissedAtFinishedCount = dismissedAtFinishedCount,
-        warningsJson = warningsJson,
-        styleId = styleId,
-        styleName = styleName,
-        rawPrompt = rawPrompt,
-        rawNegativePrompt = rawNegativePrompt,
-    )
+    @JvmName("savedImageToEntity")
+    fun SavedImageEntity.toEntity(): SavedImageEntity = this
 
-    fun AssetFavoriteBackupDto.toEntity() = AssetFavoriteEntity(
-        id = id,
-        type = type,
-        modelId = modelId,
-        modelVersionId = modelVersionId,
-        name = name,
-        assetName = assetName,
-        versionLabel = versionLabel,
-        baseModel = baseModel,
-        strengthModel = strengthModel,
-        strengthClip = strengthClip,
-        triggerText = triggerText,
-        sourceUrl = sourceUrl,
-        createdAtMillis = createdAtMillis,
-        sortOrder = sortOrder,
-        isAvailable = isAvailable,
-        isNsfw = isNsfw,
-    )
+    @JvmName("activeJobToEntity")
+    fun ActiveJobEntity.toEntity(): ActiveJobEntity = this
+
+    @JvmName("assetFavoriteToEntity")
+    fun AssetFavoriteEntity.toEntity(): AssetFavoriteEntity = this
 
     private fun Cursor.str(col: String, fallback: String = ""): String {
         val idx = getColumnIndex(col)

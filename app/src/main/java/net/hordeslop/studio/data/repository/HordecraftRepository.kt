@@ -24,9 +24,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -35,9 +32,9 @@ import net.hordeslop.studio.data.local.ActiveJobEntity
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.AssetFavoriteDao
 import net.hordeslop.studio.data.local.AssetFavoriteEntity
+import net.hordeslop.studio.data.local.DatabaseBackupBundle
 import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
-import net.hordeslop.studio.data.local.DatabaseBackupCodec.toEntity
 import net.hordeslop.studio.data.local.DatabaseSyncCounts
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.ModelDefaultsDao
@@ -88,88 +85,18 @@ class HordecraftRepository(
     }
 
     val historyFlow: Flow<List<PromptRecord>> = promptHistoryDao.observeAll().map { list ->
-        list.map { e ->
-            PromptRecord(
-                id = e.id,
-                title = e.title,
-                prompt = e.prompt,
-                negativePrompt = e.negativePrompt,
-                model = e.model,
-                steps = e.steps,
-                cfg = e.cfg,
-                clipSkip = e.clipSkip,
-                sampler = e.sampler,
-                scheduler = e.scheduler,
-                timestampMillis = e.timestampMillis,
-                isFavorite = e.isFavorite,
-                requestJson = e.requestJson,
-                styleId = e.styleId,
-                rawPrompt = e.rawPrompt,
-                rawNegativePrompt = e.rawNegativePrompt,
-            )
-        }
+        list.map { it.toDomain() }
     }
 
     val modelDefaultsFlow: Flow<Map<String, ModelDefaultsEntity>> =
         modelDefaultsDao.observeAll().map { list -> list.associateBy { it.modelName } }
 
     val savedImagesFlow: Flow<List<SavedImage>> = savedImageDao.observeAll().map { list ->
-        list.map { e ->
-            SavedImage(
-                id = e.id,
-                requestId = e.requestId,
-                generationId = e.generationId,
-                fileUri = e.fileUri,
-                prompt = e.prompt,
-                negativePrompt = e.negativePrompt,
-                model = e.model,
-                seed = e.seed,
-                steps = e.steps,
-                cfg = e.cfg,
-                clipSkip = e.clipSkip,
-                sampler = e.sampler,
-                scheduler = e.scheduler,
-                width = e.width,
-                height = e.height,
-                destinationLabel = e.destinationLabel,
-                isFavorite = e.isFavorite,
-                partialFromCancel = e.partialFromCancel,
-                requestJson = e.requestJson,
-                statusMetadataJson = e.statusMetadataJson,
-                createdAtMillis = e.createdAtMillis,
-                styleId = e.styleId,
-                styleName = e.styleName,
-                rawPrompt = e.rawPrompt,
-                rawNegativePrompt = e.rawNegativePrompt,
-            )
-        }
+        list.map { it.toDomain() }
     }
 
     val activeJobsFlow: Flow<List<HordeJob>> = activeJobDao.observeVisible().map { list ->
-        list.map { e ->
-            HordeJob(
-                id = e.id,
-                requestId = e.requestId,
-                prompt = e.prompt,
-                negativePrompt = e.negativePrompt,
-                models = e.modelsJoined.split("||").filter { it.isNotBlank() },
-                status = JobStatus.fromStorage(e.status),
-                waitTimeSeconds = e.waitTimeSeconds,
-                queuePosition = e.queuePosition,
-                finished = e.finished,
-                processing = e.processing,
-                total = e.total,
-                submittedPayloadJson = e.submittedPayloadJson,
-                errorMessage = e.errorMessage,
-                createdAtMillis = e.createdAtMillis,
-                warnings = decodeWarnings(e.warningsJson),
-                seed = e.seed.trim().ifBlank { StyleContractEngine.extractSeedFromPayload(e.submittedPayloadJson) },
-                styleId = e.styleId,
-                styleName = e.styleName,
-                rawPrompt = e.rawPrompt,
-                rawNegativePrompt = e.rawNegativePrompt,
-            )
-        }
+        list.map { it.toDomain(json) }
     }
 
     suspend fun loadCachedModelsSnapshot(): List<HordeModel>? = withContext(Dispatchers.IO) {
@@ -659,57 +586,11 @@ class HordecraftRepository(
     suspend fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
         val existing = activeJobDao.findById(live.requestId)
         val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
-        val total = live.imageCount
-            .coerceAtLeast(live.finished + live.processing + live.waiting)
-            .coerceAtLeast(1)
-        val nextStatus = when {
-            live.processing > 0 -> JobStatus.PROCESSING
-            else -> JobStatus.QUEUED
-        }
-        val entity = if (existing != null) {
-            existing.copy(
-                requestId = live.requestId,
-                prompt = existing.prompt.ifBlank { live.prompt.ifBlank { "Request ${live.requestId.take(8)}" } },
-                negativePrompt = existing.negativePrompt.ifBlank { live.negativePrompt },
-                modelsJoined = existing.modelsJoined.ifBlank { live.models.joinToString("||") },
-                status = if (JobStatus.fromStorage(existing.status).isTerminal) existing.status else nextStatus.name,
-                waitTimeSeconds = live.waitTimeSeconds,
-                queuePosition = live.queuePosition,
-                finished = maxOf(existing.finished, live.finished),
-                processing = live.processing,
-                total = maxOf(existing.total, total),
-                submittedPayloadJson = existing.submittedPayloadJson.ifBlank { externalRawRequestJson },
-                dismissed = false,
-                dismissedAtFinishedCount = 0,
-            )
-        } else {
-            ActiveJobEntity(
-                id = live.requestId,
-                requestId = live.requestId,
-                prompt = live.prompt.ifBlank { "Request ${live.requestId.take(8)}" },
-                negativePrompt = live.negativePrompt,
-                modelsJoined = live.models.joinToString("||"),
-                status = nextStatus.name,
-                waitTimeSeconds = live.waitTimeSeconds,
-                queuePosition = live.queuePosition,
-                finished = live.finished,
-                processing = live.processing,
-                total = total,
-                seed = live.seed.orEmpty(),
-                steps = live.steps ?: 30,
-                cfg = live.cfg ?: 7.0f,
-                clipSkip = live.clipSkip ?: 1,
-                sampler = live.sampler ?: "k_euler",
-                scheduler = live.scheduler ?: "normal",
-                width = live.width ?: 512,
-                height = live.height ?: 512,
-                submittedPayloadJson = externalRawRequestJson,
-                errorMessage = null,
-                createdAtMillis = System.currentTimeMillis(),
-                dismissed = false,
-                dismissedAtFinishedCount = 0,
-            )
-        }
+        val entity = ActiveJobFactory.buildOrMergeAdoptedJob(
+            existing = existing,
+            live = live,
+            externalRawRequestJson = externalRawRequestJson,
+        )
         activeJobDao.upsert(entity)
     }
 
@@ -1139,59 +1020,10 @@ class HordecraftRepository(
     }
 
     suspend fun enqueueReroll(image: SavedImage): ActiveJobEntity {
-        val parsedReq = runCatching {
-            json.parseToJsonElement(image.requestJson).jsonObject
-        }.getOrNull()
-
-        val cleanedParams = buildJsonObject {
-            val existingParams = parsedReq?.get("params") as? JsonObject
-            existingParams?.forEach { (k, v) ->
-                if (k != "seed") put(k, v)
-            }
-            put("n", 1)
-        }
-        val rawPayload = buildJsonObject {
-            if (parsedReq != null) {
-                parsedReq.forEach { (k, v) ->
-                    if (k == "params") put("params", cleanedParams) else put(k, v)
-                }
-            } else {
-                val combined = if (image.negativePrompt.isBlank()) image.prompt
-                else "${image.prompt} ### ${image.negativePrompt}"
-                put("prompt", combined)
-                put("models", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(image.model))))
-                put("params", cleanedParams)
-            }
-        }
-        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
-        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
-        val entity = ActiveJobEntity(
-            id = "local_${UUID.randomUUID()}",
-            requestId = "",
-            prompt = image.prompt,
-            negativePrompt = image.negativePrompt,
-            modelsJoined = image.model,
-            status = JobStatus.LOCAL_QUEUED.name,
-            waitTimeSeconds = 0,
-            queuePosition = 0,
-            finished = 0,
-            processing = 0,
-            total = 1,
-            seed = "",
-            steps = image.steps,
-            cfg = image.cfg,
-            clipSkip = image.clipSkip,
-            sampler = image.sampler,
-            scheduler = image.scheduler,
-            width = image.width,
-            height = image.height,
-            submittedPayloadJson = payloadStr,
-            errorMessage = null,
-            createdAtMillis = System.currentTimeMillis(),
-            styleId = image.styleId,
-            styleName = image.styleName,
-            rawPrompt = image.rawPrompt,
-            rawNegativePrompt = image.rawNegativePrompt,
+        val entity = ActiveJobFactory.buildRerollJob(
+            image = image,
+            json = json,
+            prettyJson = prettyJson,
         )
         activeJobDao.upsert(entity)
         return entity
@@ -1199,145 +1031,12 @@ class HordecraftRepository(
 
     suspend fun resubmitJob(job: HordeJob, keepSameSeed: Boolean): ActiveJobEntity {
         val existingEntity = activeJobDao.findById(job.id)
-        val parsedReq = runCatching {
-            json.parseToJsonElement(job.submittedPayloadJson).jsonObject
-        }.getOrNull()
-        val existingParams = parsedReq?.get("params") as? JsonObject
-        val payloadSeed = (existingParams?.get("seed") as? kotlinx.serialization.json.JsonPrimitive)
-            ?.contentOrNull
-            ?.trim()
-            .orEmpty()
-        val resolvedSeed = job.seed.trim()
-            .ifBlank { existingEntity?.seed?.trim().orEmpty() }
-            .ifBlank { payloadSeed }
-
-        if (keepSameSeed && resolvedSeed.isBlank()) {
-            throw IllegalStateException("No seed is available to resubmit with the same seed")
-        }
-
-        val fallbackN = (existingParams?.get("n")?.jsonPrimitive?.intOrNull ?: job.total)
-            .coerceIn(1, HordeConstants.MAX_IMAGES_PER_REQUEST)
-
-        val steps = existingParams?.get("steps")?.jsonPrimitive?.intOrNull
-            ?: existingEntity?.steps
-            ?: 30
-        val cfg = existingParams?.get("cfg_scale")?.jsonPrimitive?.floatOrNull
-            ?: existingEntity?.cfg
-            ?: 7.0f
-        val clipSkip = existingParams?.get("clip_skip")?.jsonPrimitive?.intOrNull
-            ?: existingEntity?.clipSkip
-            ?: 1
-        val sampler = existingParams?.get("sampler_name")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-            ?: existingEntity?.sampler?.ifBlank { null }
-            ?: "k_euler"
-        val scheduler = existingParams?.get("scheduler")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-            ?: existingEntity?.scheduler?.ifBlank { null }
-            ?: "normal"
-        val width = existingParams?.get("width")?.jsonPrimitive?.intOrNull
-            ?: existingEntity?.width
-            ?: 512
-        val height = existingParams?.get("height")?.jsonPrimitive?.intOrNull
-            ?: existingEntity?.height
-            ?: 512
-
-        val cleanedParams = buildJsonObject {
-            if (existingParams != null && existingParams.isNotEmpty()) {
-                existingParams.forEach { (k, v) ->
-                    if (k != "seed") put(k, v)
-                }
-                if (!existingParams.containsKey("n")) {
-                    put("n", fallbackN)
-                }
-            } else {
-                put("n", fallbackN)
-                put("steps", steps)
-                put("cfg_scale", cfg)
-                put("clip_skip", clipSkip)
-                put("sampler_name", sampler)
-                put("scheduler", scheduler)
-                put("width", width)
-                put("height", height)
-            }
-            if (keepSameSeed) {
-                put("seed", resolvedSeed)
-            }
-        }
-
-        val hasPromptInParsed = parsedReq?.get("prompt")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
-        val rawPayload = buildJsonObject {
-            if (parsedReq != null && hasPromptInParsed) {
-                parsedReq.forEach { (k, v) ->
-                    if (k == "params") put("params", cleanedParams) else put(k, v)
-                }
-                if (!parsedReq.containsKey("params")) {
-                    put("params", cleanedParams)
-                }
-            } else {
-                val combined = if (job.negativePrompt.isBlank()) {
-                    job.prompt
-                } else {
-                    "${job.prompt} ### ${job.negativePrompt}"
-                }
-                put("prompt", combined)
-                if (job.models.isNotEmpty()) {
-                    put(
-                        "models",
-                        kotlinx.serialization.json.JsonArray(
-                            job.models.map { kotlinx.serialization.json.JsonPrimitive(it) },
-                        ),
-                    )
-                }
-                put("params", cleanedParams)
-            }
-        }
-
-        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
-        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
-        val rawPrompt = payload["prompt"]?.jsonPrimitive?.contentOrNull
-        val (resolvedPrompt, resolvedNegPrompt) = if (rawPrompt != null) {
-            val idx = rawPrompt.indexOf("###")
-            if (idx >= 0) {
-                rawPrompt.substring(0, idx).trim() to rawPrompt.substring(idx + 3).trim()
-            } else {
-                rawPrompt.trim() to ""
-            }
-        } else {
-            job.prompt to job.negativePrompt
-        }
-        val modelsList = payload["models"]?.let { elem ->
-            runCatching { elem.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull()
-        }?.filter { it.isNotBlank() } ?: job.models
-
-        val entity = ActiveJobEntity(
-            id = "local_${UUID.randomUUID()}",
-            requestId = "",
-            prompt = resolvedPrompt,
-            negativePrompt = resolvedNegPrompt,
-            modelsJoined = modelsList.joinToString("||"),
-            status = JobStatus.LOCAL_QUEUED.name,
-            waitTimeSeconds = 0,
-            queuePosition = 0,
-            finished = 0,
-            processing = 0,
-            total = fallbackN,
-            seed = if (keepSameSeed) resolvedSeed else "",
-            steps = steps,
-            cfg = cfg,
-            clipSkip = clipSkip,
-            sampler = sampler,
-            scheduler = scheduler,
-            width = width,
-            height = height,
-            submittedPayloadJson = payloadStr,
-            errorMessage = null,
-            createdAtMillis = System.currentTimeMillis(),
-            dismissed = false,
-            dismissedAtFinishedCount = 0,
-            warningsJson = "[]",
-            styleId = job.styleId ?: existingEntity?.styleId,
-            styleName = job.styleName ?: existingEntity?.styleName,
-            rawPrompt = job.rawPrompt ?: existingEntity?.rawPrompt,
-            rawNegativePrompt = job.rawNegativePrompt ?: existingEntity?.rawNegativePrompt,
+        val entity = ActiveJobFactory.buildResubmitJob(
+            job = job,
+            existingEntity = existingEntity,
+            keepSameSeed = keepSameSeed,
+            json = json,
+            prettyJson = prettyJson,
         )
         activeJobDao.upsert(entity)
         return entity
@@ -2200,18 +1899,14 @@ class HordecraftRepository(
         uri: Uri,
         includeApiKeys: Boolean = false,
     ): DatabaseSyncCounts = withContext(Dispatchers.IO) {
-        val history = promptHistoryDao.getAll()
-        val defaults = modelDefaultsDao.getAll()
-        val images = savedImageDao.getAll()
-        val jobs = activeJobDao.getAll()
-        val favorites = assetFavoriteDao.getAll()
+        val snapshot = captureDatabaseSnapshot()
         val currentSettings = settingsStore.settings.first()
         val bundle = DatabaseBackupCodec.buildBundle(
-            promptHistory = history,
-            modelDefaults = defaults,
-            savedImages = images,
-            activeJobs = jobs,
-            assetFavorites = favorites,
+            promptHistory = snapshot.history,
+            modelDefaults = snapshot.defaults,
+            savedImages = snapshot.images,
+            activeJobs = snapshot.jobs,
+            assetFavorites = snapshot.favorites,
             settings = currentSettings,
             includeApiKeys = includeApiKeys,
         )
@@ -2226,11 +1921,11 @@ class HordecraftRepository(
                 bundle.appSettings?.civitaiApiKey != null
             )
         DatabaseSyncCounts(
-            promptHistoryCount = history.size,
-            modelDefaultsCount = defaults.size,
-            savedImagesCount = images.size,
-            activeJobsCount = jobs.size,
-            assetFavoritesCount = favorites.size,
+            promptHistoryCount = snapshot.history.size,
+            modelDefaultsCount = snapshot.defaults.size,
+            savedImagesCount = snapshot.images.size,
+            activeJobsCount = snapshot.jobs.size,
+            assetFavoritesCount = snapshot.favorites.size,
             apiKeysIncluded = apiKeysIncluded,
         )
     }
@@ -2256,13 +1951,7 @@ class HordecraftRepository(
             // here with a clear error; neither Room nor DataStore is modified.
             DatabaseBackupCodec.validateBackupBundle(bundle)
 
-            val historyEntities = bundle.promptHistory.map { it.toEntity() }
-            val defaultEntities = bundle.modelDefaults.map { it.toEntity() }
-            val imageEntities = bundle.savedImages.map { it.toEntity() }
-            val jobEntities = bundle.activeJobs.map { it.toEntity() }
-            val favoriteEntities = AssetFavoritePolicy
-                .deduplicate(bundle.assetFavorites.map { it.toEntity().toDomain() })
-                .map { it.toEntity() }
+            val importSnapshot = bundle.toRoomSnapshot()
 
             // Validate and compute the settings patch before touching Room so that a bad
             // settings section cannot leave the database partially modified with no settings
@@ -2293,32 +1982,15 @@ class HordecraftRepository(
             // attempt a rollback if the subsequent DataStore write fails. The snapshot is taken
             // inside a read transaction to get a consistent view.
             val roomSnapshot: RoomSnapshot? = if (replaceExisting && mergedSettings != null) {
-                database.withTransaction {
-                    RoomSnapshot(
-                        history = promptHistoryDao.getAll(),
-                        defaults = modelDefaultsDao.getAll(),
-                        images = savedImageDao.getAll(),
-                        jobs = activeJobDao.getAll(),
-                        favorites = assetFavoriteDao.getAll(),
-                    )
-                }
+                database.withTransaction { captureDatabaseSnapshot() }
             } else {
                 null
             }
 
-            database.withTransaction {
-                if (replaceExisting) {
-                    promptHistoryDao.deleteAll()
-                    modelDefaultsDao.deleteAll()
-                    savedImageDao.deleteAll()
-                    activeJobDao.deleteAll()
-                    assetFavoriteDao.deleteAll()
-                }
-                if (historyEntities.isNotEmpty()) promptHistoryDao.upsertAll(historyEntities)
-                if (defaultEntities.isNotEmpty()) modelDefaultsDao.upsertAll(defaultEntities)
-                if (imageEntities.isNotEmpty()) savedImageDao.upsertAll(imageEntities)
-                if (jobEntities.isNotEmpty()) activeJobDao.upsertAll(jobEntities)
-                if (favoriteEntities.isNotEmpty()) assetFavoriteDao.upsertAll(favoriteEntities)
+            if (replaceExisting) {
+                replaceAllDatabaseTables(importSnapshot)
+            } else {
+                writeDatabaseTables(importSnapshot, clearExisting = false)
             }
 
             // Apply portable settings atomically (single DataStore edit) after the Room
@@ -2346,18 +2018,7 @@ class HordecraftRepository(
                         if (roomSnapshot != null) {
                             var rollbackFailed = false
                             runCatchingCancellable {
-                                database.withTransaction {
-                                    promptHistoryDao.deleteAll()
-                                    modelDefaultsDao.deleteAll()
-                                    savedImageDao.deleteAll()
-                                    activeJobDao.deleteAll()
-                                    assetFavoriteDao.deleteAll()
-                                    if (roomSnapshot.history.isNotEmpty()) promptHistoryDao.upsertAll(roomSnapshot.history)
-                                    if (roomSnapshot.defaults.isNotEmpty()) modelDefaultsDao.upsertAll(roomSnapshot.defaults)
-                                    if (roomSnapshot.images.isNotEmpty()) savedImageDao.upsertAll(roomSnapshot.images)
-                                    if (roomSnapshot.jobs.isNotEmpty()) activeJobDao.upsertAll(roomSnapshot.jobs)
-                                    if (roomSnapshot.favorites.isNotEmpty()) assetFavoriteDao.upsertAll(roomSnapshot.favorites)
-                                }
+                                replaceAllDatabaseTables(roomSnapshot)
                             }.onFailure { rollbackErr ->
                                 rollbackFailed = true
                                 Log.w(
@@ -2381,15 +2042,58 @@ class HordecraftRepository(
             }
 
             DatabaseSyncCounts(
-                promptHistoryCount = historyEntities.size,
-                modelDefaultsCount = defaultEntities.size,
-                savedImagesCount = imageEntities.size,
-                activeJobsCount = jobEntities.size,
-                assetFavoritesCount = favoriteEntities.size,
+                promptHistoryCount = importSnapshot.history.size,
+                modelDefaultsCount = importSnapshot.defaults.size,
+                savedImagesCount = importSnapshot.images.size,
+                activeJobsCount = importSnapshot.jobs.size,
+                assetFavoritesCount = importSnapshot.favorites.size,
                 settingsApplied = settingsApplied,
                 apiKeysRestored = settingsApplied && (restoreHordeKey || restoreCivitaiKey),
             )
         }
+
+    private suspend fun captureDatabaseSnapshot(): RoomSnapshot = RoomSnapshot(
+        history = promptHistoryDao.getAll(),
+        defaults = modelDefaultsDao.getAll(),
+        images = savedImageDao.getAll(),
+        jobs = activeJobDao.getAll(),
+        favorites = assetFavoriteDao.getAll(),
+    )
+
+    internal suspend fun replaceAllDatabaseTables(bundle: DatabaseBackupBundle) {
+        replaceAllDatabaseTables(bundle.toRoomSnapshot())
+    }
+
+    private suspend fun replaceAllDatabaseTables(snapshot: RoomSnapshot) {
+        writeDatabaseTables(snapshot, clearExisting = true)
+    }
+
+    private suspend fun writeDatabaseTables(snapshot: RoomSnapshot, clearExisting: Boolean) {
+        database.withTransaction {
+            if (clearExisting) {
+                promptHistoryDao.deleteAll()
+                modelDefaultsDao.deleteAll()
+                savedImageDao.deleteAll()
+                activeJobDao.deleteAll()
+                assetFavoriteDao.deleteAll()
+            }
+            if (snapshot.history.isNotEmpty()) promptHistoryDao.upsertAll(snapshot.history)
+            if (snapshot.defaults.isNotEmpty()) modelDefaultsDao.upsertAll(snapshot.defaults)
+            if (snapshot.images.isNotEmpty()) savedImageDao.upsertAll(snapshot.images)
+            if (snapshot.jobs.isNotEmpty()) activeJobDao.upsertAll(snapshot.jobs)
+            if (snapshot.favorites.isNotEmpty()) assetFavoriteDao.upsertAll(snapshot.favorites)
+        }
+    }
+
+    private fun DatabaseBackupBundle.toRoomSnapshot(): RoomSnapshot = RoomSnapshot(
+        history = promptHistory,
+        defaults = modelDefaults,
+        images = savedImages,
+        jobs = activeJobs,
+        favorites = AssetFavoritePolicy
+            .deduplicate(assetFavorites.map { it.toDomain() })
+            .map { it.toEntity() },
+    )
 
     suspend fun importExternalImage(uri: Uri, meta: ParsedImageMetadata): SavedImage = withContext(Dispatchers.IO) {
         val settings = settingsStore.settings.first()
@@ -2458,33 +2162,7 @@ class HordecraftRepository(
             }
             throw t
         }
-        SavedImage(
-            id = entity.id,
-            requestId = entity.requestId,
-            generationId = entity.generationId,
-            fileUri = entity.fileUri,
-            prompt = entity.prompt,
-            negativePrompt = entity.negativePrompt,
-            model = entity.model,
-            seed = entity.seed,
-            steps = entity.steps,
-            cfg = entity.cfg,
-            clipSkip = entity.clipSkip,
-            sampler = entity.sampler,
-            scheduler = entity.scheduler,
-            width = entity.width,
-            height = entity.height,
-            destinationLabel = entity.destinationLabel,
-            isFavorite = entity.isFavorite,
-            partialFromCancel = entity.partialFromCancel,
-            requestJson = entity.requestJson,
-            statusMetadataJson = entity.statusMetadataJson,
-            createdAtMillis = entity.createdAtMillis,
-            styleId = entity.styleId,
-            styleName = entity.styleName,
-            rawPrompt = entity.rawPrompt,
-            rawNegativePrompt = entity.rawNegativePrompt,
-        )
+        entity.toDomain()
     }
 
     private suspend fun fetchCheckOutcome(jobId: String): PollApiOutcome =

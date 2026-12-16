@@ -14,39 +14,52 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
+import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.PromptRecord
+import net.hordeslop.studio.domain.RequestWarning
+import net.hordeslop.studio.domain.SavedImage
+import net.hordeslop.studio.domain.StyleContractEngine
 
+@Serializable
 @Entity(tableName = "prompt_history")
 data class PromptHistoryEntity(
     @PrimaryKey val id: String,
-    val title: String?,
+    val title: String? = null,
     val prompt: String,
-    val negativePrompt: String,
-    val model: String,
-    val steps: Int,
-    val cfg: Float,
-    val clipSkip: Int,
-    val sampler: String,
-    val scheduler: String,
-    val timestampMillis: Long,
-    val isFavorite: Boolean,
+    val negativePrompt: String = "",
+    val model: String = "",
+    val steps: Int = 30,
+    val cfg: Float = 7.0f,
+    val clipSkip: Int = 1,
+    val sampler: String = "k_euler",
+    val scheduler: String = "normal",
+    val timestampMillis: Long = 0L,
+    val isFavorite: Boolean = false,
     val requestJson: String = "{}",
     val styleId: String? = null,
     val rawPrompt: String? = null,
     val rawNegativePrompt: String? = null,
 )
 
+@Serializable
 @Entity(tableName = "model_defaults")
 data class ModelDefaultsEntity(
     @PrimaryKey val modelName: String,
-    val steps: Int,
-    val sampler: String,
-    val scheduler: String,
-    val clipSkip: Int,
+    val steps: Int = 30,
+    val sampler: String = "k_euler",
+    val scheduler: String = "normal",
+    val clipSkip: Int = 1,
 )
 
+@Serializable
 @Entity(
     tableName = "saved_images",
     indices = [
@@ -61,28 +74,29 @@ data class SavedImageEntity(
     val generationId: String,
     val fileUri: String,
     val prompt: String,
-    val negativePrompt: String,
-    val model: String,
-    val seed: String,
-    val steps: Int,
-    val cfg: Float,
-    val clipSkip: Int,
-    val sampler: String,
-    val scheduler: String,
-    val width: Int,
-    val height: Int,
-    val destinationLabel: String,
-    val isFavorite: Boolean,
-    val partialFromCancel: Boolean,
-    val requestJson: String,
-    val statusMetadataJson: String,
-    val createdAtMillis: Long,
+    val negativePrompt: String = "",
+    val model: String = "",
+    val seed: String = "",
+    val steps: Int = 30,
+    val cfg: Float = 7.0f,
+    val clipSkip: Int = 1,
+    val sampler: String = "k_euler",
+    val scheduler: String = "normal",
+    val width: Int = 1024,
+    val height: Int = 1024,
+    val destinationLabel: String = "",
+    val isFavorite: Boolean = false,
+    val partialFromCancel: Boolean = false,
+    val requestJson: String = "{}",
+    val statusMetadataJson: String = "{}",
+    val createdAtMillis: Long = 0L,
     val styleId: String? = null,
     val styleName: String? = null,
     val rawPrompt: String? = null,
     val rawNegativePrompt: String? = null,
 )
 
+@Serializable
 @Entity(
     tableName = "active_jobs",
     indices = [
@@ -94,25 +108,25 @@ data class ActiveJobEntity(
     @PrimaryKey val id: String,
     val requestId: String,
     val prompt: String,
-    val negativePrompt: String,
-    val modelsJoined: String,
-    val status: String,
-    val waitTimeSeconds: Int,
-    val queuePosition: Int,
-    val finished: Int,
-    val processing: Int,
-    val total: Int,
-    val seed: String,
-    val steps: Int,
-    val cfg: Float,
-    val clipSkip: Int,
-    val sampler: String,
-    val scheduler: String,
-    val width: Int,
-    val height: Int,
-    val submittedPayloadJson: String,
-    val errorMessage: String?,
-    val createdAtMillis: Long,
+    val negativePrompt: String = "",
+    val modelsJoined: String = "",
+    val status: String = "COMPLETED",
+    val waitTimeSeconds: Int = 0,
+    val queuePosition: Int = 0,
+    val finished: Int = 0,
+    val processing: Int = 0,
+    val total: Int = 0,
+    val seed: String = "",
+    val steps: Int = 30,
+    val cfg: Float = 7.0f,
+    val clipSkip: Int = 1,
+    val sampler: String = "k_euler",
+    val scheduler: String = "normal",
+    val width: Int = 1024,
+    val height: Int = 1024,
+    val submittedPayloadJson: String = "{}",
+    val errorMessage: String? = null,
+    val createdAtMillis: Long = 0L,
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
     val warningsJson: String = "[]",
@@ -122,6 +136,7 @@ data class ActiveJobEntity(
     val rawNegativePrompt: String? = null,
 )
 
+@Serializable
 @Entity(tableName = "asset_favorites")
 data class AssetFavoriteEntity(
     @PrimaryKey val id: String,
@@ -141,6 +156,85 @@ data class AssetFavoriteEntity(
     val isAvailable: Boolean = true,
     val isNsfw: Boolean = false,
 )
+
+fun PromptHistoryEntity.toDomain(): PromptRecord = PromptRecord(
+    id = id,
+    title = title,
+    prompt = prompt,
+    negativePrompt = negativePrompt,
+    model = model,
+    steps = steps,
+    cfg = cfg,
+    clipSkip = clipSkip,
+    sampler = sampler,
+    scheduler = scheduler,
+    timestampMillis = timestampMillis,
+    isFavorite = isFavorite,
+    requestJson = requestJson,
+    styleId = styleId,
+    rawPrompt = rawPrompt,
+    rawNegativePrompt = rawNegativePrompt,
+)
+
+fun SavedImageEntity.toDomain(): SavedImage = SavedImage(
+    id = id,
+    requestId = requestId,
+    generationId = generationId,
+    fileUri = fileUri,
+    prompt = prompt,
+    negativePrompt = negativePrompt,
+    model = model,
+    seed = seed,
+    steps = steps,
+    cfg = cfg,
+    clipSkip = clipSkip,
+    sampler = sampler,
+    scheduler = scheduler,
+    width = width,
+    height = height,
+    destinationLabel = destinationLabel,
+    isFavorite = isFavorite,
+    partialFromCancel = partialFromCancel,
+    requestJson = requestJson,
+    statusMetadataJson = statusMetadataJson,
+    createdAtMillis = createdAtMillis,
+    styleId = styleId,
+    styleName = styleName,
+    rawPrompt = rawPrompt,
+    rawNegativePrompt = rawNegativePrompt,
+)
+
+fun ActiveJobEntity.toDomain(json: Json = HordeJson.lenient): HordeJob {
+    val decodedWarnings = if (warningsJson.isBlank() || warningsJson == "[]") {
+        emptyList()
+    } else {
+        runCatching {
+            json.decodeFromString(ListSerializer(RequestWarning.serializer()), warningsJson)
+        }.getOrDefault(emptyList())
+    }
+    return HordeJob(
+        id = id,
+        requestId = requestId,
+        prompt = prompt,
+        negativePrompt = negativePrompt,
+        models = modelsJoined.split("||").filter { it.isNotBlank() },
+        status = JobStatus.fromStorage(status),
+        waitTimeSeconds = waitTimeSeconds,
+        queuePosition = queuePosition,
+        finished = finished,
+        processing = processing,
+        total = total,
+        submittedPayloadJson = submittedPayloadJson,
+        errorMessage = errorMessage,
+        createdAtMillis = createdAtMillis,
+        warnings = decodedWarnings,
+        seed = seed.trim().ifBlank { StyleContractEngine.extractSeedFromPayload(submittedPayloadJson) },
+        styleId = styleId,
+        styleName = styleName,
+        rawPrompt = rawPrompt,
+        rawNegativePrompt = rawNegativePrompt,
+    )
+}
 
 fun AssetFavoriteEntity.toDomain(): AssetFavorite {
     val safeName = name.trim().ifEmpty { assetName.trim().ifEmpty { "Favorite #$modelId" } }
