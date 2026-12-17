@@ -1050,12 +1050,21 @@ class HordecraftRepository(
         return entity
     }
 
-    suspend fun resubmitJob(job: HordeJob, keepSameSeed: Boolean): ActiveJobEntity {
+    suspend fun resubmitJob(
+        job: HordeJob,
+        keepSameSeed: Boolean,
+        overrideNsfw: Boolean? = null,
+        overrideCensorNsfw: Boolean? = null,
+        overrideClipSkip: Int? = null,
+    ): ActiveJobEntity {
         val existingEntity = activeJobDao.findById(job.id)
         val entity = ActiveJobFactory.buildResubmitJob(
             job = job,
             existingEntity = existingEntity,
             keepSameSeed = keepSameSeed,
+            overrideNsfw = overrideNsfw,
+            overrideCensorNsfw = overrideCensorNsfw,
+            overrideClipSkip = overrideClipSkip,
             json = json,
             prettyJson = prettyJson,
         )

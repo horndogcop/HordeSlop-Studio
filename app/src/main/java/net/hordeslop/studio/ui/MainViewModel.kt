@@ -291,6 +291,9 @@ data class StudioUiState(
 
     fun applyingJobParameters(
         job: HordeJob,
+        overrideNsfw: Boolean? = null,
+        overrideCensorNsfw: Boolean? = null,
+        overrideClipSkip: Int? = null,
         toastMessage: String? = this.toastMessage,
     ): StudioUiState {
         val parsedJobObj = HordeJson.parseObjectOrNull(job.submittedPayloadJson)
@@ -306,6 +309,9 @@ data class StudioUiState(
             explicitRawPrompt = job.rawPrompt,
             explicitRawNegativePrompt = job.rawNegativePrompt,
             explicitSeed = job.seed,
+            explicitClipSkip = overrideClipSkip,
+            explicitNsfw = overrideNsfw,
+            explicitCensorNsfw = overrideCensorNsfw,
             explicitImageCount = job.total.takeIf { it > 0 },
             explicitIsExternal = isExternalJob,
             preserveAttachmentsWhenAbsent = false,
@@ -1857,6 +1863,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         hydrateAttachedLoras()
     }
 
+    fun applyJobParametersToStudioWithNsfwToggled(job: HordeJob) {
+        val (toggledNsfw, toggledCensor) = CensorshipRecoveryPolicy.targetToggledNsfw(job)
+        val message = "Sent settings to Studio (NSFW toggled)"
+        _studio.update { state ->
+            state.applyingJobParameters(
+                job = job,
+                overrideNsfw = toggledNsfw,
+                overrideCensorNsfw = toggledCensor,
+                toastMessage = message,
+            )
+        }
+        showToast(message)
+        hydrateAttachedLoras()
+    }
+
     fun importExternalImage(uri: Uri, meta: ParsedImageMetadata) {
         viewModelScope.launch {
             runCatchingCancellable {
@@ -2302,6 +2323,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { err ->
                     showToast("Resubmit failed: ${err.message ?: "Unable to queue request"}")
                 }
+        }
+    }
+
+    fun resubmitJobWithNsfwToggled(job: HordeJob, keepSameSeed: Boolean) {
+        val (toggledNsfw, toggledCensor) = CensorshipRecoveryPolicy.targetToggledNsfw(job)
+        viewModelScope.launch {
+            runCatchingCancellable {
+                repo.resubmitJob(
+                    job = job,
+                    keepSameSeed = keepSameSeed,
+                    overrideNsfw = toggledNsfw,
+                    overrideCensorNsfw = toggledCensor,
+                )
+            }.onSuccess {
+                HordeJobService.startPolling(app)
+                showToast(
+                    if (keepSameSeed) {
+                        "Queued resubmission with NSFW toggled (same seed)"
+                    } else {
+                        "Queued resubmission with NSFW toggled (new seed)"
+                    },
+                )
+            }.onFailure { err ->
+                showToast("Resubmit failed: ${err.message ?: "Unable to queue request"}")
+            }
+        }
+    }
+
+    fun rerunJobWithClipSkip2(job: HordeJob) {
+        val hasSeed = CensorshipRecoveryPolicy.hasSeed(job)
+        viewModelScope.launch {
+            runCatchingCancellable {
+                repo.resubmitJob(
+                    job = job,
+                    keepSameSeed = hasSeed,
+                    overrideClipSkip = 2,
+                )
+            }.onSuccess {
+                HordeJobService.startPolling(app)
+                showToast("Queued rerun with Clip Skip 2")
+            }.onFailure { err ->
+                showToast("Rerun failed: ${err.message ?: "Unable to queue request"}")
+            }
         }
     }
 

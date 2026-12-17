@@ -49,7 +49,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import net.hordeslop.studio.domain.CensorshipRecoveryPolicy
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -1042,6 +1047,19 @@ fun GalleryScreen(
                     isFullscreen = false
                     launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
                 },
+                onRerollToggledNsfw = { job, keepSameSeed ->
+                    vm.resubmitJobWithNsfwToggled(job, keepSameSeed)
+                },
+                onUseErrorSettingsToggledNsfw = { job ->
+                    vm.applyJobParametersToStudioWithNsfwToggled(job)
+                    viewerStartIndex = null
+                    viewerItemsSnapshot = null
+                    isFullscreen = false
+                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                },
+                onRerunClipSkip2 = { job ->
+                    vm.rerunJobWithClipSkip2(job)
+                },
                 onSameRequest = { reqId ->
                     viewerStartIndex = null
                     viewerItemsSnapshot = null
@@ -1315,6 +1333,12 @@ internal object GalleryErrorViewerTags {
     const val DETAILS_PILL = "gallery_viewer_details_pill"
     const val DELETE_PILL = "gallery_viewer_delete_pill"
     const val DELETE_CONFIRM_BUTTON = "gallery_viewer_delete_confirm_button"
+    const val RECOVERY_EXPLANATION_CARD = "gallery_viewer_recovery_explanation_card"
+    const val RECOVERY_EXPLANATION_TEXT = "gallery_viewer_recovery_explanation_text"
+    const val REROLL_TOGGLED_NSFW_SAME_SEED = "gallery_viewer_reroll_toggled_nsfw_same_seed"
+    const val REROLL_TOGGLED_NSFW_NEW_SEED = "gallery_viewer_reroll_toggled_nsfw_new_seed"
+    const val SEND_TO_STUDIO_TOGGLED_NSFW = "gallery_viewer_send_to_studio_toggled_nsfw"
+    const val RERUN_CLIP_SKIP_2_BUTTON = "gallery_viewer_rerun_clip_skip_2_button"
 }
 
 internal object GalleryShareMenuTags {
@@ -1755,6 +1779,9 @@ internal fun GalleryViewerModal(
     onOpenIn: (SavedImage) -> Unit,
     onShareParameters: (SavedImage) -> Unit = {},
     onShareErrorParameters: (HordeJob) -> Unit = {},
+    onRerollToggledNsfw: (HordeJob, Boolean) -> Unit = { _, _ -> },
+    onUseErrorSettingsToggledNsfw: (HordeJob) -> Unit = {},
+    onRerunClipSkip2: (HordeJob) -> Unit = {},
     toastMessage: String? = null,
     onClearToast: () -> Unit = {},
     onSetWallpaper: (SavedImage, Int) -> Unit,
@@ -2287,7 +2314,13 @@ internal fun GalleryViewerModal(
                                         .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    ErrorResultPreviewContent(job = item.job)
+                                    ErrorResultPreviewContent(
+                                        job = item.job,
+                                        onRerollToggledNsfwSameSeed = { job -> onRerollToggledNsfw(job, true) },
+                                        onRerollToggledNsfwNewSeed = { job -> onRerollToggledNsfw(job, false) },
+                                        onSendToStudioToggledNsfw = onUseErrorSettingsToggledNsfw,
+                                        onRerunClipSkip2 = onRerunClipSkip2,
+                                    )
                                 }
                             }
                         }
@@ -2494,7 +2527,13 @@ internal fun GalleryViewerModal(
                                                         .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    ErrorResultPreviewContent(job = item.job)
+                                                    ErrorResultPreviewContent(
+                                                        job = item.job,
+                                                        onRerollToggledNsfwSameSeed = { job -> onRerollToggledNsfw(job, true) },
+                                                        onRerollToggledNsfwNewSeed = { job -> onRerollToggledNsfw(job, false) },
+                                                        onSendToStudioToggledNsfw = onUseErrorSettingsToggledNsfw,
+                                                        onRerunClipSkip2 = onRerunClipSkip2,
+                                                    )
                                                 }
                                             }
                                         }
@@ -3347,8 +3386,15 @@ private fun GalleryJobGridCard(
 }
 
 @Composable
-private fun ErrorResultPreviewContent(job: HordeJob) {
+private fun ErrorResultPreviewContent(
+    job: HordeJob,
+    onRerollToggledNsfwSameSeed: ((HordeJob) -> Unit)? = null,
+    onRerollToggledNsfwNewSeed: ((HordeJob) -> Unit)? = null,
+    onSendToStudioToggledNsfw: ((HordeJob) -> Unit)? = null,
+    onRerunClipSkip2: ((HordeJob) -> Unit)? = null,
+) {
     val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
+    val isCensoredOrBlocked = CensorshipRecoveryPolicy.isCensoredOrBlocked(job)
     val visibleWarnings = GenerationLifecycleClassifier.visibleWarnings(job).filter { w ->
         w.message.isNotBlank() && w.message != job.errorMessage
     }
@@ -3358,6 +3404,7 @@ private fun ErrorResultPreviewContent(job: HordeJob) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -3376,15 +3423,43 @@ private fun ErrorResultPreviewContent(job: HordeJob) {
             color = HordeColors.TextPrimary,
             textAlign = TextAlign.Center,
         )
-        val errorText = job.errorMessage
-        if (!errorText.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = errorText,
-                fontSize = 12.sp,
-                color = HordeColors.RoseText,
-                textAlign = TextAlign.Center,
-            )
+        if (isCensoredOrBlocked) {
+            Spacer(Modifier.height(8.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = HordeColors.RoseZone.copy(alpha = 0.12f),
+                ),
+                border = BorderStroke(1.dp, HordeColors.RoseZone.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .testTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = CensorshipRecoveryPolicy.explanationText(job),
+                        fontSize = 12.sp,
+                        color = HordeColors.TextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT),
+                    )
+                }
+            }
+        } else {
+            val errorText = job.errorMessage
+            if (!errorText.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = errorText,
+                    fontSize = 12.sp,
+                    color = HordeColors.RoseText,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         visibleWarnings.forEach { w ->
             Spacer(Modifier.height(6.dp))
@@ -3404,6 +3479,80 @@ private fun ErrorResultPreviewContent(job: HordeJob) {
                 color = HordeColors.TextMuted,
                 textAlign = TextAlign.Center,
             )
+        }
+        if (isCensoredOrBlocked) {
+            val hasSeed = effectiveSeed.isNotBlank()
+            val isClipSkip2Eligible = CensorshipRecoveryPolicy.isEligibleForClipSkip2(job)
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onRerollToggledNsfwSameSeed != null) {
+                    HordeOutlinedButton(
+                        tooltip = if (hasSeed) {
+                            "Reroll with original seed and NSFW inverted"
+                        } else {
+                            "No seed available for same-seed rerun"
+                        },
+                        onClick = { onRerollToggledNsfwSameSeed(job) },
+                        enabled = hasSeed,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_SAME_SEED),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reroll with NSFW toggled (same seed)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (onRerollToggledNsfwNewSeed != null) {
+                    HordeOutlinedButton(
+                        tooltip = "Reroll with new randomized seed and NSFW inverted",
+                        onClick = { onRerollToggledNsfwNewSeed(job) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_NEW_SEED),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reroll with NSFW toggled (new seed)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (onSendToStudioToggledNsfw != null) {
+                    HordeOutlinedButton(
+                        tooltip = "Send parameters to Studio with NSFW inverted",
+                        onClick = { onSendToStudioToggledNsfw(job) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(GalleryErrorViewerTags.SEND_TO_STUDIO_TOGGLED_NSFW),
+                    ) {
+                        Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Send to Studio with NSFW toggled", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (isClipSkip2Eligible && onRerunClipSkip2 != null) {
+                    HordeOutlinedButton(
+                        tooltip = if (hasSeed) {
+                            "Rerun with Clip Skip 2 (preserving seed)"
+                        } else {
+                            "Rerun with Clip Skip 2"
+                        },
+                        onClick = { onRerunClipSkip2(job) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(GalleryErrorViewerTags.RERUN_CLIP_SKIP_2_BUTTON),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Rerun with Clip Skip 2", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }
