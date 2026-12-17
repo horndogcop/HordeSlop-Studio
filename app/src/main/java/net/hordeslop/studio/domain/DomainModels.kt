@@ -213,6 +213,9 @@ object HordeNsfwDetector {
             if (valNorm in EXPLICIT_FALSE_VALUES) return false
             return valNorm.isEmpty() || valNorm in TRUTHY_NSFW_VALUES
         }
+        if (typeNorm == "information") {
+            return valNorm == "nsfw"
+        }
         if (typeNorm in SAFETY_METADATA_TYPES) {
             return valNorm in TRUTHY_NSFW_VALUES
         }

@@ -963,6 +963,74 @@ class IssueFixesTest {
             ),
         )
         assertEquals("CSAM blocked", upperCsam.galleryBlockReason())
+
+        // censored = true paired with gen_metadata {"type":"information","value":"nsfw"} -> Censored NSFW
+        val censoredInfoNsfw = net.hordeslop.studio.data.remote.GeneratedImageDto(
+            id = "g10",
+            img = "placeholder",
+            censored = true,
+            state = "ok",
+            genMetadata = listOf(
+                net.hordeslop.studio.data.remote.GenerationMetadataStableDto(
+                    type = "information",
+                    value = "nsfw",
+                    ref = "",
+                ),
+            ),
+        )
+        assertEquals("Censored NSFW", censoredInfoNsfw.galleryBlockReason())
+
+        // Uncensored NSFW image with information/nsfw saves normally (not blocked)
+        val uncensoredInfoNsfw = net.hordeslop.studio.data.remote.GeneratedImageDto(
+            id = "g11",
+            img = "real-image",
+            censored = false,
+            state = "ok",
+            genMetadata = listOf(
+                net.hordeslop.studio.data.remote.GenerationMetadataStableDto(
+                    type = "information",
+                    value = "nsfw",
+                    ref = "",
+                ),
+            ),
+        )
+        assertEquals(null, uncensoredInfoNsfw.galleryBlockReason())
+
+        // Unrelated type == "information" values are not treated as NSFW even when censored == true
+        val censoredInfoOther = net.hordeslop.studio.data.remote.GeneratedImageDto(
+            id = "g12",
+            img = "maybe-real",
+            censored = true,
+            state = "ok",
+            genMetadata = listOf(
+                net.hordeslop.studio.data.remote.GenerationMetadataStableDto(
+                    type = "information",
+                    value = "true",
+                    ref = "",
+                ),
+            ),
+        )
+        assertEquals(null, censoredInfoOther.galleryBlockReason())
+
+        // CSAM still takes precedence over information/nsfw
+        val csamWithInfoNsfw = net.hordeslop.studio.data.remote.GeneratedImageDto(
+            id = "g13",
+            img = "placeholder",
+            censored = true,
+            state = "ok",
+            genMetadata = listOf(
+                net.hordeslop.studio.data.remote.GenerationMetadataStableDto(
+                    type = "censorship",
+                    value = "csam",
+                ),
+                net.hordeslop.studio.data.remote.GenerationMetadataStableDto(
+                    type = "information",
+                    value = "nsfw",
+                    ref = "",
+                ),
+            ),
+        )
+        assertEquals("CSAM blocked", csamWithInfoNsfw.galleryBlockReason())
     }
 
     @Test
