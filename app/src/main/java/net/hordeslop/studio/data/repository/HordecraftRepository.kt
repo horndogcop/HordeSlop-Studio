@@ -44,6 +44,7 @@ import net.hordeslop.studio.data.local.PromptHistoryEntity
 import net.hordeslop.studio.data.local.SavedImageDao
 import net.hordeslop.studio.data.local.SavedImageEntity
 import net.hordeslop.studio.data.local.SettingsDataStore
+import net.hordeslop.studio.data.local.StoredWebpResult
 import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.local.toDomain
 import net.hordeslop.studio.data.local.toEntity
@@ -649,67 +650,18 @@ class HordecraftRepository(
         allModels: Boolean,
         selectedGroupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
-    ): List<AttachedLora> {
-        val apiKey = settingsStore.settings.first().civitaiApiKey
-        val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
-        val trimmed = query.trim()
-        val baseModels = if (allModels || selectedGroupIds.isEmpty()) {
-            null
-        } else {
-            HordeConstants.CIVITAI_LORA_GROUPS
-                .filter { it.id in selectedGroupIds }
-                .flatMap { it.apiValues }
-                .distinct()
-                .ifEmpty { null }
-        }
-        val apiNsfw = nsfwFilter != TriStateNsfwFilter.SFW
-        val searchLimit = if (nsfwFilter == TriStateNsfwFilter.NSFW) 40 else 20
-
-        val pinned = mutableListOf<AttachedLora>()
-        val numericId = trimmed.toLongOrNull()
-        if (numericId != null) {
-            runCatchingCancellable {
-                val dto = civitaiApi.getModelById(auth, numericId)
-                if (dto.type.equals("LORA", ignoreCase = true) ||
-                    dto.type.equals("LoCon", ignoreCase = true) ||
-                    dto.type.equals("DoRA", ignoreCase = true)
-                ) {
-                    mapCivitaiLoraDto(dto, preferredBaseModels = baseModels)?.let(pinned::add)
-                }
-            }
-            if (pinned.isEmpty()) {
-                runCatchingCancellable {
-                    val v = civitaiApi.getModelVersionById(auth, numericId)
-                    if (v.model?.type.equals("LORA", ignoreCase = true) ||
-                        v.model?.type.equals("LoCon", ignoreCase = true) ||
-                        v.model?.type.equals("DoRA", ignoreCase = true)
-                    ) {
-                        val parentId = v.modelId ?: numericId
-                        val parentDto = runCatchingCancellable { civitaiApi.getModelById(auth, parentId) }.getOrNull()
-                        if (parentDto != null) {
-                            mapCivitaiLoraDto(parentDto, preferredVersionId = v.id)?.let(pinned::add)
-                        }
-                    }
-                }
-            }
-        }
-
-        val searched = runCatchingCancellable {
-            civitaiApi.searchModels(
-                authHeader = auth,
-                query = trimmed.ifEmpty { null },
-                type = "LORA",
-                baseModels = baseModels,
-                limit = searchLimit,
-                nsfw = apiNsfw,
-            ).items.mapNotNull { mapCivitaiLoraDto(it, preferredBaseModels = baseModels) }
-        }.getOrDefault(emptyList())
-
-        val combined = LinkedHashMap<Long, AttachedLora>()
-        pinned.forEach { combined[it.modelId] = it }
-        searched.forEach { if (!combined.containsKey(it.modelId)) combined[it.modelId] = it }
-        return combined.values.filter { nsfwFilter.matches(it.isNsfw) }
-    }
+    ): List<AttachedLora> = searchCivitaiAssets(
+        assetType = AssetFavoriteType.LORA,
+        query = query,
+        allModels = allModels,
+        selectedGroupIds = selectedGroupIds,
+        nsfwFilter = nsfwFilter,
+        mapDto = { dto, preferredVersionId, preferredBaseModels ->
+            mapCivitaiLoraDto(dto, preferredVersionId = preferredVersionId, preferredBaseModels = preferredBaseModels)
+        },
+        modelIdOf = { it.modelId },
+        isNsfwOf = { it.isNsfw },
+    )
 
     suspend fun fetchCivitaiLoraById(
         modelId: Long,
@@ -766,40 +718,94 @@ class HordecraftRepository(
         allModels: Boolean,
         selectedGroupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
-    ): List<AttachedTi> {
-        val apiKey = settingsStore.settings.first().civitaiApiKey
-        val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
-        val trimmed = query.trim()
-        val allowedTiBases = HordeConstants.CIVITAI_TI_GROUPS.flatMap { it.apiValues }
-        val baseModels = if (allModels || selectedGroupIds.isEmpty()) {
+    ): List<AttachedTi> = searchCivitaiAssets(
+        assetType = AssetFavoriteType.TEXTUAL_INVERSION,
+        query = query,
+        allModels = allModels,
+        selectedGroupIds = selectedGroupIds,
+        nsfwFilter = nsfwFilter,
+        mapDto = { dto, preferredVersionId, preferredBaseModels ->
+            mapCivitaiTiDto(dto, preferredBaseModels = preferredBaseModels, preferredVersionId = preferredVersionId)
+        },
+        modelIdOf = { it.modelId },
+        isNsfwOf = { it.isNsfw },
+    )
+
+    private fun civitaiGroupsFor(assetType: AssetFavoriteType): List<CivitaiBaseModelGroup> =
+        when (assetType) {
+            AssetFavoriteType.LORA -> HordeConstants.CIVITAI_LORA_GROUPS
+            AssetFavoriteType.TEXTUAL_INVERSION -> HordeConstants.CIVITAI_TI_GROUPS
+        }
+
+    private fun civitaiApiTypeFor(assetType: AssetFavoriteType): String =
+        when (assetType) {
+            AssetFavoriteType.LORA -> "LORA"
+            AssetFavoriteType.TEXTUAL_INVERSION -> "TextualInversion"
+        }
+
+    private fun matchesCivitaiAssetType(assetType: AssetFavoriteType, dtoType: String?): Boolean =
+        when (assetType) {
+            AssetFavoriteType.LORA -> dtoType.equals("LORA", ignoreCase = true) ||
+                dtoType.equals("LoCon", ignoreCase = true) ||
+                dtoType.equals("DoRA", ignoreCase = true)
+            AssetFavoriteType.TEXTUAL_INVERSION -> dtoType.equals("TextualInversion", ignoreCase = true)
+        }
+
+    private fun resolveCivitaiSearchBaseModels(
+        assetType: AssetFavoriteType,
+        allModels: Boolean,
+        selectedGroupIds: Set<String>,
+    ): List<String>? {
+        val groups = civitaiGroupsFor(assetType)
+        val selected = if (allModels || selectedGroupIds.isEmpty()) {
             null
         } else {
-            HordeConstants.CIVITAI_TI_GROUPS
+            groups
                 .filter { it.id in selectedGroupIds }
                 .flatMap { it.apiValues }
                 .distinct()
                 .ifEmpty { null }
         }
+        return when (assetType) {
+            AssetFavoriteType.LORA -> selected
+            AssetFavoriteType.TEXTUAL_INVERSION -> selected ?: groups.flatMap { it.apiValues }
+        }
+    }
+
+    private suspend fun <T> searchCivitaiAssets(
+        assetType: AssetFavoriteType,
+        query: String,
+        allModels: Boolean,
+        selectedGroupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter,
+        mapDto: (CivitaiModelDto, preferredVersionId: Long?, preferredBaseModels: List<String>?) -> T?,
+        modelIdOf: (T) -> Long,
+        isNsfwOf: (T) -> Boolean,
+    ): List<T> {
+        val apiKey = settingsStore.settings.first().civitaiApiKey
+        val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+        val trimmed = query.trim()
+        val baseModels = resolveCivitaiSearchBaseModels(assetType, allModels, selectedGroupIds)
         val apiNsfw = nsfwFilter != TriStateNsfwFilter.SFW
         val searchLimit = if (nsfwFilter == TriStateNsfwFilter.NSFW) 40 else 20
 
-        val pinned = mutableListOf<AttachedTi>()
+        val pinned = mutableListOf<T>()
         val numericId = trimmed.toLongOrNull()
         if (numericId != null) {
             runCatchingCancellable {
                 val dto = civitaiApi.getModelById(auth, numericId)
-                if (dto.type.equals("TextualInversion", ignoreCase = true)) {
-                    mapCivitaiTiDto(dto, baseModels ?: allowedTiBases)?.let(pinned::add)
+                if (matchesCivitaiAssetType(assetType, dto.type)) {
+                    mapDto(dto, null, baseModels)?.let(pinned::add)
                 }
             }
             if (pinned.isEmpty()) {
                 runCatchingCancellable {
                     val v = civitaiApi.getModelVersionById(auth, numericId)
-                    if (v.model?.type.equals("TextualInversion", ignoreCase = true)) {
+                    if (matchesCivitaiAssetType(assetType, v.model?.type)) {
                         val parentId = v.modelId ?: numericId
                         val parentDto = runCatchingCancellable { civitaiApi.getModelById(auth, parentId) }.getOrNull()
                         if (parentDto != null) {
-                            mapCivitaiTiDto(parentDto, baseModels ?: allowedTiBases, preferredVersionId = v.id)?.let(pinned::add)
+                            mapDto(parentDto, v.id, baseModels)?.let(pinned::add)
                         }
                     }
                 }
@@ -810,17 +816,20 @@ class HordecraftRepository(
             civitaiApi.searchModels(
                 authHeader = auth,
                 query = trimmed.ifEmpty { null },
-                type = "TextualInversion",
-                baseModels = baseModels ?: allowedTiBases,
+                type = civitaiApiTypeFor(assetType),
+                baseModels = baseModels,
                 limit = searchLimit,
                 nsfw = apiNsfw,
-            ).items.mapNotNull { mapCivitaiTiDto(it, baseModels ?: allowedTiBases) }
+            ).items.mapNotNull { mapDto(it, null, baseModels) }
         }.getOrDefault(emptyList())
 
-        val combined = LinkedHashMap<Long, AttachedTi>()
-        pinned.forEach { combined[it.modelId] = it }
-        searched.forEach { if (!combined.containsKey(it.modelId)) combined[it.modelId] = it }
-        return combined.values.filter { nsfwFilter.matches(it.isNsfw) }
+        val combined = LinkedHashMap<Long, T>()
+        pinned.forEach { combined[modelIdOf(it)] = it }
+        searched.forEach { item ->
+            val id = modelIdOf(item)
+            if (!combined.containsKey(id)) combined[id] = item
+        }
+        return combined.values.filter { nsfwFilter.matches(isNsfwOf(it)) }
     }
 
     suspend fun fetchCivitaiImageMetadata(
@@ -852,16 +861,12 @@ class HordecraftRepository(
         } ?: return null
 
         val parsed = CivitaiImageMetadataParser.parse(matched.meta, matched.width, matched.height)
-        val mature = (matched.nsfwLevel ?: 0) > 2 ||
-            matched.nsfw.equals("Soft", true) ||
-            matched.nsfw.equals("Mature", true) ||
-            matched.nsfw.equals("X", true)
         return CivitaiPreview(
             url = matched.url.ifBlank { imageUrl.orEmpty() },
-            isMature = mature,
+            isMature = matched.isMature(),
             width = matched.width,
             height = matched.height,
-            imageId = matched.id.takeIf { it > 0L } ?: cleanImageId,
+            imageId = matched.id?.takeIf { it > 0L } ?: cleanImageId,
             metadata = parsed,
             metaUnavailable = parsed == null,
         )
@@ -875,7 +880,7 @@ class HordecraftRepository(
     }
 
     private fun mapVersionDto(
-        v: net.hordeslop.studio.data.remote.CivitaiModelVersionDto,
+        v: CivitaiModelVersionDto,
         modelNsfw: Boolean,
     ): CivitaiVersion {
         val primaryFile = v.files.firstOrNull { it.primary == true && (it.sizeKB ?: 0.0) > 0.0 }
@@ -883,14 +888,9 @@ class HordecraftRepository(
             ?: v.files.firstOrNull { (it.sizeKB ?: 0.0) > 0.0 }
         val previews = v.images.mapNotNull { img ->
             if (img.url.isBlank()) return@mapNotNull null
-            val mature = (img.nsfwLevel ?: 0) > 2 ||
-                img.nsfw.equals("Soft", true) ||
-                img.nsfw.equals("Mature", true) ||
-                img.nsfw.equals("X", true) ||
-                modelNsfw
             CivitaiPreview(
                 url = img.url,
-                isMature = mature,
+                isMature = img.isMature(modelNsfw),
                 width = img.width,
                 height = img.height,
                 imageId = CivitaiModelHelper.extractImageId(img.id, img.url),
@@ -909,30 +909,36 @@ class HordecraftRepository(
         )
     }
 
-    private fun mapCivitaiLoraDto(
+    private data class MappedCivitaiAsset(
+        val modelId: Long,
+        val modelVersionId: Long,
+        val name: String,
+        val activeVersion: CivitaiModelVersionDto,
+        val versions: List<CivitaiVersion>,
+        val previews: List<CivitaiPreview>,
+        val description: String,
+        val isNsfw: Boolean,
+    )
+
+    private fun mapCivitaiModelDto(
         dto: CivitaiModelDto,
         preferredVersionId: Long? = null,
         preferredBaseModels: List<String>? = null,
-    ): AttachedLora? {
+    ): MappedCivitaiAsset? {
         val mappedVersions = dto.modelVersions.map { mapVersionDto(it, dto.nsfw) }
-        val activeVersionDto = preferredVersionId?.let { vid ->
+        val activeVersion = preferredVersionId?.let { vid ->
             dto.modelVersions.firstOrNull { it.id == vid }
         } ?: preferredBaseModels?.let { bases ->
             dto.modelVersions.firstOrNull { v -> bases.any { b -> b.equals(v.baseModel, ignoreCase = true) } }
         } ?: dto.modelVersions.firstOrNull() ?: return null
 
-        val activeMappedVersion = mappedVersions.firstOrNull { it.id == activeVersionDto.id }
-        val modelNsfw = dto.nsfw || (activeVersionDto.model?.nsfw == true)
-        return AttachedLora(
-            id = "lora_${dto.id}_${activeVersionDto.id}",
+        val activeMappedVersion = mappedVersions.firstOrNull { it.id == activeVersion.id }
+        val modelNsfw = dto.nsfw || (activeVersion.model?.nsfw == true)
+        return MappedCivitaiAsset(
             modelId = dto.id,
+            modelVersionId = activeVersion.id,
             name = dto.name,
-            versionName = activeVersionDto.name,
-            modelVersionId = activeVersionDto.id,
-            strengthModel = 1.0f,
-            strengthClip = 1.0f,
-            baseModel = activeVersionDto.baseModel,
-            trainedWords = activeVersionDto.trainedWords.filter { it.isNotBlank() },
+            activeVersion = activeVersion,
             versions = mappedVersions,
             previews = activeMappedVersion?.previews.orEmpty(),
             description = CivitaiModelHelper.formatDescription(dto.description),
@@ -940,33 +946,48 @@ class HordecraftRepository(
         )
     }
 
+    private fun mapCivitaiLoraDto(
+        dto: CivitaiModelDto,
+        preferredVersionId: Long? = null,
+        preferredBaseModels: List<String>? = null,
+    ): AttachedLora? {
+        val mapped = mapCivitaiModelDto(dto, preferredVersionId, preferredBaseModels) ?: return null
+        return AttachedLora(
+            id = "lora_${mapped.modelId}_${mapped.modelVersionId}",
+            modelId = mapped.modelId,
+            name = mapped.name,
+            versionName = mapped.activeVersion.name,
+            modelVersionId = mapped.modelVersionId,
+            strengthModel = 1.0f,
+            strengthClip = 1.0f,
+            baseModel = mapped.activeVersion.baseModel,
+            trainedWords = mapped.activeVersion.trainedWords.filter { it.isNotBlank() },
+            versions = mapped.versions,
+            previews = mapped.previews,
+            description = mapped.description,
+            isNsfw = mapped.isNsfw,
+        )
+    }
+
     private fun mapCivitaiTiDto(
         dto: CivitaiModelDto,
-        allowedBases: List<String>,
+        preferredBaseModels: List<String>?,
         preferredVersionId: Long? = null,
     ): AttachedTi? {
-        val mappedVersions = dto.modelVersions.map { mapVersionDto(it, dto.nsfw) }
-        val activeVersion = preferredVersionId?.let { vid ->
-            dto.modelVersions.firstOrNull { it.id == vid }
-        } ?: dto.modelVersions.firstOrNull { v ->
-            allowedBases.any { b -> b.equals(v.baseModel, ignoreCase = true) }
-        } ?: dto.modelVersions.firstOrNull() ?: return null
-
-        val activeMappedVersion = mappedVersions.firstOrNull { it.id == activeVersion.id }
-        val modelNsfw = dto.nsfw || (activeVersion.model?.nsfw == true)
+        val mapped = mapCivitaiModelDto(dto, preferredVersionId, preferredBaseModels) ?: return null
         return AttachedTi(
-            id = "ti_${dto.id}_${activeVersion.id}",
-            modelId = dto.id,
-            modelVersionId = activeVersion.id,
-            name = dto.name,
-            versionLabel = "${activeVersion.name} (${activeVersion.baseModel})",
+            id = "ti_${mapped.modelId}_${mapped.modelVersionId}",
+            modelId = mapped.modelId,
+            modelVersionId = mapped.modelVersionId,
+            name = mapped.name,
+            versionLabel = "${mapped.activeVersion.name} (${mapped.activeVersion.baseModel})",
             strength = 1.0f,
             injectTi = TiInjectMode.NEGPROMPT,
-            baseModel = activeVersion.baseModel,
-            description = CivitaiModelHelper.formatDescription(dto.description),
-            isNsfw = modelNsfw,
-            versions = mappedVersions,
-            previews = activeMappedVersion?.previews.orEmpty(),
+            baseModel = mapped.activeVersion.baseModel,
+            description = mapped.description,
+            isNsfw = mapped.isNsfw,
+            versions = mapped.versions,
+            previews = mapped.previews,
         )
     }
 
@@ -1255,45 +1276,84 @@ class HordecraftRepository(
         }
     }
 
-    suspend fun pollVisibleRunnableJob(job: ActiveJobEntity): JobPollNotification? {
+    suspend fun pollVisibleRunnableJob(job: ActiveJobEntity): JobPollNotification? =
+        pollJob(job = job, isDismissedSync = false)
+
+    suspend fun syncDismissedJobs(): List<JobPollNotification> {
+        val dismissedJobs = activeJobDao.getDismissed()
+        val notifications = mutableListOf<JobPollNotification>()
+        for (job in dismissedJobs) {
+            pollJob(job = job, isDismissedSync = true)?.let(notifications::add)
+        }
+        return notifications
+    }
+
+    private suspend fun pollJob(
+        job: ActiveJobEntity,
+        isDismissedSync: Boolean,
+    ): JobPollNotification? {
         val lockKey = job.requestId.ifBlank { job.id }
         return persistenceCoordinator.withRequestLock(lockKey) {
             val currentJob = activeJobDao.findById(job.id) ?: job
             val currentStatus = JobStatus.fromStorage(currentJob.status)
-            if (!currentStatus.isRunnable) return@withRequestLock null
+            if (isDismissedSync) {
+                if (currentJob.requestId.isBlank() || currentStatus == JobStatus.LOCAL_QUEUED) {
+                    if (currentStatus.isTerminal) {
+                        activeJobDao.deleteById(currentJob.id)
+                    }
+                    return@withRequestLock null
+                }
+            } else if (!currentStatus.isRunnable) {
+                return@withRequestLock null
+            }
 
             val checkOutcome = fetchCheckOutcome(currentJob.id)
-            val checkTransition = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), checkOutcome)
+            if (isDismissedSync) {
+                if (checkOutcome is PollApiOutcome.NotFound) {
+                    if (currentStatus.isTerminal) {
+                        activeJobDao.deleteById(currentJob.id)
+                        return@withRequestLock null
+                    }
+                    val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
+                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false, dismissedAtFinishedCount = 0))
+                    return@withRequestLock expiredNotification(expired)
+                }
+                if (checkOutcome !is PollApiOutcome.Success) {
+                    return@withRequestLock null
+                }
+            }
 
-            if (!checkTransition.shouldFetchFullStatus) {
+            val checkTransition = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), checkOutcome)
+            if (isDismissedSync) {
+                val snapshot = (checkOutcome as PollApiOutcome.Success).snapshot
+                val newFinishedArrived = shouldResurfaceDismissedJob(currentJob.dismissedAtFinishedCount, snapshot.finished)
+                val becameTerminal = !currentStatus.isTerminal && checkTransition.isTerminal
+                if (!newFinishedArrived && !becameTerminal) {
+                    return@withRequestLock null
+                }
+            } else if (!checkTransition.shouldFetchFullStatus) {
                 val updated = currentJob.applying(
                     transition = checkTransition,
                     dismissed = if (checkTransition.nextStatus == JobStatus.EXPIRED) false else currentJob.dismissed,
                 )
                 activeJobDao.upsert(updated)
                 return@withRequestLock if (checkTransition.nextStatus == JobStatus.EXPIRED) {
-                    JobPollNotification(
-                        title = "Generation expired",
-                        body = checkTransition.errorMessage ?: "Request expired from API",
-                    )
+                    expiredNotification(checkTransition)
                 } else {
                     null
                 }
             }
 
-            // Persist non-terminal progress guard? Do not overwrite with terminal before status endpoint confirms.
-            val statusResult = fetchStatusOutcome(currentJob.id)
-            return@withRequestLock when (statusResult) {
-                is StatusFetchOutcome.NotFound -> {
+            when (val statusResult = fetchStatusOutcome(currentJob.id)) {
+                is GenerationFetchResult.NotFound -> {
+                    if (isDismissedSync) return@withRequestLock null
                     val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
                     activeJobDao.upsert(currentJob.applying(expired, dismissed = false))
-                    JobPollNotification(
-                        title = "Generation expired",
-                        body = expired.errorMessage ?: "Request expired from API",
-                    )
+                    expiredNotification(expired)
                 }
 
-                is StatusFetchOutcome.TransientFailure -> {
+                is GenerationFetchResult.TransientFailure -> {
+                    if (isDismissedSync) return@withRequestLock null
                     val unobservable = GenerationLifecycleClassifier.classify(
                         currentJob.toProgressState(),
                         PollApiOutcome.TransientFailure(statusResult.message, statusResult.httpCode),
@@ -1302,229 +1362,179 @@ class HordecraftRepository(
                     null
                 }
 
-                is StatusFetchOutcome.Success -> {
-                    val statusDto = statusResult.dto
-                    val statusTransition = GenerationLifecycleClassifier.classify(
-                        currentJob.toProgressState(),
-                        PollApiOutcome.Success(statusDto.toSnapshot()),
+                is GenerationFetchResult.Success -> {
+                    val resolution = resolveStatusPollTransition(
+                        currentJob = currentJob,
+                        currentStatus = currentStatus,
+                        checkTransition = checkTransition,
+                        statusDto = statusResult.data,
                     )
-                    val persistResult = persistGenerationsFromStatus(
-                        job = currentJob,
-                        statusDto = statusDto,
-                        partialFromCancel = statusTransition.nextStatus == JobStatus.FAILED ||
-                            statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL,
-                    )
-                    val saved = persistResult.savedCount
-                    // Censored/CSAM placeholders must not count as successfully completed generations.
-                    val finalFinished = if (persistResult.hasBlocks) {
-                        maxOf(currentJob.finished, saved)
-                    } else {
-                        maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
-                    }
-
-                    val resolvedSeed = persistResult.resolvedSeed.ifBlank { currentJob.seed }
-
-                    if (!statusTransition.isTerminal) {
+                    if (!isDismissedSync && !resolution.statusTransition.isTerminal) {
                         // Contradictory check vs status: keep non-terminal classified state and preserve progress.
                         activeJobDao.upsert(
                             currentJob.applying(
-                                transition = statusTransition.copy(finished = finalFinished),
-                                seed = resolvedSeed,
+                                transition = resolution.resolvedTransition,
+                                seed = resolution.resolvedSeed,
                             ),
                         )
                         return@withRequestLock null
                     }
 
-                    if (persistResult.allBlocked) {
-                        activeJobDao.upsert(
-                            currentJob.applying(
-                                transition = statusTransition.copy(
-                                    nextStatus = JobStatus.FAILED,
-                                    finished = finalFinished,
-                                    errorMessage = persistResult.errorMessage()
-                                        ?: "Censored NSFW",
-                                ),
-                                dismissed = false,
-                                seed = resolvedSeed,
-                            ),
-                        )
-                        return@withRequestLock JobPollNotification(
-                            title = "Generation blocked",
-                            body = persistResult.errorMessage() ?: "Censored NSFW",
-                        )
-                    }
-
-                    if (statusTransition.nextStatus == JobStatus.FAILED ||
-                        statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
-                    ) {
-                        val terminalStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED
-                        val failBody = when {
-                            finalFinished > 0 && persistResult.hasBlocks ->
-                                "Saved $finalFinished image(s); ${persistResult.blockedCount} blocked"
-                            finalFinished > 0 -> "Saved $finalFinished image(s) before stop."
-                            persistResult.errorMessage() != null -> persistResult.errorMessage()!!
-                            else -> statusTransition.errorMessage ?: "Workers could not process this request."
-                        }
-                        activeJobDao.upsert(
-                            currentJob.applying(
-                                transition = statusTransition.copy(
-                                    nextStatus = terminalStatus,
-                                    finished = finalFinished,
-                                    errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                                ),
-                                dismissed = false,
-                                seed = resolvedSeed,
-                            ),
-                        )
-                        return@withRequestLock JobPollNotification(
-                            title = if (finalFinished > 0) "Partial images saved" else "Generation failed",
-                            body = failBody,
-                        )
-                    }
-
-                    val autoClear = settingsStore.settings.first().autoClearCompletedQueue
+                    val autoClear = !isDismissedSync &&
+                        resolution.resolvedTransition.nextStatus == JobStatus.COMPLETED &&
+                        settingsStore.settings.first().autoClearCompletedQueue
                     activeJobDao.upsert(
                         currentJob.applying(
-                            transition = statusTransition.copy(
-                                finished = finalFinished,
-                                errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                            ),
+                            transition = resolution.resolvedTransition,
                             dismissed = autoClear,
-                            dismissedAtFinishedCount = if (autoClear) finalFinished else 0,
-                            seed = resolvedSeed,
+                            dismissedAtFinishedCount = if (autoClear) resolution.finalFinished else 0,
+                            seed = resolution.resolvedSeed,
                         ),
                     )
-                    val blockNotice = persistResult.errorMessage()
-                    if (saved == 0 && blockNotice == null) {
-                        null
-                    } else {
-                        JobPollNotification(
-                            title = when {
-                                saved > 0 && blockNotice != null ->
-                                    "Saved $saved image(s); ${persistResult.blockedCount} blocked"
-                                saved > 0 -> "Saved $saved WebP image(s)"
-                                else -> "Generation blocked"
-                            },
-                            body = blockNotice ?: currentJob.modelsJoined.replace("||", ", "),
-                        )
-                    }
+                    buildPolledStatusNotification(
+                        job = currentJob,
+                        resolution = resolution,
+                        isDismissedSync = isDismissedSync,
+                    )
                 }
             }
         }
     }
 
-    suspend fun syncDismissedJobs(): List<JobPollNotification> {
-        val dismissedJobs = activeJobDao.getDismissed()
-        val notifications = mutableListOf<JobPollNotification>()
-        for (job in dismissedJobs) {
-            val lockKey = job.requestId.ifBlank { job.id }
-            val notif = persistenceCoordinator.withRequestLock(lockKey) {
-                val currentJob = activeJobDao.findById(job.id) ?: job
-                val currentStatus = JobStatus.fromStorage(currentJob.status)
-                if (currentJob.requestId.isBlank() || currentStatus == JobStatus.LOCAL_QUEUED) {
-                    if (currentStatus.isTerminal) {
-                        activeJobDao.deleteById(currentJob.id)
-                    }
-                    return@withRequestLock null
-                }
+    private data class PolledStatusResolution(
+        val statusTransition: ClassifiedJobTransition,
+        val resolvedTransition: ClassifiedJobTransition,
+        val persistResult: PersistGenerationsResult,
+        val finalFinished: Int,
+        val resolvedSeed: String,
+    )
 
-                val checkOutcome = fetchCheckOutcome(currentJob.id)
-                if (checkOutcome is PollApiOutcome.NotFound) {
-                    if (currentStatus.isTerminal) {
-                        activeJobDao.deleteById(currentJob.id)
-                        return@withRequestLock null
-                    } else {
-                        val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
-                        activeJobDao.upsert(currentJob.applying(expired, dismissed = false, dismissedAtFinishedCount = 0))
-                        return@withRequestLock JobPollNotification(
-                            title = "Generation expired",
-                            body = expired.errorMessage ?: "Request expired from API",
-                        )
-                    }
-                }
-                if (checkOutcome !is PollApiOutcome.Success) {
-                    return@withRequestLock null
-                }
+    private suspend fun resolveStatusPollTransition(
+        currentJob: ActiveJobEntity,
+        currentStatus: JobStatus,
+        checkTransition: ClassifiedJobTransition,
+        statusDto: GenerationStatusDto,
+    ): PolledStatusResolution {
+        val statusTransition = GenerationLifecycleClassifier.classify(
+            currentJob.toProgressState(),
+            PollApiOutcome.Success(statusDto.toSnapshot()),
+        )
+        val partialFromCancel = currentStatus == JobStatus.CANCELLED_PARTIAL ||
+            currentStatus == JobStatus.FAILED ||
+            statusTransition.nextStatus == JobStatus.FAILED ||
+            statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
+        val persistResult = persistGenerationsFromStatus(
+            job = currentJob,
+            statusDto = statusDto,
+            partialFromCancel = partialFromCancel,
+        )
+        val saved = persistResult.savedCount
+        // Censored/CSAM placeholders must not count as successfully completed generations.
+        val finalFinished = if (persistResult.hasBlocks) {
+            maxOf(currentJob.finished, saved)
+        } else {
+            maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
+        }
+        val resolvedSeed = persistResult.resolvedSeed.ifBlank { currentJob.seed }
+        val resolvedTransition = when {
+            !statusTransition.isTerminal -> statusTransition.copy(
+                finished = finalFinished,
+                errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
+            )
+            persistResult.allBlocked -> statusTransition.copy(
+                nextStatus = JobStatus.FAILED,
+                finished = finalFinished,
+                errorMessage = persistResult.errorMessage() ?: "Censored NSFW",
+            )
+            statusTransition.nextStatus == JobStatus.FAILED ||
+                statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL -> statusTransition.copy(
+                nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED,
+                finished = finalFinished,
+                errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
+            )
+            else -> statusTransition.copy(
+                finished = finalFinished,
+                errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
+            )
+        }
+        return PolledStatusResolution(
+            statusTransition = statusTransition,
+            resolvedTransition = resolvedTransition,
+            persistResult = persistResult,
+            finalFinished = finalFinished,
+            resolvedSeed = resolvedSeed,
+        )
+    }
 
-                val checkTransition = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), checkOutcome)
-                val newFinishedArrived = shouldResurfaceDismissedJob(currentJob.dismissedAtFinishedCount, checkOutcome.snapshot.finished)
-                val becameTerminal = !currentStatus.isTerminal && checkTransition.isTerminal
-                if (!newFinishedArrived && !becameTerminal) {
-                    return@withRequestLock null
-                }
+    private fun expiredNotification(transition: ClassifiedJobTransition): JobPollNotification =
+        JobPollNotification(
+            title = "Generation expired",
+            body = transition.errorMessage ?: "Request expired from API",
+        )
 
-                val statusResult = fetchStatusOutcome(currentJob.id)
-                if (statusResult !is StatusFetchOutcome.Success) {
-                    return@withRequestLock null
-                }
-                val statusDto = statusResult.dto
-                val statusTransition = GenerationLifecycleClassifier.classify(
-                    currentJob.toProgressState(),
-                    PollApiOutcome.Success(statusDto.toSnapshot()),
+    private fun buildPolledStatusNotification(
+        job: ActiveJobEntity,
+        resolution: PolledStatusResolution,
+        isDismissedSync: Boolean,
+    ): JobPollNotification? {
+        val persistResult = resolution.persistResult
+        val resolvedTransition = resolution.resolvedTransition
+        val finalFinished = resolution.finalFinished
+        val saved = persistResult.savedCount
+        val blockNotice = persistResult.errorMessage()
+
+        if (isDismissedSync) {
+            return when {
+                resolvedTransition.nextStatus == JobStatus.FAILED -> JobPollNotification(
+                    title = if (persistResult.allBlocked) "Generation blocked" else "Generation failed",
+                    body = resolvedTransition.errorMessage ?: "Workers could not process this request.",
                 )
-                val partial = currentStatus == JobStatus.CANCELLED_PARTIAL ||
-                    currentStatus == JobStatus.FAILED ||
-                    statusTransition.nextStatus == JobStatus.FAILED ||
-                    statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
-                val persistResult = persistGenerationsFromStatus(currentJob, statusDto, partialFromCancel = partial)
-                val saved = persistResult.savedCount
-                val finalFinished = if (persistResult.hasBlocks) {
-                    maxOf(currentJob.finished, saved)
-                } else {
-                    maxOf(currentJob.finished, checkTransition.finished, statusTransition.finished, saved)
-                }
-                val resolvedTransition = when {
-                    persistResult.allBlocked -> statusTransition.copy(
-                        nextStatus = JobStatus.FAILED,
-                        finished = finalFinished,
-                        errorMessage = persistResult.errorMessage() ?: "Censored NSFW",
-                    )
-                    statusTransition.nextStatus == JobStatus.FAILED ||
-                        statusTransition.nextStatus == JobStatus.CANCELLED_PARTIAL -> statusTransition.copy(
-                        nextStatus = if (finalFinished > 0) JobStatus.CANCELLED_PARTIAL else JobStatus.FAILED,
-                        finished = finalFinished,
-                        errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                    )
-                    else -> statusTransition.copy(
-                        finished = finalFinished,
-                        errorMessage = persistResult.errorMessage() ?: statusTransition.errorMessage,
-                    )
-                }
-
-                activeJobDao.upsert(
-                    currentJob.applying(
-                        transition = resolvedTransition,
-                        dismissed = false,
-                        dismissedAtFinishedCount = 0,
-                        seed = persistResult.resolvedSeed.ifBlank { currentJob.seed },
-                    ),
+                saved > 0 || persistResult.hasBlocks -> JobPollNotification(
+                    title = when {
+                        blockNotice != null && saved > 0 ->
+                            "Saved $saved image(s); ${persistResult.blockedCount} blocked"
+                        blockNotice != null -> "Generation blocked"
+                        else -> "New result for request"
+                    },
+                    body = blockNotice ?: "${job.modelsJoined.replace("||", ", ")} · $finalFinished/${job.total}",
                 )
-                if (resolvedTransition.nextStatus == JobStatus.FAILED) {
-                    JobPollNotification(
-                        title = if (persistResult.allBlocked) "Generation blocked" else "Generation failed",
-                        body = resolvedTransition.errorMessage ?: "Workers could not process this request.",
-                    )
-                } else if (saved > 0 || persistResult.hasBlocks) {
-                    val blockNotice = persistResult.errorMessage()
-                    JobPollNotification(
-                        title = when {
-                            blockNotice != null && saved > 0 ->
-                                "Saved $saved image(s); ${persistResult.blockedCount} blocked"
-                            blockNotice != null -> "Generation blocked"
-                            else -> "New result for request"
-                        },
-                        body = blockNotice
-                            ?: "${currentJob.modelsJoined.replace("||", ", ")} · $finalFinished/${currentJob.total}",
-                    )
-                } else {
-                    null
-                }
-            }
-            if (notif != null) {
-                notifications += notif
+                else -> null
             }
         }
-        return notifications
+
+        if (persistResult.allBlocked) {
+            return JobPollNotification(
+                title = "Generation blocked",
+                body = blockNotice ?: "Censored NSFW",
+            )
+        }
+
+        if (resolvedTransition.nextStatus == JobStatus.FAILED ||
+            resolvedTransition.nextStatus == JobStatus.CANCELLED_PARTIAL
+        ) {
+            val failBody = when {
+                finalFinished > 0 && persistResult.hasBlocks ->
+                    "Saved $finalFinished image(s); ${persistResult.blockedCount} blocked"
+                finalFinished > 0 -> "Saved $finalFinished image(s) before stop."
+                blockNotice != null -> blockNotice
+                else -> resolution.statusTransition.errorMessage ?: "Workers could not process this request."
+            }
+            return JobPollNotification(
+                title = if (finalFinished > 0) "Partial images saved" else "Generation failed",
+                body = failBody,
+            )
+        }
+
+        if (saved == 0 && blockNotice == null) return null
+        return JobPollNotification(
+            title = when {
+                saved > 0 && blockNotice != null ->
+                    "Saved $saved image(s); ${persistResult.blockedCount} blocked"
+                saved > 0 -> "Saved $saved WebP image(s)"
+                else -> "Generation blocked"
+            },
+            body = blockNotice ?: job.modelsJoined.replace("||", ", "),
+        )
     }
 
     suspend fun dismissJob(jobId: String) {
@@ -1706,17 +1716,11 @@ class HordecraftRepository(
     suspend fun moveImageToExternalStorage(image: SavedImage): String? {
         if (!storageManager.isInternalImageUri(image.fileUri)) return null
         val settings = settingsStore.settings.first()
-        val moved = storageManager.moveInternalImageToExternal(image.fileUri, settings) { external ->
-            database.withTransaction {
-                savedImageDao.updateFileLocationIfMatching(
-                    id = image.id,
-                    expectedFileUri = image.fileUri,
-                    fileUri = external.uriString,
-                    destinationLabel = external.destinationLabel,
-                ) > 0
-            }
-        } ?: return null
-        return moved.destinationLabel
+        return moveInternalImageUriToExternal(
+            id = image.id,
+            currentFileUri = image.fileUri,
+            settings = settings,
+        )?.destinationLabel
     }
 
     suspend fun moveAllInternalImagesToExternalStorage(): Int =
@@ -1729,16 +1733,11 @@ class HordecraftRepository(
         var failedCount = 0
         for (entity in all) {
             if (!storageManager.isInternalImageUri(entity.fileUri)) continue
-            val moved = storageManager.moveInternalImageToExternal(entity.fileUri, settings) { external ->
-                database.withTransaction {
-                    savedImageDao.updateFileLocationIfMatching(
-                        id = entity.id,
-                        expectedFileUri = entity.fileUri,
-                        fileUri = external.uriString,
-                        destinationLabel = external.destinationLabel,
-                    ) > 0
-                }
-            }
+            val moved = moveInternalImageUriToExternal(
+                id = entity.id,
+                currentFileUri = entity.fileUri,
+                settings = settings,
+            )
             if (moved != null) {
                 movedCount++
             } else {
@@ -1749,6 +1748,31 @@ class HordecraftRepository(
             movedCount = movedCount,
             failedCount = failedCount,
         )
+    }
+
+    private suspend fun moveInternalImageUriToExternal(
+        id: String,
+        currentFileUri: String,
+        settings: AppSettings,
+    ): StoredWebpResult? = storageManager.moveInternalImageToExternal(currentFileUri, settings) { external ->
+        updateImageExternalUri(
+            id = id,
+            expectedFileUri = currentFileUri,
+            external = external,
+        )
+    }
+
+    private suspend fun updateImageExternalUri(
+        id: String,
+        expectedFileUri: String,
+        external: StoredWebpResult,
+    ): Boolean = database.withTransaction {
+        savedImageDao.updateFileLocationIfMatching(
+            id = id,
+            expectedFileUri = expectedFileUri,
+            fileUri = external.uriString,
+            destinationLabel = external.destinationLabel,
+        ) > 0
     }
 
     suspend fun syncNoMediaFiles() {
@@ -1769,14 +1793,9 @@ class HordecraftRepository(
 
     internal fun formatApiError(t: Throwable?, fallbackLabel: String = "API error"): String {
         if (t is HttpException) {
-            val body = runCatching { t.response()?.errorBody()?.string() }.getOrNull()
-            if (!body.isNullOrBlank()) {
-                val parsedMsg = runCatching {
-                    json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.contentOrNull
-                }.getOrNull()
-                if (!parsedMsg.isNullOrBlank()) return "HTTP ${t.code()}: $parsedMsg"
-            }
-            return "HTTP ${t.code()} $fallbackLabel"
+            val parsed = parseHttpErrorBody(t)
+            return parsed.message?.let { "HTTP ${parsed.code}: $it" }
+                ?: "HTTP ${parsed.code} $fallbackLabel"
         }
         return t?.message ?: "Network error"
     }
@@ -2167,29 +2186,27 @@ class HordecraftRepository(
         entity.toDomain()
     }
 
-    private suspend fun fetchCheckOutcome(jobId: String): PollApiOutcome =
+    private suspend inline fun <T> callGenerationApi(block: () -> T): GenerationFetchResult<T> =
         try {
-            PollApiOutcome.Success(hordeApi.checkGeneration(jobId).toSnapshot())
+            GenerationFetchResult.Success(block())
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             if (isHttp404(t)) {
-                PollApiOutcome.NotFound
+                GenerationFetchResult.NotFound
             } else {
-                PollApiOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t))
+                GenerationFetchResult.TransientFailure(formatPollingError(t), httpStatusCode(t))
             }
         }
 
-    private suspend fun fetchStatusOutcome(jobId: String): StatusFetchOutcome =
-        try {
-            StatusFetchOutcome.Success(hordeApi.getGenerationStatus(jobId))
-        } catch (t: Throwable) {
-            if (t is CancellationException) throw t
-            if (isHttp404(t)) {
-                StatusFetchOutcome.NotFound
-            } else {
-                StatusFetchOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t))
-            }
+    private suspend fun fetchCheckOutcome(jobId: String): PollApiOutcome =
+        when (val result = callGenerationApi { hordeApi.checkGeneration(jobId) }) {
+            is GenerationFetchResult.Success -> PollApiOutcome.Success(result.data.toSnapshot())
+            GenerationFetchResult.NotFound -> PollApiOutcome.NotFound
+            is GenerationFetchResult.TransientFailure -> PollApiOutcome.TransientFailure(result.message, result.httpCode)
         }
+
+    private suspend fun fetchStatusOutcome(jobId: String): GenerationFetchResult<GenerationStatusDto> =
+        callGenerationApi { hordeApi.getGenerationStatus(jobId) }
 
     private fun decodeWarnings(warningsJson: String): List<RequestWarning> =
         if (warningsJson.isBlank() || warningsJson == "[]") {
@@ -2261,10 +2278,10 @@ class HordecraftRepository(
     private fun isHttp404(t: Throwable): Boolean =
         t is HttpException && t.code() == 404
 
-    private sealed interface StatusFetchOutcome {
-        data class Success(val dto: GenerationStatusDto) : StatusFetchOutcome
-        data object NotFound : StatusFetchOutcome
-        data class TransientFailure(val message: String, val httpCode: Int? = null) : StatusFetchOutcome
+    private sealed interface GenerationFetchResult<out T> {
+        data class Success<T>(val data: T) : GenerationFetchResult<T>
+        data object NotFound : GenerationFetchResult<Nothing>
+        data class TransientFailure(val message: String, val httpCode: Int? = null) : GenerationFetchResult<Nothing>
     }
 
     data class JobPollNotification(
@@ -2650,6 +2667,31 @@ class HordecraftRepository(
         val shouldRetryNonJson: Boolean,
     )
 
+    private data class ParsedHttpErrorBody(
+        val code: Int,
+        val rawBody: String,
+        val isNonJson: Boolean,
+        val message: String?,
+    )
+
+    private fun parseHttpErrorBody(err: HttpException): ParsedHttpErrorBody {
+        val code = err.code()
+        val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+        val parsedJson = if (rawBody.isNotBlank()) {
+            runCatching { json.parseToJsonElement(rawBody) }.getOrNull()
+        } else {
+            null
+        }
+        val isNonJson = parsedJson == null && rawBody.isNotBlank()
+        val parsedMessage = parsedJson.jsonObjectOrNull()?.nonBlankStringOrNull("message")
+        return ParsedHttpErrorBody(
+            code = code,
+            rawBody = rawBody,
+            isNonJson = isNonJson,
+            message = parsedMessage,
+        )
+    }
+
     private fun classifyApiFailure(actionLabel: String, err: Throwable): ApiFailureInfo {
         if (err is SerializationException) {
             val detail = err.message ?: "Malformed JSON payload"
@@ -2661,29 +2703,18 @@ class HordecraftRepository(
             )
         }
         if (err is HttpException) {
-            val code = err.code()
-            val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull().orEmpty()
-            Log.e("HordeApi", "[$actionLabel] HTTP Status: $code, Response Dump: ${rawBody.ifBlank { "<empty>" }}")
-            val parsedJson = if (rawBody.isNotBlank()) {
-                runCatching { json.parseToJsonElement(rawBody) }.getOrNull()
-            } else {
-                null
-            }
-            val isNonJson = parsedJson == null && rawBody.isNotBlank()
-            val parsedMessage = runCatching {
-                parsedJson?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
-            }.getOrNull()
-            val userMsg = parsedMessage?.takeIf { it.isNotBlank() }
-                ?.let { "HTTP $code: $it" }
-                ?: if (isNonJson) {
-                    "HTTP $code: Unexpected non-JSON response from server. Please try again later."
+            val parsed = parseHttpErrorBody(err)
+            Log.e("HordeApi", "[$actionLabel] HTTP Status: ${parsed.code}, Response Dump: ${parsed.rawBody.ifBlank { "<empty>" }}")
+            val userMsg = parsed.message?.let { "HTTP ${parsed.code}: $it" }
+                ?: if (parsed.isNonJson) {
+                    "HTTP ${parsed.code}: Unexpected non-JSON response from server. Please try again later."
                 } else {
-                    "HTTP $code $actionLabel failed"
+                    "HTTP ${parsed.code} $actionLabel failed"
                 }
             return ApiFailureInfo(
                 userMessage = userMsg,
-                isNonJson = isNonJson,
-                shouldRetryNonJson = isNonJson || code >= 500,
+                isNonJson = parsed.isNonJson,
+                shouldRetryNonJson = parsed.isNonJson || parsed.code >= 500,
             )
         }
         val msg = err.localizedMessage ?: err.message ?: "Network error"

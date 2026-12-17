@@ -58,22 +58,18 @@ data class CivitaiImageDto(
     val width: Int? = null,
     val height: Int? = null,
     val meta: JsonElement? = null,
-)
+) {
+    fun isMature(modelNsfw: Boolean = false): Boolean =
+        modelNsfw ||
+            (nsfwLevel ?: 0) > 2 ||
+            nsfw.equals("Soft", ignoreCase = true) ||
+            nsfw.equals("Mature", ignoreCase = true) ||
+            nsfw.equals("X", ignoreCase = true)
+}
 
 @Serializable
 data class CivitaiImagesResponseDto(
-    val items: List<CivitaiImageItemDto> = emptyList(),
-)
-
-@Serializable
-data class CivitaiImageItemDto(
-    val id: Long = 0L,
-    val url: String = "",
-    val nsfwLevel: Int? = null,
-    val nsfw: String? = null,
-    val width: Int? = null,
-    val height: Int? = null,
-    val meta: JsonElement? = null,
+    val items: List<CivitaiImageDto> = emptyList(),
 )
 
 interface CivitaiApiService {

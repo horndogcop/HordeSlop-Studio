@@ -13,12 +13,13 @@ import net.hordeslop.studio.data.local.AppSettingsBackupDto
 import net.hordeslop.studio.data.local.AssetFavoriteEntity
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.HordecraftDatabase
-import net.hordeslop.studio.data.remote.CivitaiImageItemDto
+import net.hordeslop.studio.data.remote.CivitaiImageDto
 import net.hordeslop.studio.data.remote.CivitaiImagesResponseDto
 import net.hordeslop.studio.data.remote.CivitaiModelDto
 import net.hordeslop.studio.data.remote.CivitaiModelFileDto
 import net.hordeslop.studio.data.remote.CivitaiModelVersionDto
 import net.hordeslop.studio.data.remote.CivitaiSearchResponseDto
+import net.hordeslop.studio.data.remote.CivitaiVersionParentModelDto
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
@@ -79,10 +80,13 @@ class CivitaiBrowserAndMetadataTest {
     )
 
     private class RecordingCivitaiApiService : FakeCivitaiApiService() {
+        var lastType: String? = null
         var lastNsfwParam: Boolean? = null
         var lastBaseModels: List<String>? = null
         var lastLimit: Int? = null
         var searchItems: List<CivitaiModelDto> = emptyList()
+        var modelsById: Map<Long, CivitaiModelDto> = emptyMap()
+        var versionLookup: CivitaiModelVersionDto = CivitaiModelVersionDto()
         var imagesResponse: CivitaiImagesResponseDto = CivitaiImagesResponseDto()
 
         override suspend fun searchModels(
@@ -94,6 +98,7 @@ class CivitaiBrowserAndMetadataTest {
             sort: String,
             nsfw: Boolean,
         ): CivitaiSearchResponseDto {
+            lastType = type
             lastNsfwParam = nsfw
             lastBaseModels = baseModels
             lastLimit = limit
@@ -101,7 +106,10 @@ class CivitaiBrowserAndMetadataTest {
         }
 
         override suspend fun getModelById(authHeader: String?, id: Long): CivitaiModelDto =
-            searchItems.firstOrNull { it.id == id } ?: CivitaiModelDto()
+            modelsById[id] ?: searchItems.firstOrNull { it.id == id } ?: CivitaiModelDto()
+
+        override suspend fun getModelVersionById(authHeader: String?, id: Long): CivitaiModelVersionDto =
+            versionLookup
 
         override suspend fun getImages(
             authHeader: String?,
@@ -415,7 +423,7 @@ class CivitaiBrowserAndMetadataTest {
 
         fakeCivitaiApi.imagesResponse = CivitaiImagesResponseDto(
             items = listOf(
-                CivitaiImageItemDto(
+                CivitaiImageDto(
                     id = 999L,
                     url = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/abc/sample.jpeg",
                     width = 832,
@@ -607,5 +615,67 @@ class CivitaiBrowserAndMetadataTest {
         )
         val decoded = DatabaseBackupCodec.decodeJson(DatabaseBackupCodec.encodeJson(bundle))
         assertEquals(payloadJson, decoded.promptHistory.single().requestJson)
+    }
+
+    @Test
+    fun searchCivitaiTisResolvesNumericVersionIdDeduplicatesAndFiltersNsfw() = runBlocking {
+        val pinnedParent = CivitaiModelDto(
+            id = 700L,
+            name = "EasyNegative",
+            type = "TextualInversion",
+            nsfw = false,
+            modelVersions = listOf(
+                CivitaiModelVersionDto(id = 7001L, modelId = 700L, name = "v1", baseModel = "SD 1.5"),
+                CivitaiModelVersionDto(id = 7002L, modelId = 700L, name = "XL", baseModel = "SDXL 1.0"),
+            ),
+        )
+        val nsfwTi = CivitaiModelDto(
+            id = 800L,
+            name = "MatureEmbedding",
+            type = "TextualInversion",
+            nsfw = true,
+            modelVersions = listOf(
+                CivitaiModelVersionDto(id = 8001L, modelId = 800L, name = "v1", baseModel = "Pony"),
+            ),
+        )
+        fakeCivitaiApi.modelsById = mapOf(700L to pinnedParent)
+        fakeCivitaiApi.versionLookup = CivitaiModelVersionDto(
+            id = 7002L,
+            modelId = 700L,
+            name = "XL",
+            baseModel = "SDXL 1.0",
+            model = CivitaiVersionParentModelDto(name = "EasyNegative", type = "TextualInversion", nsfw = false),
+        )
+        fakeCivitaiApi.searchItems = listOf(pinnedParent, nsfwTi)
+
+        val byVersion = repository.searchCivitaiTis(
+            query = "7002",
+            allModels = false,
+            selectedGroupIds = setOf("sdxl"),
+            nsfwFilter = TriStateNsfwFilter.BOTH,
+        )
+        assertEquals("TextualInversion", fakeCivitaiApi.lastType)
+        assertEquals(listOf(700L, 800L), byVersion.map { it.modelId })
+        assertEquals(7002L, byVersion.first().modelVersionId)
+        assertEquals("XL (SDXL 1.0)", byVersion.first().versionLabel)
+
+        val nsfwOnly = repository.searchCivitaiTis(
+            query = "",
+            allModels = true,
+            selectedGroupIds = emptySet(),
+            nsfwFilter = TriStateNsfwFilter.NSFW,
+        )
+        assertEquals(40, fakeCivitaiApi.lastLimit)
+        assertEquals(listOf(800L), nsfwOnly.map { it.modelId })
+    }
+
+    @Test
+    fun civitaiImageDtoIsMatureHandlesLevelsStringsAndModelNsfw() {
+        assertFalse(CivitaiImageDto(nsfwLevel = 2, nsfw = "None").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = 4).isMature())
+        assertTrue(CivitaiImageDto(nsfw = "Soft").isMature())
+        assertTrue(CivitaiImageDto(nsfw = "Mature").isMature())
+        assertTrue(CivitaiImageDto(nsfw = "X").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = 1, nsfw = "None").isMature(modelNsfw = true))
     }
 }

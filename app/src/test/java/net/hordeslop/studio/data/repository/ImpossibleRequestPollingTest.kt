@@ -10,6 +10,7 @@ import net.hordeslop.studio.data.local.DatabaseBackupCodec.toEntity
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.remote.AsyncRequestResponseDto
 import net.hordeslop.studio.data.remote.GenerationCheckDto
+import net.hordeslop.studio.data.remote.GenerationProgressDto
 import net.hordeslop.studio.data.remote.GenerationStatusDto
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.testing.FakeHordeApiService
@@ -147,6 +148,10 @@ class ImpossibleRequestPollingTest {
         assertEquals(0, statusDto.eligibleWorkers)
         assertEquals(0, statusDto.eligibleWorkerThreads)
         assertFalse(statusDto.mightStall)
+
+        val checkProgress: GenerationProgressDto = checkDto
+        val statusProgress: GenerationProgressDto = statusDto
+        assertEquals(checkProgress.toSnapshot(), statusProgress.toSnapshot())
     }
 
     @Test
@@ -464,5 +469,132 @@ class ImpossibleRequestPollingTest {
         val decoded = DatabaseBackupCodec.decodeJson(DatabaseBackupCodec.encodeJson(bundle))
         val restored = decoded.activeJobs.single().toEntity()
         assertEquals(entity.warningsJson, restored.warningsJson)
+    }
+
+    @Test
+    fun syncDismissedJobsHandlesTerminalDeletionExpiryAndNewResultResurface() = runBlocking {
+        val dao = database.activeJobDao()
+
+        // 1) Dismissed terminal job returning 404 is deleted without notification.
+        dao.upsert(
+            localQueuedJob("dismissed-terminal").copy(
+                id = "dismissed-terminal",
+                requestId = "dismissed-terminal",
+                status = JobStatus.COMPLETED.name,
+                finished = 1,
+                total = 1,
+                dismissed = true,
+                dismissedAtFinishedCount = 1,
+            ),
+        )
+        // 2) Dismissed running job returning 404 resurfaces as EXPIRED with notification.
+        dao.upsert(
+            localQueuedJob("dismissed-expired").copy(
+                id = "dismissed-expired",
+                requestId = "dismissed-expired",
+                status = JobStatus.QUEUED.name,
+                finished = 0,
+                total = 1,
+                dismissed = true,
+                dismissedAtFinishedCount = 0,
+            ),
+        )
+        // 3) Dismissed multi-image job gaining a new finished count resurfaces cleanly.
+        dao.upsert(
+            localQueuedJob("dismissed-resurface").copy(
+                id = "dismissed-resurface",
+                requestId = "dismissed-resurface",
+                status = JobStatus.PROCESSING.name,
+                finished = 0,
+                total = 2,
+                dismissed = true,
+                dismissedAtFinishedCount = 0,
+            ),
+        )
+        // 4) Dismissed job whose sole generation was censored resurfaces as FAILED with notification.
+        dao.upsert(
+            localQueuedJob("dismissed-blocked").copy(
+                id = "dismissed-blocked",
+                requestId = "dismissed-blocked",
+                status = JobStatus.PROCESSING.name,
+                finished = 0,
+                total = 1,
+                dismissed = true,
+                dismissedAtFinishedCount = 0,
+            ),
+        )
+
+        fakeHordeApi.checkResponses.addLast(Result.failure(http404()))
+        fakeHordeApi.checkResponses.addLast(Result.failure(http404()))
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 1, processing = 1, done = false, isPossible = true)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(GenerationStatusDto(finished = 1, processing = 1, done = false, isPossible = true, generations = emptyList())),
+        )
+        fakeHordeApi.checkResponses.addLast(
+            Result.success(GenerationCheckDto(finished = 1, done = true, isPossible = true)),
+        )
+        fakeHordeApi.statusResponses.addLast(
+            Result.success(
+                GenerationStatusDto(
+                    finished = 1,
+                    done = true,
+                    isPossible = true,
+                    generations = listOf(
+                        net.hordeslop.studio.data.remote.GeneratedImageDto(
+                            id = "gen-dismissed-blocked",
+                            img = "placeholder",
+                            censored = true,
+                            state = "censored",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val notifications = repository.syncDismissedJobs()
+        assertEquals(2, notifications.size)
+        assertEquals("Generation expired", notifications[0].title)
+        assertEquals("Generation blocked", notifications[1].title)
+
+        assertNull(dao.findById("dismissed-terminal"))
+
+        val expiredJob = dao.findById("dismissed-expired")!!
+        assertEquals(JobStatus.EXPIRED.name, expiredJob.status)
+        assertFalse(expiredJob.dismissed)
+
+        val resurfacedJob = dao.findById("dismissed-resurface")!!
+        assertEquals(JobStatus.PROCESSING.name, resurfacedJob.status)
+        assertEquals(1, resurfacedJob.finished)
+        assertFalse(resurfacedJob.dismissed)
+        assertEquals(0, resurfacedJob.dismissedAtFinishedCount)
+
+        val blockedJob = dao.findById("dismissed-blocked")!!
+        assertEquals(JobStatus.FAILED.name, blockedJob.status)
+        assertEquals("Censored NSFW", blockedJob.errorMessage)
+        assertFalse(blockedJob.dismissed)
+    }
+
+    @Test
+    fun formatApiErrorAndExecuteWithAdbLoggingParseHttpErrorMessageConsistently() = runBlocking {
+        val jsonError = HttpException(
+            Response.error<Any>(401, """{"message":"Invalid API key"}""".toResponseBody("application/json".toMediaType())),
+        )
+        assertEquals("HTTP 401: Invalid API key", repository.formatApiError(jsonError))
+
+        val loggedMsg = runCatching {
+            repository.executeWithAdbLogging("auth check") { throw jsonError }
+        }.exceptionOrNull()?.message
+        assertEquals("HTTP 401: Invalid API key", loggedMsg)
+
+        val blankMsgError = HttpException(
+            Response.error<Any>(400, """{"message":"   "}""".toResponseBody("application/json".toMediaType())),
+        )
+        assertEquals("HTTP 400 API error", repository.formatApiError(blankMsgError))
+        val blankLoggedMsg = runCatching {
+            repository.executeWithAdbLogging("submit") { throw blankMsgError }
+        }.exceptionOrNull()?.message
+        assertEquals("HTTP 400 submit failed", blankLoggedMsg)
     }
 }

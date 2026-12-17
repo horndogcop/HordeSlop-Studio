@@ -51,22 +51,21 @@ data class RequestWarningDto(
     val message: String = "",
 )
 
-@Serializable
-data class GenerationCheckDto(
-    val finished: Int = 0,
-    val processing: Int = 0,
-    val restarted: Int = 0,
-    val waiting: Int = 0,
-    val done: Boolean = false,
-    val faulted: Boolean = false,
-    @SerialName("wait_time") val waitTime: Int = 0,
-    @SerialName("queue_position") val queuePosition: Int = 0,
-    val kudos: Double = 0.0,
-    @SerialName("is_possible") val isPossible: Boolean = true,
-    @SerialName("eligible_workers") val eligibleWorkers: Int = 0,
-    @SerialName("eligible_worker_threads") val eligibleWorkerThreads: Int = 0,
-    @SerialName("might_stall") val mightStall: Boolean = false,
-) {
+interface GenerationProgressDto {
+    val finished: Int
+    val processing: Int
+    val restarted: Int
+    val waiting: Int
+    val done: Boolean
+    val faulted: Boolean
+    val waitTime: Int
+    val queuePosition: Int
+    val kudos: Double
+    val isPossible: Boolean
+    val eligibleWorkers: Int
+    val eligibleWorkerThreads: Int
+    val mightStall: Boolean
+
     fun toSnapshot(): GenerationStatusSnapshot = GenerationStatusSnapshot(
         finished = finished,
         processing = processing,
@@ -85,38 +84,39 @@ data class GenerationCheckDto(
 }
 
 @Serializable
+data class GenerationCheckDto(
+    override val finished: Int = 0,
+    override val processing: Int = 0,
+    override val restarted: Int = 0,
+    override val waiting: Int = 0,
+    override val done: Boolean = false,
+    override val faulted: Boolean = false,
+    @SerialName("wait_time") override val waitTime: Int = 0,
+    @SerialName("queue_position") override val queuePosition: Int = 0,
+    override val kudos: Double = 0.0,
+    @SerialName("is_possible") override val isPossible: Boolean = true,
+    @SerialName("eligible_workers") override val eligibleWorkers: Int = 0,
+    @SerialName("eligible_worker_threads") override val eligibleWorkerThreads: Int = 0,
+    @SerialName("might_stall") override val mightStall: Boolean = false,
+) : GenerationProgressDto
+
+@Serializable
 data class GenerationStatusDto(
-    val finished: Int = 0,
-    val processing: Int = 0,
-    val restarted: Int = 0,
-    val waiting: Int = 0,
-    val done: Boolean = false,
-    val faulted: Boolean = false,
-    @SerialName("wait_time") val waitTime: Int = 0,
-    @SerialName("queue_position") val queuePosition: Int = 0,
-    val kudos: Double = 0.0,
-    @SerialName("is_possible") val isPossible: Boolean = true,
-    @SerialName("eligible_workers") val eligibleWorkers: Int = 0,
-    @SerialName("eligible_worker_threads") val eligibleWorkerThreads: Int = 0,
-    @SerialName("might_stall") val mightStall: Boolean = false,
+    override val finished: Int = 0,
+    override val processing: Int = 0,
+    override val restarted: Int = 0,
+    override val waiting: Int = 0,
+    override val done: Boolean = false,
+    override val faulted: Boolean = false,
+    @SerialName("wait_time") override val waitTime: Int = 0,
+    @SerialName("queue_position") override val queuePosition: Int = 0,
+    override val kudos: Double = 0.0,
+    @SerialName("is_possible") override val isPossible: Boolean = true,
+    @SerialName("eligible_workers") override val eligibleWorkers: Int = 0,
+    @SerialName("eligible_worker_threads") override val eligibleWorkerThreads: Int = 0,
+    @SerialName("might_stall") override val mightStall: Boolean = false,
     val generations: List<GeneratedImageDto> = emptyList(),
-) {
-    fun toSnapshot(): GenerationStatusSnapshot = GenerationStatusSnapshot(
-        finished = finished,
-        processing = processing,
-        restarted = restarted,
-        waiting = waiting,
-        done = done,
-        faulted = faulted,
-        isPossible = isPossible,
-        waitTimeSeconds = waitTime,
-        queuePosition = queuePosition,
-        kudos = kudos,
-        eligibleWorkers = eligibleWorkers,
-        eligibleWorkerThreads = eligibleWorkerThreads,
-        mightStall = mightStall,
-    )
-}
+) : GenerationProgressDto
 
 @Serializable
 data class GenerationMetadataStableDto(
