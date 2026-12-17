@@ -1,0 +1,155 @@
+package net.hordeslop.studio.domain
+
+/**
+ * Classifies an item shown in [net.hordeslop.studio.ui.screens.GalleryViewerModal]
+ * so all HUD bars, overflow menus, and action pills share one capability contract.
+ */
+enum class GalleryViewerEntryKind {
+    IMAGE,
+    CENSORED_NSFW,
+    CSAM_BLOCKED,
+    CENSORED_MIXED,
+    GENERAL_ERROR,
+    NONE,
+    ;
+
+    val isErrorEntry: Boolean
+        get() = this == CENSORED_NSFW ||
+            this == CSAM_BLOCKED ||
+            this == CENSORED_MIXED ||
+            this == GENERAL_ERROR
+
+    val isCensoredOrBlocked: Boolean
+        get() = this == CENSORED_NSFW ||
+            this == CSAM_BLOCKED ||
+            this == CENSORED_MIXED
+}
+
+data class GalleryViewerCapabilities(
+    val entryKind: GalleryViewerEntryKind,
+    val canToggleFavorite: Boolean,
+    val canDirectReroll: Boolean,
+    val canResubmitWithSeedMenu: Boolean,
+    val canApplySettingsToStudio: Boolean,
+    val canToggleFullscreen: Boolean,
+    val canOpenMoreMenu: Boolean,
+    val canViewRequestInfo: Boolean,
+    val canViewServerResponse: Boolean,
+    val canShareParameters: Boolean,
+    val canCopyRequestJson: Boolean,
+    val canCopyCurl: Boolean,
+    val canOpenInExternalApp: Boolean,
+    val canSetWallpaper: Boolean,
+    val canInspectEmbeddedMetadata: Boolean,
+    val canMoveToExternalStorage: Boolean,
+    val canFilterSameRequest: Boolean,
+    val canViewDetails: Boolean,
+    val canCopyImage: Boolean,
+    val canOpenShareMenu: Boolean,
+    val canShareImage: Boolean,
+    val canDelete: Boolean,
+    val supportsNsfwOverride: Boolean,
+) {
+    companion object {
+        private const val APP_STORAGE_DESTINATION = "App Storage/images"
+
+        fun classifyJob(job: HordeJob): GalleryViewerEntryKind {
+            val msg = job.errorMessage?.trim().orEmpty()
+            val hasCsam = msg.contains("CSAM blocked", ignoreCase = true) ||
+                msg.equals("csam", ignoreCase = true)
+            val hasCensoredNsfw = msg.contains("Censored NSFW", ignoreCase = true) ||
+                msg.equals("censored", ignoreCase = true)
+            return when {
+                hasCsam && hasCensoredNsfw -> GalleryViewerEntryKind.CENSORED_MIXED
+                hasCsam -> GalleryViewerEntryKind.CSAM_BLOCKED
+                hasCensoredNsfw -> GalleryViewerEntryKind.CENSORED_NSFW
+                else -> GalleryViewerEntryKind.GENERAL_ERROR
+            }
+        }
+
+        fun forImage(image: SavedImage): GalleryViewerCapabilities {
+            val hasRequestPayload = image.requestJson.isNotBlank()
+            return GalleryViewerCapabilities(
+                entryKind = GalleryViewerEntryKind.IMAGE,
+                canToggleFavorite = true,
+                canDirectReroll = true,
+                canResubmitWithSeedMenu = false,
+                canApplySettingsToStudio = true,
+                canToggleFullscreen = true,
+                canOpenMoreMenu = true,
+                canViewRequestInfo = true,
+                canViewServerResponse = true,
+                canShareParameters = true,
+                canCopyRequestJson = hasRequestPayload,
+                canCopyCurl = hasRequestPayload,
+                canOpenInExternalApp = true,
+                canSetWallpaper = true,
+                canInspectEmbeddedMetadata = true,
+                canMoveToExternalStorage = image.destinationLabel == APP_STORAGE_DESTINATION,
+                canFilterSameRequest = true,
+                canViewDetails = true,
+                canCopyImage = true,
+                canOpenShareMenu = true,
+                canShareImage = true,
+                canDelete = true,
+                supportsNsfwOverride = false,
+            )
+        }
+
+        fun forJob(job: HordeJob): GalleryViewerCapabilities {
+            val kind = classifyJob(job)
+            val hasRequestPayload = job.submittedPayloadJson.isNotBlank()
+            return GalleryViewerCapabilities(
+                entryKind = kind,
+                canToggleFavorite = false,
+                canDirectReroll = false,
+                canResubmitWithSeedMenu = true,
+                canApplySettingsToStudio = true,
+                canToggleFullscreen = true,
+                canOpenMoreMenu = true,
+                canViewRequestInfo = true,
+                canViewServerResponse = true,
+                canShareParameters = true,
+                canCopyRequestJson = hasRequestPayload,
+                canCopyCurl = hasRequestPayload,
+                canOpenInExternalApp = false,
+                canSetWallpaper = false,
+                canInspectEmbeddedMetadata = false,
+                canMoveToExternalStorage = false,
+                canFilterSameRequest = job.requestId.isNotBlank(),
+                canViewDetails = true,
+                canCopyImage = false,
+                canOpenShareMenu = true,
+                canShareImage = false,
+                canDelete = true,
+                supportsNsfwOverride = false,
+            )
+        }
+
+        fun empty(): GalleryViewerCapabilities = GalleryViewerCapabilities(
+            entryKind = GalleryViewerEntryKind.NONE,
+            canToggleFavorite = false,
+            canDirectReroll = false,
+            canResubmitWithSeedMenu = false,
+            canApplySettingsToStudio = false,
+            canToggleFullscreen = false,
+            canOpenMoreMenu = false,
+            canViewRequestInfo = false,
+            canViewServerResponse = false,
+            canShareParameters = false,
+            canCopyRequestJson = false,
+            canCopyCurl = false,
+            canOpenInExternalApp = false,
+            canSetWallpaper = false,
+            canInspectEmbeddedMetadata = false,
+            canMoveToExternalStorage = false,
+            canFilterSameRequest = false,
+            canViewDetails = false,
+            canCopyImage = false,
+            canOpenShareMenu = false,
+            canShareImage = false,
+            canDelete = false,
+            supportsNsfwOverride = false,
+        )
+    }
+}

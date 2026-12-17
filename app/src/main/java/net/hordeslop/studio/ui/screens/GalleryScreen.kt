@@ -164,6 +164,8 @@ import net.hordeslop.studio.domain.GalleryPaginationEngine
 import net.hordeslop.studio.domain.GallerySearchFilter
 import net.hordeslop.studio.domain.GalleryStatusCategory
 import net.hordeslop.studio.domain.GalleryTimestampFormatter
+import net.hordeslop.studio.domain.GalleryViewerCapabilities
+import net.hordeslop.studio.domain.GalleryViewerEntryKind
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
@@ -226,7 +228,7 @@ fun GalleryScreen(
     var showPasteUrlDialog by remember { mutableStateOf(false) }
     var sharePromptImage by remember { mutableStateOf<SavedImage?>(null) }
     var sharePromptHasMetadata by remember { mutableStateOf(false) }
-    var parameterShareImage by remember { mutableStateOf<SavedImage?>(null) }
+    var parameterShareTarget by remember { mutableStateOf<GalleryViewerItem?>(null) }
 
     val inspectPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -730,7 +732,7 @@ fun GalleryScreen(
                                 }.coerceAtLeast(0)
                                 viewerStartIndex = jobIdx
                                 viewerItemsSnapshot = modalViewerEntries
-                                isFullscreen = false
+                                isFullscreen = settings.skipGalleryModalToFullscreen
                                 fullscreenHudVisible = false
                             } else {
                                 inspectedJobId = job.id
@@ -801,7 +803,7 @@ fun GalleryScreen(
                                         }.coerceAtLeast(0)
                                         viewerStartIndex = jobIdx
                                         viewerItemsSnapshot = modalViewerEntries
-                                        isFullscreen = false
+                                        isFullscreen = settings.skipGalleryModalToFullscreen
                                         fullscreenHudVisible = false
                                     } else {
                                         inspectedJobId = job.id
@@ -1096,7 +1098,10 @@ fun GalleryScreen(
                     }
                 },
                 onShareParameters = { img ->
-                    parameterShareImage = img
+                    parameterShareTarget = GalleryViewerItem.ImageResult(img)
+                },
+                onShareErrorParameters = { job ->
+                    parameterShareTarget = GalleryViewerItem.ErrorResult(job)
                 },
                 toastMessage = toastMessage,
                 onClearToast = vm::clearToast,
@@ -1248,18 +1253,23 @@ fun GalleryScreen(
         )
     }
 
-    parameterShareImage?.let { targetImage ->
-        ShareParametersFormatDialog(
-            image = targetImage,
-            encodeForFormat = { format -> vm.encodeParameterShareUrl(targetImage, format) },
+    parameterShareTarget?.let { target ->
+        ShareParametersFormatDialogContent(
+            targetKey = target,
+            encodeForFormat = { format ->
+                when (target) {
+                    is GalleryViewerItem.ImageResult -> vm.encodeParameterShareUrl(target.image, format)
+                    is GalleryViewerItem.ErrorResult -> vm.encodeParameterShareUrl(target.job, format)
+                }
+            },
             onShareUrl = { url, format ->
-                parameterShareImage = null
+                parameterShareTarget = null
                 val intent = vm.buildShareParametersIntent(url)
                 runCatching { context.startActivity(intent) }
                     .onSuccess { vm.reportShareFeedback("Sharing ${format.displayName} link") }
                     .onFailure { vm.reportShareFeedback("Unable to open share sheet.") }
             },
-            onDismiss = { parameterShareImage = null },
+            onDismiss = { parameterShareTarget = null },
         )
     }
 }
@@ -1294,6 +1304,14 @@ internal object GalleryErrorViewerTags {
     const val RESUBMIT_NEW_SEED = "gallery_viewer_resubmit_new_seed"
     const val RESUBMIT_SAME_SEED = "gallery_viewer_resubmit_same_seed"
     const val USE_SETTINGS_BUTTON = "gallery_viewer_use_settings_button"
+    const val FULLSCREEN_TOGGLE_BUTTON = "gallery_viewer_fullscreen_toggle_button"
+    const val MORE_BUTTON = "gallery_viewer_more_button"
+    const val MORE_MENU = "gallery_viewer_more_menu"
+    const val OPTION_REQUEST_INFO = "gallery_viewer_more_request_info"
+    const val OPTION_SERVER_RESPONSE = "gallery_viewer_more_server_response"
+    const val OPTION_SHARE_PARAMETERS = "gallery_viewer_more_share_parameters"
+    const val OPTION_COPY_REQUEST_JSON = "gallery_viewer_more_copy_json"
+    const val OPTION_COPY_CURL = "gallery_viewer_more_copy_curl"
     const val DETAILS_PILL = "gallery_viewer_details_pill"
     const val DELETE_PILL = "gallery_viewer_delete_pill"
     const val DELETE_CONFIRM_BUTTON = "gallery_viewer_delete_confirm_button"
@@ -1306,6 +1324,8 @@ internal object GalleryShareMenuTags {
     const val OPTION_COPY_IMAGE = "gallery_share_option_copy"
     const val OPTION_OPEN_IN_APP = "gallery_share_option_open_in"
     const val OPTION_SHARE_PARAMETERS = "gallery_share_option_parameters"
+    const val OPTION_COPY_REQUEST_JSON = "gallery_share_option_copy_json"
+    const val OPTION_COPY_CURL = "gallery_share_option_copy_curl"
     const val VIEWER_FEEDBACK_BANNER = "gallery_viewer_feedback_banner"
 }
 
@@ -1338,8 +1358,40 @@ internal fun ShareParametersFormatDialog(
     onShareUrl: (url: String, format: ShareParameterFormat) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedFormat by remember(image.id) { mutableStateOf(ShareParameterFormat.HORNDOGCOP_GITHUB_IO) }
-    val encodeResult = remember(image, selectedFormat) { encodeForFormat(selectedFormat) }
+    ShareParametersFormatDialogContent(
+        targetKey = image,
+        encodeForFormat = encodeForFormat,
+        onShareUrl = onShareUrl,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+internal fun ShareParametersFormatDialog(
+    job: HordeJob,
+    encodeForFormat: (ShareParameterFormat) -> ParameterShareEncodeResult = { format ->
+        GenerationShareEncoder.encode(job, format)
+    },
+    onShareUrl: (url: String, format: ShareParameterFormat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ShareParametersFormatDialogContent(
+        targetKey = job,
+        encodeForFormat = encodeForFormat,
+        onShareUrl = onShareUrl,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun ShareParametersFormatDialogContent(
+    targetKey: Any,
+    encodeForFormat: (ShareParameterFormat) -> ParameterShareEncodeResult,
+    onShareUrl: (url: String, format: ShareParameterFormat) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedFormat by remember(targetKey) { mutableStateOf(ShareParameterFormat.HORNDOGCOP_GITHUB_IO) }
+    val encodeResult = remember(targetKey, selectedFormat) { encodeForFormat(selectedFormat) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1632,6 +1684,7 @@ internal fun GalleryViewerModal(
     onShare: (SavedImage) -> Unit,
     onOpenIn: (SavedImage) -> Unit,
     onShareParameters: (SavedImage) -> Unit = {},
+    onShareErrorParameters: (HordeJob) -> Unit = {},
     toastMessage: String? = null,
     onClearToast: () -> Unit = {},
     onSetWallpaper: (SavedImage, Int) -> Unit,
@@ -1664,6 +1717,7 @@ internal fun GalleryViewerModal(
         onShare = onShare,
         onOpenIn = onOpenIn,
         onShareParameters = onShareParameters,
+        onShareErrorParameters = {},
         toastMessage = toastMessage,
         onClearToast = onClearToast,
         onSetWallpaper = onSetWallpaper,
@@ -1767,7 +1821,14 @@ internal fun GalleryViewerModal(
     val activeItem = visibleItems.getOrNull(clampedPage)
     val activeImage = (activeItem as? GalleryViewerItem.ImageResult)?.image
     val activeErrorJob = (activeItem as? GalleryViewerItem.ErrorResult)?.job
-    val effectiveFullscreen = isFullscreen && activeImage != null
+    val activeCapabilities = remember(activeItem) {
+        when (activeItem) {
+            is GalleryViewerItem.ImageResult -> GalleryViewerCapabilities.forImage(activeItem.image)
+            is GalleryViewerItem.ErrorResult -> GalleryViewerCapabilities.forJob(activeItem.job)
+            null -> GalleryViewerCapabilities.empty()
+        }
+    }
+    val effectiveFullscreen = isFullscreen && activeCapabilities.canToggleFullscreen
 
     var lastActiveStableId by remember { mutableStateOf(activeItem?.stableId) }
     LaunchedEffect(activeItem?.stableId) {
@@ -1807,6 +1868,16 @@ internal fun GalleryViewerModal(
                     onFailure = { err -> onReportFeedback("Export failed: ${err.message ?: "Unable to write file"}") },
                 )
             }
+        }
+    }
+
+    val activeRequestPayload = activeImage?.requestJson ?: activeErrorJob?.submittedPayloadJson.orEmpty()
+    val activeRequestId = activeImage?.requestId ?: activeErrorJob?.requestId.orEmpty()
+
+    fun triggerShareParameters() {
+        when {
+            activeImage != null -> onShareParameters(activeImage)
+            activeErrorJob != null -> onShareErrorParameters(activeErrorJob)
         }
     }
 
@@ -1850,7 +1921,7 @@ internal fun GalleryViewerModal(
                         .align(Alignment.CenterVertically)
                         .testTag(GalleryNsfwTags.VIEWER_TOGGLE),
                 )
-                if (activeImage != null) {
+                if (activeCapabilities.canToggleFavorite && activeImage != null) {
                     HordeIconButton(
                         tooltip = if (activeImage.isFavorite) "Remove from favorites" else "Add to favorites",
                         onClick = { onToggleFavorite(activeImage) },
@@ -1862,6 +1933,8 @@ internal fun GalleryViewerModal(
                             tint = if (activeImage.isFavorite) HordeColors.RoseZone else Color.White,
                         )
                     }
+                }
+                if (activeCapabilities.canDirectReroll && activeImage != null) {
                     HordeIconButton(
                         tooltip = "Reroll generation",
                         onClick = { onReroll(activeImage) },
@@ -1869,7 +1942,7 @@ internal fun GalleryViewerModal(
                     ) {
                         Icon(Icons.Outlined.Refresh, "Reroll", tint = HordeColors.TealSoft)
                     }
-                } else if (activeErrorJob != null) {
+                } else if (activeCapabilities.canResubmitWithSeedMenu && activeErrorJob != null) {
                     val effectiveSeed = activeErrorJob.seed.trim().ifBlank {
                         StyleContractEngine.extractSeedFromPayload(activeErrorJob.submittedPayloadJson)
                     }
@@ -1917,7 +1990,7 @@ internal fun GalleryViewerModal(
                         }
                     }
                 }
-                if (activeImage != null || activeErrorJob != null) {
+                if (activeCapabilities.canApplySettingsToStudio) {
                     HordeIconButton(
                         tooltip = "Apply settings to Studio",
                         onClick = {
@@ -1935,14 +2008,14 @@ internal fun GalleryViewerModal(
                         Icon(Icons.AutoMirrored.Outlined.Send, "Use settings", tint = Color.White)
                     }
                 }
-                if (activeImage != null) {
+                if (activeCapabilities.canToggleFullscreen) {
                     HordeIconButton(
                         tooltip = if (fullscreenMode) "Exit full screen" else "Enter full screen",
                         onClick = if (fullscreenMode) onExitFullscreen else onEnterFullscreen,
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.55f))
-                            .testTag("gallery_viewer_fullscreen_toggle_button"),
+                            .testTag(GalleryErrorViewerTags.FULLSCREEN_TOGGLE_BUTTON),
                     ) {
                         Icon(
                             if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
@@ -1951,60 +2024,111 @@ internal fun GalleryViewerModal(
                         )
                     }
                 }
-                if (activeImage != null || activeErrorJob != null) {
+                if (activeCapabilities.canOpenMoreMenu) {
                     Box {
                         HordeIconButton(
                             tooltip = "More actions",
                             onClick = { showMoreMenu = true },
-                            modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .testTag(GalleryErrorViewerTags.MORE_BUTTON),
                         ) {
                             Icon(Icons.Outlined.MoreHoriz, "More", tint = Color.White)
                         }
-                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Request info") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    metadataSubMode = "request"
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Server response") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    metadataSubMode = "response"
-                                },
-                            )
-                        if (activeImage != null) {
-                            DropdownMenuItem(
-                                text = { Text("Open in...") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenIn(activeImage)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Set as wallpaper") },
-                                leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                                        wallpaperTargetImage = activeImage
-                                    } else {
-                                        onSetWallpaper(activeImage, WallpaperManager.FLAG_SYSTEM)
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Inspect embedded metadata") },
-                                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onInspectMetadata(activeImage)
-                                },
-                            )
-                            if (activeImage.destinationLabel == "App Storage/images") {
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            modifier = Modifier.testTag(GalleryErrorViewerTags.MORE_MENU),
+                        ) {
+                            if (activeCapabilities.canViewRequestInfo) {
+                                DropdownMenuItem(
+                                    text = { Text("Request info") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        metadataSubMode = "request"
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_REQUEST_INFO),
+                                )
+                            }
+                            if (activeCapabilities.canViewServerResponse) {
+                                DropdownMenuItem(
+                                    text = { Text("Server response") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        metadataSubMode = "response"
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_SERVER_RESPONSE),
+                                )
+                            }
+                            if (activeCapabilities.canShareParameters) {
+                                DropdownMenuItem(
+                                    text = { Text("Share generation parameters") },
+                                    leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        triggerShareParameters()
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_SHARE_PARAMETERS),
+                                )
+                            }
+                            if (activeCapabilities.canCopyRequestJson) {
+                                DropdownMenuItem(
+                                    text = { Text("Copy request JSON") },
+                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onCopyText("request JSON", activeRequestPayload)
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_COPY_REQUEST_JSON),
+                                )
+                            }
+                            if (activeCapabilities.canCopyCurl) {
+                                DropdownMenuItem(
+                                    text = { Text("Copy as curl") },
+                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onCopyCurl(activeRequestPayload)
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_COPY_CURL),
+                                )
+                            }
+                            if (activeCapabilities.canOpenInExternalApp && activeImage != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Open in...") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onOpenIn(activeImage)
+                                    },
+                                )
+                            }
+                            if (activeCapabilities.canSetWallpaper && activeImage != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Set as wallpaper") },
+                                    leadingIcon = { Icon(Icons.Outlined.Wallpaper, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                            wallpaperTargetImage = activeImage
+                                        } else {
+                                            onSetWallpaper(activeImage, WallpaperManager.FLAG_SYSTEM)
+                                        }
+                                    },
+                                )
+                            }
+                            if (activeCapabilities.canInspectEmbeddedMetadata && activeImage != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Inspect embedded metadata") },
+                                    leadingIcon = { Icon(Icons.Outlined.ImageSearch, null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onInspectMetadata(activeImage)
+                                    },
+                                )
+                            }
+                            if (activeCapabilities.canMoveToExternalStorage && activeImage != null) {
                                 DropdownMenuItem(
                                     text = { Text("Move to external storage") },
                                     leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
@@ -2015,7 +2139,6 @@ internal fun GalleryViewerModal(
                                 )
                             }
                         }
-                        }
                     }
                 }
             }
@@ -2024,175 +2147,40 @@ internal fun GalleryViewerModal(
 
     @Composable
     fun BottomMetadataSection(modifier: Modifier = Modifier) {
+        if (activeCapabilities.entryKind == GalleryViewerEntryKind.NONE) return
         Column(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (activeImage != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TextSecondary,
-                    )
-                    Text(
-                        text = activeImage.model,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TealSoft,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = "Generated: ${GalleryTimestampFormatter.formatShort(activeImage.createdAtMillis)}",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = activeImage.prompt,
-                    fontSize = 12.sp,
-                    color = HordeColors.TextPrimary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("gallery_viewer_prompt_text"),
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OverlayPill("Same request") { onSameRequest(activeImage.requestId) }
-                    OverlayPill("Details") { metadataSubMode = "details" }
-                    OverlayPill("Metadata") { onInspectMetadata(activeImage) }
-                    OverlayPill("Copy") { onCopyImage(activeImage) }
-                    Box {
-                        OverlayPill(
-                            label = "Share",
-                            modifier = Modifier
-                                .testTag(GalleryShareMenuTags.SHARE_BUTTON)
-                                .semantics { contentDescription = "Share options" },
-                        ) {
-                            showShareMenu = true
-                        }
-                        DropdownMenu(
-                            expanded = showShareMenu,
-                            onDismissRequest = { showShareMenu = false },
-                            modifier = Modifier.testTag(GalleryShareMenuTags.MENU),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Share image") },
-                                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-                                onClick = {
-                                    showShareMenu = false
-                                    onShare(activeImage)
-                                },
-                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE),
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Copy image to clipboard") },
-                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
-                                onClick = {
-                                    showShareMenu = false
-                                    onCopyImage(activeImage)
-                                },
-                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_IMAGE),
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open in another app") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                                onClick = {
-                                    showShareMenu = false
-                                    onOpenIn(activeImage)
-                                },
-                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP),
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Share generation parameters") },
-                                leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
-                                onClick = {
-                                    showShareMenu = false
-                                    onShareParameters(activeImage)
-                                },
-                                modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS),
-                            )
-                        }
-                    }
-                    if (activeImage.destinationLabel == "App Storage/images") {
-                        OverlayPill("Save to external") { onMoveToExternal(activeImage) }
-                    }
-                    OverlayPill(
-                        label = "Delete",
-                        isDanger = true,
-                        modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
-                    ) {
+            ViewerMetadataHeader(
+                activeImage = activeImage,
+                activeErrorJob = activeErrorJob,
+            )
+            ViewerBottomActionBar(
+                capabilities = activeCapabilities,
+                requestId = activeRequestId,
+                requestPayload = activeRequestPayload,
+                showShareMenu = showShareMenu,
+                onShowShareMenuChange = { showShareMenu = it },
+                onSameRequest = onSameRequest,
+                onShowDetails = { metadataSubMode = "details" },
+                onInspectMetadata = { activeImage?.let(onInspectMetadata) },
+                onCopyImage = { activeImage?.let(onCopyImage) },
+                onShareImage = { activeImage?.let(onShare) },
+                onOpenIn = { activeImage?.let(onOpenIn) },
+                onShareParameters = ::triggerShareParameters,
+                onCopyRequestJson = { onCopyText("request JSON", activeRequestPayload) },
+                onCopyCurl = { onCopyCurl(activeRequestPayload) },
+                onMoveToExternal = { activeImage?.let(onMoveToExternal) },
+                onDelete = {
+                    if (activeImage != null) {
                         deleteFileChecked = true
                         deleteConfirmTarget = activeImage
-                    }
-                }
-            } else if (activeErrorJob != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${activeErrorJob.requestId.ifBlank { activeErrorJob.id }.take(8)} · ${activeErrorJob.finished}/${activeErrorJob.total}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TextSecondary,
-                    )
-                    Text(
-                        text = activeErrorJob.models.joinToString(", "),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TealSoft,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = "Queued: ${GalleryTimestampFormatter.formatShort(activeErrorJob.createdAtMillis)}",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = activeErrorJob.prompt.ifBlank { "(No prompt)" },
-                    fontSize = 12.sp,
-                    color = HordeColors.TextPrimary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (activeErrorJob.requestId.isNotBlank()) {
-                        OverlayPill("Same request") { onSameRequest(activeErrorJob.requestId) }
-                    }
-                    OverlayPill(
-                        label = "Details",
-                        modifier = Modifier.testTag(GalleryErrorViewerTags.DETAILS_PILL),
-                    ) {
-                        metadataSubMode = "details"
-                    }
-                    OverlayPill(
-                        label = "Delete",
-                        isDanger = true,
-                        modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
-                    ) {
+                    } else if (activeErrorJob != null) {
                         deleteErrorConfirmTarget = activeErrorJob
                     }
-                }
-            }
+                },
+            )
         }
     }
 
@@ -2497,6 +2485,7 @@ internal fun GalleryViewerModal(
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxSize()
+                                                        .clickable(onClick = onEnterFullscreen)
                                                         .border(
                                                             1.dp,
                                                             HordeColors.RoseZone.copy(alpha = 0.45f),
@@ -2761,6 +2750,207 @@ private fun OverlayPill(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(label, fontSize = 11.sp, color = if (isDanger) HordeColors.RoseText else Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ViewerMetadataHeader(
+    activeImage: SavedImage?,
+    activeErrorJob: HordeJob?,
+) {
+    val leftLabel = when {
+        activeImage != null -> "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}"
+        activeErrorJob != null -> "${activeErrorJob.requestId.ifBlank { activeErrorJob.id }.take(8)} · ${activeErrorJob.finished}/${activeErrorJob.total}"
+        else -> ""
+    }
+    val rightLabel = when {
+        activeImage != null -> activeImage.model
+        activeErrorJob != null -> activeErrorJob.models.joinToString(", ")
+        else -> ""
+    }
+    val timestampLabel = when {
+        activeImage != null -> "Generated: ${GalleryTimestampFormatter.formatShort(activeImage.createdAtMillis)}"
+        activeErrorJob != null -> "Queued: ${GalleryTimestampFormatter.formatShort(activeErrorJob.createdAtMillis)}"
+        else -> ""
+    }
+    val promptText = when {
+        activeImage != null -> activeImage.prompt
+        activeErrorJob != null -> activeErrorJob.prompt.ifBlank { "(No prompt)" }
+        else -> ""
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = leftLabel,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            color = HordeColors.TextSecondary,
+        )
+        Text(
+            text = rightLabel,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            color = HordeColors.TealSoft,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Text(
+        text = timestampLabel,
+        fontSize = 10.sp,
+        fontFamily = FontFamily.Monospace,
+        color = HordeColors.TextMuted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+        text = promptText,
+        fontSize = 12.sp,
+        color = HordeColors.TextPrimary,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("gallery_viewer_prompt_text"),
+    )
+}
+
+@Composable
+private fun ViewerBottomActionBar(
+    capabilities: GalleryViewerCapabilities,
+    requestId: String,
+    requestPayload: String,
+    showShareMenu: Boolean,
+    onShowShareMenuChange: (Boolean) -> Unit,
+    onSameRequest: (String) -> Unit,
+    onShowDetails: () -> Unit,
+    onInspectMetadata: () -> Unit,
+    onCopyImage: () -> Unit,
+    onShareImage: () -> Unit,
+    onOpenIn: () -> Unit,
+    onShareParameters: () -> Unit,
+    onCopyRequestJson: () -> Unit,
+    onCopyCurl: () -> Unit,
+    onMoveToExternal: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (capabilities.canFilterSameRequest) {
+            OverlayPill("Same request") { onSameRequest(requestId) }
+        }
+        if (capabilities.canViewDetails) {
+            OverlayPill(
+                label = "Details",
+                modifier = Modifier.testTag(GalleryErrorViewerTags.DETAILS_PILL),
+            ) {
+                onShowDetails()
+            }
+        }
+        if (capabilities.canInspectEmbeddedMetadata) {
+            OverlayPill("Metadata") { onInspectMetadata() }
+        }
+        if (capabilities.canCopyImage) {
+            OverlayPill("Copy") { onCopyImage() }
+        }
+        if (capabilities.canOpenShareMenu) {
+            Box {
+                OverlayPill(
+                    label = "Share",
+                    modifier = Modifier
+                        .testTag(GalleryShareMenuTags.SHARE_BUTTON)
+                        .semantics { contentDescription = "Share options" },
+                ) {
+                    onShowShareMenuChange(true)
+                }
+                DropdownMenu(
+                    expanded = showShareMenu,
+                    onDismissRequest = { onShowShareMenuChange(false) },
+                    modifier = Modifier.testTag(GalleryShareMenuTags.MENU),
+                ) {
+                    if (capabilities.canShareImage) {
+                        DropdownMenuItem(
+                            text = { Text("Share image") },
+                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onShareImage()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE),
+                        )
+                    }
+                    if (capabilities.canCopyImage) {
+                        DropdownMenuItem(
+                            text = { Text("Copy image to clipboard") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onCopyImage()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_IMAGE),
+                        )
+                    }
+                    if (capabilities.canOpenInExternalApp) {
+                        DropdownMenuItem(
+                            text = { Text("Open in another app") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onOpenIn()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP),
+                        )
+                    }
+                    if (capabilities.canShareParameters) {
+                        DropdownMenuItem(
+                            text = { Text("Share generation parameters") },
+                            leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onShareParameters()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS),
+                        )
+                    }
+                    if (!capabilities.canShareImage && capabilities.canCopyRequestJson && requestPayload.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Copy request JSON") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onCopyRequestJson()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_REQUEST_JSON),
+                        )
+                    }
+                    if (!capabilities.canShareImage && capabilities.canCopyCurl && requestPayload.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Copy as curl") },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                onShowShareMenuChange(false)
+                                onCopyCurl()
+                            },
+                            modifier = Modifier.testTag(GalleryShareMenuTags.OPTION_COPY_CURL),
+                        )
+                    }
+                }
+            }
+        }
+        if (capabilities.canMoveToExternalStorage) {
+            OverlayPill("Save to external") { onMoveToExternal() }
+        }
+        if (capabilities.canDelete) {
+            OverlayPill(
+                label = "Delete",
+                isDanger = true,
+                modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_PILL),
+            ) {
+                onDelete()
+            }
         }
     }
 }
