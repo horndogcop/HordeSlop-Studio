@@ -3,36 +3,54 @@ package net.hordeslop.studio.ui.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import net.hordeslop.studio.ui.theme.HordeColors
 
 data class ModalDialogMetrics(
@@ -239,5 +257,286 @@ fun StatTile(
         }
     } else {
         tileSurface(modifier)
+    }
+}
+
+@Composable
+fun HordeToastBanner(
+    message: String?,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoDismissMillis: Long? = 2_400L,
+    showDismissButton: Boolean = false,
+    politeLiveRegion: Boolean = true,
+    borderColor: Color? = HordeColors.TealPrimary.copy(alpha = 0.45f),
+) {
+    if (message.isNullOrBlank()) return
+    if (autoDismissMillis != null) {
+        LaunchedEffect(message, autoDismissMillis) {
+            delay(autoDismissMillis)
+            onClear()
+        }
+    }
+    val bannerShape = RoundedCornerShape(10.dp)
+    Surface(
+        shape = bannerShape,
+        color = HordeColors.TealContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .let { base ->
+                if (borderColor != null) base.border(1.dp, borderColor, bannerShape) else base
+            }
+            .let { base ->
+                if (politeLiveRegion) base.semantics { liveRegion = LiveRegionMode.Polite } else base
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = 12.dp,
+                    end = if (showDismissButton) 4.dp else 12.dp,
+                    top = if (showDismissButton) 4.dp else 8.dp,
+                    bottom = if (showDismissButton) 4.dp else 8.dp,
+                ),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                fontSize = 12.sp,
+                color = HordeColors.TealSoft,
+                modifier = Modifier.weight(1f),
+            )
+            if (showDismissButton) {
+                HordeIconButton(
+                    tooltip = "Dismiss notification",
+                    onClick = onClear,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss notification",
+                        tint = HordeColors.TealSoft,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    message: String? = null,
+    confirmLabel: String = "Delete",
+    dismissLabel: String = "Cancel",
+    confirmTooltip: String = confirmLabel,
+    dismissTooltip: String = dismissLabel,
+    dialogTestTag: String? = null,
+    confirmButtonTestTag: String? = null,
+    dismissButtonTestTag: String? = null,
+    showWarningIcon: Boolean = true,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier,
+        icon = if (showWarningIcon) {
+            { Icon(Icons.Outlined.Warning, contentDescription = null, tint = HordeColors.RoseText) }
+        } else {
+            null
+        },
+        title = {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+        },
+        text = if (message != null || content != null) {
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (message != null) {
+                        Text(
+                            text = message,
+                            fontSize = 13.sp,
+                            color = HordeColors.TextSecondary,
+                        )
+                    }
+                    content?.invoke(this)
+                }
+            }
+        } else {
+            null
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = confirmTooltip,
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
+                modifier = if (confirmButtonTestTag != null) Modifier.testTag(confirmButtonTestTag) else Modifier,
+            ) {
+                Text(
+                    text = confirmLabel,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            HordeTextButton(
+                tooltip = dismissTooltip,
+                onClick = onDismiss,
+                modifier = if (dismissButtonTestTag != null) Modifier.testTag(dismissButtonTestTag) else Modifier,
+            ) {
+                Text(dismissLabel, color = HordeColors.TextMuted)
+            }
+        },
+    )
+}
+
+@Composable
+fun HordeCheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    testTag: String? = null,
+    textColor: Color = HordeColors.TextSecondary,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
+            .padding(end = 6.dp),
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = if (enabled) textColor else HordeColors.TextMuted,
+        )
+    }
+}
+
+@Composable
+fun CollapsibleSectionHeader(
+    title: String,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    headerTestTag: String? = null,
+    iconAtEnd: Boolean = false,
+    fontSize: TextUnit = 14.sp,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .let { if (headerTestTag != null) it.testTag(headerTestTag) else it }
+            .clickable(onClick = onToggle),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (iconAtEnd && trailing == null) {
+            Text(
+                text = title,
+                fontSize = fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+            Icon(
+                imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                contentDescription = null,
+                tint = HordeColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = title,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                Icon(
+                    imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                    contentDescription = null,
+                    tint = HordeColors.TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            trailing?.invoke()
+        }
+    }
+}
+
+@Composable
+fun ResponsiveTwoColumnGrid(
+    items: List<@Composable () -> Unit>,
+    modifier: Modifier = Modifier,
+    gridTestTag: String? = null,
+    twoColumnBreakpoint: Dp = 600.dp,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp,
+    singleItemAllowsTwoColumns: Boolean = false,
+) {
+    if (items.isEmpty()) return
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val useTwoColumns = maxWidth >= twoColumnBreakpoint && (singleItemAllowsTwoColumns || items.size > 1)
+        if (useTwoColumns) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (gridTestTag != null) it.testTag(gridTestTag) else it },
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            ) {
+                items.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) { rowItems[0]() }
+                        if (rowItems.size > 1) {
+                            Box(modifier = Modifier.weight(1f)) { rowItems[1]() }
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            ) {
+                items.forEach { item -> item() }
+            }
+        }
     }
 }

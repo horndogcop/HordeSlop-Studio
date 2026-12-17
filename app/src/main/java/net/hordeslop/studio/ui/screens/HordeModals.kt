@@ -75,47 +75,17 @@ import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.theme.HordeColors
-
-@Composable
-internal fun ModalInlineToastBanner(
-    toastMessage: String?,
-    onDismiss: () -> Unit,
-) {
-    if (toastMessage.isNullOrBlank()) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(HordeColors.TealContainer)
-            .border(1.dp, HordeColors.TealPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = toastMessage,
-            fontSize = 12.sp,
-            color = HordeColors.TealSoft,
-            modifier = Modifier.weight(1f),
-        )
-        HordeIconButton(
-            tooltip = "Dismiss notification",
-            onClick = onDismiss,
-            modifier = Modifier.size(26.dp),
-        ) {
-            Icon(Icons.Outlined.Close, "Dismiss", tint = HordeColors.TealSoft, modifier = Modifier.size(15.dp))
-        }
-    }
-}
 
 @Composable
 fun KudosTransferModal(
@@ -211,7 +181,12 @@ fun KudosTransferModalContent(
             }
         },
     ) {
-        ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
 
         Text(
             text = "Enter either username#userid (everything up to # is stripped automatically) or just the numeric user ID.",
@@ -431,7 +406,12 @@ fun UserProfileModalContent(
             }
         },
     ) {
-        ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
 
         if (saving) {
             LinearProgressIndicator(
@@ -910,7 +890,12 @@ fun SharedKeysModalContent(
             }
         },
     ) {
-        ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
 
         // Success banner only on newly created shared key
         createdBanner?.let { banner ->
@@ -1038,42 +1023,18 @@ fun SharedKeysModalContent(
     }
 
     deletingKey?.let { key ->
-        AlertDialog(
-            onDismissRequest = { deletingKey = null },
-            containerColor = HordeColors.CardSurface,
-            modifier = Modifier.testTag("shared_key_delete_confirm_dialog"),
-            icon = { Icon(Icons.Outlined.Warning, null, tint = HordeColors.RoseText) },
-            title = {
-                Text("Delete Shared Key?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+        ConfirmDeleteDialog(
+            title = "Delete Shared Key?",
+            message = "Delete '${key.name}' (${key.id})? Any external app or client using this shared key will lose access immediately.",
+            confirmTooltip = "Permanently delete this shared key",
+            dismissTooltip = "Keep shared key",
+            dialogTestTag = "shared_key_delete_confirm_dialog",
+            confirmButtonTestTag = "shared_key_delete_confirm_button",
+            onConfirm = {
+                onDeleteKey(key)
+                deletingKey = null
             },
-            text = {
-                Text(
-                    "Delete '${key.name}' (${key.id})? Any external app or client using this shared key will lose access immediately.",
-                    fontSize = 13.sp,
-                    color = HordeColors.TextSecondary,
-                )
-            },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Permanently delete this shared key",
-                    onClick = {
-                        onDeleteKey(key)
-                        deletingKey = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
-                    modifier = Modifier.testTag("shared_key_delete_confirm_button"),
-                ) {
-                    Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                HordeTextButton(
-                    tooltip = "Keep shared key",
-                    onClick = { deletingKey = null },
-                ) {
-                    Text("Cancel", color = HordeColors.TextMuted)
-                }
-            },
+            onDismiss = { deletingKey = null },
         )
     }
 }

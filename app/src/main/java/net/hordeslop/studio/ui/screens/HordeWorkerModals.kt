@@ -53,8 +53,6 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -105,12 +103,14 @@ import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -463,7 +463,12 @@ fun WorkersBrowserContent(
             }
         }
 
-        ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -799,42 +804,18 @@ fun WorkersBrowserContent(
     }
 
     deletingWorker?.let { worker ->
-        AlertDialog(
-            onDismissRequest = { deletingWorker = null },
-            containerColor = HordeColors.CardSurface,
-            modifier = Modifier.testTag("worker_delete_confirm_dialog"),
-            icon = { Icon(Icons.Outlined.Warning, null, tint = HordeColors.RoseText) },
-            title = {
-                Text("Delete Worker?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+        ConfirmDeleteDialog(
+            title = "Delete Worker?",
+            message = "Delete worker '${worker.name}' (${worker.id})? Make sure the worker is offline and remove it cleanly from AI Horde.",
+            confirmTooltip = "Confirm deleting this worker",
+            dismissTooltip = "Cancel worker deletion",
+            dialogTestTag = "worker_delete_confirm_dialog",
+            confirmButtonTestTag = "worker_delete_confirm_button",
+            onConfirm = {
+                onDeleteWorker(worker)
+                deletingWorker = null
             },
-            text = {
-                Text(
-                    "Delete worker '${worker.name}' (${worker.id})? Make sure the worker is offline and remove it cleanly from AI Horde.",
-                    fontSize = 13.sp,
-                    color = HordeColors.TextSecondary,
-                )
-            },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Confirm deleting this worker",
-                    onClick = {
-                        onDeleteWorker(worker)
-                        deletingWorker = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
-                    modifier = Modifier.testTag("worker_delete_confirm_button"),
-                ) {
-                    Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                HordeTextButton(
-                    tooltip = "Cancel worker deletion",
-                    onClick = { deletingWorker = null },
-                ) {
-                    Text("Cancel", color = HordeColors.TextMuted)
-                }
-            },
+            onDismiss = { deletingWorker = null },
         )
     }
 }
@@ -1108,7 +1089,12 @@ fun WorkerInspectionSubView(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+                    HordeToastBanner(
+                        message = toastMessage,
+                        onClear = onDismissToast,
+                        autoDismissMillis = null,
+                        showDismissButton = true,
+                    )
 
                     // 1. Metadata & Identity
                     StudioCard {
@@ -1781,7 +1767,12 @@ fun TeamsManagementModalContent(
             }
         },
     ) {
-        ModalInlineToastBanner(toastMessage = toastMessage, onDismiss = onDismissToast)
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
 
         if (loading) {
             LinearProgressIndicator(
@@ -1935,28 +1926,16 @@ fun TeamsManagementModalContent(
     }
 
     deletingTeam?.let { team ->
-        AlertDialog(
-            onDismissRequest = { deletingTeam = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Delete Team?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary) },
-            text = { Text("Delete team '${team.name}' (${team.id})? Only the creator can delete a team.", fontSize = 13.sp, color = HordeColors.TextSecondary) },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Confirm deleting this team",
-                    onClick = {
-                        onDeleteTeam(team)
-                        deletingTeam = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
-                ) {
-                    Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
+        ConfirmDeleteDialog(
+            title = "Delete Team?",
+            message = "Delete team '${team.name}' (${team.id})? Only the creator can delete a team.",
+            confirmTooltip = "Confirm deleting this team",
+            dismissTooltip = "Cancel team deletion",
+            onConfirm = {
+                onDeleteTeam(team)
+                deletingTeam = null
             },
-            dismissButton = {
-                HordeTextButton(tooltip = "Cancel team deletion", onClick = { deletingTeam = null }) {
-                    Text("Cancel", color = HordeColors.TextMuted)
-                }
-            },
+            onDismiss = { deletingTeam = null },
         )
     }
 }

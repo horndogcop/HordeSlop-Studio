@@ -55,7 +55,6 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -136,7 +135,11 @@ import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.service.NotificationPermissionHelper
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
+import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
+import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -282,22 +285,11 @@ fun StudioScreen(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            studio.toastMessage?.let { msg ->
-                LaunchedEffect(msg) {
-                    kotlinx.coroutines.delay(2_400L)
-                    vm.clearToast()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(HordeColors.TealContainer)
-                        .border(1.dp, HordeColors.TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
-                }
-            }
+            HordeToastBanner(
+                message = studio.toastMessage,
+                onClear = vm::clearToast,
+                borderColor = HordeColors.TealPrimary.copy(alpha = 0.4f),
+            )
 
             // 1. Prompt Section (Favorites & History above Positive Prompt, inline actions, faded neg when CFG=1)
             StudioCard {
@@ -576,25 +568,17 @@ fun StudioScreen(
                     HorizontalDivider(color = HordeColors.BorderSubtle)
 
                     // Collapsible Advanced Section (shared & optionally persisted state)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("studio_header_advanced")
-                            .clickable {
-                                vm.updateCollapsibleSections {
-                                    it.copy(studioAdvancedCollapsed = !it.studioAdvancedCollapsed)
-                                }
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Advanced", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        Icon(
-                            if (sections.studioAdvancedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                            contentDescription = null,
-                            tint = HordeColors.TextSecondary,
-                        )
-                    }
+                    CollapsibleSectionHeader(
+                        title = "Advanced",
+                        collapsed = sections.studioAdvancedCollapsed,
+                        onToggle = {
+                            vm.updateCollapsibleSections {
+                                it.copy(studioAdvancedCollapsed = !it.studioAdvancedCollapsed)
+                            }
+                        },
+                        headerTestTag = "studio_header_advanced",
+                        iconAtEnd = true,
+                    )
 
                     if (!sections.studioAdvancedCollapsed) {
                         if (isWideLayout) {
@@ -645,24 +629,18 @@ fun StudioScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { vm.updateNsfw(!studio.nsfw) },
-                            ) {
-                                Checkbox(checked = studio.nsfw, onCheckedChange = vm::updateNsfw)
-                                Text("Allow NSFW", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { vm.updateCensorNsfw(!studio.censorNsfw) },
-                            ) {
-                                Checkbox(checked = studio.censorNsfw, onCheckedChange = vm::updateCensorNsfw)
-                                Text("Censor NSFW", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
+                            HordeCheckboxRow(
+                                label = "Allow NSFW",
+                                checked = studio.nsfw,
+                                onCheckedChange = vm::updateNsfw,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HordeCheckboxRow(
+                                label = "Censor NSFW",
+                                checked = studio.censorNsfw,
+                                onCheckedChange = vm::updateCensorNsfw,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                         val supportsHiresFix = remember(studio.primaryModel) {
                             HordeConstants.supportsHiresFix(studio.primaryModel)
@@ -676,34 +654,22 @@ fun StudioScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 if (supportsHiresFix) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { vm.updateHiresFix(!studio.hiresFix) },
-                                    ) {
-                                        Checkbox(
-                                            checked = studio.hiresFix,
-                                            onCheckedChange = vm::updateHiresFix,
-                                        )
-                                        Text("Hires-Fix", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                                    }
+                                    HordeCheckboxRow(
+                                        label = "Hires-Fix",
+                                        checked = studio.hiresFix,
+                                        onCheckedChange = vm::updateHiresFix,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                                 // TODO: Move Transparent generation to a dedicated Workflows section with QR codes.
                                 if (supportsTransparent) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("studio_transparent_checkbox_row")
-                                            .clickable { vm.updateTransparent(!studio.transparent) },
-                                    ) {
-                                        Checkbox(
-                                            checked = studio.transparent,
-                                            onCheckedChange = vm::updateTransparent,
-                                        )
-                                        Text("Transparent", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                                    }
+                                    HordeCheckboxRow(
+                                        label = "Transparent",
+                                        checked = studio.transparent,
+                                        onCheckedChange = vm::updateTransparent,
+                                        testTag = "studio_transparent_checkbox_row",
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 } else if (supportsHiresFix) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -720,25 +686,17 @@ fun StudioScreen(
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     // Collapsible Post-Processing Section
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("studio_header_post_processing")
-                            .clickable {
-                                vm.updateCollapsibleSections {
-                                    it.copy(studioPostProcessingCollapsed = !it.studioPostProcessingCollapsed)
-                                }
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Post-Processing", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        Icon(
-                            if (sections.studioPostProcessingCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                            contentDescription = null,
-                            tint = HordeColors.TextSecondary,
-                        )
-                    }
+                    CollapsibleSectionHeader(
+                        title = "Post-Processing",
+                        collapsed = sections.studioPostProcessingCollapsed,
+                        onToggle = {
+                            vm.updateCollapsibleSections {
+                                it.copy(studioPostProcessingCollapsed = !it.studioPostProcessingCollapsed)
+                            }
+                        },
+                        headerTestTag = "studio_header_post_processing",
+                        iconAtEnd = true,
+                    )
                     if (!sections.studioPostProcessingCollapsed) {
                         DropdownFieldRow(
                             label = "Face Fixer",
@@ -769,117 +727,73 @@ fun StudioScreen(
                                 vm.updateUpscaler(if (selected == "None") null else selected)
                             },
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("studio_strip_background_row")
-                                .clickable { vm.updateStripBackground(!studio.stripBackground) },
-                        ) {
-                            Checkbox(
-                                checked = studio.stripBackground,
-                                onCheckedChange = vm::updateStripBackground,
-                            )
-                            Text("Strip Background", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                        }
+                        HordeCheckboxRow(
+                            label = "Strip Background",
+                            checked = studio.stripBackground,
+                            onCheckedChange = vm::updateStripBackground,
+                            testTag = "studio_strip_background_row",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     // Collapsible Horde Settings Section
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("studio_header_horde_settings")
-                            .clickable {
-                                vm.updateCollapsibleSections {
-                                    it.copy(studioHordeSettingsCollapsed = !it.studioHordeSettingsCollapsed)
-                                }
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Horde Settings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        Icon(
-                            if (sections.studioHordeSettingsCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                            contentDescription = null,
-                            tint = HordeColors.TextSecondary,
-                        )
-                    }
+                    CollapsibleSectionHeader(
+                        title = "Horde Settings",
+                        collapsed = sections.studioHordeSettingsCollapsed,
+                        onToggle = {
+                            vm.updateCollapsibleSections {
+                                it.copy(studioHordeSettingsCollapsed = !it.studioHordeSettingsCollapsed)
+                            }
+                        },
+                        headerTestTag = "studio_header_horde_settings",
+                        iconAtEnd = true,
+                    )
                     if (!sections.studioHordeSettingsCollapsed) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("studio_trusted_workers_row")
-                                    .clickable { vm.updateTrustedWorkers(!studio.trustedWorkers) },
-                            ) {
-                                Checkbox(
-                                    checked = studio.trustedWorkers,
-                                    onCheckedChange = vm::updateTrustedWorkers,
-                                )
-                                Text("Trusted Workers Only", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("studio_slow_workers_row")
-                                    .clickable { vm.updateSlowWorkers(!studio.slowWorkers) },
-                            ) {
-                                Checkbox(
-                                    checked = studio.slowWorkers,
-                                    onCheckedChange = vm::updateSlowWorkers,
-                                )
-                                Text("Allow Slow Workers", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
+                            HordeCheckboxRow(
+                                label = "Trusted Workers Only",
+                                checked = studio.trustedWorkers,
+                                onCheckedChange = vm::updateTrustedWorkers,
+                                testTag = "studio_trusted_workers_row",
+                                modifier = Modifier.weight(1f),
+                            )
+                            HordeCheckboxRow(
+                                label = "Allow Slow Workers",
+                                checked = studio.slowWorkers,
+                                onCheckedChange = vm::updateSlowWorkers,
+                                testTag = "studio_slow_workers_row",
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("studio_extra_slow_workers_row")
-                                    .clickable { vm.updateExtraSlowWorkers(!studio.extraSlowWorkers) },
-                            ) {
-                                Checkbox(
-                                    checked = studio.extraSlowWorkers,
-                                    onCheckedChange = vm::updateExtraSlowWorkers,
-                                )
-                                Text("Allow Extra Slow Workers", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("studio_allow_downgrade_row")
-                                    .clickable { vm.updateAllowDowngrade(!studio.allowDowngrade) },
-                            ) {
-                                Checkbox(
-                                    checked = studio.allowDowngrade,
-                                    onCheckedChange = vm::updateAllowDowngrade,
-                                )
-                                Text("Allow Downgrade", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("studio_prompt_filter_row")
-                                .clickable { vm.updateReplacementFilter(!studio.replacementFilter) },
-                        ) {
-                            Checkbox(
-                                checked = studio.replacementFilter,
-                                onCheckedChange = vm::updateReplacementFilter,
+                            HordeCheckboxRow(
+                                label = "Allow Extra Slow Workers",
+                                checked = studio.extraSlowWorkers,
+                                onCheckedChange = vm::updateExtraSlowWorkers,
+                                testTag = "studio_extra_slow_workers_row",
+                                modifier = Modifier.weight(1f),
                             )
-                            Text("Prompt Filter", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                            HordeCheckboxRow(
+                                label = "Allow Downgrade",
+                                checked = studio.allowDowngrade,
+                                onCheckedChange = vm::updateAllowDowngrade,
+                                testTag = "studio_allow_downgrade_row",
+                                modifier = Modifier.weight(1f),
+                            )
                         }
+                        HordeCheckboxRow(
+                            label = "Prompt Filter",
+                            checked = studio.replacementFilter,
+                            onCheckedChange = vm::updateReplacementFilter,
+                            testTag = "studio_prompt_filter_row",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -1852,31 +1766,17 @@ fun StudioScreen(
     }
 
     pendingRemoveFavorite?.let { fav ->
-        AlertDialog(
-            onDismissRequest = { pendingRemoveFavorite = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Remove favorite?", color = HordeColors.TextPrimary) },
-            text = {
-                Text(
-                    "Remove '${fav.name}' from saved LoRA and embedding favorites? The asset won't be removed from any currently attached items.",
-                    fontSize = 13.sp,
-                    color = HordeColors.TextSecondary,
-                )
+        ConfirmDeleteDialog(
+            title = "Remove favorite?",
+            message = "Remove '${fav.name}' from saved LoRA and embedding favorites? The asset won't be removed from any currently attached items.",
+            confirmLabel = "Remove",
+            confirmTooltip = "Remove favorite",
+            dismissTooltip = "Cancel",
+            onConfirm = {
+                vm.removeAssetFavorite(fav.id)
+                pendingRemoveFavorite = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoveFavorite = null }) { Text("Cancel") }
-            },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseText),
-                    onClick = {
-                        vm.removeAssetFavorite(fav.id)
-                        pendingRemoveFavorite = null
-                    },
-                ) {
-                    Text("Remove", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                }
-            },
+            onDismiss = { pendingRemoveFavorite = null },
         )
     }
 
@@ -2332,35 +2232,6 @@ fun StudioCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
-    }
-}
-
-@Composable
-private fun CollapsibleSectionHeader(
-    title: String,
-    collapsed: Boolean,
-    onToggle: () -> Unit,
-    headerTestTag: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .let { if (headerTestTag != null) it.testTag(headerTestTag) else it }
-            .clickable { onToggle() },
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-            Icon(
-                if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                contentDescription = null,
-                tint = HordeColors.TextMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        trailing?.invoke()
     }
 }
 

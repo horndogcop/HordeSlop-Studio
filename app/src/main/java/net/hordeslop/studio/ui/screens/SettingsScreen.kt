@@ -62,8 +62,8 @@ import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeToastBanner
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -303,21 +303,11 @@ fun SettingsScreen(
                 .padding(SettingsLayoutSpec.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.SectionGap),
         ) {
-            toastMessage?.let { msg ->
-                LaunchedEffect(msg) {
-                    kotlinx.coroutines.delay(2_800L)
-                    callbacks.clearToast()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(SettingsLayoutSpec.InputShape)
-                        .background(HordeColors.TealContainer)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
-                }
-            }
+            HordeToastBanner(
+                message = toastMessage,
+                onClear = callbacks.clearToast,
+                autoDismissMillis = 2_800L,
+            )
 
             // Top of Settings: AI Notice (if not dismissed)
             if (!settings.aiNoticeDismissed) {

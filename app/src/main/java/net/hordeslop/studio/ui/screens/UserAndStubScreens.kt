@@ -31,8 +31,6 @@ import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Key
@@ -82,7 +80,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -93,7 +90,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
-import kotlinx.coroutines.delay
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
@@ -110,7 +106,10 @@ import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.AiHordeWebViewPane
+import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.DetailRow
+import net.hordeslop.studio.ui.components.HordeToastBanner
+import net.hordeslop.studio.ui.components.ResponsiveTwoColumnGrid
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -123,7 +122,6 @@ fun MainHubScreen(
     apiBaseUrl: String,
     onOpenDestination: (ActivityDestination) -> Unit,
 ) {
-    val isWide = LocalConfiguration.current.screenWidthDp >= 600
     val pendingJobs = activeJobs.count { it.status.isActiveInQueue }
     val authSubtitle = when (userStats.authMode) {
         AuthMode.USER_KEY -> "${userStats.username ?: "Signed in"} · ${userStats.kudos.toInt()} kudos"
@@ -198,133 +196,65 @@ fun MainHubScreen(
                 fontSize = 12.sp,
                 color = HordeColors.TextMuted,
             )
-            if (isWide) {
-                primaryCards.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { (dest, icon, subtitle) ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                HubDestinationButton(
-                                    title = dest.label,
-                                    subtitle = subtitle,
-                                    icon = icon,
-                                    accent = dest == ActivityDestination.IMAGE_GEN,
-                                    onClick = { onOpenDestination(dest) },
-                                )
-                            }
-                        }
-                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+            ResponsiveTwoColumnGrid(
+                items = primaryCards.map { (dest, icon, subtitle) ->
+                    {
+                        HubDestinationButton(
+                            title = dest.label,
+                            subtitle = subtitle,
+                            icon = icon,
+                            accent = dest == ActivityDestination.IMAGE_GEN,
+                            onClick = { onOpenDestination(dest) },
+                        )
                     }
-                }
-            } else {
-                primaryCards.forEach { (dest, icon, subtitle) ->
-                    HubDestinationButton(
-                        title = dest.label,
-                        subtitle = subtitle,
-                        icon = icon,
-                        accent = dest == ActivityDestination.IMAGE_GEN,
-                        onClick = { onOpenDestination(dest) },
-                    )
-                }
-            }
+                },
+            )
         }
 
         StudioCard {
             Text("More Tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-            if (isWide) {
-                moreToolsCards.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { (dest, icon, subtitle) ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                HubDestinationButton(
-                                    title = dest.label,
-                                    subtitle = subtitle,
-                                    icon = icon,
-                                    accent = false,
-                                    onClick = { onOpenDestination(dest) },
-                                )
-                            }
-                        }
-                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+            ResponsiveTwoColumnGrid(
+                items = moreToolsCards.map { (dest, icon, subtitle) ->
+                    {
+                        HubDestinationButton(
+                            title = dest.label,
+                            subtitle = subtitle,
+                            icon = icon,
+                            accent = false,
+                            onClick = { onOpenDestination(dest) },
+                        )
                     }
-                }
-            } else {
-                moreToolsCards.forEach { (dest, icon, subtitle) ->
-                    HubDestinationButton(
-                        title = dest.label,
-                        subtitle = subtitle,
-                        icon = icon,
-                        accent = false,
-                        onClick = { onOpenDestination(dest) },
-                    )
-                }
-            }
+                },
+            )
         }
 
         StudioCard(modifier = Modifier.testTag("main_hub_planned_section")) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { plannedCollapsed = !plannedCollapsed }
-                    .testTag("main_hub_planned_header"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Planned",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = HordeColors.TextPrimary,
-                )
-                Icon(
-                    imageVector = if (plannedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                    contentDescription = if (plannedCollapsed) "Expand Planned" else "Collapse Planned",
-                    tint = HordeColors.TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            CollapsibleSectionHeader(
+                title = "Planned",
+                collapsed = plannedCollapsed,
+                onToggle = { plannedCollapsed = !plannedCollapsed },
+                headerTestTag = "main_hub_planned_header",
+                iconAtEnd = true,
+                fontSize = 13.sp,
+            )
             if (!plannedCollapsed) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("main_hub_planned_body"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isWide) {
-                        plannedTools.chunked(2).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                rowItems.forEach { item ->
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        PlannedToolCard(
-                                            title = item.title,
-                                            subtitle = item.subtitle,
-                                            icon = item.icon,
-                                            modifier = Modifier.testTag(item.testTag),
-                                        )
-                                    }
-                                }
-                                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                    ResponsiveTwoColumnGrid(
+                        items = plannedTools.map { item ->
+                            {
+                                PlannedToolCard(
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    icon = item.icon,
+                                    modifier = Modifier.testTag(item.testTag),
+                                )
                             }
-                        }
-                    } else {
-                        plannedTools.forEach { item ->
-                            PlannedToolCard(
-                                title = item.title,
-                                subtitle = item.subtitle,
-                                icon = item.icon,
-                                modifier = Modifier.testTag(item.testTag),
-                            )
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
@@ -474,22 +404,13 @@ fun UserScreen(
             }
         }
 
-        studio.toastMessage?.let { msg ->
-            LaunchedEffect(msg) {
-                delay(2_800L)
-                vm.clearToast()
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(HordeColors.TealContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
-            }
-        }
+        HordeToastBanner(
+            message = studio.toastMessage,
+            onClear = vm::clearToast,
+            autoDismissMillis = 2_800L,
+            borderColor = null,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
 
         if (selectedTab == 0) {
             Column(
