@@ -99,10 +99,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
+import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -128,10 +131,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -351,21 +352,11 @@ fun GalleryScreen(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        toastMessage?.let { msg ->
-            LaunchedEffect(msg) {
-                kotlinx.coroutines.delay(2_400L)
-                vm.clearToast()
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(HordeColors.TealContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(msg, fontSize = 12.sp, color = HordeColors.TealSoft)
-            }
-        }
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = vm::clearToast,
+            borderColor = null,
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2566,29 +2557,15 @@ internal fun GalleryViewerModal(
                 }
             }
 
-            toastMessage?.let { msg ->
-                LaunchedEffect(msg) {
-                    kotlinx.coroutines.delay(2_400L)
-                    onClearToast()
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = HordeColors.TealContainer,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 64.dp, start = 20.dp, end = 20.dp)
-                        .border(1.dp, HordeColors.TealSoft, RoundedCornerShape(10.dp))
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag(GalleryShareMenuTags.VIEWER_FEEDBACK_BANNER),
-                ) {
-                    Text(
-                        text = msg,
-                        fontSize = 12.sp,
-                        color = HordeColors.TealSoft,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            HordeToastBanner(
+                message = toastMessage,
+                onClear = onClearToast,
+                borderColor = HordeColors.TealSoft,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+                    .testTag(GalleryShareMenuTags.VIEWER_FEEDBACK_BANNER),
+            )
         }
     }
 
@@ -2683,62 +2660,36 @@ internal fun GalleryViewerModal(
     }
 
     deleteConfirmTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteConfirmTarget = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Delete image?", color = HordeColors.TextPrimary) },
-            text = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { deleteFileChecked = !deleteFileChecked },
-                ) {
-                    Checkbox(checked = deleteFileChecked, onCheckedChange = { deleteFileChecked = it })
-                    Text("Also delete file from ${target.destinationLabel}", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                }
+        ConfirmDeleteDialog(
+            title = "Delete image?",
+            confirmTooltip = "Delete image",
+            confirmButtonTestTag = GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON,
+            onConfirm = {
+                deleteConfirmTarget = null
+                onDelete(target, deleteFileChecked)
             },
-            dismissButton = { HordeOutlinedButton(tooltip = "Cancel", onClick = { deleteConfirmTarget = null }) { Text("Cancel") } },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Delete image",
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
-                    onClick = {
-                        deleteConfirmTarget = null
-                        onDelete(target, deleteFileChecked)
-                    },
-                    modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON),
-                ) {
-                    Text("Delete", color = Color.White)
-                }
-            },
-        )
+            onDismiss = { deleteConfirmTarget = null },
+        ) {
+            HordeCheckboxRow(
+                label = "Also delete file from ${target.destinationLabel}",
+                checked = deleteFileChecked,
+                onCheckedChange = { deleteFileChecked = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     deleteErrorConfirmTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteErrorConfirmTarget = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("Delete failed result?", color = HordeColors.TextPrimary) },
-            text = {
-                Text(
-                    "Remove this failed generation from the gallery.",
-                    fontSize = 12.sp,
-                    color = HordeColors.TextSecondary,
-                )
+        ConfirmDeleteDialog(
+            title = "Delete failed result?",
+            message = "Remove this failed generation from the gallery.",
+            confirmTooltip = "Delete failed result",
+            confirmButtonTestTag = GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON,
+            onConfirm = {
+                deleteErrorConfirmTarget = null
+                onDeleteError(target)
             },
-            dismissButton = { HordeOutlinedButton(tooltip = "Cancel", onClick = { deleteErrorConfirmTarget = null }) { Text("Cancel") } },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Delete failed result",
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.RoseZone),
-                    onClick = {
-                        deleteErrorConfirmTarget = null
-                        onDeleteError(target)
-                    },
-                    modifier = Modifier.testTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON),
-                ) {
-                    Text("Delete", color = Color.White)
-                }
-            },
+            onDismiss = { deleteErrorConfirmTarget = null },
         )
     }
 

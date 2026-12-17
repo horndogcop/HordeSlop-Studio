@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -62,6 +61,7 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.components.PasswordApiKeyKeyboardOptions
+import net.hordeslop.studio.ui.components.ResponsiveTwoColumnGrid
 import net.hordeslop.studio.ui.components.SecretFieldTrailingActions
 import net.hordeslop.studio.ui.components.passwordAutofill
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -696,39 +696,14 @@ internal fun SettingsResponsiveColumns(
     modifier: Modifier = Modifier,
     gridTestTag: String? = null,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val useTwoColumns = maxWidth >= SettingsLayoutSpec.WideLayoutBreakpoint && items.size > 1
-        if (useTwoColumns) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .let { if (gridTestTag != null) it.testTag(gridTestTag) else it },
-                verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.ControlGroupGap),
-            ) {
-                items.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.SectionContentGap),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) { rowItems[0]() }
-                        if (rowItems.size > 1) {
-                            Box(modifier = Modifier.weight(1f)) { rowItems[1]() }
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.ControlGroupGap),
-            ) {
-                items.forEach { item -> item() }
-            }
-        }
-    }
+    ResponsiveTwoColumnGrid(
+        items = items,
+        modifier = modifier,
+        gridTestTag = gridTestTag,
+        twoColumnBreakpoint = SettingsLayoutSpec.WideLayoutBreakpoint,
+        horizontalSpacing = SettingsLayoutSpec.SectionContentGap,
+        verticalSpacing = SettingsLayoutSpec.ControlGroupGap,
+    )
 }
 
 @Composable
