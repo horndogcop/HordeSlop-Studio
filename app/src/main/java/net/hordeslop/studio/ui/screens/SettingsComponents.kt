@@ -118,8 +118,9 @@ object SettingsTestTags {
     const val AI_NOTICE_DISMISS_BUTTON = "settings_ai_notice_dismiss"
 
     const val HORDE_KEY_CARD = "horde_api_key_card"
-    const val HORDE_SERVER_CARD = "horde_server_card"
-    const val HORDE_KEY_SERVER_DUAL_ROW = "horde_key_server_dual_row"
+    const val HORDE_SERVER_ADDRESS_TRIGGER = "horde_server_address_trigger"
+    const val HORDE_SERVER_SECTION = "horde_server_inline_section"
+    const val HORDE_SERVER_RESET_BUTTON = "horde_server_reset_button"
     const val HORDE_RATE_LIMIT_CARD = "horde_rate_limit_card"
     const val HORDE_RATE_LIMIT_LABEL = "horde_rate_limit_label"
     const val HORDE_RATE_LIMIT_VALUE = "horde_rate_limit_value"
