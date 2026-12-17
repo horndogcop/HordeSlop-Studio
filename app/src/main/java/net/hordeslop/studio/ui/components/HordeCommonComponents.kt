@@ -455,10 +455,11 @@ fun CollapsibleSectionHeader(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .let { if (headerTestTag != null) it.testTag(headerTestTag) else it }
-            .clickable(onClick = onToggle),
+            .clickable(role = Role.Button, onClick = onToggle),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val toggleDescription = if (collapsed) "Expand $title" else "Collapse $title"
         if (iconAtEnd && trailing == null) {
             Text(
                 text = title,
@@ -468,7 +469,7 @@ fun CollapsibleSectionHeader(
             )
             Icon(
                 imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                contentDescription = null,
+                contentDescription = toggleDescription,
                 tint = HordeColors.TextSecondary,
                 modifier = Modifier.size(18.dp),
             )
@@ -485,7 +486,7 @@ fun CollapsibleSectionHeader(
                 )
                 Icon(
                     imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
-                    contentDescription = null,
+                    contentDescription = toggleDescription,
                     tint = HordeColors.TextMuted,
                     modifier = Modifier.size(18.dp),
                 )
