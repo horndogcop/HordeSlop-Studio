@@ -229,6 +229,9 @@ object ActiveJobFactory {
         job: HordeJob,
         existingEntity: ActiveJobEntity?,
         keepSameSeed: Boolean,
+        overrideNsfw: Boolean? = null,
+        overrideCensorNsfw: Boolean? = null,
+        overrideClipSkip: Int? = null,
         json: Json,
         prettyJson: Json = HordeJson.pretty,
         nowMillis: Long = System.currentTimeMillis(),
@@ -259,7 +262,8 @@ object ActiveJobFactory {
         val cfg = existingParams?.get("cfg_scale")?.jsonPrimitive?.floatOrNull
             ?: existingEntity?.cfg
             ?: 7.0f
-        val clipSkip = existingParams?.get("clip_skip")?.jsonPrimitive?.intOrNull
+        val clipSkip = overrideClipSkip
+            ?: existingParams?.get("clip_skip")?.jsonPrimitive?.intOrNull
             ?: existingEntity?.clipSkip
             ?: 1
         val sampler = existingParams?.get("sampler_name")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
@@ -278,10 +282,15 @@ object ActiveJobFactory {
         val cleanedParams = buildJsonObject {
             if (existingParams != null && existingParams.isNotEmpty()) {
                 existingParams.forEach { (k, v) ->
-                    if (k != "seed") put(k, v)
+                    if (k != "seed" && (overrideClipSkip == null || k != "clip_skip")) {
+                        put(k, v)
+                    }
                 }
                 if (!existingParams.containsKey("n")) {
                     put("n", fallbackN)
+                }
+                if (overrideClipSkip != null) {
+                    put("clip_skip", overrideClipSkip)
                 }
             } else {
                 put("n", fallbackN)
@@ -302,12 +311,29 @@ object ActiveJobFactory {
         val rawPayload = buildJsonObject {
             if (parsedReq != null && hasPromptInParsed) {
                 parsedReq.forEach { (k, v) ->
-                    if (k == "params") put("params", cleanedParams) else put(k, v)
+                    when (k) {
+                        "params" -> put("params", cleanedParams)
+                        "nsfw" -> if (overrideNsfw == null) put(k, v)
+                        "censor_nsfw" -> if (overrideCensorNsfw == null) put(k, v)
+                        else -> put(k, v)
+                    }
                 }
                 if (!parsedReq.containsKey("params")) {
                     put("params", cleanedParams)
                 }
             } else {
+                put("prompt", combinePrompt(job.prompt, job.negativePrompt))
+                if (job.models.isNotEmpty()) {
+                    put("models", JsonArray(job.models.map { JsonPrimitive(it) }))
+                }
+                put("params", cleanedParams)
+            }
+            if (overrideNsfw != null) {
+                put("nsfw", overrideNsfw)
+            }
+            if (overrideCensorNsfw != null) {
+                put("censor_nsfw", overrideCensorNsfw)
+            }
                 put("prompt", combinePrompt(job.prompt, job.negativePrompt))
                 if (job.models.isNotEmpty()) {
                     put("models", JsonArray(job.models.map { JsonPrimitive(it) }))

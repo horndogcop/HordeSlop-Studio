@@ -2,6 +2,7 @@ package net.hordeslop.studio.data.repository
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -166,6 +167,61 @@ class ActiveJobFactoryAndMapperTest {
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message!!.contains("No seed is available"))
         }
+    }
+
+    @Test
+    fun buildResubmitJobSupportsOverridesForNsfwAndClipSkip() {
+        val baseJob = HordeJob(
+            id = "job_override",
+            requestId = "req_override",
+            prompt = "pony art",
+            negativePrompt = "blurry",
+            models = listOf("Pony Diffusion XL"),
+            status = JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            submittedPayloadJson = """
+                {
+                  "prompt": "pony art ### blurry",
+                  "models": ["Pony Diffusion XL"],
+                  "nsfw": false,
+                  "censor_nsfw": true,
+                  "params": {
+                    "seed": "777",
+                    "clip_skip": 1,
+                    "steps": 25
+                  }
+                }
+            """.trimIndent(),
+            seed = "777",
+        )
+
+        val clipSkipJob = ActiveJobFactory.buildResubmitJob(
+            job = baseJob,
+            existingEntity = null,
+            keepSameSeed = true,
+            overrideClipSkip = 2,
+            json = json,
+        )
+        assertEquals(2, clipSkipJob.clipSkip)
+        val clipParams = json.parseToJsonElement(clipSkipJob.submittedPayloadJson).jsonObject["params"]!!.jsonObject
+        assertEquals(2, clipParams["clip_skip"]!!.jsonPrimitive.intOrNull)
+
+        val nsfwJob = ActiveJobFactory.buildResubmitJob(
+            job = baseJob,
+            existingEntity = null,
+            keepSameSeed = false,
+            overrideNsfw = true,
+            overrideCensorNsfw = false,
+            json = json,
+        )
+        val nsfwPayload = json.parseToJsonElement(nsfwJob.submittedPayloadJson).jsonObject
+        assertEquals(true, nsfwPayload["nsfw"]!!.jsonPrimitive.booleanOrNull)
+        assertEquals(false, nsfwPayload["censor_nsfw"]!!.jsonPrimitive.booleanOrNull)
+        assertEquals("", nsfwJob.seed)
     }
 
     @Test

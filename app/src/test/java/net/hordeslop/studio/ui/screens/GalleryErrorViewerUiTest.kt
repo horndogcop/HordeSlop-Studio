@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -97,7 +98,7 @@ class GalleryErrorViewerUiTest {
         // Normal viewer renders error preview (no image) and omits stale NoAvailableWorker on censored failure
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX, useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("Generation Error").assertExists()
-        composeTestRule.onNodeWithText("Censored NSFW").assertExists()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Seed: 135792468").assertExists()
         composeTestRule.onNodeWithText("stormy ocean harbor").assertExists()
         composeTestRule.onNodeWithText("NoAvailableWorker", substring = true).assertDoesNotExist()
@@ -373,7 +374,7 @@ class GalleryErrorViewerUiTest {
             )
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("CSAM blocked").assertExists()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true).assertIsDisplayed()
 
         assertErrorEntryCapabilities(
             expectedJobId = "job-csam-actions",
@@ -428,4 +429,162 @@ class GalleryErrorViewerUiTest {
         assertEquals(ShareParameterFormat.HORNDOGCOP_GITHUB_IO, emitted[0].second)
         assertTrue(emitted[0].first.startsWith("https://horndogcop.github.io/HordeSlop-Studio/inspector/?"))
     }
+
+    @Test
+    fun censoredAndCsamPreviewShowsExplanationAndRecoveryActions() {
+        val samplePonyJob = HordeJob(
+            id = "job-pony-censored",
+            requestId = "req-pony-censored",
+            prompt = "pony character in magical forest",
+            negativePrompt = "ugly",
+            models = listOf("Pony Diffusion XL"),
+            status = JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            seed = "445566",
+            errorMessage = "Censored NSFW",
+            submittedPayloadJson = """
+                {
+                  "prompt": "pony character in magical forest ### ugly",
+                  "models": ["Pony Diffusion XL"],
+                  "nsfw": false,
+                  "censor_nsfw": true,
+                  "params": {
+                    "seed": "445566",
+                    "clip_skip": 1
+                  }
+                }
+            """.trimIndent(),
+        )
+
+        var selectedJob by mutableStateOf(samplePonyJob)
+        val rerollToggledNsfwChoices = mutableListOf<Boolean>()
+        var sendToStudioToggledCount = 0
+        var rerunClipSkip2Count = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                GalleryViewerModal(
+                    items = listOf(GalleryViewerItem.ErrorResult(selectedJob)),
+                    initialIndex = 0,
+                    isFullscreen = false,
+                    fullscreenHudVisible = false,
+                    onEnterFullscreen = {},
+                    onExitFullscreen = {},
+                    onToggleHudVisibility = {},
+                    onToggleFavorite = {},
+                    onReroll = {},
+                    onResubmitError = { _, _ -> },
+                    onUseSettings = {},
+                    onUseErrorSettings = {},
+                    onRerollToggledNsfw = { _, keepSameSeed -> rerollToggledNsfwChoices += keepSameSeed },
+                    onUseErrorSettingsToggledNsfw = { sendToStudioToggledCount++ },
+                    onRerunClipSkip2 = { rerunClipSkip2Count++ },
+                    onSameRequest = {},
+                    onCopyImage = {},
+                    onCopyText = { _, _ -> },
+                    onCopyCurl = {},
+                    onShare = {},
+                    onOpenIn = {},
+                    onSetWallpaper = { _, _ -> },
+                    onMoveToExternal = {},
+                    onInspectMetadata = {},
+                    onDelete = { _, _ -> },
+                    onDeleteError = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD, useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("censored by the AI Horde worker because NSFW content was detected")
+
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_SAME_SEED, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(true), rerollToggledNsfwChoices)
+
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_NEW_SEED, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(true, false), rerollToggledNsfwChoices)
+
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.SEND_TO_STUDIO_TOGGLED_NSFW, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, sendToStudioToggledCount)
+
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RERUN_CLIP_SKIP_2_BUTTON, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, rerunClipSkip2Count)
+
+        composeTestRule.runOnIdle {
+            selectedJob = samplePonyJob.copy(
+                id = "job-no-seed",
+                seed = "",
+                submittedPayloadJson = """{"prompt":"pony character","models":["Pony Diffusion XL"],"params":{"clip_skip":1}}""",
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_SAME_SEED, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+
+        composeTestRule.runOnIdle {
+            selectedJob = samplePonyJob.copy(
+                id = "job-csam",
+                errorMessage = "CSAM blocked",
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD, useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true)
+            .assertTextContains("blocked by the safety checker for a suspected CSAM filter match")
+
+        composeTestRule.runOnIdle {
+            selectedJob = samplePonyJob.copy(
+                id = "job-sdxl",
+                models = listOf("Juggernaut XL"),
+                submittedPayloadJson = """{"prompt":"landscape","models":["Juggernaut XL"],"params":{"clip_skip":1}}""",
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RERUN_CLIP_SKIP_2_BUTTON, useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeTestRule.runOnIdle {
+            selectedJob = samplePonyJob.copy(
+                id = "job-general-error",
+                errorMessage = "Worker out of memory",
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_SAME_SEED, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_NEW_SEED, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.SEND_TO_STUDIO_TOGGLED_NSFW, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RERUN_CLIP_SKIP_2_BUTTON, useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+}
+
 }
