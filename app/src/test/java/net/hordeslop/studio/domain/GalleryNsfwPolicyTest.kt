@@ -137,21 +137,59 @@ class GalleryNsfwPolicyTest {
 
         val forcedNsfw = requestNsfwOnlyImage.copy(nsfwOverride = true)
         assertTrue(forcedNsfw.effectiveIsNsfw)
+
+        assertTrue(HordeNsfwDetector.isNsfwGenMetadataEntry("information", "nsfw"))
+        assertTrue(HordeNsfwDetector.isNsfwGenMetadataEntry(" Information ", " NSFW "))
+        assertFalse(HordeNsfwDetector.isNsfwGenMetadataEntry("information", "true"))
+        assertFalse(HordeNsfwDetector.isNsfwGenMetadataEntry("information", "1"))
+        assertFalse(HordeNsfwDetector.isNsfwGenMetadataEntry("information", "outpainting"))
+        assertFalse(HordeNsfwDetector.isNsfwGenMetadataEntry("information", ""))
+
+        val infoNsfwDto = GeneratedImageDto(
+            id = "g-info-nsfw",
+            genMetadata = listOf(GenerationMetadataStableDto(type = "information", value = "nsfw", ref = "")),
+        )
+        assertTrue(infoNsfwDto.isApiNsfw())
+
+        val infoOtherDto = GeneratedImageDto(
+            id = "g-info-other",
+            genMetadata = listOf(GenerationMetadataStableDto(type = "information", value = "true", ref = "")),
+        )
+        assertFalse(infoOtherDto.isApiNsfw())
+
+        val savedInfoNsfw = makeImage(
+            id = "img-saved-info-nsfw",
+            statusMetadataJson = """{"id":"g9","gen_metadata":[{"type":"information","value":"nsfw","ref":""}]}""",
+            apiNsfw = false,
+        )
+        assertTrue(savedInfoNsfw.effectiveIsNsfw)
+
+        val savedInfoUnrelated = makeImage(
+            id = "img-saved-info-safe",
+            statusMetadataJson = """{"id":"g10","gen_metadata":[{"type":"information","value":"true","ref":""}]}""",
+            apiNsfw = false,
+        )
+        assertFalse(savedInfoUnrelated.effectiveIsNsfw)
     }
 
     @Test
     fun paginationFiltersOutEffectiveNsfwImagesOnlyInHideMode() {
-        val sfw = makeImage(id = "sfw", createdAtMillis = 3_000L, apiNsfw = false)
-        val nsfw = makeImage(id = "nsfw", createdAtMillis = 2_000L, apiNsfw = true)
+        val sfw = makeImage(id = "sfw", createdAtMillis = 4_000L, apiNsfw = false)
+        val nsfw = makeImage(id = "nsfw", createdAtMillis = 3_000L, apiNsfw = true)
+        val infoNsfw = makeImage(
+            id = "info-nsfw",
+            createdAtMillis = 2_000L,
+            statusMetadataJson = """{"id":"g-info","gen_metadata":[{"type":"information","value":"nsfw","ref":""}]}""",
+        )
         val censorshipOnly = makeImage(
             id = "censored-tag",
             createdAtMillis = 1_000L,
             statusMetadataJson = """{"censored":true,"gen_metadata":[{"type":"censorship","value":"nsfw"}]}""",
         )
-        val all = listOf(sfw, nsfw, censorshipOnly)
+        val all = listOf(sfw, nsfw, infoNsfw, censorshipOnly)
 
         assertEquals(
-            listOf("sfw", "nsfw", "censored-tag"),
+            listOf("sfw", "nsfw", "info-nsfw", "censored-tag"),
             GalleryPaginationEngine.filterCompleted(
                 images = all,
                 searchQuery = "",
@@ -161,7 +199,7 @@ class GalleryNsfwPolicyTest {
             ).map { it.id },
         )
         assertEquals(
-            listOf("sfw", "nsfw", "censored-tag"),
+            listOf("sfw", "nsfw", "info-nsfw", "censored-tag"),
             GalleryPaginationEngine.filterCompleted(
                 images = all,
                 searchQuery = "",

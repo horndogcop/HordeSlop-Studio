@@ -157,9 +157,11 @@ data class GeneratedImageDto(
      *
      * Detection (case-insensitive, tolerant of missing/malformed metadata):
      * - CSAM blocked: state == "csam", or gen_metadata type=="censorship" & value=="csam"
-     * - Censored NSFW: state == "censored", or gen_metadata type=="censorship" & value=="nsfw"
+     * - Censored NSFW: state == "censored", gen_metadata type=="censorship" & value=="nsfw",
+     *   or [censored] == true paired with API NSFW metadata (e.g., type=="information" & value=="nsfw").
      *
-     * [censored] alone is not enough to decide the reason. CSAM takes precedence over NSFW.
+     * [censored] alone is not enough to decide the reason, and uncensored NSFW (censored == false
+     * with information/nsfw) returns null so the image saves normally. CSAM takes precedence over NSFW.
      */
     fun galleryBlockReason(): String? {
         val stateNorm = state.trim().lowercase()
@@ -174,7 +176,7 @@ data class GeneratedImageDto(
             }
         }
         if (stateNorm == "csam" || metaCsam) return "CSAM blocked"
-        if (stateNorm == "censored" || metaNsfw) return "Censored NSFW"
+        if (stateNorm == "censored" || metaNsfw || (censored && isApiNsfw())) return "Censored NSFW"
         return null
     }
 }
