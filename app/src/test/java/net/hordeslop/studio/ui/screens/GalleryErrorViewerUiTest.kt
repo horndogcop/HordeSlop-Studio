@@ -7,12 +7,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.RequestWarning
+import net.hordeslop.studio.domain.ShareParameterFormat
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -163,5 +165,267 @@ class GalleryErrorViewerUiTest {
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).assertExists().performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf("job-expired"), deletedIds)
+    }
+
+    @Test
+    fun censoredNsfwAndCsamEntriesExposeApplicableViewerActionsAndOmitFileOnlyActions() {
+        val samplePayload = """
+            {
+              "prompt": "neon alleyway rain",
+              "models": ["Juggernaut XL"],
+              "params": {
+                "steps": 24,
+                "cfg_scale": 6.5,
+                "width": 768,
+                "height": 1024,
+                "seed": "246801357"
+              }
+            }
+        """.trimIndent()
+
+        var selectedJob by mutableStateOf(
+            HordeJob(
+                id = "job-censored-actions",
+                requestId = "req-censored-actions",
+                prompt = "neon alleyway rain",
+                negativePrompt = "blurry",
+                models = listOf("Juggernaut XL"),
+                status = JobStatus.FAILED,
+                waitTimeSeconds = 0,
+                queuePosition = 0,
+                finished = 0,
+                processing = 0,
+                total = 1,
+                seed = "246801357",
+                errorMessage = "Censored NSFW",
+                submittedPayloadJson = samplePayload,
+            ),
+        )
+
+        var isFullscreen by mutableStateOf(false)
+        var fullscreenHudVisible by mutableStateOf(false)
+        val sameRequests = mutableListOf<String>()
+        val copiedTexts = mutableListOf<Pair<String, String>>()
+        val copiedCurls = mutableListOf<String>()
+        val sharedParamJobIds = mutableListOf<String>()
+        val studioJobIds = mutableListOf<String>()
+        val deletedJobIds = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                GalleryViewerModal(
+                    items = listOf(GalleryViewerItem.ErrorResult(selectedJob)),
+                    initialIndex = 0,
+                    isFullscreen = isFullscreen,
+                    fullscreenHudVisible = fullscreenHudVisible,
+                    onEnterFullscreen = {
+                        isFullscreen = true
+                        fullscreenHudVisible = false
+                    },
+                    onExitFullscreen = {
+                        isFullscreen = false
+                        fullscreenHudVisible = false
+                    },
+                    onToggleHudVisibility = {
+                        fullscreenHudVisible = !fullscreenHudVisible
+                    },
+                    onToggleFavorite = {},
+                    onReroll = {},
+                    onResubmitError = { _, _ -> },
+                    onUseSettings = {},
+                    onUseErrorSettings = { job -> studioJobIds += job.id },
+                    onSameRequest = { reqId -> sameRequests += reqId },
+                    onCopyImage = {},
+                    onCopyText = { label, text -> copiedTexts += label to text },
+                    onCopyCurl = { json -> copiedCurls += json },
+                    onShare = {},
+                    onOpenIn = {},
+                    onShareErrorParameters = { job -> sharedParamJobIds += job.id },
+                    onSetWallpaper = { _, _ -> },
+                    onMoveToExternal = {},
+                    onInspectMetadata = {},
+                    onDelete = { _, _ -> },
+                    onDeleteError = { job -> deletedJobIds += job.id },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        fun assertErrorEntryCapabilities(expectedJobId: String, expectedReqId: String) {
+            // Applicable bottom pills are present
+            composeTestRule.onNodeWithText("Same request").assertExists()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DETAILS_PILL, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.SHARE_BUTTON, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).assertExists()
+
+            // File-only bottom pills & Favorite icon are omitted
+            composeTestRule.onNodeWithText("Metadata").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Copy").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Save to external").assertDoesNotExist()
+            composeTestRule.onNodeWithContentDescription("Favorite").assertDoesNotExist()
+
+            // Top bar exposes Resubmit, Use settings, Fullscreen toggle, More actions
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RESUBMIT_BUTTON, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.USE_SETTINGS_BUTTON, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.FULLSCREEN_TOGGLE_BUTTON, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.MORE_BUTTON, useUnmergedTree = true).assertExists()
+            composeTestRule.onNodeWithTag(GalleryNsfwTags.VIEWER_TOGGLE, useUnmergedTree = true).assertExists()
+
+            // Share menu exposes parameter/payload actions and omits image/file actions
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.SHARE_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.MENU, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_COPY_REQUEST_JSON, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_COPY_CURL, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_SHARE_IMAGE, useUnmergedTree = true).assertDoesNotExist()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_COPY_IMAGE, useUnmergedTree = true).assertDoesNotExist()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_OPEN_IN_APP, useUnmergedTree = true).assertDoesNotExist()
+
+            // Trigger Share generation parameters from Share menu
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_SHARE_PARAMETERS, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(expectedJobId, sharedParamJobIds.lastOrNull())
+
+            // Trigger Copy request JSON & Copy as curl from Share menu
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.SHARE_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_COPY_REQUEST_JSON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("request JSON" to samplePayload, copiedTexts.last())
+
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.SHARE_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryShareMenuTags.OPTION_COPY_CURL, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(samplePayload, copiedCurls.last())
+
+            // Overflow More menu exposes Request info, Server response, Share generation parameters, Copy JSON, curl; omits file-only items
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.MORE_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.MORE_MENU, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_REQUEST_INFO, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_SERVER_RESPONSE, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_SHARE_PARAMETERS, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_COPY_REQUEST_JSON, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_COPY_CURL, useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Set as wallpaper").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Inspect embedded metadata").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Open in...").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Move to external storage").assertDoesNotExist()
+
+            // Open Request info dialog -> Copy, curl, Save are available
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_REQUEST_INFO, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("Request Info").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Copy").assertIsDisplayed()
+            composeTestRule.onNodeWithText("curl").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Save").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Close").performClick()
+            composeTestRule.waitForIdle()
+
+            // Open Server response dialog -> Copy & Save are available
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.MORE_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.OPTION_SERVER_RESPONSE, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("Server Response").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Copy").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Save").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Close").performClick()
+            composeTestRule.waitForIdle()
+
+            // Same request pill & Use settings button work
+            composeTestRule.onNodeWithText("Same request").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(expectedReqId, sameRequests.last())
+
+            composeTestRule.onNodeWithTag(GalleryErrorViewerTags.USE_SETTINGS_BUTTON, useUnmergedTree = true).performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(expectedJobId, studioJobIds.last())
+        }
+
+        // 1. Verify Censored NSFW entry
+        assertErrorEntryCapabilities(
+            expectedJobId = "job-censored-actions",
+            expectedReqId = "req-censored-actions",
+        )
+
+        // Fullscreen toggle works on Censored NSFW entry and exits back to modal
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.FULLSCREEN_TOGGLE_BUTTON, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_container", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gallery_viewer_modal_surface", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("gallery_viewer_close_button", useUnmergedTree = true).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("gallery_viewer_fullscreen_container", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("gallery_viewer_modal_surface", useUnmergedTree = true).assertIsDisplayed()
+
+        // 2. Switch to CSAM-blocked entry and verify the exact same applicable/excluded contract
+        composeTestRule.runOnIdle {
+            selectedJob = selectedJob.copy(
+                id = "job-csam-actions",
+                requestId = "req-csam-actions",
+                errorMessage = "CSAM blocked",
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("CSAM blocked").assertExists()
+
+        assertErrorEntryCapabilities(
+            expectedJobId = "job-csam-actions",
+            expectedReqId = "req-csam-actions",
+        )
+
+        // Delete confirms cleanly for CSAM-blocked entry
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Delete failed result?").assertExists()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("job-csam-actions"), deletedJobIds)
+    }
+
+    @Test
+    fun shareParametersFormatDialogEncodesUrlForCensoredAndCsamJobs() {
+        val csamJob = HordeJob(
+            id = "job-csam-share",
+            requestId = "req-csam-share",
+            prompt = "sunset over ancient ruins",
+            negativePrompt = "lowres",
+            models = listOf("Juggernaut XL"),
+            status = JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            seed = "99887766",
+            errorMessage = "CSAM blocked",
+            submittedPayloadJson = """{"prompt":"sunset over ancient ruins ### lowres","models":["Juggernaut XL"],"params":{"steps":26,"cfg_scale":7.0,"seed":"99887766"}}""",
+        )
+        val emitted = mutableListOf<Pair<String, ShareParameterFormat>>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ShareParametersFormatDialog(
+                    job = csamJob,
+                    onShareUrl = { url, format -> emitted += url to format },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(ShareParametersDialogTags.DIALOG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(ShareParametersDialogTags.SHARE_BUTTON).assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, emitted.size)
+        assertEquals(ShareParameterFormat.HORNDOGCOP_GITHUB_IO, emitted[0].second)
+        assertTrue(emitted[0].first.startsWith("https://horndogcop.github.io/HordeSlop-Studio/inspector/?"))
     }
 }

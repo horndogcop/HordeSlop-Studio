@@ -2391,6 +2391,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         format: ShareParameterFormat,
     ): ParameterShareEncodeResult = GenerationShareEncoder.encode(image, format)
 
+    fun encodeParameterShareUrl(
+        job: HordeJob,
+        format: ShareParameterFormat,
+    ): ParameterShareEncodeResult = GenerationShareEncoder.encode(job, format)
+
     fun buildShareParametersIntent(url: String): Intent {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

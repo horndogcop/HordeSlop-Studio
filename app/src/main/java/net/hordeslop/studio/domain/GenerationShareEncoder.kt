@@ -118,12 +118,30 @@ object GenerationShareEncoder {
     fun encode(
         image: SavedImage,
         format: ShareParameterFormat,
+    ): ParameterShareEncodeResult = encodeExtracted(
+        extracted = extractParameters(image),
+        format = format,
+        emptyMessage = "No generation parameters are available to share for this image.",
+    )
+
+    fun encode(
+        job: HordeJob,
+        format: ShareParameterFormat,
+    ): ParameterShareEncodeResult = encodeExtracted(
+        extracted = extractParameters(job),
+        format = format,
+        emptyMessage = "No generation parameters are available to share for this generation.",
+    )
+
+    private fun encodeExtracted(
+        extracted: ExtractedParameters,
+        format: ShareParameterFormat,
+        emptyMessage: String,
     ): ParameterShareEncodeResult {
-        val extracted = extractParameters(image)
         if (!extracted.hasAnyMeaningfulData) {
             return ParameterShareEncodeResult.Failure(
                 format = format,
-                message = "No generation parameters are available to share for this image.",
+                message = emptyMessage,
             )
         }
 
@@ -174,8 +192,50 @@ object GenerationShareEncoder {
         )
     }
 
-    private fun extractParameters(image: SavedImage): ExtractedParameters {
-        val rawParsed = image.requestJson.trim()
+    private fun extractParameters(image: SavedImage): ExtractedParameters =
+        extractParametersFromPayload(
+            rawRequestJson = image.requestJson,
+            fallbackPrompt = image.prompt,
+            fallbackNegativePrompt = image.negativePrompt,
+            fallbackModels = if (image.model.isNotBlank()) listOf(image.model.trim()) else emptyList(),
+            fallbackSeed = image.seed,
+            fallbackSteps = image.steps,
+            fallbackCfg = image.cfg,
+            fallbackClipSkip = image.clipSkip,
+            fallbackSampler = image.sampler,
+            fallbackScheduler = image.scheduler,
+            fallbackWidth = image.width,
+            fallbackHeight = image.height,
+        )
+
+    private fun extractParameters(job: HordeJob): ExtractedParameters =
+        extractParametersFromPayload(
+            rawRequestJson = job.submittedPayloadJson,
+            fallbackPrompt = job.rawPrompt?.trim()?.ifBlank { null } ?: job.prompt,
+            fallbackNegativePrompt = job.rawNegativePrompt?.trim()?.ifBlank { null } ?: job.negativePrompt,
+            fallbackModels = job.models.mapNotNull { it.trim().ifBlank { null } },
+            fallbackSeed = job.seed,
+            fallbackStyleName = job.styleName,
+            fallbackStyleId = job.styleId,
+        )
+
+    private fun extractParametersFromPayload(
+        rawRequestJson: String,
+        fallbackPrompt: String,
+        fallbackNegativePrompt: String,
+        fallbackModels: List<String>,
+        fallbackSeed: String,
+        fallbackSteps: Int = 0,
+        fallbackCfg: Float = 0f,
+        fallbackClipSkip: Int = 0,
+        fallbackSampler: String = "",
+        fallbackScheduler: String = "",
+        fallbackWidth: Int = 0,
+        fallbackHeight: Int = 0,
+        fallbackStyleName: String? = null,
+        fallbackStyleId: String? = null,
+    ): ExtractedParameters {
+        val rawParsed = rawRequestJson.trim()
             .takeIf { it.startsWith("{") }
             ?.let { raw -> runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() }
             ?.let(StyleContractEngine::stripInvalidNegativePromptField)
@@ -183,50 +243,46 @@ object GenerationShareEncoder {
 
         val jsonPromptRaw = rawParsed?.get("prompt")?.primitiveContentOrNull().orEmpty()
         val (jsonPos, jsonNeg) = HordePromptFormat.splitCombinedPrompt(jsonPromptRaw)
-        val rawPos = jsonPos.ifBlank { image.prompt.trim() }
-        val (splitPos, splitNegFromImage) = HordePromptFormat.splitCombinedPrompt(rawPos)
+        val rawPos = jsonPos.ifBlank { fallbackPrompt.trim() }
+        val (splitPos, splitNegFromFallback) = HordePromptFormat.splitCombinedPrompt(rawPos)
         val positivePrompt = splitPos
         val negativePrompt = jsonNeg
             .ifBlank {
                 rawParsed?.get("negative")?.primitiveContentOrNull()?.trim().orEmpty()
             }
-            .ifBlank { splitNegFromImage }
-            .ifBlank { image.negativePrompt.trim() }
+            .ifBlank { splitNegFromFallback }
+            .ifBlank { fallbackNegativePrompt.trim() }
 
         val jsonModels = (rawParsed?.get("models") as? JsonArray)
             ?.mapNotNull { it.primitiveContentOrNull()?.trim()?.ifBlank { null } }
             .orEmpty()
-        val models = when {
-            jsonModels.isNotEmpty() -> jsonModels
-            image.model.isNotBlank() -> listOf(image.model.trim())
-            else -> emptyList()
-        }
+        val models = jsonModels.ifEmpty { fallbackModels }
 
         val seed = paramsObj?.get("seed")?.primitiveContentOrNull()?.trim().orEmpty()
-            .ifBlank { image.seed.trim() }
+            .ifBlank { fallbackSeed.trim() }
         val steps = paramsObj?.get("steps")?.primitiveIntOrNull()?.takeIf { it > 0 }
-            ?: if (image.steps > 0) image.steps else 0
+            ?: if (fallbackSteps > 0) fallbackSteps else 0
         val cfg = (paramsObj?.get("cfg_scale")?.primitiveFloatOrNull()
             ?: paramsObj?.get("cfg")?.primitiveFloatOrNull())
             ?.takeIf { it.isFinite() && it > 0f }
-            ?: if (image.cfg.isFinite() && image.cfg > 0f) image.cfg else 0f
+            ?: if (fallbackCfg.isFinite() && fallbackCfg > 0f) fallbackCfg else 0f
         val clipSkip = (paramsObj?.get("clip_skip")?.primitiveIntOrNull()
             ?: paramsObj?.get("clipskip")?.primitiveIntOrNull())
             ?.takeIf { it > 0 }
-            ?: if (image.clipSkip > 0) image.clipSkip else 0
+            ?: if (fallbackClipSkip > 0) fallbackClipSkip else 0
         val sampler = (paramsObj?.get("sampler_name")?.primitiveContentOrNull()?.trim()
             ?: paramsObj?.get("sampler")?.primitiveContentOrNull()?.trim())
             .orEmpty()
-            .ifBlank { image.sampler.trim() }
+            .ifBlank { fallbackSampler.trim() }
         val scheduler = paramsObj?.get("scheduler")?.primitiveContentOrNull()?.trim().orEmpty()
-            .ifBlank { image.scheduler.trim() }
+            .ifBlank { fallbackScheduler.trim() }
         val karras = paramsObj?.get("karras")?.primitiveBooleanOrNull()
             ?: scheduler.equals("karras", ignoreCase = true)
 
         val width = paramsObj?.get("width")?.primitiveIntOrNull()?.takeIf { it > 0 }
-            ?: if (image.width > 0) image.width else 0
+            ?: if (fallbackWidth > 0) fallbackWidth else 0
         val height = paramsObj?.get("height")?.primitiveIntOrNull()?.takeIf { it > 0 }
-            ?: if (image.height > 0) image.height else 0
+            ?: if (fallbackHeight > 0) fallbackHeight else 0
         val hiresFix = paramsObj?.get("hires_fix")?.primitiveBooleanOrNull() == true
         val tiling = paramsObj?.get("tiling")?.primitiveBooleanOrNull() == true
         val postProcessing = (paramsObj?.get("post_processing") as? JsonArray)
@@ -234,8 +290,10 @@ object GenerationShareEncoder {
             .orEmpty()
 
         val styleName = rawParsed?.get("style")?.primitiveContentOrNull()?.trim()?.ifBlank { null }
+            ?: fallbackStyleName?.trim()?.ifBlank { null }
         val styleId = (rawParsed?.get("styleId") ?: rawParsed?.get("styleid"))
             ?.primitiveContentOrNull()?.trim()?.ifBlank { null }
+            ?: fallbackStyleId?.trim()?.ifBlank { null }
         val overridesStyleLoras = rawParsed?.get("overridesStyleLoras")?.primitiveBooleanOrNull() == true
 
         val loras = (paramsObj?.get("loras") as? JsonArray)?.takeIf { it.isNotEmpty() }

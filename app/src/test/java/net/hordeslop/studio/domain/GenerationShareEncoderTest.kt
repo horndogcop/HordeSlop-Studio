@@ -436,4 +436,73 @@ class GenerationShareEncoderTest {
         assertTrue(parsed!!.hasMetadata)
         assertEquals(randomPrompt, parsed.metadata.prompt)
     }
+
+    @Test
+    fun encodesHordeJobParametersAcrossFormatsForCensoredAndCsamEntries() {
+        val payload = """
+            {
+              "prompt": "emerald canyon sunset ### watermark, blurry",
+              "models": ["Juggernaut XL"],
+              "nsfw": true,
+              "censor_nsfw": true,
+              "params": {
+                "steps": 30,
+                "cfg_scale": 7.0,
+                "sampler_name": "k_dpmpp_2m",
+                "scheduler": "karras",
+                "width": 768,
+                "height": 1024,
+                "clip_skip": 2,
+                "seed": "55667788"
+              }
+            }
+        """.trimIndent()
+        val censoredJob = HordeJob(
+            id = "job_censored_1",
+            requestId = "req_censored_1",
+            prompt = "emerald canyon sunset",
+            negativePrompt = "watermark, blurry",
+            models = listOf("Juggernaut XL"),
+            status = JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            submittedPayloadJson = payload,
+            errorMessage = "Censored NSFW",
+            seed = "55667788",
+        )
+
+        ShareParameterFormat.entries.forEach { format ->
+            val result = GenerationShareEncoder.encode(censoredJob, format)
+            assertTrue("Expected Success for $format", result is ParameterShareEncodeResult.Success)
+            val success = result as ParameterShareEncodeResult.Success
+            val parsed = GenerationUrlParser.parseString(success.url)
+            assertNotNull("Expected parseable URL for $format", parsed)
+            assertEquals("emerald canyon sunset", parsed!!.metadata.prompt)
+            assertEquals("watermark, blurry", parsed.metadata.negativePrompt)
+            assertEquals("55667788", parsed.metadata.seed)
+        }
+
+        val emptyJob = HordeJob(
+            id = "job_empty",
+            requestId = "",
+            prompt = "",
+            negativePrompt = "",
+            models = emptyList(),
+            status = JobStatus.FAILED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            submittedPayloadJson = "",
+            errorMessage = "CSAM blocked",
+        )
+        ShareParameterFormat.entries.forEach { format ->
+            val failure = GenerationShareEncoder.encode(emptyJob, format)
+            assertTrue(failure is ParameterShareEncodeResult.Failure)
+        }
+    }
 }
