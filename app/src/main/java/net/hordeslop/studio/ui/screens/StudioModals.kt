@@ -1839,7 +1839,8 @@ private fun ModelBrowserBody(
                         } else {
                             onTapPseudoModel(pseudo)
                         }
-                    },
+                    }
+                    .testTag("pseudo_model_card_${pseudo.styleId}"),
             ) {
                 Row(
                     modifier = Modifier

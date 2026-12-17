@@ -39,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w1000dp-h5500dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h6500dp-mdpi")
 class SettingsScreenLayoutTest {
 
     @get:Rule
@@ -215,7 +215,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp, height = 5500.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 6500.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 

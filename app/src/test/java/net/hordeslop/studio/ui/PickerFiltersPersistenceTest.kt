@@ -385,7 +385,7 @@ class PickerFiltersPersistenceTest {
         composeTestRule.onNodeWithTag("models_category_dropdown").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("models_category_dropdown_item_${PseudoModels.STYLE_CATEGORY}").assertIsDisplayed()
-        composeTestRule.onNodeWithText("SDXL").performClick()
+        composeTestRule.onNodeWithTag("models_category_dropdown_item_SDXL").performClick()
         composeTestRule.onNodeWithTag("models_two_columns_checkbox").performClick()
         composeTestRule.waitForIdle()
 
