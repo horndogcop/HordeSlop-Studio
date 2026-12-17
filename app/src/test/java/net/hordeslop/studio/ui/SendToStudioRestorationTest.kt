@@ -345,7 +345,7 @@ class SendToStudioRestorationTest {
         val historyEntity = plan.historyEntries.single()
         val jobEntity = plan.jobs.single()
 
-        // 1. Restore from PromptRecord (History)
+        // 1. Apply from PromptRecord (History): #421 updates only positive and negative prompt (rawPrompt / rawNegativePrompt)
         val record = PromptRecord(
             id = historyEntity.id,
             title = historyEntity.title,
@@ -364,22 +364,22 @@ class SendToStudioRestorationTest {
             rawPrompt = historyEntity.rawPrompt,
             rawNegativePrompt = historyEntity.rawNegativePrompt,
         )
-        val fromHistory = baseState().applyingHistoryRecord(record)
-        assertEquals("repo-watercolor", fromHistory.selectedStyleId)
+        val initialHistoryBase = baseState().copy(negativePrompt = "keep me replaced")
+        val fromHistory = initialHistoryBase.applyingHistoryRecord(record)
         assertEquals("smiling fox", fromHistory.prompt)
         assertEquals("", fromHistory.negativePrompt)
-        assertTrue(fromHistory.hasManualSizeOverride)
-        assertEquals(1024, fromHistory.width)
-        assertEquals(1024, fromHistory.height)
-        assertEquals(36, fromHistory.steps)
-        assertEquals(2, fromHistory.imageCount)
-        assertTrue(fromHistory.hiresFix)
-        assertTrue(fromHistory.nsfw)
-        assertFalse(fromHistory.censorNsfw)
-        assertEquals(1, fromHistory.loras.size)
-        assertEquals(5501L, fromHistory.loras[0].modelVersionId)
-        assertEquals(1, fromHistory.tis.size)
-        assertEquals(66L, fromHistory.tis[0].modelId)
+        assertEquals(initialHistoryBase.selectedStyleId, fromHistory.selectedStyleId)
+        assertEquals(initialHistoryBase.selectedModels, fromHistory.selectedModels)
+        assertEquals(initialHistoryBase.hasManualSizeOverride, fromHistory.hasManualSizeOverride)
+        assertEquals(initialHistoryBase.width, fromHistory.width)
+        assertEquals(initialHistoryBase.height, fromHistory.height)
+        assertEquals(initialHistoryBase.steps, fromHistory.steps)
+        assertEquals(initialHistoryBase.imageCount, fromHistory.imageCount)
+        assertEquals(initialHistoryBase.hiresFix, fromHistory.hiresFix)
+        assertEquals(initialHistoryBase.nsfw, fromHistory.nsfw)
+        assertEquals(initialHistoryBase.censorNsfw, fromHistory.censorNsfw)
+        assertTrue(fromHistory.loras.isEmpty())
+        assertTrue(fromHistory.tis.isEmpty())
 
         // 2. Restore from WebP embedded EXIF round-trip
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -437,13 +437,16 @@ class SendToStudioRestorationTest {
             isFavorite = false,
             requestJson = "{}",
         )
-        val fromLegacy = baseState().applyingHistoryRecord(legacyHistory)
-        assertEquals("repo-watercolor", fromLegacy.selectedStyleId)
+        val legacyBase = baseState()
+        val fromLegacy = legacyBase.applyingHistoryRecord(legacyHistory)
         assertEquals("smiling fox", fromLegacy.prompt)
         assertEquals("ugly", fromLegacy.negativePrompt)
+        assertEquals(legacyBase.selectedStyleId, fromLegacy.selectedStyleId)
+        assertEquals(legacyBase.selectedModels, fromLegacy.selectedModels)
         assertFalse(fromLegacy.hasManualSizeOverride)
-        assertEquals(768, fromLegacy.width)
-        assertEquals(1024, fromLegacy.height)
+        assertEquals(legacyBase.width, fromLegacy.width)
+        assertEquals(legacyBase.height, fromLegacy.height)
+        assertEquals(legacyBase.steps, fromLegacy.steps)
     }
 
     @Test

@@ -177,14 +177,18 @@ fun HistoryFavoritesDialog(
     val filtered = records.filter { rec ->
         if (mode == "favorites" && !rec.isFavorite) return@filter false
         if (query.isBlank()) return@filter true
-        val q = query.lowercase()
+        val q = query.trim().lowercase()
         rec.prompt.lowercase().contains(q) ||
+            (rec.rawPrompt?.lowercase()?.contains(q) == true) ||
+            rec.negativePrompt.lowercase().contains(q) ||
+            (rec.rawNegativePrompt?.lowercase()?.contains(q) == true) ||
             rec.model.lowercase().contains(q) ||
             (rec.title?.lowercase()?.contains(q) == true)
     }
 
     HordeModalDialog(
         onDismiss = onDismiss,
+        modifier = Modifier.testTag("history_favorites_dialog"),
         header = {
             Text(
                 text = if (mode == "favorites") "Favorite Prompts" else "Prompt History",
@@ -202,7 +206,9 @@ fun HistoryFavoritesDialog(
             onValueChange = { query = it },
             singleLine = true,
             placeholder = { Text("Search prompts...") },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("history_favorites_search_input"),
         )
         if (filtered.isEmpty()) {
             Text(
@@ -219,16 +225,21 @@ fun HistoryFavoritesDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(filtered, key = { it.id }) { rec ->
+                    val displayPrompt = rec.rawPrompt?.takeIf { it.isNotBlank() } ?: rec.prompt
+                    val displayNegative = (rec.rawNegativePrompt ?: rec.negativePrompt).trim()
+                    val cardShape = RoundedCornerShape(10.dp)
                     Surface(
                         color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = cardShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                            .clip(cardShape)
+                            .border(1.dp, HordeColors.BorderSubtle, cardShape)
+                            .testTag("history_record_${rec.id}")
                             .clickable { onSelect(rec) },
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -243,12 +254,21 @@ fun HistoryFavoritesDialog(
                                     )
                                 }
                                 Text(
-                                    text = rec.prompt,
+                                    text = displayPrompt,
                                     fontSize = 12.sp,
                                     color = HordeColors.TextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (displayNegative.isNotBlank()) {
+                                    Text(
+                                        text = "Neg: $displayNegative",
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
                                     text = "${rec.model} · ${rec.steps} steps",
                                     fontSize = 11.sp,
@@ -258,12 +278,13 @@ fun HistoryFavoritesDialog(
                             HordeIconButton(
                                 tooltip = if (rec.isFavorite) "Remove from favorites" else "Add to favorites",
                                 onClick = { onToggleFavorite(rec.id, rec.isFavorite) },
-                                modifier = Modifier.size(30.dp),
+                                modifier = Modifier.testTag("history_favorite_toggle_${rec.id}"),
                             ) {
                                 Icon(
                                     if (rec.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                    contentDescription = null,
+                                    contentDescription = if (rec.isFavorite) "Remove from favorites" else "Add to favorites",
                                     tint = if (rec.isFavorite) HordeColors.AmberZone else HordeColors.TextMuted,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }

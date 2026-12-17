@@ -749,26 +749,47 @@ class Issue243MetadataBugsTest {
         // Cold-start session (app closed & reopened before network catalog/styles/Civitai queries finish)
         val coldStartBase = StudioUiState()
 
-        // 1. Parity for Using History
-        val openHistoryState = openSessionBase.applyingHistoryRecord(historyRecord)
-        val coldHistoryState = coldStartBase.applyingHistoryRecord(historyRecord)
+        // 1. Parity for Using History (#421: applies prompt & negative prompt only; non-prompt Studio settings stay intact)
+        val openCustomBase = openSessionBase.copy(
+            prompt = "existing open prompt",
+            negativePrompt = "existing open negative",
+            selectedModels = listOf("Juggernaut XL"),
+            selectedStyleId = "none",
+            selectedStyleIds = listOf("none"),
+            steps = 22,
+            cfg = 5.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "normal",
+        )
+        val coldCustomBase = coldStartBase.copy(
+            prompt = "existing cold prompt",
+            negativePrompt = "existing cold negative",
+            selectedModels = listOf("DreamShaper"),
+            selectedStyleId = "none",
+            selectedStyleIds = listOf("none"),
+            steps = 18,
+            cfg = 8.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "normal",
+        )
+        val openHistoryState = openCustomBase.applyingHistoryRecord(historyRecord)
+        val coldHistoryState = coldCustomBase.applyingHistoryRecord(historyRecord)
+        assertEquals("stormy lighthouse at dusk", openHistoryState.prompt)
+        assertEquals("blurry, watermark", openHistoryState.negativePrompt)
         assertEquals(openHistoryState.prompt, coldHistoryState.prompt)
         assertEquals(openHistoryState.negativePrompt, coldHistoryState.negativePrompt)
-        assertEquals(openHistoryState.selectedModels, coldHistoryState.selectedModels)
-        assertEquals(openHistoryState.selectedStyleId, coldHistoryState.selectedStyleId)
-        assertEquals(openHistoryState.steps, coldHistoryState.steps)
-        assertEquals(openHistoryState.cfg, coldHistoryState.cfg, 0.01f)
-        assertEquals(openHistoryState.clipSkip, coldHistoryState.clipSkip)
-        assertEquals(openHistoryState.sampler, coldHistoryState.sampler)
-        assertEquals(openHistoryState.scheduler, coldHistoryState.scheduler)
-        assertEquals(openHistoryState.width, coldHistoryState.width)
-        assertEquals(openHistoryState.height, coldHistoryState.height)
-        assertEquals(openHistoryState.loras.size, coldHistoryState.loras.size)
-        assertEquals(openHistoryState.loras.single().name, coldHistoryState.loras.single().name)
-        assertEquals(openHistoryState.loras.single().modelId, coldHistoryState.loras.single().modelId)
-        assertEquals(openHistoryState.loras.single().modelVersionId, coldHistoryState.loras.single().modelVersionId)
-        assertEquals(openHistoryState.loras.single().useModelId, coldHistoryState.loras.single().useModelId)
-        assertEquals(openHistoryState.loras.single().strengthModel, coldHistoryState.loras.single().strengthModel, 0.01f)
+        assertEquals(listOf("Juggernaut XL"), openHistoryState.selectedModels)
+        assertEquals(listOf("DreamShaper"), coldHistoryState.selectedModels)
+        assertEquals("none", openHistoryState.selectedStyleId)
+        assertEquals("none", coldHistoryState.selectedStyleId)
+        assertEquals(22, openHistoryState.steps)
+        assertEquals(18, coldHistoryState.steps)
+        assertEquals(5.0f, openHistoryState.cfg, 0.01f)
+        assertEquals(8.0f, coldHistoryState.cfg, 0.01f)
+        assertTrue(openHistoryState.loras.isEmpty())
+        assertTrue(coldHistoryState.loras.isEmpty())
 
         // 2. Parity for Immediate Resubmit (open session dispatch + resubmit from DB after restart)
         repository.dispatchLocalQueuedJob(jobEntity)
