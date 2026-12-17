@@ -348,22 +348,23 @@ class SettingsScreenLayoutTest {
         setSettingsContent(recorder, width = 360.dp, height = 4450.dp)
 
         val keyBounds = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
-        val serverBounds = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
         val rateBounds = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
-        val linksBounds = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
-
-        assertTrue("Compact API Key card must stack above Server card", keyBounds.bottom <= serverBounds.top + 1f)
-        assertTrue("Compact Rate Limit card must stack above Supported Links", rateBounds.bottom <= linksBounds.top + 1f)
-        assertTrue("Compact inner cards share aligned left edge", abs(keyBounds.left - serverBounds.left) <= 2f)
-        assertTrue("Compact inner cards share aligned right edge", abs(keyBounds.right - serverBounds.right) <= 2f)
-        assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
-        assertTrue("Compact links row shares right edge with key card", abs(keyBounds.right - linksBounds.right) <= 2f)
-
         val maxConcurrentBounds = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
         val collectorBounds = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
+        val linksBounds = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
+
+        assertTrue("Compact API Key card must stack above Rate Limit card", keyBounds.bottom <= rateBounds.top + 1f)
+        assertTrue("Compact Rate Limit card must stack above Max Concurrent card", rateBounds.bottom <= maxConcurrentBounds.top + 1f)
         assertTrue("Compact Max Concurrent card must stack above Background Collector", maxConcurrentBounds.bottom <= collectorBounds.top + 1f)
+        assertTrue("Compact Background Collector card must stack above Supported Links", collectorBounds.bottom <= linksBounds.top + 1f)
+        assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
+        assertTrue("Compact rate card shares right edge with key card", abs(keyBounds.right - rateBounds.right) <= 2f)
         assertTrue("Compact Max Concurrent card shares left edge with key card", abs(keyBounds.left - maxConcurrentBounds.left) <= 2f)
         assertTrue("Compact Max Concurrent card shares right edge with key card", abs(keyBounds.right - maxConcurrentBounds.right) <= 2f)
+        assertTrue("Compact Background Collector card shares left edge with key card", abs(keyBounds.left - collectorBounds.left) <= 2f)
+        assertTrue("Compact Background Collector card shares right edge with key card", abs(keyBounds.right - collectorBounds.right) <= 2f)
+        assertTrue("Compact links row shares left edge with key card", abs(keyBounds.left - linksBounds.left) <= 2f)
+        assertTrue("Compact links row shares right edge with key card", abs(keyBounds.right - linksBounds.right) <= 2f)
 
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_TOGGLES_GRID).assertDoesNotExist()
 
@@ -379,9 +380,9 @@ class SettingsScreenLayoutTest {
         setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
 
         val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
-        val serverCard = nodeForTag(SettingsTestTags.HORDE_SERVER_CARD).boundsInRoot
-        assertTrue("Wide layout places API Key and Server side-by-side", abs(keyCard.top - serverCard.top) <= 2f)
-        assertTrue("API Key column ends before Server column", keyCard.right < serverCard.left)
+        val rateCard = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
+        assertTrue("Wide layout places API Key and Rate Limit side-by-side", abs(keyCard.top - rateCard.top) <= 2f)
+        assertTrue("API Key column ends before Rate Limit column", keyCard.right < rateCard.left)
 
         // Text field + Save button remain paired in the same row inside API Key card
         val keyInput = nodeForTag("horde_api_key_input").boundsInRoot
@@ -389,13 +390,16 @@ class SettingsScreenLayoutTest {
         assertTrue("Save button stays beside API Key field", saveKeyBtn.left >= keyInput.right)
         assertTrue("API Key field + Save button stay inside card", keyInput.left >= keyCard.left && saveKeyBtn.right <= keyCard.right)
 
+        // Server address trigger stays inside API Key card
+        val serverTrigger = nodeForTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).boundsInRoot
+        assertTrue("Server trigger stays inside API Key card", serverTrigger.left >= keyCard.left && serverTrigger.right <= keyCard.right)
+
         // Rate Limit label, readout, and slider stay together in the same card
-        val rateCard = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
         val rateLabel = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_LABEL).boundsInRoot
         val rateValue = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_VALUE).boundsInRoot
         val rateSlider = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_SLIDER).boundsInRoot
         val linksCard = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
-        assertTrue("Wide layout places Rate Limit beside Supported Links", abs(rateCard.top - linksCard.top) <= 2f)
+        assertTrue("Supported Links sits below Row 2", linksCard.top >= rateCard.bottom - 2f)
         assertTrue("Rate Limit slider stays below its label", rateSlider.top >= rateLabel.bottom - 2f)
         assertTrue(
             "Rate Limit label, value, and slider remain grouped within the same column",
@@ -458,12 +462,20 @@ class SettingsScreenLayoutTest {
         composeTestRule.onNodeWithTag("save_horde_api_key_button").performClick()
         assertEquals(listOf("my-secret-horde-key"), recorder.savedHordeKeys)
 
-        // Switch server to Other and apply URL
-        composeTestRule.onNodeWithText("Other").performClick()
+        // Expand server address editor and apply custom URL
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("server_url_input").performTextReplacement("https://custom.horde.test/api/v2/")
         composeTestRule.onNodeWithTag("apply_server_url_button").performClick()
         assertEquals(listOf("https://custom.horde.test/api/v2/"), recorder.savedApiUrls)
+
+        // Reset server URL to default
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_RESET_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(
+            listOf("https://custom.horde.test/api/v2/", "https://aihorde.net/api/v2/"),
+            recorder.savedApiUrls,
+        )
 
         // Max Concurrent Requests defaults to 30 (no Unlimited option), snaps slider to multiples of 5, and accepts any 1..30 in input field
         composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE)

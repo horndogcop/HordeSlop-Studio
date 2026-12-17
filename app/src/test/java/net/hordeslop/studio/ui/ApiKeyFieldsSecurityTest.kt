@@ -219,7 +219,9 @@ class ApiKeyFieldsSecurityTest {
         assertEquals(listOf("horde-clipboard-key"), savedHordeKeys)
 
         // Non-secret Server URL field must NOT have password semantics or paste/visibility buttons
-        composeTestRule.onNodeWithText("Other").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER, useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("server_url_input", useUnmergedTree = true)
             .assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))

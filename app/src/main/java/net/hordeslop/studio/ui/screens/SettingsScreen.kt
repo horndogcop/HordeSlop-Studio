@@ -37,6 +37,8 @@ import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -170,8 +172,16 @@ fun SettingsScreen(
 
     val isOfficialEndpoint =
         HordeConstants.normalizeBaseUrl(settings.apiBaseUrl) == HordeConstants.DEFAULT_API_BASE_URL
-    var endpointModeOther by remember(settings.apiBaseUrl) { mutableStateOf(!isOfficialEndpoint) }
+    var serverAddressExpanded by remember { mutableStateOf(false) }
     var draftEndpointUrl by remember(settings.apiBaseUrl) { mutableStateOf(settings.apiBaseUrl) }
+    val activeServerHost = remember(settings.apiBaseUrl) {
+        settings.apiBaseUrl
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removeSuffix("/")
+            .removeSuffix("/api/v2")
+            .ifBlank { "aihorde.net" }
+    }
 
     var showLauncherIconModal by remember { mutableStateOf(false) }
     var showOssCreditsModal by remember { mutableStateOf(false) }
@@ -369,59 +379,85 @@ fun SettingsScreen(
                             inputTestTag = SettingsTestTags.HORDE_KEY_INPUT,
                             buttonTestTag = "save_horde_api_key_button",
                         )
-                    }
-                }
-
-                val serverSection: @Composable () -> Unit = {
-                    SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.HORDE_SERVER_CARD)) {
-                        Text(
-                            text = "Server",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = HordeColors.TextPrimary,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { serverAddressExpanded = !serverAddressExpanded }
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .testTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ToggleChipButton(
-                                text = "aihorde.net",
-                                selected = !endpointModeOther,
-                                onClick = {
-                                    endpointModeOther = false
-                                    draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
-                                    callbacks.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
-                                },
-                            )
-                            ToggleChipButton(
-                                text = "Other",
-                                selected = endpointModeOther,
-                                onClick = {
-                                    endpointModeOther = true
-                                    if (draftEndpointUrl.isBlank()) {
-                                        draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
-                                    }
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Server:",
+                                    fontSize = 12.sp,
+                                    color = HordeColors.TextMuted,
+                                )
+                                Text(
+                                    text = activeServerHost,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (isOfficialEndpoint) HordeColors.TealSoft else HordeColors.AmberText,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (serverAddressExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (serverAddressExpanded) "Collapse server address settings" else "Expand server address settings",
+                                tint = HordeColors.TextMuted,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
-                        if (endpointModeOther) {
-                            SettingsFieldActionRow(
-                                value = draftEndpointUrl,
-                                onValueChange = { draftEndpointUrl = it },
-                                actionLabel = "Apply",
-                                onAction = { callbacks.saveApiBaseUrl(draftEndpointUrl) },
-                                placeholder = "https://aihorde.net/api/v2/",
-                                inputTestTag = "server_url_input",
-                                buttonTestTag = "apply_server_url_button",
-                            )
+                        if (serverAddressExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(SettingsTestTags.HORDE_SERVER_SECTION),
+                                verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap),
+                            ) {
+                                SettingsFieldActionRow(
+                                    value = draftEndpointUrl,
+                                    onValueChange = { draftEndpointUrl = it },
+                                    actionLabel = "Apply",
+                                    onAction = { callbacks.saveApiBaseUrl(draftEndpointUrl) },
+                                    placeholder = "https://aihorde.net/api/v2/",
+                                    inputTestTag = "server_url_input",
+                                    buttonTestTag = "apply_server_url_button",
+                                )
+                                if (!isOfficialEndpoint || draftEndpointUrl != HordeConstants.DEFAULT_API_BASE_URL) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        HordeTextButton(
+                                            tooltip = "Reset server address to default AI Horde URL",
+                                            onClick = {
+                                                draftEndpointUrl = HordeConstants.DEFAULT_API_BASE_URL
+                                                callbacks.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
+                                            },
+                                            modifier = Modifier.testTag(SettingsTestTags.HORDE_SERVER_RESET_BUTTON),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.RestartAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                                tint = HordeColors.TealSoft,
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Reset to default", fontSize = 11.sp, color = HordeColors.TealSoft)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
-                SettingsResponsiveColumns(
-                    items = listOf(apiKeySection, serverSection),
-                    gridTestTag = SettingsTestTags.HORDE_KEY_SERVER_DUAL_ROW,
-                )
 
                 var draftRateLimit by remember(settings.globalRateLimitSeconds) {
                     mutableIntStateOf(settings.globalRateLimitSeconds.coerceIn(1, 30))
@@ -459,8 +495,9 @@ fun SettingsScreen(
                     )
                 }
 
+                // Row 1: API Key beside Rate Limit
                 SettingsResponsiveColumns(
-                    items = listOf(rateLimitSection, supportedLinksSection),
+                    items = listOf(apiKeySection, rateLimitSection),
                 )
 
                 val currentMaxConcurrent = ConcurrentRequestPolicy.clampLimit(settings.maxConcurrentRequests)
@@ -585,9 +622,13 @@ fun SettingsScreen(
                     }
                 }
 
+                // Row 2: Max Concurrent Requests beside Background Collector
                 SettingsResponsiveColumns(
                     items = listOf(maxConcurrentSection, backgroundCollectorSection),
                 )
+
+                // Row 3: Open Supported Links
+                supportedLinksSection()
             }
 
             // 2. Interface & Controls
