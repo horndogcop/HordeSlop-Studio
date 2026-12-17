@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -424,6 +425,7 @@ fun StudioScreen(
                             value = if (studio.selectedModels.size == 1) studio.selectedModels.first()
                             else "${studio.selectedModels.first()} +${studio.selectedModels.size - 1}",
                             locked = studio.isFieldLocked(StyleFieldLock.MODEL),
+                            modifier = Modifier.testTag("studio_models_picker_button"),
                             onClick = { showModelModal = true },
                         )
                     }
@@ -1563,7 +1565,13 @@ fun StudioScreen(
             currentScheduler = studio.scheduler,
             currentClipSkip = studio.clipSkip,
             onToggleMultiModel = vm::setMultiModelEnabled,
-            onToggleModel = vm::toggleModelSelection,
+            onToggleModel = { modelName ->
+                val wasMultiModel = studio.multiModelEnabled
+                vm.toggleModelSelection(modelName)
+                if (!wasMultiModel) {
+                    showModelModal = false
+                }
+            },
             onChangeDispatchMode = vm::updateDispatchMode,
             onTogglePreviews = vm::setShowModelPreviews,
             onSaveDefaults = vm::saveDefaultsForModel,
@@ -2286,11 +2294,13 @@ private fun PickerRowButton(
     value: String,
     locked: Boolean,
     lockIcon: Boolean = locked,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(HordeColors.SubCardSurface)
             .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))

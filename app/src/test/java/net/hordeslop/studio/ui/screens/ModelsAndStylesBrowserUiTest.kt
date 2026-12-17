@@ -33,6 +33,7 @@ import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.PseudoModel
@@ -42,6 +43,7 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1026,5 +1028,88 @@ class ModelsAndStylesBrowserUiTest {
         selectedModels = listOf("Z-Image-Turbo")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("clip_skip_input").assertDoesNotExist()
+    }
+
+    @Test
+    fun studioScreenAutoClosesModelPickerOnSingleSelectionAndKeepsOpenInMultiModel() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        app.container.updateCollapsibleSections { CollapsibleSectionsState() }
+        app.container.updateModelsPickerFilter { ModelsPickerFilterState() }
+        val vm = MainViewModel(app)
+        val initialModel = vm.studio.value.selectedModels.first()
+        val alternateModelObj = vm.studio.value.models.first { it.name != initialModel }
+        val alternateModel = alternateModelObj.name
+        assertFalse(vm.studio.value.multiModelEnabled)
+
+        composeTestRule.setContent {
+            val studioState by vm.studio.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studioState,
+                    settings = AppSettings(),
+                    history = emptyList(),
+                    jobs = emptyList(),
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Single-model mode: selecting a model card updates selection and closes ModelPickerDialog
+        composeTestRule.onNodeWithTag("studio_models_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("model_card_$alternateModel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertDoesNotExist()
+        assertFalse(vm.studio.value.multiModelEnabled)
+        assertEquals(listOf(alternateModel), vm.studio.value.selectedModels)
+
+        // 2. Multi-model mode: toggling models keeps ModelPickerDialog open
+        composeTestRule.onNodeWithTag("studio_models_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Multimodel").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(vm.studio.value.multiModelEnabled)
+
+        composeTestRule.onNodeWithTag("model_card_$initialModel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+        assertEquals(listOf(alternateModel, initialModel), vm.studio.value.selectedModels)
+
+        // Clicking "Use defaults" continues to apply defaults and close the modal
+        vm.updateSteps(42)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_use_defaults_button_$alternateModel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertDoesNotExist()
+        assertEquals(alternateModelObj.defaultSteps, vm.studio.value.steps)
+
+        // 3. Single-model mode + pseudo-model selection also closes ModelPickerDialog automatically
+        vm.setMultiModelEnabled(false)
+        composeTestRule.waitForIdle()
+        assertFalse(vm.studio.value.multiModelEnabled)
+
+        composeTestRule.onNodeWithTag("studio_models_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pseudo_model_card_${PseudoModel.LET_HORDE_DECIDE.styleId}").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertDoesNotExist()
+        assertEquals(listOf(PseudoModel.LET_HORDE_DECIDE.displayName), vm.studio.value.selectedModels)
+
+        // Selecting a group pseudo-model when multi-model was disabled prior to click also closes modal
+        composeTestRule.onNodeWithTag("studio_models_picker_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pseudo_model_card_${PseudoModel.RANDOM_MODEL.styleId}").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_picker_dialog").assertDoesNotExist()
+        assertTrue(vm.studio.value.multiModelEnabled)
     }
 }
