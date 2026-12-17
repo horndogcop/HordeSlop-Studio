@@ -371,40 +371,90 @@ data class StudioUiState(
 
     fun applyingHistoryRecord(
         record: PromptRecord,
-        toastMessage: String? = "Loaded generation from history",
+        toastMessage: String? = "Applied prompt from history",
     ): StudioUiState {
-        val parsedModels = if (record.model.isBlank()) {
-            null
+        val parsedPayload = HordeJson.parseObjectOrNull(record.requestJson)
+            ?.let(StyleContractEngine::stripInvalidNegativePromptField)
+        val studioStyleObj = parsedPayload?.objectOrNull("studio_style")
+        val studioRawPrompt = studioStyleObj?.stringOrNull("raw_prompt")
+        val studioRawNegativePrompt = studioStyleObj?.stringOrNull("raw_negative_prompt")
+
+        val payloadPromptRaw = parsedPayload?.stringOrNull("prompt")
+        val splitPayloadPrompt = payloadPromptRaw?.let(HordePromptFormat::splitCombinedPrompt)
+        val basePos = record.prompt.trim().ifBlank { null }
+            ?: splitPayloadPrompt?.first?.ifBlank { null }
+            ?: ""
+        val baseNeg = when {
+            record.prompt.isNotBlank() -> record.negativePrompt
+            splitPayloadPrompt != null -> splitPayloadPrompt.second.ifBlank { record.negativePrompt }
+            else -> record.negativePrompt
+        }
+
+        val resolvedRawPrompt = record.rawPrompt?.takeIf { it.isNotBlank() }
+            ?: studioRawPrompt?.takeIf { it.isNotBlank() }
+        val resolvedRawNegative = record.rawNegativePrompt ?: studioRawNegativePrompt
+
+        // Legacy records created before rawPrompt/rawNegativePrompt were stored may reference
+        // a client-side style via styleId/title/studio_style; unexpand purely to recover raw prompts.
+        val legacyClientStyle = if (resolvedRawPrompt == null || resolvedRawNegative == null) {
+            val studioStyleId = studioStyleObj?.stringOrNull("id")?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
+            val studioStyleName = studioStyleObj?.stringOrNull("name")?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            val cleanRecordStyleId = record.styleId?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
+            val cleanRecordTitle = record.title?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            val eligibleClientStyles = styles.filter {
+                it.id != "none" && !PseudoModels.isPseudoStyle(it) && !it.inApi && it.source != "Styles API"
+            }
+            val candidateIds = listOfNotNull(cleanRecordStyleId, studioStyleId).distinct()
+            val candidateNames = listOfNotNull(cleanRecordTitle, studioStyleName).distinct()
+            candidateIds.firstNotNullOfOrNull { cid ->
+                eligibleClientStyles.firstOrNull { it.id.equals(cid, ignoreCase = true) }
+            } ?: candidateNames.firstNotNullOfOrNull { cname ->
+                eligibleClientStyles.firstOrNull { it.name.equals(cname, ignoreCase = true) }
+            } ?: studioStyleObj?.let { obj ->
+                val isApi = obj.boolOrNull("in_api") ?: (parsedPayload?.get("style") != null)
+                if (!isApi && !studioStyleId.isNullOrBlank()) {
+                    HordeStyle(
+                        id = studioStyleId,
+                        name = studioStyleName ?: studioStyleId,
+                        source = obj.stringOrNull("source")?.takeIf { it.isNotBlank() } ?: "Styles Repo",
+                        promptTemplate = obj.stringOrNull("prompt_template") ?: "{p}",
+                        negativeTemplate = obj.stringOrNull("negative_template") ?: "{np}",
+                        rawPromptTemplate = obj.stringOrNull("raw_prompt_template"),
+                        inApi = false,
+                        inRepo = obj.boolOrNull("in_repo") ?: true,
+                    )
+                } else {
+                    null
+                }
+            }
         } else {
-            val exact = models.firstOrNull { it.name.equals(record.model, ignoreCase = true) }?.name
-            if (exact != null) {
-                listOf(exact)
-            } else {
-                record.model.split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .takeIf { it.isNotEmpty() }
+            null
+        }
+
+        val (nextPrompt, nextNegative) = when {
+            resolvedRawPrompt != null || (legacyClientStyle != null && resolvedRawNegative != null) -> {
+                val safeNeg = resolvedRawNegative
+                    ?: StyleContractEngine.unexpandClientStylePrompt(legacyClientStyle!!, basePos, baseNeg).second
+                (resolvedRawPrompt ?: basePos).ifBlank { prompt } to safeNeg
+            }
+            legacyClientStyle != null && basePos.isNotBlank() -> {
+                val (uPos, uNeg) = StyleContractEngine.unexpandClientStylePrompt(legacyClientStyle, basePos, baseNeg)
+                uPos.ifBlank { prompt } to uNeg
+            }
+            else -> {
+                basePos.ifBlank { prompt } to baseNeg
             }
         }
-        return applyingGenerationParameters(
-            payloadJson = record.requestJson,
-            explicitPrompt = record.prompt,
-            explicitNegativePrompt = record.negativePrompt,
-            explicitModels = parsedModels,
-            explicitStyleId = record.styleId,
-            explicitStyleName = record.title,
-            explicitRawPrompt = record.rawPrompt,
-            explicitRawNegativePrompt = record.rawNegativePrompt,
-            explicitSteps = record.steps.takeIf { it > 0 },
-            explicitCfg = record.cfg.takeIf { it.isFinite() && it > 0f },
-            explicitClipSkip = record.clipSkip.takeIf { it > 0 },
-            explicitSampler = record.sampler.ifBlank { null },
-            explicitScheduler = record.scheduler.ifBlank { null },
-            explicitIsExternal = false,
-            preserveAttachmentsWhenAbsent = false,
-            resetMissingFlags = true,
+
+        return copy(
+            prompt = nextPrompt,
+            negativePrompt = nextNegative,
             toastMessage = toastMessage,
-        )
+        ).enforcingReplacementFilterLimit(previousFilterEnabled = replacementFilter)
     }
 
     fun applyingLiveGeneration(
@@ -1771,11 +1821,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun applyHistoryRecord(record: PromptRecord) {
+    fun applyHistoryRecord(
+        record: PromptRecord,
+        toastMessage: String? = "Applied prompt from history",
+    ) {
         _studio.update { state ->
-            state.applyingHistoryRecord(record)
+            state.applyingHistoryRecord(record, toastMessage = toastMessage)
         }
-        hydrateAttachedLoras()
     }
 
     fun applySavedImageParameters(image: SavedImage) {

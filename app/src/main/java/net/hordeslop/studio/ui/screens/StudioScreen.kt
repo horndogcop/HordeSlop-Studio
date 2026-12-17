@@ -323,11 +323,13 @@ fun StudioScreen(
                             SmallHeaderChip(
                                 label = "Favorites",
                                 icon = { Icon(Icons.Outlined.StarBorder, null, modifier = Modifier.size(14.dp), tint = HordeColors.AmberText) },
+                                modifier = Modifier.testTag("studio_favorites_button"),
                                 onClick = { showHistoryModalMode = "favorites" },
                             )
                             SmallHeaderChip(
                                 label = "History",
                                 icon = { Icon(Icons.Outlined.History, null, modifier = Modifier.size(14.dp), tint = HordeColors.TextSecondary) },
+                                modifier = Modifier.testTag("studio_history_button"),
                                 onClick = { showHistoryModalMode = "history" },
                             )
                         }
@@ -1487,7 +1489,12 @@ fun StudioScreen(
             mode = mode,
             records = history,
             onSelect = {
-                vm.applyHistoryRecord(it)
+                val appliedMessage = if (mode == "favorites") {
+                    "Applied prompt from favorites"
+                } else {
+                    "Applied prompt from history"
+                }
+                vm.applyHistoryRecord(it, toastMessage = appliedMessage)
                 showHistoryModalMode = null
             },
             onToggleFavorite = vm::toggleHistoryFavorite,
