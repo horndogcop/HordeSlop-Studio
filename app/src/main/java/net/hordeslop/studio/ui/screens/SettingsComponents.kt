@@ -137,6 +137,7 @@ object SettingsTestTags {
     const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
     const val INTERFACE_TOGGLES_GRID = "interface_controls_dual_grid"
+    const val INTERFACE_PIN_NON_SD_TOGGLE = "interface_pin_non_sd_toggle"
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
     fun galleryNsfwChip(mode: GalleryNsfwDisplayMode): String = "gallery_nsfw_chip_${mode.storageKey}"
@@ -188,6 +189,7 @@ data class SettingsCallbacks(
     val setGenerateButtonPlacement: (GenerateButtonPlacement) -> Unit,
     val setGalleryColumns: (Int) -> Unit,
     val setShowModelPreviews: (Boolean) -> Unit,
+    val setPinNonSdModels: (Boolean) -> Unit = {},
     val setSkipGalleryModalToFullscreen: (Boolean) -> Unit,
     val setShowGalleryPromptOverlay: (Boolean) -> Unit,
     val setGalleryPagedMode: (Boolean) -> Unit,
@@ -229,6 +231,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setGenerateButtonPlacement = ::setGenerateButtonPlacement,
     setGalleryColumns = ::setGalleryColumns,
     setShowModelPreviews = ::setShowModelPreviews,
+    setPinNonSdModels = ::setPinNonSdModels,
     setSkipGalleryModalToFullscreen = ::setSkipGalleryModalToFullscreen,
     setShowGalleryPromptOverlay = ::setShowGalleryPromptOverlay,
     setGalleryPagedMode = ::setGalleryPagedMode,

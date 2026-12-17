@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
+import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
@@ -248,7 +252,7 @@ class ModelsAndStylesBrowserUiTest {
     fun selectingPseudoModelInPickerResolvesRealModelsInMultiModelWithoutLockingStudio() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         val vm = MainViewModel(app)
-        val expectedSdxlModels = PseudoModels.resolveGroupModels(PseudoModel.SDXL_REALISTIC, vm.studio.value.models)
+        val expectedSdxlModels = PseudoModels.resolveGroupModels(PseudoModel.SDXL, vm.studio.value.models)
 
         composeTestRule.setContent {
             val studioState = vm.studio.collectAsStateWithLifecycle().value
@@ -278,14 +282,14 @@ class ModelsAndStylesBrowserUiTest {
 
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText(PseudoModel.SDXL_REALISTIC.displayName).performClick()
+        composeTestRule.onNodeWithText(PseudoModel.SDXL.displayName).performClick()
         composeTestRule.waitForIdle()
 
         val afterSelect = vm.studio.value
         assertTrue(afterSelect.multiModelEnabled)
         assertEquals(MultiModelDispatchMode.COMBINED, afterSelect.dispatchMode)
         assertEquals(expectedSdxlModels, afterSelect.selectedModels)
-        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL_REALISTIC.displayName} defaults").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL.displayName} defaults").assertDoesNotExist()
 
         val expectedRandomModels = PseudoModels.resolveGroupModels(PseudoModel.RANDOM_MODEL, vm.studio.value.models)
         assertTrue(expectedRandomModels.size > 1)
@@ -305,7 +309,7 @@ class ModelsAndStylesBrowserUiTest {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
         app.container.updateCollapsibleSections { CollapsibleSectionsState() }
         val vm = MainViewModel(app)
-        vm.toggleModelSelection(PseudoModel.SDXL_ANIME.displayName)
+        vm.toggleModelSelection(PseudoModel.ILLUSTRIOUS.displayName)
 
         composeTestRule.setContent {
             val studioState = vm.studio.collectAsStateWithLifecycle().value
@@ -321,7 +325,7 @@ class ModelsAndStylesBrowserUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL_ANIME.displayName} defaults").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Locked to ${PseudoModel.ILLUSTRIOUS.displayName} defaults").assertDoesNotExist()
         composeTestRule.onNodeWithTag("studio_header_loras").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("LoRAs & Embeddings are disabled while pseudo-model defaults are active.").assertDoesNotExist()
@@ -922,5 +926,105 @@ class ModelsAndStylesBrowserUiTest {
         assertTrue(abs(modalTitle.center.y - modalMultistyle.center.y) <= 12f)
         assertTrue(abs(modalTitle.center.y - modalColumns.center.y) <= 12f)
         assertTrue(abs(modalTitle.center.y - modalReset.center.y) <= 12f)
+    }
+
+    @Test
+    fun modelPickerPinsNonSdModelsBelowPseudoModelsWhenEnabledAndPreservesSearchFilter() {
+        val models = listOf(
+            sampleModel.copy(name = "Juggernaut XL", baseline = "Standard SDXL", workers = 50),
+            sampleModel.copy(name = "Moss-Image-Base", baseline = "MOSS-Image", workers = 5),
+            sampleModel.copy(name = "Flux.1 Schnell", baseline = "Flux.1", workers = 20),
+            sampleModel.copy(name = "Deliberate", baseline = "SD 1.5", workers = 30),
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelPickerDialog(
+                    models = models,
+                    selectedModels = listOf("Juggernaut XL"),
+                    multiModelEnabled = false,
+                    dispatchMode = MultiModelDispatchMode.COMBINED,
+                    showModelPreviews = false,
+                    currentSteps = 30,
+                    currentSampler = "k_euler",
+                    currentScheduler = "normal",
+                    currentClipSkip = 1,
+                    onToggleMultiModel = {},
+                    onToggleModel = {},
+                    onChangeDispatchMode = {},
+                    onTogglePreviews = {},
+                    onSaveDefaults = {},
+                    onResetDefaults = {},
+                    onApplyModel = {},
+                    onDismiss = {},
+                    pinNonSdModels = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").performClick()
+        composeTestRule.waitForIdle()
+
+        val pseudoBottom = composeTestRule.onNodeWithTag("pseudo_model_card_${PseudoModel.NOOBAI.styleId}").fetchSemanticsNode().boundsInRoot.bottom
+        val fluxTop = composeTestRule.onNodeWithTag("model_card_Flux.1 Schnell").fetchSemanticsNode().boundsInRoot.top
+        val mossTop = composeTestRule.onNodeWithTag("model_card_Moss-Image-Base").fetchSemanticsNode().boundsInRoot.top
+        val sdxlTop = composeTestRule.onNodeWithTag("model_card_Juggernaut XL").fetchSemanticsNode().boundsInRoot.top
+        val sd15Top = composeTestRule.onNodeWithTag("model_card_Deliberate").fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue("Expected non-SD models below pseudo-models", pseudoBottom <= fluxTop + 1f)
+        assertTrue("Expected Flux (20w) before Moss (5w)", fluxTop < mossTop)
+        assertTrue("Expected non-SD models pinned above SD models", mossTop < sdxlTop)
+        assertTrue("Expected SDXL (50w) before SD 1.5 (30w)", sdxlTop < sd15Top)
+
+        // Category filter still isolates Standard SDXL only
+        composeTestRule.onNodeWithTag("models_category_dropdown").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_category_dropdown_item_Standard SDXL").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_card_Juggernaut XL").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_card_Flux.1 Schnell").assertDoesNotExist()
+    }
+
+    @Test
+    fun studioScreenHidesClipSkipForNonClipSkipModelsAndShowsWhenMixedWithSdxl() {
+        val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        app.container.updateCollapsibleSections { CollapsibleSectionsState(studioAdvancedCollapsed = false) }
+        val vm = MainViewModel(app)
+        val testModels = listOf(
+            sampleModel.copy(name = "Juggernaut XL", baseline = "Standard SDXL", defaultClipSkip = 1),
+            sampleModel.copy(name = "Flux.1 Schnell", baseline = "Flux.1", defaultClipSkip = 1),
+            sampleModel.copy(name = "Z-Image-Turbo", baseline = "Z-Image Turbo", defaultClipSkip = 1),
+        )
+        var selectedModels by mutableStateOf(listOf("Flux.1 Schnell"))
+
+        composeTestRule.setContent {
+            val baseStudio by vm.studio.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = baseStudio.copy(
+                        models = testModels,
+                        selectedModels = selectedModels,
+                        clipSkip = 2,
+                        clipSkipInAdvanced = false,
+                    ),
+                    settings = AppSettings(),
+                    history = emptyList(),
+                    jobs = emptyList(),
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("clip_skip_input").assertDoesNotExist()
+
+        // Mix with Juggernaut XL -> Clip Skip control is shown again
+        selectedModels = listOf("Flux.1 Schnell", "Juggernaut XL")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("clip_skip_input").performScrollTo().assertIsDisplayed()
+
+        // Single Z-Image-Turbo model -> Clip Skip control hidden again
+        selectedModels = listOf("Z-Image-Turbo")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("clip_skip_input").assertDoesNotExist()
     }
 }

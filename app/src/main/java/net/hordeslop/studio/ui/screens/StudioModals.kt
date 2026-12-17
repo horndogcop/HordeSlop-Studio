@@ -147,6 +147,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MegapixelPreset
+import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
@@ -1345,6 +1346,7 @@ fun ModelPickerDialog(
     filterState: ModelsPickerFilterState? = null,
     onFilterStateChange: ((ModelsPickerFilterState) -> Unit)? = null,
     onTapModel: ((HordeModel) -> Unit)? = null,
+    pinNonSdModels: Boolean = false,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1373,8 +1375,8 @@ fun ModelPickerDialog(
     val filteredPseudoModels = remember(effectiveFilter) {
         effectiveFilter.filterPseudoModels()
     }
-    val filtered = remember(models, effectiveFilter) {
-        effectiveFilter.filterModels(models)
+    val filtered = remember(models, effectiveFilter, pinNonSdModels) {
+        effectiveFilter.filterModels(models, pinNonSdModels = pinNonSdModels)
     }
 
     inspectedModel?.let { model ->
@@ -1469,6 +1471,7 @@ fun ModelBrowserContent(
     filterState: ModelsPickerFilterState? = null,
     onFilterStateChange: ((ModelsPickerFilterState) -> Unit)? = null,
     onTapModel: ((HordeModel) -> Unit)? = null,
+    pinNonSdModels: Boolean = false,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1498,8 +1501,8 @@ fun ModelBrowserContent(
     val filteredPseudoModels = remember(effectiveFilter) {
         effectiveFilter.filterPseudoModels()
     }
-    val filtered = remember(models, effectiveFilter, selectable) {
-        val matches = effectiveFilter.filterModels(models)
+    val filtered = remember(models, effectiveFilter, selectable, pinNonSdModels) {
+        val matches = effectiveFilter.filterModels(models, pinNonSdModels = pinNonSdModels)
         if (!selectable) {
             matches.filter { !PseudoModels.isPseudoModelName(it.name) }
         } else {
@@ -1836,7 +1839,8 @@ private fun ModelBrowserBody(
                         } else {
                             onTapPseudoModel(pseudo)
                         }
-                    },
+                    }
+                    .testTag("pseudo_model_card_${pseudo.styleId}"),
             ) {
                 Row(
                     modifier = Modifier
@@ -2149,9 +2153,15 @@ fun ModelInfoDialog(
                 value = "${model.workers} workers · ${model.queued} queued · ${model.etaSeconds}s ETA",
                 monospace = true,
             )
+            val supportsClipSkip = ModelBaselines.supportsClipSkip(model)
             DetailRow(
                 label = "Default Sampling",
-                value = "${model.defaultSteps} steps · ${model.defaultSampler} · ${model.defaultScheduler} · Clip skip ${model.defaultClipSkip}",
+                value = buildString {
+                    append("${model.defaultSteps} steps · ${model.defaultSampler} · ${model.defaultScheduler}")
+                    if (supportsClipSkip) {
+                        append(" · Clip skip ${model.defaultClipSkip}")
+                    }
+                },
                 monospace = true,
             )
             DetailRow(

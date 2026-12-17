@@ -1124,12 +1124,14 @@ data class StudioUiState(
             clipSkip: Int,
             activeStyle: HordeStyle? = null,
         ): Boolean {
-            val isPony = model.name.contains("pony", ignoreCase = true) ||
-                model.baseline.contains("pony", ignoreCase = true)
+            val classified = ModelBaselines.classifyModel(model)
+            val isClipSkip2Baseline = classified == ModelBaselineKind.PONY ||
+                classified == ModelBaselineKind.ILLUSTRIOUS ||
+                classified == ModelBaselineKind.NOOBAI
             val styleClip = activeStyle?.takeIf { it.id != "none" }?.clipSkip
             val defaultSkip = when {
                 styleClip != null -> styleClip
-                isPony -> 2
+                isClipSkip2Baseline -> 2
                 else -> model.defaultClipSkip
             }
             return clipSkip == defaultSkip
@@ -2403,6 +2405,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.settingsStore.setShowModelPreviews(enabled) }
     }
 
+    fun setPinNonSdModels(enabled: Boolean) {
+        viewModelScope.launch { repo.settingsStore.setPinNonSdModels(enabled) }
+    }
+
     fun setSkipGalleryModalToFullscreen(enabled: Boolean) {
         viewModelScope.launch { repo.settingsStore.setSkipGalleryModalToFullscreen(enabled) }
     }
@@ -2759,10 +2765,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 PseudoModel.RANDOM_MODEL,
-                PseudoModel.SD15_REALISTIC,
-                PseudoModel.SD15_ANIME,
-                PseudoModel.SDXL_REALISTIC,
-                PseudoModel.SDXL_ANIME -> {
+                PseudoModel.SD_15,
+                PseudoModel.SD_2X,
+                PseudoModel.SDXL,
+                PseudoModel.PONY,
+                PseudoModel.ILLUSTRIOUS,
+                PseudoModel.NOOBAI -> {
                     val defaults = PseudoModels.resolveGroupDefaults(pseudo)
                     val resolvedModels = PseudoModels.resolveGroupModels(pseudo, state.models)
                     val styleCleanedState = state.copy(
@@ -2790,6 +2798,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         scheduler = if (!styleCleanedState.isFieldLocked(StyleFieldLock.SCHEDULER)) defaults.scheduler else state.scheduler,
                         manualWidth = if (!isWidthLocked) snappedW else state.manualWidth,
                         manualHeight = if (!isHeightLocked) snappedH else state.manualHeight,
+                        targetResolutionLocked = if (!isWidthLocked && !isHeightLocked) {
+                            defaults.targetResolutionLocked
+                        } else {
+                            state.targetResolutionLocked
+                        },
+                        lockedTargetMp = if (!isWidthLocked && !isHeightLocked) {
+                            defaults.lockedTargetMp
+                        } else {
+                            state.lockedTargetMp
+                        },
                         hasManualWidthOverride = nextWOverride,
                         hasManualHeightOverride = nextHOverride,
                         hasManualSizeOverride = nextWOverride || nextHOverride,

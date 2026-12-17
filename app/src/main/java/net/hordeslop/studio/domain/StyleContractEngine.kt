@@ -335,10 +335,12 @@ object StyleContractEngine {
                         null -> groupModels
                         PseudoModel.LET_HORDE_DECIDE -> emptyList()
                         PseudoModel.RANDOM_MODEL,
-                        PseudoModel.SD15_REALISTIC,
-                        PseudoModel.SD15_ANIME,
-                        PseudoModel.SDXL_REALISTIC,
-                        PseudoModel.SDXL_ANIME -> PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
+                        PseudoModel.SD_15,
+                        PseudoModel.SD_2X,
+                        PseudoModel.SDXL,
+                        PseudoModel.PONY,
+                        PseudoModel.ILLUSTRIOUS,
+                        PseudoModel.NOOBAI -> PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
                     }
 
                     val payload = buildSinglePayload(effectiveChunkSpec, payloadModels, chunkN)
@@ -392,13 +394,17 @@ object StyleContractEngine {
             hasManualHeightOverride = spec.hasManualHeightOverride || effectiveStyles.size <= 1,
         )
 
+        val supportsClipSkip = ModelBaselines.supportsClipSkip(chunkModels, spec.availableModels)
+
         val params = buildJsonObject {
             put("n", chunkN.coerceIn(1, HordeConstants.MAX_IMAGES_PER_REQUEST))
 
             if (serverStyle == null) {
                 put("steps", spec.steps)
                 put("cfg_scale", spec.cfg)
-                put("clip_skip", spec.clipSkip)
+                if (supportsClipSkip) {
+                    put("clip_skip", spec.clipSkip)
+                }
                 put("sampler_name", spec.sampler)
                 put("scheduler", spec.scheduler)
                 put("width", sizeRes.width)
@@ -410,7 +416,7 @@ object StyleContractEngine {
                 if (StyleFieldLock.CFG !in locked && spec.cfg != serverStyle.cfg) {
                     put("cfg_scale", spec.cfg)
                 }
-                if (StyleFieldLock.CLIP_SKIP !in locked && spec.clipSkip != serverStyle.clipSkip) {
+                if (supportsClipSkip && StyleFieldLock.CLIP_SKIP !in locked && spec.clipSkip != serverStyle.clipSkip) {
                     put("clip_skip", spec.clipSkip)
                 }
                 if (StyleFieldLock.SAMPLER !in locked && spec.sampler != serverStyle.sampler) {

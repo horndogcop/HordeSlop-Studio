@@ -1466,6 +1466,7 @@ fun ModelsScreen(
         selectable = false,
         filterState = modelsPickerFilter,
         onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
+        pinNonSdModels = settings.pinNonSdModels,
     )
 }
 

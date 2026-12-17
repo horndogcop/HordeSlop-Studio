@@ -226,6 +226,38 @@ class CivitaiBrowserAndMetadataTest {
     }
 
     @Test
+    fun modelFilterDefaultsResolveHiddenIllustriousNoobAiKreaAndBaselinePseudoModels() {
+        val models = listOf(
+            hordeModel(name = "Hassaku XL", baseline = "stable_diffusion_xl"),
+            hordeModel(name = "Mistoon Anime", baseline = "stable_diffusion_xl"),
+            hordeModel(name = "Krea2-Turbo_fp8", baseline = "Krea"),
+        )
+
+        val hassakuLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Hassaku XL"), models, "lora")
+        assertEquals(setOf("illustrious"), hassakuLora.selectedGroupIds)
+
+        val mistoonTi = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Mistoon Anime"), models, "ti")
+        assertEquals(setOf("noobai"), mistoonTi.selectedGroupIds)
+
+        val kreaLora = CivitaiModelFilterDefaults.resolveDefaultFilters(listOf("Krea2-Turbo_fp8"), models, "lora")
+        assertEquals(setOf("krea2"), kreaLora.selectedGroupIds)
+
+        val pseudoIllustriousLora = CivitaiModelFilterDefaults.resolveDefaultFilters(
+            listOf(PseudoModel.ILLUSTRIOUS.displayName),
+            models,
+            "lora",
+        )
+        assertEquals(setOf("illustrious"), pseudoIllustriousLora.selectedGroupIds)
+
+        val pseudoSd2Ti = CivitaiModelFilterDefaults.resolveDefaultFilters(
+            listOf(PseudoModel.SD_2X.displayName),
+            models,
+            "ti",
+        )
+        assertEquals(setOf("sd21"), pseudoSd2Ti.selectedGroupIds)
+    }
+
+    @Test
     fun triStateNsfwSearchAndFavoritesFilteringWorkCorrectly() = runBlocking {
         fakeCivitaiApi.searchItems = listOf(
             CivitaiModelDto(

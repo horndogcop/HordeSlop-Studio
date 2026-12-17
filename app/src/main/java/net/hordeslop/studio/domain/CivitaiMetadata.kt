@@ -392,7 +392,6 @@ object CivitaiModelHelper {
 }
 
 object CivitaiModelFilterDefaults {
-    private val ANIMA_TOKEN_REGEX = Regex("""(?:^|[^a-z0-9])anima(?:$|[^a-z0-9])""")
     data class FilterSelection(
         val allModels: Boolean,
         val selectedGroupIds: Set<String>,
@@ -419,48 +418,46 @@ object CivitaiModelFilterDefaults {
                 return@forEach
             }
             val model = availableModels.firstOrNull { it.name.equals(rawName, ignoreCase = true) }
-            val candidates = listOfNotNull(
-                rawName,
-                model?.baseline,
-                pseudo?.subtitle,
-            ).joinToString(" ").lowercase(Locale.US)
-
-            if (candidates.isBlank()) return@forEach
-
+            val kind = when {
+                pseudo == PseudoModel.SD_15 -> ModelBaselineKind.SD_15
+                pseudo == PseudoModel.SD_2X -> ModelBaselineKind.SD_2X
+                pseudo == PseudoModel.SDXL -> ModelBaselineKind.STANDARD_SDXL
+                pseudo == PseudoModel.PONY -> ModelBaselineKind.PONY
+                pseudo == PseudoModel.ILLUSTRIOUS -> ModelBaselineKind.ILLUSTRIOUS
+                pseudo == PseudoModel.NOOBAI -> ModelBaselineKind.NOOBAI
+                model != null -> ModelBaselines.classifyModel(model)
+                else -> ModelBaselines.classifyKind(name = rawName)
+            }
             if (tab == "lora") {
-                when {
-                    "flux" in candidates -> {
+                when (kind) {
+                    ModelBaselineKind.FLUX_1 -> {
                         matchedIds += "flux1_s"
                         matchedIds += "flux1_d"
                     }
-                    "z-image" in candidates || "zimage" in candidates || "z_image" in candidates || "z image" in candidates -> {
+                    ModelBaselineKind.Z_IMAGE_TURBO -> {
                         matchedIds += "z_image"
                         matchedIds += "z_image_turbo"
                     }
-                    "pony" in candidates -> matchedIds += "pony"
-                    "illustrious" in candidates -> matchedIds += "illustrious"
-                    "noobai" in candidates || "noob ai" in candidates || "noob-ai" in candidates -> matchedIds += "noobai"
-                    "qwen" in candidates -> matchedIds += "qwen"
-                    "moss" in candidates -> matchedIds += "moss"
-                    "krea 2" in candidates || "krea2" in candidates -> matchedIds += "krea2"
-                    ANIMA_TOKEN_REGEX.containsMatchIn(candidates) -> matchedIds += "anima"
-                    "sdxl" in candidates || "sd xl" in candidates || "stable diffusion xl" in candidates -> matchedIds += "sdxl_all"
-                    "sd 1." in candidates || "sd1" in candidates || "sd 1.5" in candidates ||
-                        "sd 1.4" in candidates || "stable_diffusion" in candidates || "stable diffusion 1" in candidates -> {
-                        matchedIds += "sd1x_all"
-                    }
+                    ModelBaselineKind.PONY -> matchedIds += "pony"
+                    ModelBaselineKind.ILLUSTRIOUS -> matchedIds += "illustrious"
+                    ModelBaselineKind.NOOBAI -> matchedIds += "noobai"
+                    ModelBaselineKind.QWEN_IMAGE -> matchedIds += "qwen"
+                    ModelBaselineKind.MOSS_IMAGE -> matchedIds += "moss"
+                    ModelBaselineKind.KREA -> matchedIds += "krea2"
+                    ModelBaselineKind.ANIMA -> matchedIds += "anima"
+                    ModelBaselineKind.STANDARD_SDXL -> matchedIds += "sdxl_all"
+                    ModelBaselineKind.SD_15 -> matchedIds += "sd1x_all"
+                    ModelBaselineKind.SD_2X, ModelBaselineKind.STABLE_CASCADE, ModelBaselineKind.OTHER -> {}
                 }
             } else {
-                when {
-                    "pony" in candidates -> matchedIds += "pony"
-                    "illustrious" in candidates -> matchedIds += "illustrious"
-                    "noobai" in candidates || "noob ai" in candidates || "noob-ai" in candidates -> matchedIds += "noobai"
-                    "sdxl" in candidates || "sd xl" in candidates || "stable diffusion xl" in candidates -> matchedIds += "sdxl"
-                    "sd 2." in candidates || "sd2" in candidates || "sd 2.1" in candidates || "sd 2.0" in candidates -> matchedIds += "sd21"
-                    "sd 1." in candidates || "sd1" in candidates || "sd 1.5" in candidates ||
-                        "sd 1.4" in candidates || "stable_diffusion" in candidates || "stable diffusion 1" in candidates -> {
-                        matchedIds += "sd15"
-                    }
+                when (kind) {
+                    ModelBaselineKind.PONY -> matchedIds += "pony"
+                    ModelBaselineKind.ILLUSTRIOUS -> matchedIds += "illustrious"
+                    ModelBaselineKind.NOOBAI -> matchedIds += "noobai"
+                    ModelBaselineKind.STANDARD_SDXL -> matchedIds += "sdxl"
+                    ModelBaselineKind.SD_2X -> matchedIds += "sd21"
+                    ModelBaselineKind.SD_15 -> matchedIds += "sd15"
+                    else -> {}
                 }
             }
         }

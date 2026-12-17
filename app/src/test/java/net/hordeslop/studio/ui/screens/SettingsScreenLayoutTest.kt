@@ -39,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w1000dp-h5500dp-mdpi")
+@Config(sdk = [34], qualifiers = "w1000dp-h6500dp-mdpi")
 class SettingsScreenLayoutTest {
 
     @get:Rule
@@ -89,6 +89,7 @@ class SettingsScreenLayoutTest {
             setGenerateButtonPlacement = { currentSettings = currentSettings.copy(generateButtonPlacement = it) },
             setGalleryColumns = { currentSettings = currentSettings.copy(galleryColumns = it) },
             setShowModelPreviews = { currentSettings = currentSettings.copy(showModelPreviews = it) },
+            setPinNonSdModels = { currentSettings = currentSettings.copy(pinNonSdModels = it) },
             setSkipGalleryModalToFullscreen = { currentSettings = currentSettings.copy(skipGalleryModalToFullscreen = it) },
             setShowGalleryPromptOverlay = { currentSettings = currentSettings.copy(showGalleryPromptOverlay = it) },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
@@ -214,7 +215,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun sectionOrderMatchesSpecificationOnCompactWidthAndAiNoticePlacement() {
         val compactRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(compactRecorder, width = 360.dp, height = 5500.dp)
+        setSettingsContent(compactRecorder, width = 360.dp, height = 6500.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
@@ -697,5 +698,19 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         assertEquals(GalleryNsfwDisplayMode.BLUR, recorder.currentSettings.galleryNsfwDisplayMode)
+    }
+
+    @Test
+    fun pinNonSdModelsToggleUpdatesPreference() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 412.dp, height = 1200.dp)
+
+        assertEquals(false, recorder.currentSettings.pinNonSdModels)
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_PIN_NON_SD_TOGGLE)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, recorder.currentSettings.pinNonSdModels)
     }
 }

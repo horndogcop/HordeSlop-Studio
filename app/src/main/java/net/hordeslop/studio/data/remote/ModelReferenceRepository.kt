@@ -22,9 +22,10 @@ import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordePromptFormat
-import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.runCatchingCancellable
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,6 +35,9 @@ private const val MODEL_REF_URL =
 
 data class ModelRefEntry(
     val baseline: String = "SD 1.5",
+    val normalizedBaseline: String = baseline,
+    val homepage: String = "",
+    val configFilePaths: List<String> = emptyList(),
     val description: String = "",
     val showcases: List<String> = emptyList(),
     val defaultSteps: Int = 28,
@@ -75,27 +79,37 @@ class ModelReferenceRepository(
                         val root = json.parseToJsonElement(body).jsonObject
                         for ((modelName, elem) in root) {
                             val obj = elem.jsonObject
-                            val baseline = obj["baseline"]?.jsonPrimitive?.contentOrNull ?: "SD 1.5"
-                            val isXlLike = baseline.contains("xl", ignoreCase = true) ||
-                                baseline.contains("flux", ignoreCase = true) ||
-                                baseline.contains("pony", ignoreCase = true) ||
-                                baseline.contains("illustrious", ignoreCase = true)
-                            val isSchnell = modelName.contains("schnell", ignoreCase = true) ||
-                                modelName.contains("turbo", ignoreCase = true) ||
-                                modelName.contains("lightning", ignoreCase = true)
+                            val rawBaseline = obj["baseline"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val homepage = obj["homepage"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                            val description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                            val configObj = obj["config"] as? JsonObject
+                            val configFilePaths = (configObj?.get("files") as? JsonArray)
+                                ?.mapNotNull { fileElem ->
+                                    (fileElem as? JsonObject)?.get("path")?.jsonPrimitiveOrNull()?.contentOrNull?.trim()
+                                }
+                                ?.filter { it.isNotEmpty() }
+                                ?: emptyList()
+
+                            val baselineKind = ModelBaselines.classifyKind(
+                                name = modelName,
+                                rawBaseline = rawBaseline,
+                                configFilePaths = configFilePaths,
+                                homepage = homepage,
+                                description = description,
+                            )
+                            val isDistilled = ModelBaselines.isDistilledFastModel(modelName, rawBaseline)
 
                             val showcases = (obj["showcases"] as? JsonArray)
                                 ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                                 ?: emptyList()
-                            val configObj = obj["config"] as? JsonObject
-                            val minSize = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                                ?: if (isSchnell) 1f else 3.5f
-                            val maxSize = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
-                                ?: if (isSchnell) 4f else 9.5f
-                            val defDim = if (isXlLike) 1024 else 512
+                            val minCfg = obj["min_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                                ?: if (isDistilled) 1f else 3.5f
+                            val maxCfg = obj["max_cfg_scale"]?.jsonPrimitive?.floatOrNull
+                                ?: if (isDistilled) 4f else 9.5f
+                            val defDim = baselineKind.defaultDimension
                             val defSteps = when {
-                                isSchnell -> 6
-                                isXlLike -> 30
+                                isDistilled -> 6
+                                defDim >= 1024 -> 30
                                 else -> 28
                             }
                             val refStyle = obj["style"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
@@ -104,19 +118,22 @@ class ModelReferenceRepository(
                                 ?.filter { it.isNotEmpty() }
                                 ?: emptyList()
                             result[modelName] = ModelRefEntry(
-                                baseline = baseline,
-                                description = obj["description"]?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty(),
+                                baseline = rawBaseline.ifBlank { baselineKind.displayLabel },
+                                normalizedBaseline = baselineKind.displayLabel,
+                                homepage = homepage,
+                                configFilePaths = configFilePaths,
+                                description = description,
                                 showcases = showcases,
                                 defaultSteps = defSteps,
                                 defaultSampler = configObj?.get("sampler")?.jsonPrimitiveOrNull()?.contentOrNull
                                     ?: "k_euler",
                                 defaultScheduler = configObj?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
                                     ?: "normal",
-                                defaultClipSkip = 1,
-                                suggestedMinSteps = if (isSchnell) 4 else 18,
-                                suggestedMaxSteps = if (isSchnell) 10 else 45,
-                                suggestedMinCfg = minSize,
-                                suggestedMaxCfg = maxSize,
+                                defaultClipSkip = baselineKind.defaultClipSkip,
+                                suggestedMinSteps = if (isDistilled) 4 else 18,
+                                suggestedMaxSteps = if (isDistilled) 10 else 45,
+                                suggestedMinCfg = minCfg,
+                                suggestedMaxCfg = maxCfg,
                                 suggestedWidth = defDim,
                                 suggestedHeight = defDim,
                                 modelStyle = refStyle,
@@ -145,30 +162,35 @@ class ModelReferenceRepository(
         } else {
             activeModels.filter { it.type == "image" && it.name.isNotBlank() }.map { dto ->
                 val ref = referenceMap[dto.name]
-                val isXl = dto.name.contains("XL", ignoreCase = true) ||
-                    (ref?.baseline?.contains("XL", ignoreCase = true) == true)
-                val isFlux = dto.name.contains("Flux", ignoreCase = true) ||
-                    (ref?.baseline?.contains("Flux", ignoreCase = true) == true)
-                val defWidth = ref?.suggestedWidth ?: if (isXl || isFlux) 1024 else 512
-                val defHeight = ref?.suggestedHeight ?: if (isXl || isFlux) 1024 else 512
+                val baselineKind = ModelBaselines.classifyKind(
+                    name = dto.name,
+                    rawBaseline = ref?.baseline,
+                    configFilePaths = ref?.configFilePaths.orEmpty(),
+                    homepage = ref?.homepage.orEmpty(),
+                    description = ref?.description.orEmpty(),
+                )
+                val isDistilled = ModelBaselines.isDistilledFastModel(dto.name, ref?.baseline)
+                val defDim = baselineKind.defaultDimension
+                val defWidth = ref?.suggestedWidth ?: defDim
+                val defHeight = ref?.suggestedHeight ?: defDim
                 HordeModel(
                     name = dto.name,
-                    baseline = ref?.baseline ?: when {
-                        isFlux -> "Flux.1"
-                        isXl -> "SDXL"
-                        else -> "SD 1.5"
-                    },
+                    baseline = baselineKind.displayLabel,
                     workers = dto.count,
                     queued = dto.queued.toInt(),
                     etaSeconds = dto.eta,
-                    defaultSteps = ref?.defaultSteps ?: if (isXl) 30 else 26,
+                    defaultSteps = ref?.defaultSteps ?: when {
+                        isDistilled -> 6
+                        defDim >= 1024 -> 30
+                        else -> 28
+                    },
                     defaultSampler = ref?.defaultSampler ?: "k_euler",
                     defaultScheduler = ref?.defaultScheduler ?: "normal",
-                    defaultClipSkip = ref?.defaultClipSkip ?: 1,
-                    suggestedMinSteps = ref?.suggestedMinSteps ?: 18,
-                    suggestedMaxSteps = ref?.suggestedMaxSteps ?: 45,
-                    suggestedMinCfg = ref?.suggestedMinCfg ?: 3.5f,
-                    suggestedMaxCfg = ref?.suggestedMaxCfg ?: 9.5f,
+                    defaultClipSkip = ref?.defaultClipSkip ?: baselineKind.defaultClipSkip,
+                    suggestedMinSteps = ref?.suggestedMinSteps ?: if (isDistilled) 4 else 18,
+                    suggestedMaxSteps = ref?.suggestedMaxSteps ?: if (isDistilled) 10 else 45,
+                    suggestedMinCfg = ref?.suggestedMinCfg ?: if (isDistilled) 1f else 3.5f,
+                    suggestedMaxCfg = ref?.suggestedMaxCfg ?: if (isDistilled) 4f else 9.5f,
                     suggestedWidth = defWidth,
                     suggestedHeight = defHeight,
                     previewImageUrls = ref?.showcases.orEmpty(),
