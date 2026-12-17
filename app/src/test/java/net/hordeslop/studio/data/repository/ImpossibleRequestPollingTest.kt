@@ -578,22 +578,22 @@ class ImpossibleRequestPollingTest {
 
     @Test
     fun formatApiErrorAndExecuteWithAdbLoggingParseHttpErrorMessageConsistently() = runBlocking {
-        val jsonError = HttpException(
-            Response.error<Any>(401, """{"message":"Invalid API key"}""".toResponseBody("application/json".toMediaType())),
+        fun httpError(code: Int, jsonBody: String): HttpException = HttpException(
+            Response.error<Any>(code, jsonBody.toResponseBody("application/json".toMediaType())),
         )
-        assertEquals("HTTP 401: Invalid API key", repository.formatApiError(jsonError))
+
+        val validBody = """{"message":"Invalid API key"}"""
+        assertEquals("HTTP 401: Invalid API key", repository.formatApiError(httpError(401, validBody)))
 
         val loggedMsg = runCatching {
-            repository.executeWithAdbLogging("auth check") { throw jsonError }
+            repository.executeWithAdbLogging("auth check") { throw httpError(401, validBody) }
         }.exceptionOrNull()?.message
         assertEquals("HTTP 401: Invalid API key", loggedMsg)
 
-        val blankMsgError = HttpException(
-            Response.error<Any>(400, """{"message":"   "}""".toResponseBody("application/json".toMediaType())),
-        )
-        assertEquals("HTTP 400 API error", repository.formatApiError(blankMsgError))
+        val blankBody = """{"message":"   "}"""
+        assertEquals("HTTP 400 API error", repository.formatApiError(httpError(400, blankBody)))
         val blankLoggedMsg = runCatching {
-            repository.executeWithAdbLogging("submit") { throw blankMsgError }
+            repository.executeWithAdbLogging("submit") { throw httpError(400, blankBody) }
         }.exceptionOrNull()?.message
         assertEquals("HTTP 400 submit failed", blankLoggedMsg)
     }
