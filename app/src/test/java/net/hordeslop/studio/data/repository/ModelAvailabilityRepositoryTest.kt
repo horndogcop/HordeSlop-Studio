@@ -11,7 +11,7 @@ import net.hordeslop.studio.data.remote.WorkerPageDto
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeModelAvailability
-import net.hordeslop.studio.domain.ModelRefEntry
+import net.hordeslop.studio.data.remote.ModelRefEntry
 import net.hordeslop.studio.testing.FakeHordeApiService
 import net.hordeslop.studio.testing.TestRepositoryHarness
 import net.hordeslop.studio.ui.MainViewModel
