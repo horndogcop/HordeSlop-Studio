@@ -92,7 +92,7 @@ data class GalleryViewerCapabilities(
                 canOpenShareMenu = true,
                 canShareImage = true,
                 canDelete = true,
-                supportsNsfwOverride = false,
+                supportsNsfwOverride = true,
             )
         }
 

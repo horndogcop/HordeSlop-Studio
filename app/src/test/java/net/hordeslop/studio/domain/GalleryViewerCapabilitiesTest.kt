@@ -79,6 +79,7 @@ class GalleryViewerCapabilitiesTest {
         assertTrue(internal.canOpenShareMenu)
         assertTrue(internal.canShareImage)
         assertTrue(internal.canDelete)
+        assertTrue(internal.supportsNsfwOverride)
 
         val external = GalleryViewerCapabilities.forImage(sampleImage("Pictures/HordeSlop"))
         assertFalse(external.canMoveToExternalStorage)
@@ -151,5 +152,6 @@ class GalleryViewerCapabilitiesTest {
         assertFalse(empty.canOpenMoreMenu)
         assertFalse(empty.canOpenShareMenu)
         assertFalse(empty.canDelete)
+        assertFalse(empty.supportsNsfwOverride)
     }
 }
