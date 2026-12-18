@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.ActiveJobEntity
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.GalleryFilterState
 import net.hordeslop.studio.domain.GalleryStatusCategory
@@ -46,6 +48,8 @@ class StudioClearDoneErrorRetentionUiTest {
     fun setUp() = runBlocking {
         app = ApplicationProvider.getApplicationContext()
         app.container.database.activeJobDao().deleteAll()
+        app.container.database.savedImageDao().deleteAll()
+        app.container.updateCollapsibleSections { CollapsibleSectionsState() }
         app.container.updateGalleryFilter {
             GalleryFilterPreferences(
                 filterState = GalleryFilterState(
@@ -150,7 +154,12 @@ class StudioClearDoneErrorRetentionUiTest {
             }
 
             composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-                vm.studioJobs.value.size == 3
+                shadowOf(Looper.getMainLooper()).idle()
+                vm.studioJobs.value.size == 3 &&
+                    composeTestRule
+                        .onAllNodes(hasTestTag("studio_queue_card_$completedId"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
 
             composeTestRule.onNodeWithTag("studio_queue_card_$completedId").assertIsDisplayed()
