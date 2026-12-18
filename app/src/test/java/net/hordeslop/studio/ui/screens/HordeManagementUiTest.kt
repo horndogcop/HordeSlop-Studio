@@ -895,14 +895,14 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("worker_card_w-1").assertIsDisplayed()
         composeTestRule.onNodeWithTag("worker_card_w-2").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("worker_team_filter_button").performClick()
+        composeTestRule.onNodeWithTag("worker_team_filter_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("worker_team_option_team-uuid-1").performClick()
         composeTestRule.waitForIdle()
         assertEquals("team-uuid-1", teamId)
 
-        composeTestRule.onNodeWithTag("worker_owner_filter_input").performTextInput("42")
-        composeTestRule.onNodeWithTag("worker_owner_filter_apply_button").performClick()
+        composeTestRule.onNodeWithTag("worker_owner_filter_input").performScrollTo().performTextInput("42")
+        composeTestRule.onNodeWithTag("worker_owner_filter_apply_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         assertEquals(42L, ownerId)
 
@@ -954,6 +954,18 @@ class HordeManagementUiTest {
             name = "Juggernaut XL",
             baseline = "stable_diffusion_xl",
             workers = 12,
+            queued = 0,
+            etaSeconds = 5,
+            defaultSteps = 30,
+            defaultSampler = "k_euler",
+            defaultScheduler = "normal",
+            defaultClipSkip = 1,
+            suggestedMinSteps = 20,
+            suggestedMaxSteps = 40,
+            suggestedMinCfg = 5f,
+            suggestedMaxCfg = 9f,
+            suggestedWidth = 1024,
+            suggestedHeight = 1024,
         )
         var viewedModelWorkers by mutableStateOf<HordeModel?>(null)
 
