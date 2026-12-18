@@ -198,7 +198,8 @@ class StudioClearDoneErrorRetentionUiTest {
 
             runBlocking {
                 awaitCondition {
-                    app.container.repository.activeJobsFlow.first().map { it.id } == listOf(expiredId)
+                    app.container.repository.activeJobsFlow.first().map { it.id } == listOf(expiredId) &&
+                        vm.activeJobs.value.map { it.id } == listOf(expiredId)
                 }
             }
             composeTestRule.waitForIdle()
