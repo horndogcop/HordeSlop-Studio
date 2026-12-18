@@ -345,12 +345,14 @@ object ActiveJobFactory {
         val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
         val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
         val rawPrompt = payload["prompt"]?.jsonPrimitive?.contentOrNull
-        val (resolvedPrompt, resolvedNegPrompt) = splitCombinedPrompt(
+        val resolvedPromptPair = splitCombinedPrompt(
             rawCombined = rawPrompt,
             fallbackPrompt = job.prompt,
             fallbackNegative = job.negativePrompt,
             preserveFallbackOnEmptyPositive = false,
         )
+        val resolvedPrompt = resolvedPromptPair.first
+        val resolvedNegPrompt = resolvedPromptPair.second
         val modelsList = payload["models"]?.let { elem ->
             runCatching { elem.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull()
         }?.filter { it.isNotBlank() } ?: job.models
