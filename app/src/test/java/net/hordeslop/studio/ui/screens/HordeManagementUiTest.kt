@@ -27,6 +27,7 @@ import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.UserWorkersLookupResult
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.domain.WorkerSortOption
 import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -791,5 +792,183 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithText(String.format(Locale.getDefault(), "%,.1f", 678.9)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Megapixels").assertDoesNotExist()
         composeTestRule.onNodeWithText("Contributed MP").assertDoesNotExist()
+    }
+
+    @Test
+    fun workersBrowserSupportsSortModelTeamAndOwnerApiFiltersAndReset() {
+        val teams = listOf(
+            HordeTeam(id = "team-uuid-1", name = "Alpha Squad", workerCount = 12),
+        )
+        val workers = listOf(
+            HordeWorker(
+                id = "w-1",
+                name = "RigOne",
+                type = "image",
+                online = true,
+                teamId = "team-uuid-1",
+                teamName = "Alpha Squad",
+                owner = "alice#42",
+                models = listOf("Juggernaut XL"),
+                kudosRewards = 500.0,
+            ),
+            HordeWorker(
+                id = "w-2",
+                name = "RigTwo",
+                type = "image",
+                online = true,
+                teamId = "team-uuid-2",
+                owner = "bob#99",
+                models = listOf("Flux.1"),
+                kudosRewards = 1200.0,
+            ),
+        )
+        var sortOption by mutableStateOf(WorkerSortOption.UPTIME)
+        var modelFilter by mutableStateOf("")
+        var teamId by mutableStateOf<String?>(null)
+        var teamName by mutableStateOf<String?>(null)
+        var ownerId by mutableStateOf<Long?>(null)
+        var clearCalls = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersBrowserContent(
+                    workers = workers,
+                    teams = teams,
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = {},
+                    onRefreshWorkerDetail = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    authMode = AuthMode.ANONYMOUS,
+                    selectedScope = WorkerDirectoryScope.ALL_WORKERS,
+                    selectedSortOption = sortOption,
+                    modelFilter = modelFilter,
+                    availableModelNames = listOf("Juggernaut XL", "Flux.1"),
+                    selectedTeamId = teamId,
+                    selectedTeamName = teamName,
+                    ownerIdFilter = ownerId,
+                    totalCount = 2,
+                    onSelectSortOption = { sortOption = it },
+                    onApplyModelFilter = { modelFilter = it },
+                    onSelectTeamFilter = { id, name ->
+                        teamId = id
+                        teamName = name
+                    },
+                    onApplyOwnerIdFilter = { ownerId = it },
+                    onClearAllFilters = {
+                        clearCalls++
+                        sortOption = WorkerSortOption.UPTIME
+                        modelFilter = ""
+                        teamId = null
+                        teamName = null
+                        ownerId = null
+                    },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_api_filters_header").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_api_filters_panel").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("worker_sort_kudos_rewards").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(WorkerSortOption.KUDOS_REWARDS, sortOption)
+
+        composeTestRule.onNodeWithTag("worker_model_filter_input").performTextInput("Juggernaut XL")
+        composeTestRule.onNodeWithTag("worker_model_filter_apply_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Juggernaut XL", modelFilter)
+        composeTestRule.onNodeWithTag("worker_card_w-1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_card_w-2").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("worker_team_filter_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_team_option_team-uuid-1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("team-uuid-1", teamId)
+
+        composeTestRule.onNodeWithTag("worker_owner_filter_input").performTextInput("42")
+        composeTestRule.onNodeWithTag("worker_owner_filter_apply_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(42L, ownerId)
+
+        composeTestRule.onNodeWithTag("worker_active_model_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_active_team_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("worker_active_owner_chip").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("worker_clear_filters_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, clearCalls)
+        assertEquals("", modelFilter)
+        assertEquals(null, teamId)
+        assertEquals(null, ownerId)
+    }
+
+    @Test
+    fun teamsDialogViewWorkersActionNavigatesWithSelectedTeam() {
+        val team = HordeTeam(id = "team-uuid-1", name = "Alpha Squad", workerCount = 5)
+        var viewedTeamWorkers by mutableStateOf<HordeTeam?>(null)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                TeamsManagementModalContent(
+                    teams = listOf(team),
+                    selectedTeam = team,
+                    loading = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onSelectTeam = {},
+                    onCreateTeam = { _, _, _ -> },
+                    onUpdateTeam = { _, _, _, _ -> },
+                    onDeleteTeam = {},
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                    onViewTeamWorkers = { viewedTeamWorkers = it },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("team_view_workers_button").assertIsDisplayed().performClick()
+        assertEquals("team-uuid-1", viewedTeamWorkers?.id)
+    }
+
+    @Test
+    fun modelInfoDialogViewWorkersActionNavigatesWithSelectedModel() {
+        val model = HordeModel(
+            name = "Juggernaut XL",
+            baseline = "stable_diffusion_xl",
+            workers = 12,
+        )
+        var viewedModelWorkers by mutableStateOf<HordeModel?>(null)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelInfoDialog(
+                    model = model,
+                    onDismiss = {},
+                    onViewModelWorkers = { viewedModelWorkers = it },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("model_info_view_workers_button").assertIsDisplayed().performClick()
+        assertEquals("Juggernaut XL", viewedModelWorkers?.name)
     }
 }

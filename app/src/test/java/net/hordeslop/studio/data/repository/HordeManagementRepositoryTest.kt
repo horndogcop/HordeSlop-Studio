@@ -547,4 +547,170 @@ class HordeManagementRepositoryTest {
         assertTrue(missingRes.notFound)
         assertTrue(missingRes.workers.isEmpty())
     }
+
+    @Test
+    fun fetchAllWorkersPageForwardsAllApiFiltersAndEnforcesLegacyFallbackParity() = runBlocking {
+        var capturedLimit: Int? = null
+        var capturedCursor: String? = null
+        var capturedType: String? = null
+        var capturedName: String? = null
+        var capturedOnline: Boolean? = null
+        var capturedOwnerId: Long? = null
+        var capturedTeamId: String? = null
+        var capturedModel: String? = null
+        var capturedSort: String? = null
+
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getWorkersPage(
+                    limit: Int?,
+                    cursor: String?,
+                    type: String?,
+                    nameContains: String?,
+                    online: Boolean?,
+                    ownerId: Long?,
+                    teamId: String?,
+                    model: String?,
+                    sort: String?,
+                ): WorkerPageDto {
+                    capturedLimit = limit
+                    capturedCursor = cursor
+                    capturedType = type
+                    capturedName = nameContains
+                    capturedOnline = online
+                    capturedOwnerId = ownerId
+                    capturedTeamId = teamId
+                    capturedModel = model
+                    capturedSort = sort
+                    return WorkerPageDto(
+                        workers = listOf(
+                            WorkerDetailsDto(
+                                id = "w-match",
+                                name = "FilteredRig",
+                                type = "image",
+                                online = true,
+                                team = TeamDetailsLiteDto(id = "team-uuid-1", name = "Alpha"),
+                                models = listOf("Juggernaut XL"),
+                            ),
+                        ),
+                        nextCursor = null,
+                        total = 1,
+                    )
+                }
+            },
+        )
+
+        val page = repo.fetchAllWorkersPage(
+            cursor = null,
+            limit = 50,
+            type = "image",
+            nameContains = "Filtered",
+            online = true,
+            ownerId = 77L,
+            teamId = "team-uuid-1",
+            model = "Juggernaut XL",
+            sort = "kudos_rewards",
+        )
+        assertEquals(50, capturedLimit)
+        assertEquals(null, capturedCursor)
+        assertEquals("image", capturedType)
+        assertEquals("Filtered", capturedName)
+        assertEquals(true, capturedOnline)
+        assertEquals(77L, capturedOwnerId)
+        assertEquals("team-uuid-1", capturedTeamId)
+        assertEquals("Juggernaut XL", capturedModel)
+        assertEquals("kudos_rewards", capturedSort)
+        assertEquals(1, page.total)
+        assertEquals(listOf("w-match"), page.workers.map { it.id })
+
+        var legacyTypeArg: String? = null
+        var legacyNameArg: String? = "UNSET"
+        val fallbackRepo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun getWorkersPage(
+                    limit: Int?,
+                    cursor: String?,
+                    type: String?,
+                    nameContains: String?,
+                    online: Boolean?,
+                    ownerId: Long?,
+                    teamId: String?,
+                    model: String?,
+                    sort: String?,
+                ): WorkerPageDto {
+                    val body = """{"message":"Not Found"}""".toResponseBody("application/json".toMediaType())
+                    throw HttpException(Response.error<WorkerPageDto>(404, body))
+                }
+
+                override suspend fun getWorkers(type: String?, name: String?): List<WorkerDetailsDto> {
+                    legacyTypeArg = type
+                    legacyNameArg = name
+                    return listOf(
+                        WorkerDetailsDto(
+                            id = "w-keep-low",
+                            name = "AlphaRig-Low",
+                            type = "image",
+                            online = true,
+                            owner = "alice#77",
+                            team = TeamDetailsLiteDto(id = "team-uuid-1", name = "Alpha"),
+                            models = listOf("Juggernaut XL"),
+                            kudosRewards = 100.0,
+                        ),
+                        WorkerDetailsDto(
+                            id = "w-keep-high",
+                            name = "AlphaRig-High",
+                            type = "image",
+                            online = true,
+                            owner = "alice#77",
+                            team = TeamDetailsLiteDto(id = "team-uuid-1", name = "Alpha"),
+                            models = listOf("Juggernaut XL"),
+                            kudosRewards = 9_000.0,
+                        ),
+                        WorkerDetailsDto(
+                            id = "w-wrong-team",
+                            name = "AlphaRig-TeamB",
+                            type = "image",
+                            online = true,
+                            owner = "alice#77",
+                            team = TeamDetailsLiteDto(id = "team-uuid-2", name = "Beta"),
+                            models = listOf("Juggernaut XL"),
+                        ),
+                        WorkerDetailsDto(
+                            id = "w-wrong-model",
+                            name = "AlphaRig-Flux",
+                            type = "image",
+                            online = true,
+                            owner = "alice#77",
+                            team = TeamDetailsLiteDto(id = "team-uuid-1", name = "Alpha"),
+                            models = listOf("Flux.1"),
+                        ),
+                        WorkerDetailsDto(
+                            id = "w-offline",
+                            name = "AlphaRig-Off",
+                            type = "image",
+                            online = false,
+                            owner = "alice#77",
+                            team = TeamDetailsLiteDto(id = "team-uuid-1", name = "Alpha"),
+                            models = listOf("Juggernaut XL"),
+                        ),
+                    )
+                }
+            },
+        )
+
+        val fallback = fallbackRepo.fetchAllWorkersPage(
+            cursor = null,
+            type = "image",
+            nameContains = "AlphaRig",
+            online = true,
+            ownerId = 77L,
+            teamId = "team-uuid-1",
+            model = "Juggernaut XL",
+            sort = "kudos_rewards",
+        )
+        assertEquals("image", legacyTypeArg)
+        assertEquals(null, legacyNameArg)
+        assertEquals(listOf("w-keep-high", "w-keep-low"), fallback.workers.map { it.id })
+        assertEquals(2, fallback.total)
+    }
 }

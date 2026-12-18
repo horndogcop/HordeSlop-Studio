@@ -206,4 +206,128 @@ class HordeManagementPolicyTest {
             ).map { it.id },
         )
     }
+
+    @Test
+    fun buildWorkersDirectoryQueryMapsAllApiFiltersAndSortOptions() {
+        assertEquals(null, WorkerFilterChip.ALL.onlineApiValue)
+        assertEquals(true, WorkerFilterChip.ONLINE.onlineApiValue)
+        assertEquals(false, WorkerFilterChip.OFFLINE.onlineApiValue)
+        assertEquals(null, WorkerFilterChip.MAINTENANCE.onlineApiValue)
+
+        assertEquals(WorkerSortOption.UPTIME, WorkerSortOption.fromApiValue(null))
+        assertEquals(WorkerSortOption.REQUESTS_FULFILLED, WorkerSortOption.fromApiValue("requests_fulfilled"))
+        assertEquals(WorkerSortOption.KUDOS_REWARDS, WorkerSortOption.fromApiValue("kudos_rewards"))
+        assertEquals(WorkerSortOption.NAME, WorkerSortOption.fromApiValue("name"))
+
+        assertTrue(HordeManagementPolicy.isValidUuid("11111111-2222-3333-4444-555555555555"))
+        assertFalse(HordeManagementPolicy.isValidUuid("not-a-uuid"))
+
+        val longSearch = "rig-" + "x".repeat(120)
+        val query = HordeManagementPolicy.buildWorkersDirectoryQuery(
+            statusChip = WorkerFilterChip.ONLINE,
+            typeFilter = WorkerTypeFilter.IMAGE,
+            searchQuery = "  $longSearch  ",
+            modelFilter = "  Juggernaut XL  ",
+            teamIdFilter = "  11111111-2222-3333-4444-555555555555  ",
+            ownerIdFilter = 42L,
+            sortOption = WorkerSortOption.KUDOS_REWARDS,
+        )
+        assertEquals("image", query.type)
+        assertEquals(100, query.nameContains?.length)
+        assertEquals(true, query.online)
+        assertEquals(42L, query.ownerId)
+        assertEquals("11111111-2222-3333-4444-555555555555", query.teamId)
+        assertEquals("Juggernaut XL", query.model)
+        assertEquals("kudos_rewards", query.sort)
+
+        // User ID search query should not be forwarded as `name_contains`
+        val userQuery = HordeManagementPolicy.buildWorkersDirectoryQuery(
+            statusChip = WorkerFilterChip.OFFLINE,
+            searchQuery = "alice#99",
+        )
+        assertEquals(false, userQuery.online)
+        assertNull(userQuery.nameContains)
+    }
+
+    @Test
+    fun filterWorkersAndSortWorkersSupportModelTeamOwnerAndAllSortOrders() {
+        val w1 = HordeWorker(
+            id = "w-1",
+            name = "ZuluNode",
+            type = "image",
+            online = true,
+            teamId = "team-a",
+            owner = "alice#10",
+            models = listOf("SDXL 1.0", "Juggernaut XL"),
+            uptimeSeconds = 1_000L,
+            requestsFulfilled = 200L,
+            kudosRewards = 500.0,
+        )
+        val w2 = HordeWorker(
+            id = "w-2",
+            name = "AlphaNode",
+            type = "image",
+            online = true,
+            teamId = "team-b",
+            owner = "bob#20",
+            models = listOf("Flux.1"),
+            uptimeSeconds = 5_000L,
+            requestsFulfilled = 50L,
+            kudosRewards = 9_000.0,
+        )
+        val w3 = HordeWorker(
+            id = "w-3",
+            name = "BetaNode",
+            type = "image",
+            online = false,
+            teamId = "team-a",
+            owner = "bob#20",
+            models = listOf("SDXL 1.0"),
+            uptimeSeconds = 2_500L,
+            requestsFulfilled = 800L,
+            kudosRewards = 1_200.0,
+        )
+        val all = listOf(w1, w2, w3)
+
+        assertEquals(
+            listOf("w-1", "w-3"),
+            HordeManagementPolicy.filterWorkers(
+                workers = all,
+                statusChip = WorkerFilterChip.ALL,
+                modelFilter = "sdxl 1.0",
+            ).map { it.id },
+        )
+        assertEquals(
+            listOf("w-1", "w-3"),
+            HordeManagementPolicy.filterWorkers(
+                workers = all,
+                statusChip = WorkerFilterChip.ALL,
+                teamIdFilter = "team-a",
+            ).map { it.id },
+        )
+        assertEquals(
+            listOf("w-2", "w-3"),
+            HordeManagementPolicy.filterWorkers(
+                workers = all,
+                statusChip = WorkerFilterChip.ALL,
+                ownerIdFilter = 20L,
+            ).map { it.id },
+        )
+        assertEquals(
+            listOf("w-2", "w-3", "w-1"),
+            HordeManagementPolicy.sortWorkers(all, WorkerSortOption.UPTIME).map { it.id },
+        )
+        assertEquals(
+            listOf("w-3", "w-1", "w-2"),
+            HordeManagementPolicy.sortWorkers(all, WorkerSortOption.REQUESTS_FULFILLED).map { it.id },
+        )
+        assertEquals(
+            listOf("w-2", "w-3", "w-1"),
+            HordeManagementPolicy.sortWorkers(all, WorkerSortOption.KUDOS_REWARDS).map { it.id },
+        )
+        assertEquals(
+            listOf("w-2", "w-3", "w-1"),
+            HordeManagementPolicy.sortWorkers(all, WorkerSortOption.NAME).map { it.id },
+        )
+    }
 }

@@ -794,11 +794,11 @@ data class UserStatsSummary(
     // reserved for potential future admin features.
 )
 
-enum class WorkerFilterChip(val label: String) {
-    ALL("All"),
-    ONLINE("Online"),
-    OFFLINE("Offline"),
-    MAINTENANCE("Maintenance"),
+enum class WorkerFilterChip(val label: String, val onlineApiValue: Boolean? = null) {
+    ALL("All", null),
+    ONLINE("Online", true),
+    OFFLINE("Offline", false),
+    MAINTENANCE("Maintenance", null),
 }
 
 enum class WorkerDirectoryScope(val label: String) {
@@ -812,6 +812,30 @@ enum class WorkerTypeFilter(val label: String, val apiValue: String?) {
     TEXT("Text", "text"),
     ALCHEMIST("Alchemist", "interrogation"),
 }
+
+enum class WorkerSortOption(val label: String, val apiValue: String) {
+    UPTIME("Uptime", "uptime"),
+    REQUESTS_FULFILLED("Fulfilled", "requests_fulfilled"),
+    KUDOS_REWARDS("Kudos", "kudos_rewards"),
+    NAME("Name", "name");
+
+    companion object {
+        fun fromApiValue(raw: String?): WorkerSortOption {
+            val clean = raw?.trim()?.lowercase() ?: return UPTIME
+            return entries.firstOrNull { it.apiValue == clean } ?: UPTIME
+        }
+    }
+}
+
+data class WorkerDirectoryQuery(
+    val type: String? = null,
+    val nameContains: String? = null,
+    val online: Boolean? = null,
+    val ownerId: Long? = null,
+    val teamId: String? = null,
+    val model: String? = null,
+    val sort: String = WorkerSortOption.UPTIME.apiValue,
+)
 
 data class WorkerDirectoryPage(
     val workers: List<HordeWorker> = emptyList(),
@@ -1058,6 +1082,48 @@ object HordeManagementPolicy {
         return cBase.isNotEmpty() && cBase == uBase
     }
 
+    private val TEAM_UUID_REGEX =
+        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    fun isValidUuid(raw: String): Boolean = TEAM_UUID_REGEX.matches(raw.trim())
+
+    fun buildWorkersDirectoryQuery(
+        statusChip: WorkerFilterChip = WorkerFilterChip.ALL,
+        typeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
+        searchQuery: String = "",
+        modelFilter: String = "",
+        teamIdFilter: String? = null,
+        ownerIdFilter: Long? = null,
+        sortOption: WorkerSortOption = WorkerSortOption.UPTIME,
+    ): WorkerDirectoryQuery {
+        val trimmedSearch = searchQuery.trim()
+        val cleanName = trimmedSearch
+            .takeIf { it.isNotEmpty() && parseUserIdLookupQuery(it) == null }
+            ?.take(100)
+        val cleanModel = modelFilter.trim().takeIf { it.isNotEmpty() }
+        val cleanTeamId = teamIdFilter?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanOwnerId = ownerIdFilter?.takeIf { it >= 0L }
+        return WorkerDirectoryQuery(
+            type = typeFilter.apiValue,
+            nameContains = cleanName,
+            online = statusChip.onlineApiValue,
+            ownerId = cleanOwnerId,
+            teamId = cleanTeamId,
+            model = cleanModel,
+            sort = sortOption.apiValue,
+        )
+    }
+
+    fun sortWorkers(
+        workers: List<HordeWorker>,
+        sortOption: WorkerSortOption = WorkerSortOption.UPTIME,
+    ): List<HordeWorker> = when (sortOption) {
+        WorkerSortOption.UPTIME -> workers.sortedByDescending { it.uptimeSeconds }
+        WorkerSortOption.REQUESTS_FULFILLED -> workers.sortedByDescending { it.requestsFulfilled }
+        WorkerSortOption.KUDOS_REWARDS -> workers.sortedByDescending { it.kudosRewards }
+        WorkerSortOption.NAME -> workers.sortedBy { it.name.lowercase() }
+    }
+
     fun filterWorkers(workers: List<HordeWorker>, chip: WorkerFilterChip): List<HordeWorker> =
         when (chip) {
             WorkerFilterChip.ALL -> workers
@@ -1072,23 +1138,43 @@ object HordeManagementPolicy {
         typeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
         searchQuery: String = "",
         ignoreSearchFilter: Boolean = false,
+        modelFilter: String = "",
+        teamIdFilter: String? = null,
+        ownerIdFilter: Long? = null,
+        sortOption: WorkerSortOption? = null,
     ): List<HordeWorker> {
         val typeFiltered = when (val apiType = typeFilter.apiValue) {
             null -> workers
             else -> workers.filter { it.type.equals(apiType, ignoreCase = true) }
         }
         val statusFiltered = filterWorkers(typeFiltered, statusChip)
-        if (ignoreSearchFilter || searchQuery.isBlank()) return statusFiltered
-        val q = searchQuery.trim().lowercase()
-        val parsedUserId = parseUserIdLookupQuery(searchQuery)
-        return statusFiltered.filter { worker ->
-            worker.name.lowercase().contains(q) ||
-                worker.id.lowercase().contains(q) ||
-                (worker.teamName?.lowercase()?.contains(q) == true) ||
-                (worker.owner?.lowercase()?.contains(q) == true) ||
-                worker.models.any { it.lowercase().contains(q) } ||
-                (parsedUserId != null && worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == parsedUserId)
+        val cleanModel = modelFilter.trim().takeIf { it.isNotEmpty() }
+        val cleanTeamId = teamIdFilter?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanOwnerId = ownerIdFilter?.takeIf { it >= 0L }
+        val attributeFiltered = statusFiltered.filter { worker ->
+            val matchesModel = cleanModel == null ||
+                worker.models.any { it.equals(cleanModel, ignoreCase = true) }
+            val matchesTeam = cleanTeamId == null ||
+                worker.teamId.equals(cleanTeamId, ignoreCase = true)
+            val matchesOwner = cleanOwnerId == null ||
+                worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == cleanOwnerId
+            matchesModel && matchesTeam && matchesOwner
         }
+        val searchFiltered = if (ignoreSearchFilter || searchQuery.isBlank()) {
+            attributeFiltered
+        } else {
+            val q = searchQuery.trim().lowercase()
+            val parsedUserId = parseUserIdLookupQuery(searchQuery)
+            attributeFiltered.filter { worker ->
+                worker.name.lowercase().contains(q) ||
+                    worker.id.lowercase().contains(q) ||
+                    (worker.teamName?.lowercase()?.contains(q) == true) ||
+                    (worker.owner?.lowercase()?.contains(q) == true) ||
+                    worker.models.any { it.lowercase().contains(q) } ||
+                    (parsedUserId != null && worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == parsedUserId)
+            }
+        }
+        return if (sortOption != null) sortWorkers(searchFiltered, sortOption) else searchFiltered
     }
 
     fun parseUserIdLookupQuery(rawQuery: String): Long? {

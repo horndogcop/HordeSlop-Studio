@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -92,17 +93,21 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
+import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.UserWorkersLookupResult
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
+import net.hordeslop.studio.domain.WorkerSortOption
 import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
@@ -135,10 +140,28 @@ fun WorkersManagementModal(
     val activeTotalCount = when {
         studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
             studio.workersUserLookupResult.workers.size
-        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersTotalCount > 0 ->
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersFilter == WorkerFilterChip.MAINTENANCE ->
+            HordeManagementPolicy.filterWorkers(
+                workers = studio.workersDirectoryList,
+                statusChip = studio.workersFilter,
+                typeFilter = studio.workersTypeFilter,
+                searchQuery = studio.workersSearchQuery,
+                modelFilter = studio.workersModelFilter,
+                teamIdFilter = studio.workersTeamIdFilter,
+                ownerIdFilter = studio.workersOwnerIdFilter,
+            ).size
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
             studio.workersTotalCount
         else ->
             activeWorkers.size
+    }
+    val availableModelNames = remember(studio.models) {
+        studio.models
+            .filterNot { PseudoModels.isPseudoModelName(it.name) }
+            .map { it.name.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
     }
 
     WorkersManagementModalContent(
@@ -168,6 +191,12 @@ fun WorkersManagementModal(
         selectedScope = studio.workersScope,
         selectedTypeFilter = studio.workersTypeFilter,
         searchQuery = studio.workersSearchQuery,
+        selectedSortOption = studio.workersSort,
+        modelFilter = studio.workersModelFilter,
+        availableModelNames = availableModelNames,
+        selectedTeamId = studio.workersTeamIdFilter,
+        selectedTeamName = studio.workersTeamNameFilter,
+        ownerIdFilter = studio.workersOwnerIdFilter,
         totalCount = activeTotalCount,
         hasMorePages = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
             !studio.workersNextCursor.isNullOrBlank() &&
@@ -180,6 +209,11 @@ fun WorkersManagementModal(
         onSubmitSearch = vm::submitWorkersSearch,
         onLookupUserId = vm::lookupWorkersByUserId,
         onClearUserLookup = vm::clearWorkersUserLookup,
+        onSelectSortOption = vm::setWorkersSort,
+        onApplyModelFilter = vm::setWorkersModelFilter,
+        onSelectTeamFilter = vm::setWorkersTeamFilter,
+        onApplyOwnerIdFilter = vm::setWorkersOwnerIdFilter,
+        onClearAllFilters = vm::clearWorkersDirectoryFilters,
         onLoadMore = vm::loadMoreAllWorkers,
         canManageWorker = { worker ->
             HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
@@ -222,6 +256,12 @@ fun WorkersManagementModalContent(
     selectedScope: WorkerDirectoryScope = WorkerDirectoryScope.MY_WORKERS,
     selectedTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
     searchQuery: String = "",
+    selectedSortOption: WorkerSortOption = WorkerSortOption.UPTIME,
+    modelFilter: String = "",
+    availableModelNames: List<String> = emptyList(),
+    selectedTeamId: String? = null,
+    selectedTeamName: String? = null,
+    ownerIdFilter: Long? = null,
     totalCount: Int? = null,
     hasMorePages: Boolean = false,
     loadingMore: Boolean = false,
@@ -232,6 +272,11 @@ fun WorkersManagementModalContent(
     onSubmitSearch: () -> Unit = {},
     onLookupUserId: (Long) -> Unit = {},
     onClearUserLookup: () -> Unit = {},
+    onSelectSortOption: (WorkerSortOption) -> Unit = {},
+    onApplyModelFilter: (String) -> Unit = {},
+    onSelectTeamFilter: (teamId: String?, teamName: String?) -> Unit = { _, _ -> },
+    onApplyOwnerIdFilter: (Long?) -> Unit = {},
+    onClearAllFilters: () -> Unit = {},
     onLoadMore: () -> Unit = {},
     canManageWorker: (HordeWorker) -> Boolean = { true },
     onOpenFullscreen: (() -> Unit)? = null,
@@ -326,6 +371,12 @@ fun WorkersManagementModalContent(
             selectedScope = selectedScope,
             selectedTypeFilter = selectedTypeFilter,
             searchQuery = searchQuery,
+            selectedSortOption = selectedSortOption,
+            modelFilter = modelFilter,
+            availableModelNames = availableModelNames,
+            selectedTeamId = selectedTeamId,
+            selectedTeamName = selectedTeamName,
+            ownerIdFilter = ownerIdFilter,
             totalCount = totalCount,
             hasMorePages = hasMorePages,
             loadingMore = loadingMore,
@@ -336,6 +387,11 @@ fun WorkersManagementModalContent(
             onSubmitSearch = onSubmitSearch,
             onLookupUserId = onLookupUserId,
             onClearUserLookup = onClearUserLookup,
+            onSelectSortOption = onSelectSortOption,
+            onApplyModelFilter = onApplyModelFilter,
+            onSelectTeamFilter = onSelectTeamFilter,
+            onApplyOwnerIdFilter = onApplyOwnerIdFilter,
+            onClearAllFilters = onClearAllFilters,
             onLoadMore = onLoadMore,
             canManageWorker = canManageWorker,
             showHeader = false,
@@ -379,6 +435,12 @@ fun WorkersBrowserContent(
     selectedScope: WorkerDirectoryScope = WorkerDirectoryScope.ALL_WORKERS,
     selectedTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
     searchQuery: String = "",
+    selectedSortOption: WorkerSortOption = WorkerSortOption.UPTIME,
+    modelFilter: String = "",
+    availableModelNames: List<String> = emptyList(),
+    selectedTeamId: String? = null,
+    selectedTeamName: String? = null,
+    ownerIdFilter: Long? = null,
     totalCount: Int? = null,
     hasMorePages: Boolean = false,
     loadingMore: Boolean = false,
@@ -389,6 +451,11 @@ fun WorkersBrowserContent(
     onSubmitSearch: () -> Unit = {},
     onLookupUserId: (Long) -> Unit = {},
     onClearUserLookup: () -> Unit = {},
+    onSelectSortOption: (WorkerSortOption) -> Unit = {},
+    onApplyModelFilter: (String) -> Unit = {},
+    onSelectTeamFilter: (teamId: String?, teamName: String?) -> Unit = { _, _ -> },
+    onApplyOwnerIdFilter: (Long?) -> Unit = {},
+    onClearAllFilters: () -> Unit = {},
     onLoadMore: () -> Unit = {},
     canManageWorker: (HordeWorker) -> Boolean = { true },
     showHeader: Boolean = true,
@@ -398,18 +465,39 @@ fun WorkersBrowserContent(
     val focusManager = LocalFocusManager.current
     var editingWorker by remember { mutableStateOf<HordeWorker?>(null) }
     var deletingWorker by remember { mutableStateOf<HordeWorker?>(null) }
+    var filtersCollapsed by remember { mutableStateOf(true) }
+    var modelDraft by remember(modelFilter) { mutableStateOf(modelFilter) }
+    var modelDropdownExpanded by remember { mutableStateOf(false) }
+    var teamDropdownExpanded by remember { mutableStateOf(false) }
+    var ownerDraft by remember(ownerIdFilter) { mutableStateOf(ownerIdFilter?.toString().orEmpty()) }
+    var ownerValidationError by remember(ownerIdFilter) { mutableStateOf<String?>(null) }
 
     val ignoreSearchFilter = selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult != null
+    val isServerDirectory = selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult == null
     val parsedUserId = remember(searchQuery) {
         HordeManagementPolicy.parseUserIdLookupQuery(searchQuery)
     }
-    val filteredWorkers = remember(workers, selectedFilter, selectedTypeFilter, searchQuery, ignoreSearchFilter) {
+    val filteredWorkers = remember(
+        workers,
+        selectedFilter,
+        selectedTypeFilter,
+        searchQuery,
+        ignoreSearchFilter,
+        modelFilter,
+        selectedTeamId,
+        ownerIdFilter,
+        selectedSortOption,
+    ) {
         HordeManagementPolicy.filterWorkers(
             workers = workers,
             statusChip = selectedFilter,
             typeFilter = selectedTypeFilter,
             searchQuery = searchQuery,
             ignoreSearchFilter = ignoreSearchFilter,
+            modelFilter = modelFilter,
+            teamIdFilter = selectedTeamId,
+            ownerIdFilter = ownerIdFilter,
+            sortOption = selectedSortOption,
         )
     }
     val groupedWorkers = remember(filteredWorkers) {
@@ -639,11 +727,23 @@ fun WorkersBrowserContent(
                     typeFilter = selectedTypeFilter,
                     searchQuery = searchQuery,
                     ignoreSearchFilter = ignoreSearchFilter,
+                    modelFilter = modelFilter,
+                    teamIdFilter = selectedTeamId,
+                    ownerIdFilter = ownerIdFilter,
                 ).size
+                val chipLabel = if (isServerDirectory) {
+                    if (chip == selectedFilter && chip != WorkerFilterChip.MAINTENANCE) {
+                        "${chip.label} ($displayTotalCount)"
+                    } else {
+                        chip.label
+                    }
+                } else {
+                    "${chip.label} ($count)"
+                }
                 FilterChip(
                     selected = selectedFilter == chip,
                     onClick = { onSelectFilter(chip) },
-                    label = { Text("${chip.label} ($count)", fontSize = 11.sp) },
+                    label = { Text(chipLabel, fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = HordeColors.TealContainer,
                         selectedLabelColor = HordeColors.TealSoft,
@@ -651,6 +751,370 @@ fun WorkersBrowserContent(
                     ),
                     modifier = Modifier.testTag("worker_filter_${chip.name.lowercase()}"),
                 )
+            }
+        }
+
+        val hasAdvancedFilters = modelFilter.isNotBlank() ||
+            !selectedTeamId.isNullOrBlank() ||
+            ownerIdFilter != null ||
+            selectedSortOption != WorkerSortOption.UPTIME
+        if (hasAdvancedFilters) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("worker_active_api_filters_row"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (selectedSortOption != WorkerSortOption.UPTIME) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onSelectSortOption(WorkerSortOption.UPTIME) },
+                        label = { Text("Sort: ${selectedSortOption.label} ×", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = HordeColors.TealContainer,
+                            selectedLabelColor = HordeColors.TealSoft,
+                        ),
+                        modifier = Modifier.testTag("worker_active_sort_chip"),
+                    )
+                }
+                if (modelFilter.isNotBlank()) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onApplyModelFilter("") },
+                        label = { Text("Model: $modelFilter ×", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = HordeColors.TealContainer,
+                            selectedLabelColor = HordeColors.TealSoft,
+                        ),
+                        modifier = Modifier.testTag("worker_active_model_chip"),
+                    )
+                }
+                if (!selectedTeamId.isNullOrBlank()) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onSelectTeamFilter(null, null) },
+                        label = { Text("Team: ${selectedTeamName ?: selectedTeamId} ×", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = HordeColors.TealContainer,
+                            selectedLabelColor = HordeColors.TealSoft,
+                        ),
+                        modifier = Modifier.testTag("worker_active_team_chip"),
+                    )
+                }
+                if (ownerIdFilter != null) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onApplyOwnerIdFilter(null) },
+                        label = { Text("Owner: #$ownerIdFilter ×", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = HordeColors.TealContainer,
+                            selectedLabelColor = HordeColors.TealSoft,
+                        ),
+                        modifier = Modifier.testTag("worker_active_owner_chip"),
+                    )
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = onClearAllFilters,
+                    label = { Text("Reset Filters", fontSize = 11.sp) },
+                    modifier = Modifier.testTag("worker_clear_filters_button"),
+                )
+            }
+        }
+
+        CollapsibleSectionHeader(
+            title = "Sort, Model & Team Filters",
+            collapsed = filtersCollapsed,
+            onToggle = { filtersCollapsed = !filtersCollapsed },
+            headerTestTag = "worker_api_filters_header",
+            fontSize = 12.sp,
+        )
+
+        if (!filtersCollapsed) {
+            Surface(
+                color = HordeColors.SubCardSurface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                    .testTag("worker_api_filters_panel"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Sort by",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextSecondary,
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WorkerSortOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = selectedSortOption == option,
+                                onClick = { onSelectSortOption(option) },
+                                label = { Text(option.label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = HordeColors.TealContainer,
+                                    selectedLabelColor = HordeColors.TealSoft,
+                                    labelColor = HordeColors.TextSecondary,
+                                ),
+                                modifier = Modifier.testTag("worker_sort_${option.apiValue}"),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = modelDraft,
+                                onValueChange = { modelDraft = it },
+                                singleLine = true,
+                                label = { Text("Exact Model Filter", fontSize = 11.sp) },
+                                placeholder = { Text("e.g. Juggernaut XL", fontSize = 11.sp) },
+                                trailingIcon = if (availableModelNames.isNotEmpty() || modelDraft.isNotEmpty()) {
+                                    {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (modelDraft.isNotEmpty()) {
+                                                HordeIconButton(
+                                                    tooltip = "Clear model filter",
+                                                    onClick = {
+                                                        modelDraft = ""
+                                                        onApplyModelFilter("")
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("worker_model_filter_clear_button"),
+                                                ) {
+                                                    Icon(Icons.Outlined.Close, "Clear model filter", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            if (availableModelNames.isNotEmpty()) {
+                                                HordeIconButton(
+                                                    tooltip = "Pick a known model",
+                                                    onClick = { modelDropdownExpanded = true },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("worker_model_picker_button"),
+                                                ) {
+                                                    Icon(Icons.Outlined.ArrowDropDown, "Pick model", tint = HordeColors.TextSecondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        focusManager.clearFocus()
+                                        onApplyModelFilter(modelDraft.trim())
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("worker_model_filter_input"),
+                            )
+                            val suggestedModels = remember(availableModelNames, modelDraft) {
+                                val needle = modelDraft.trim()
+                                val matches = if (needle.isEmpty()) {
+                                    availableModelNames
+                                } else {
+                                    availableModelNames.filter { it.contains(needle, ignoreCase = true) }
+                                }
+                                matches.take(30)
+                            }
+                            DropdownMenu(
+                                expanded = modelDropdownExpanded,
+                                onDismissRequest = { modelDropdownExpanded = false },
+                            ) {
+                                suggestedModels.forEach { candidateModel ->
+                                    DropdownMenuItem(
+                                        text = { Text(candidateModel, fontSize = 12.sp) },
+                                        onClick = {
+                                            modelDropdownExpanded = false
+                                            modelDraft = candidateModel
+                                            onApplyModelFilter(candidateModel)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        HordeOutlinedButton(
+                            tooltip = "Filter workers serving this model",
+                            onClick = {
+                                focusManager.clearFocus()
+                                onApplyModelFilter(modelDraft.trim())
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("worker_model_filter_apply_button"),
+                        ) {
+                            Text("Apply", fontSize = 11.sp)
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        HordeOutlinedButton(
+                            tooltip = "Filter workers by AI Horde team",
+                            onClick = { teamDropdownExpanded = true },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("worker_team_filter_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Team: ${selectedTeamName ?: selectedTeamId ?: "All Teams"}",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(Icons.Outlined.ArrowDropDown, "Select team")
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = teamDropdownExpanded,
+                            onDismissRequest = { teamDropdownExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("All Teams", fontSize = 12.sp) },
+                                onClick = {
+                                    teamDropdownExpanded = false
+                                    onSelectTeamFilter(null, null)
+                                },
+                                modifier = Modifier.testTag("worker_team_option_all"),
+                            )
+                            teams.forEach { team ->
+                                DropdownMenuItem(
+                                    text = { Text("${team.name} (${team.workerCount})", fontSize = 12.sp) },
+                                    onClick = {
+                                        teamDropdownExpanded = false
+                                        onSelectTeamFilter(team.id, team.name)
+                                    },
+                                    modifier = Modifier.testTag("worker_team_option_${team.id}"),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = ownerDraft,
+                            onValueChange = {
+                                ownerDraft = it
+                                ownerValidationError = null
+                            },
+                            singleLine = true,
+                            label = { Text("Owner User ID", fontSize = 11.sp) },
+                            placeholder = { Text("e.g. 42 or alice#42", fontSize = 11.sp) },
+                            isError = ownerValidationError != null,
+                            trailingIcon = if (ownerDraft.isNotEmpty() || ownerIdFilter != null) {
+                                {
+                                    HordeIconButton(
+                                        tooltip = "Clear owner filter",
+                                        onClick = {
+                                            ownerDraft = ""
+                                            ownerValidationError = null
+                                            onApplyOwnerIdFilter(null)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("worker_owner_filter_clear_button"),
+                                    ) {
+                                        Icon(Icons.Outlined.Close, "Clear owner filter", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Search,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    val trimmed = ownerDraft.trim()
+                                    if (trimmed.isEmpty()) {
+                                        ownerValidationError = null
+                                        onApplyOwnerIdFilter(null)
+                                    } else {
+                                        val parsed = HordeManagementPolicy.parseUserIdLookupQuery(trimmed)
+                                        if (parsed != null) {
+                                            ownerValidationError = null
+                                            onApplyOwnerIdFilter(parsed)
+                                        } else {
+                                            ownerValidationError = "Enter a valid positive user ID"
+                                        }
+                                    }
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("worker_owner_filter_input"),
+                        )
+                        HordeOutlinedButton(
+                            tooltip = "Filter directory by owner ID",
+                            onClick = {
+                                focusManager.clearFocus()
+                                val trimmed = ownerDraft.trim()
+                                if (trimmed.isEmpty()) {
+                                    ownerValidationError = null
+                                    onApplyOwnerIdFilter(null)
+                                } else {
+                                    val parsed = HordeManagementPolicy.parseUserIdLookupQuery(trimmed)
+                                    if (parsed != null) {
+                                        ownerValidationError = null
+                                        onApplyOwnerIdFilter(parsed)
+                                    } else {
+                                        ownerValidationError = "Enter a valid positive user ID"
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("worker_owner_filter_apply_button"),
+                        ) {
+                            Text("Apply", fontSize = 11.sp)
+                        }
+                    }
+                    ownerValidationError?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 11.sp,
+                            color = HordeColors.RoseText,
+                            modifier = Modifier.testTag("worker_owner_filter_error"),
+                        )
+                    }
+                }
             }
         }
 
@@ -1677,6 +2141,16 @@ fun TeamsManagementModal(
         onCreateTeam = vm::createTeam,
         onUpdateTeam = vm::updateTeam,
         onDeleteTeam = vm::deleteTeam,
+        onViewTeamWorkers = { team ->
+            val isOnWorkersScreen = vm.singleActivityDestination.value == ActivityDestination.WORKERS
+            vm.setTeamsModalVisible(false)
+            vm.prepareWorkersBrowser(
+                scope = WorkerDirectoryScope.ALL_WORKERS,
+                teamIdFilter = team.id,
+                teamNameFilter = team.name,
+                openModal = if (isOnWorkersScreen) false else true,
+            )
+        },
         onCopyText = vm::copyText,
         onDismiss = { vm.setTeamsModalVisible(false) },
     )
@@ -1698,6 +2172,7 @@ fun TeamsManagementModalContent(
     onDeleteTeam: (HordeTeam) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onDismiss: () -> Unit,
+    onViewTeamWorkers: ((HordeTeam) -> Unit)? = null,
 ) {
     var showCreateTeamDialog by remember { mutableStateOf(false) }
     var editingTeam by remember { mutableStateOf<HordeTeam?>(null) }
@@ -1815,8 +2290,21 @@ fun TeamsManagementModalContent(
                                 tooltip = "Copy team UUID for worker assignment",
                                 onClick = { onCopyText("team ID", selectedTeam.id) },
                                 shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text("Copy ID", fontSize = 11.sp)
+                            }
+                            if (onViewTeamWorkers != null) {
+                                HordeOutlinedButton(
+                                    tooltip = "Browse all AI Horde workers in this team",
+                                    onClick = { onViewTeamWorkers(selectedTeam) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("team_view_workers_button"),
+                                ) {
+                                    Text("View Workers", fontSize = 11.sp)
+                                }
                             }
                             if (canManageTeam) {
                                 HordeOutlinedButton(

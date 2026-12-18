@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
+import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.CopyImageResult
 import net.hordeslop.studio.data.local.OpenInAppResult
@@ -109,6 +110,11 @@ data class StudioUiState(
     val workersScope: WorkerDirectoryScope = WorkerDirectoryScope.MY_WORKERS,
     val workersTypeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
     val workersSearchQuery: String = "",
+    val workersSort: WorkerSortOption = WorkerSortOption.UPTIME,
+    val workersModelFilter: String = "",
+    val workersTeamIdFilter: String? = null,
+    val workersTeamNameFilter: String? = null,
+    val workersOwnerIdFilter: Long? = null,
     val workersDirectoryList: List<HordeWorker> = emptyList(),
     val workersNextCursor: String? = null,
     val workersTotalCount: Int = 0,
@@ -1195,9 +1201,14 @@ data class StudioUiState(
     }
 }
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel internal constructor(
+    application: Application,
+    repoOverride: HordecraftRepository?,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, null)
+
     private val app = application as HordecraftApp
-    private val repo = app.container.repository
+    private val repo = repoOverride ?: app.container.repository
 
     val settings: StateFlow<AppSettings> = app.container.settings
 
@@ -3092,6 +3103,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         typeFilter: WorkerTypeFilter = WorkerTypeFilter.ALL,
         statusFilter: WorkerFilterChip = WorkerFilterChip.ALL,
         searchQuery: String = "",
+        modelFilter: String = "",
+        teamIdFilter: String? = null,
+        teamNameFilter: String? = null,
+        ownerIdFilter: Long? = null,
+        sortOption: WorkerSortOption = WorkerSortOption.UPTIME,
+        openModal: Boolean? = null,
     ) {
         val effectiveScope = if (scope == WorkerDirectoryScope.MY_WORKERS &&
             _studio.value.userStats.authMode != AuthMode.USER_KEY
@@ -3100,12 +3117,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             scope
         }
+        val cleanModel = modelFilter.trim()
+        val cleanTeamId = teamIdFilter?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanTeamName = if (cleanTeamId != null) teamNameFilter?.trim()?.takeIf { it.isNotEmpty() } else null
+        val cleanOwnerId = ownerIdFilter?.takeIf { it >= 0L }
         _studio.update {
             it.copy(
+                showWorkersModal = openModal ?: it.showWorkersModal,
                 workersScope = effectiveScope,
                 workersTypeFilter = typeFilter,
                 workersFilter = statusFilter,
                 workersSearchQuery = searchQuery,
+                workersModelFilter = cleanModel,
+                workersTeamIdFilter = cleanTeamId,
+                workersTeamNameFilter = cleanTeamName,
+                workersOwnerIdFilter = cleanOwnerId,
+                workersSort = sortOption,
                 workersUserLookupResult = null,
                 selectedInspectionWorker = null,
             )
@@ -3187,7 +3214,102 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWorkersFilter(filter: WorkerFilterChip) {
+        val previous = _studio.value
+        val apiOnlineChanged = previous.workersFilter.onlineApiValue != filter.onlineApiValue
         _studio.update { it.copy(workersFilter = filter) }
+        if (previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            previous.workersUserLookupResult == null &&
+            (apiOnlineChanged || previous.workersDirectoryList.isEmpty())
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun setWorkersSort(sortOption: WorkerSortOption) {
+        val previous = _studio.value
+        val changed = previous.workersSort != sortOption
+        _studio.update { it.copy(workersSort = sortOption) }
+        if (changed && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            previous.workersUserLookupResult == null
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun setWorkersModelFilter(model: String) {
+        val cleaned = model.trim()
+        val previous = _studio.value
+        val changed = previous.workersModelFilter != cleaned
+        _studio.update { it.copy(workersModelFilter = cleaned) }
+        if (changed && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            previous.workersUserLookupResult == null
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun setWorkersTeamFilter(teamId: String?, teamName: String? = null) {
+        val cleanedId = teamId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedName = if (cleanedId != null) teamName?.trim()?.takeIf { it.isNotEmpty() } else null
+        val previous = _studio.value
+        val changed = previous.workersTeamIdFilter != cleanedId
+        _studio.update {
+            it.copy(
+                workersTeamIdFilter = cleanedId,
+                workersTeamNameFilter = cleanedName,
+            )
+        }
+        if (changed && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            previous.workersUserLookupResult == null
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun setWorkersOwnerIdFilter(ownerId: Long?) {
+        val cleaned = ownerId?.takeIf { it >= 0L }
+        val previous = _studio.value
+        val changed = previous.workersOwnerIdFilter != cleaned ||
+            (cleaned != null && previous.workersUserLookupResult != null)
+        _studio.update {
+            it.copy(
+                workersOwnerIdFilter = cleaned,
+                workersUserLookupResult = if (cleaned != null) null else it.workersUserLookupResult,
+            )
+        }
+        if (changed && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            _studio.value.workersUserLookupResult == null
+        ) {
+            fetchAllWorkers(reset = true)
+        }
+    }
+
+    fun clearWorkersDirectoryFilters() {
+        val previous = _studio.value
+        val hadApiFilterChange = previous.workersFilter.onlineApiValue != null ||
+            previous.workersTypeFilter != WorkerTypeFilter.ALL ||
+            previous.workersSearchQuery.isNotBlank() ||
+            previous.workersModelFilter.isNotBlank() ||
+            previous.workersTeamIdFilter != null ||
+            previous.workersOwnerIdFilter != null ||
+            previous.workersSort != WorkerSortOption.UPTIME ||
+            previous.workersUserLookupResult != null
+        _studio.update {
+            it.copy(
+                workersFilter = WorkerFilterChip.ALL,
+                workersTypeFilter = WorkerTypeFilter.ALL,
+                workersSearchQuery = "",
+                workersModelFilter = "",
+                workersTeamIdFilter = null,
+                workersTeamNameFilter = null,
+                workersOwnerIdFilter = null,
+                workersSort = WorkerSortOption.UPTIME,
+                workersUserLookupResult = null,
+            )
+        }
+        if (hadApiFilterChange && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS) {
+            fetchAllWorkers(reset = true)
+        }
     }
 
     fun setWorkersScope(scope: WorkerDirectoryScope) {
@@ -3220,14 +3342,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWorkersSearchQuery(query: String) {
-        val clearedLookup = query.isBlank() && _studio.value.workersUserLookupResult != null
+        val previous = _studio.value
+        val clearedLookup = query.isBlank() && previous.workersUserLookupResult != null
+        val clearedSearch = query.isBlank() && previous.workersSearchQuery.isNotBlank()
         _studio.update {
             it.copy(
                 workersSearchQuery = query,
                 workersUserLookupResult = if (clearedLookup) null else it.workersUserLookupResult,
             )
         }
-        if (clearedLookup && _studio.value.workersScope == WorkerDirectoryScope.ALL_WORKERS) {
+        if ((clearedLookup || clearedSearch) && previous.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            _studio.value.workersUserLookupResult == null
+        ) {
             fetchAllWorkers(reset = true)
         }
     }
@@ -3480,15 +3606,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (reset) {
             allWorkersFetchJob?.cancel()
         }
-        val searchName = snapshot.workersSearchQuery.trim()
-            .takeIf { it.isNotEmpty() && HordeManagementPolicy.parseUserIdLookupQuery(it) == null }
-        val apiType = snapshot.workersTypeFilter.apiValue
+        val query = HordeManagementPolicy.buildWorkersDirectoryQuery(
+            statusChip = snapshot.workersFilter,
+            typeFilter = snapshot.workersTypeFilter,
+            searchQuery = snapshot.workersSearchQuery,
+            modelFilter = snapshot.workersModelFilter,
+            teamIdFilter = snapshot.workersTeamIdFilter,
+            ownerIdFilter = snapshot.workersOwnerIdFilter,
+            sortOption = snapshot.workersSort,
+        )
         allWorkersFetchJob = viewModelScope.launch {
             _studio.update {
                 if (reset) {
                     it.copy(
                         workersLoading = true,
                         workersLoadingMore = false,
+                        workersNextCursor = null,
                         workersUserLookupResult = null,
                     )
                 } else {
@@ -3499,8 +3632,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val page = repo.fetchAllWorkersPage(
                     cursor = cursorToLoad,
                     limit = 50,
-                    type = apiType,
-                    nameContains = searchName,
+                    type = query.type,
+                    nameContains = query.nameContains,
+                    online = query.online,
+                    ownerId = query.ownerId,
+                    teamId = query.teamId,
+                    model = query.model,
+                    sort = query.sort,
                 )
                 _studio.update { state ->
                     val combined = if (reset) {
@@ -3514,7 +3652,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         workersDirectoryList = combined,
                         workersNextCursor = page.nextCursor,
-                        workersTotalCount = if (page.total > 0) page.total else combined.size,
+                        workersTotalCount = if (reset) page.total else if (page.total > 0) page.total else combined.size,
                         workersLoading = false,
                         workersLoadingMore = false,
                         selectedInspectionWorker = refreshedSelected,

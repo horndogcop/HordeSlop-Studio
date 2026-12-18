@@ -2463,9 +2463,16 @@ class HordecraftRepository(
         nameContains: String? = null,
         online: Boolean? = null,
         ownerId: Long? = null,
+        teamId: String? = null,
+        model: String? = null,
+        sort: String? = null,
     ): WorkerDirectoryPage = withContext(Dispatchers.IO) {
         val cleanType = type?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanName = nameContains?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanName = nameContains?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
+        val cleanOwnerId = ownerId?.takeIf { it >= 0L }
+        val cleanTeamId = teamId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanSort = sort?.trim()?.takeIf { it.isNotEmpty() }
         try {
             val page = executeWithAdbLogging("fetch workers page") {
                 hordeApi.getWorkersPage(
@@ -2474,7 +2481,10 @@ class HordecraftRepository(
                     type = cleanType,
                     nameContains = cleanName,
                     online = online,
-                    ownerId = ownerId,
+                    ownerId = cleanOwnerId,
+                    teamId = cleanTeamId,
+                    model = cleanModel,
+                    sort = cleanSort,
                 )
             }
             val mapped = page.workers.map { it.toDomain() }
@@ -2488,9 +2498,12 @@ class HordecraftRepository(
             val http = (t.cause as? HttpException) ?: (t as? HttpException)
             if (http?.code() == 404 && cursor == null) {
                 val legacyWorkers = executeWithAdbLogging("fetch workers fallback") {
+                    // `/v2/workers?name=` only supports exact worker names; keep `name = null`
+                    // and filter `nameContains` and extra attributes client-side for full parity.
                     hordeApi.getWorkers(type = cleanType, name = null)
                 }.map { it.toDomain() }
                 val filtered = legacyWorkers.filter { worker ->
+                    val matchesType = cleanType == null || worker.type.equals(cleanType, ignoreCase = true)
                     val matchesName = cleanName == null ||
                         worker.name.contains(cleanName, ignoreCase = true) ||
                         worker.id.contains(cleanName, ignoreCase = true) ||
@@ -2498,14 +2511,22 @@ class HordecraftRepository(
                         (worker.teamName?.contains(cleanName, ignoreCase = true) == true) ||
                         worker.models.any { it.contains(cleanName, ignoreCase = true) }
                     val matchesOnline = online == null || worker.online == online
-                    val matchesOwner = ownerId == null ||
-                        worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == ownerId
-                    matchesName && matchesOnline && matchesOwner
+                    val matchesOwner = cleanOwnerId == null ||
+                        worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull() == cleanOwnerId
+                    val matchesTeam = cleanTeamId == null ||
+                        worker.teamId.equals(cleanTeamId, ignoreCase = true)
+                    val matchesModel = cleanModel == null ||
+                        worker.models.any { it.equals(cleanModel, ignoreCase = true) }
+                    matchesType && matchesName && matchesOnline && matchesOwner && matchesTeam && matchesModel
                 }
-                WorkerDirectoryPage(
+                val sorted = HordeManagementPolicy.sortWorkers(
                     workers = filtered,
+                    sortOption = WorkerSortOption.fromApiValue(cleanSort),
+                )
+                WorkerDirectoryPage(
+                    workers = sorted,
                     nextCursor = null,
-                    total = filtered.size,
+                    total = sorted.size,
                 )
             } else {
                 throw t

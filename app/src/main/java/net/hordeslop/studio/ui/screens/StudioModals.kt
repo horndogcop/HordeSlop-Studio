@@ -1368,6 +1368,7 @@ fun ModelPickerDialog(
     onFilterStateChange: ((ModelsPickerFilterState) -> Unit)? = null,
     onTapModel: ((HordeModel) -> Unit)? = null,
     pinNonSdModels: Boolean = false,
+    onViewModelWorkers: ((HordeModel) -> Unit)? = null,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1404,6 +1405,7 @@ fun ModelPickerDialog(
         ModelInfoDialog(
             model = model,
             onDismiss = { inspectedModel = null },
+            onViewModelWorkers = onViewModelWorkers,
         )
     }
 
@@ -1493,6 +1495,7 @@ fun ModelBrowserContent(
     onFilterStateChange: ((ModelsPickerFilterState) -> Unit)? = null,
     onTapModel: ((HordeModel) -> Unit)? = null,
     pinNonSdModels: Boolean = false,
+    onViewModelWorkers: ((HordeModel) -> Unit)? = null,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1535,6 +1538,7 @@ fun ModelBrowserContent(
         ModelInfoDialog(
             model = model,
             onDismiss = { inspectedModel = null },
+            onViewModelWorkers = onViewModelWorkers,
         )
     }
 
@@ -2089,6 +2093,7 @@ private fun ModelBrowserBody(
 fun ModelInfoDialog(
     model: HordeModel,
     onDismiss: () -> Unit,
+    onViewModelWorkers: ((HordeModel) -> Unit)? = null,
 ) {
     val fullDescription = model.description.ifBlank { model.showcaseText }
     var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
@@ -2121,12 +2126,29 @@ fun ModelInfoDialog(
             }
         },
         footer = {
-            HordeTextButton(
-                tooltip = "Close model info",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("model_info_close_button"),
-            ) {
-                Text("Close", color = HordeColors.TealSoft)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onViewModelWorkers != null) {
+                    HordeOutlinedButton(
+                        tooltip = "View AI Horde workers currently serving this model",
+                        onClick = {
+                            onDismiss()
+                            onViewModelWorkers(model)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("model_info_view_workers_button"),
+                    ) {
+                        Text("View Workers", fontSize = 12.sp)
+                    }
+                }
+                HordeTextButton(
+                    tooltip = "Close model info",
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("model_info_close_button"),
+                ) {
+                    Text("Close", color = HordeColors.TealSoft)
+                }
             }
         },
     ) {

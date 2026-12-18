@@ -102,6 +102,7 @@ import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
+import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
@@ -1379,6 +1380,7 @@ fun ModelsScreen(
     studio: StudioUiState,
     settings: AppSettings,
 ) {
+    val context = LocalContext.current
     val modelsPickerFilter by vm.modelsPickerFilter.collectAsStateWithLifecycle()
     ModelBrowserContent(
         models = studio.models,
@@ -1388,6 +1390,14 @@ fun ModelsScreen(
         filterState = modelsPickerFilter,
         onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
         pinNonSdModels = settings.pinNonSdModels,
+        onViewModelWorkers = { model ->
+            vm.prepareWorkersBrowser(
+                scope = WorkerDirectoryScope.ALL_WORKERS,
+                typeFilter = WorkerTypeFilter.IMAGE,
+                modelFilter = model.name,
+            )
+            launchActivityForDestination(context, ActivityDestination.WORKERS)
+        },
     )
 }
 
@@ -1428,10 +1438,28 @@ fun WorkersScreen(
     val activeTotalCount = when {
         studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
             studio.workersUserLookupResult.workers.size
-        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersTotalCount > 0 ->
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersFilter == WorkerFilterChip.MAINTENANCE ->
+            HordeManagementPolicy.filterWorkers(
+                workers = studio.workersDirectoryList,
+                statusChip = studio.workersFilter,
+                typeFilter = studio.workersTypeFilter,
+                searchQuery = studio.workersSearchQuery,
+                modelFilter = studio.workersModelFilter,
+                teamIdFilter = studio.workersTeamIdFilter,
+                ownerIdFilter = studio.workersOwnerIdFilter,
+            ).size
+        studio.workersScope == WorkerDirectoryScope.ALL_WORKERS ->
             studio.workersTotalCount
         else ->
             activeWorkers.size
+    }
+    val availableModelNames = remember(studio.models) {
+        studio.models
+            .filterNot { PseudoModels.isPseudoModelName(it.name) }
+            .map { it.name.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
     }
 
     WorkersBrowserContent(
@@ -1460,6 +1488,12 @@ fun WorkersScreen(
         selectedScope = studio.workersScope,
         selectedTypeFilter = studio.workersTypeFilter,
         searchQuery = studio.workersSearchQuery,
+        selectedSortOption = studio.workersSort,
+        modelFilter = studio.workersModelFilter,
+        availableModelNames = availableModelNames,
+        selectedTeamId = studio.workersTeamIdFilter,
+        selectedTeamName = studio.workersTeamNameFilter,
+        ownerIdFilter = studio.workersOwnerIdFilter,
         totalCount = activeTotalCount,
         hasMorePages = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
             !studio.workersNextCursor.isNullOrBlank() &&
@@ -1472,6 +1506,11 @@ fun WorkersScreen(
         onSubmitSearch = vm::submitWorkersSearch,
         onLookupUserId = vm::lookupWorkersByUserId,
         onClearUserLookup = vm::clearWorkersUserLookup,
+        onSelectSortOption = vm::setWorkersSort,
+        onApplyModelFilter = vm::setWorkersModelFilter,
+        onSelectTeamFilter = vm::setWorkersTeamFilter,
+        onApplyOwnerIdFilter = vm::setWorkersOwnerIdFilter,
+        onClearAllFilters = vm::clearWorkersDirectoryFilters,
         onLoadMore = vm::loadMoreAllWorkers,
         canManageWorker = { worker ->
             HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
