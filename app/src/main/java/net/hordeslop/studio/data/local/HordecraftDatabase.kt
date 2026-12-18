@@ -441,6 +441,9 @@ interface SavedImageDao {
     @Query("UPDATE saved_images SET isFavorite = :fav WHERE id = :id")
     suspend fun setFavorite(id: String, fav: Boolean)
 
+    @Query("UPDATE saved_images SET nsfwOverride = :override WHERE id = :id")
+    suspend fun setNsfwOverride(id: String, override: Boolean?)
+
     @Query("UPDATE saved_images SET fileUri = :fileUri, destinationLabel = :destinationLabel WHERE id = :id")
     suspend fun updateFileLocation(id: String, fileUri: String, destinationLabel: String): Int
 

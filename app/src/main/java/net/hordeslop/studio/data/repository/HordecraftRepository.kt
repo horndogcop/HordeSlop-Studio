@@ -1709,6 +1709,7 @@ class HordecraftRepository(
 
     suspend fun toggleHistoryFavorite(id: String, fav: Boolean) = promptHistoryDao.setFavorite(id, fav)
     suspend fun toggleImageFavorite(id: String, fav: Boolean) = savedImageDao.setFavorite(id, fav)
+    suspend fun setSavedImageNsfwOverride(id: String, override: Boolean?) = savedImageDao.setNsfwOverride(id, override)
 
     suspend fun deleteSavedImage(image: SavedImage, deleteBackingFile: Boolean) {
         savedImageDao.deleteById(image.id)

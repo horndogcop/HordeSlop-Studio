@@ -1029,6 +1029,16 @@ fun GalleryScreen(
                         }
                     }
                 },
+                onSetNsfwOverride = { img, newOverride ->
+                    vm.setSavedImageNsfwOverride(img.id, newOverride)
+                    viewerItemsSnapshot = viewerItemsSnapshot?.map { item ->
+                        if (item is GalleryViewerItem.ImageResult && item.image.id == img.id) {
+                            item.copy(image = item.image.copy(nsfwOverride = newOverride))
+                        } else {
+                            item
+                        }
+                    }
+                },
                 onReroll = { vm.rerollImage(it) },
                 onResubmitError = { job, keepSameSeed ->
                     vm.resubmitJob(job, keepSameSeed)
@@ -1326,6 +1336,7 @@ internal object GalleryErrorViewerTags {
     const val MORE_BUTTON = "gallery_viewer_more_button"
     const val MORE_MENU = "gallery_viewer_more_menu"
     const val OPTION_REQUEST_INFO = "gallery_viewer_more_request_info"
+    const val OPTION_NSFW_OVERRIDE = "gallery_viewer_more_nsfw_override"
     const val OPTION_SERVER_RESPONSE = "gallery_viewer_more_server_response"
     const val OPTION_SHARE_PARAMETERS = "gallery_viewer_more_share_parameters"
     const val OPTION_COPY_REQUEST_JSON = "gallery_viewer_more_copy_json"
@@ -1719,6 +1730,7 @@ internal fun GalleryViewerModal(
     initialNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     revealedNsfwIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
+    onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
 ) {
     GalleryViewerModal(
         items = images.map { GalleryViewerItem.ImageResult(it) },
@@ -1753,6 +1765,7 @@ internal fun GalleryViewerModal(
         initialNsfwDisplayMode = initialNsfwDisplayMode,
         revealedNsfwIds = revealedNsfwIds,
         onRevealNsfwImage = onRevealNsfwImage,
+        onSetNsfwOverride = onSetNsfwOverride,
     )
 }
 
@@ -1794,6 +1807,7 @@ internal fun GalleryViewerModal(
     initialNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     revealedNsfwIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
+    onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -2076,6 +2090,24 @@ internal fun GalleryViewerModal(
                                         metadataSubMode = "request"
                                     },
                                     modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_REQUEST_INFO),
+                                )
+                            }
+                            if (activeCapabilities.supportsNsfwOverride && activeImage != null) {
+                                val isEffectiveNsfw = activeImage.effectiveIsNsfw
+                                DropdownMenuItem(
+                                    text = { Text(if (isEffectiveNsfw) "Mark as SFW (override NSFW)" else "Mark as NSFW") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isEffectiveNsfw) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                            null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val newOverride = !isEffectiveNsfw
+                                        onSetNsfwOverride(activeImage, newOverride)
+                                    },
+                                    modifier = Modifier.testTag(GalleryErrorViewerTags.OPTION_NSFW_OVERRIDE),
                                 )
                             }
                             if (activeCapabilities.canViewServerResponse) {

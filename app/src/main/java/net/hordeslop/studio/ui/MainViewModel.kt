@@ -2420,6 +2420,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.toggleImageFavorite(id, !current) }
     }
 
+    fun setSavedImageNsfwOverride(id: String, override: Boolean?) {
+        viewModelScope.launch {
+            repo.setSavedImageNsfwOverride(id, override)
+            showToast(if (override == true) "Marked as NSFW" else "Marked as SFW")
+        }
+    }
+
     fun deleteImage(image: SavedImage, deleteFile: Boolean): Job =
         viewModelScope.launch {
             repo.deleteSavedImage(image, deleteFile)
