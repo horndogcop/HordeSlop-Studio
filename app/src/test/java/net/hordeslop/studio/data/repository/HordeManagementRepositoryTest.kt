@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import retrofit2.HttpException
 import retrofit2.Response
+import java.util.concurrent.atomic.AtomicLong
 
 private typealias FakeHordeApi = FakeHordeApiService
 
@@ -318,9 +319,12 @@ class HordeManagementRepositoryTest {
 
     @Test
     fun rateLimiterPreservesExplicitAnonymousApiKeyHeader() {
+        val elapsedRealtimeMs = AtomicLong(10_000L)
         val interceptor = HordeRateLimiterInterceptor(
             apiKeyProvider = { "personal-secret-key" },
             baseUrlProvider = { "https://aihorde.net/api/v2/" },
+            elapsedRealtimeProvider = { elapsedRealtimeMs.get() },
+            sleeper = { elapsedRealtimeMs.addAndGet(it) },
         )
         var capturedApiKey: String? = null
         val client = OkHttpClient.Builder()
