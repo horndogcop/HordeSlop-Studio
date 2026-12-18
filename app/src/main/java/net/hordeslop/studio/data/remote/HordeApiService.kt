@@ -236,7 +236,7 @@ object ActiveModelDtoSerializer : KSerializer<ActiveModelDto> {
                 queued = (obj.doubleOrNull("queued") ?: 0.0).coerceAtLeast(0.0),
                 eta = (obj.intOrNull("eta") ?: obj.doubleOrNull("eta")?.roundToInt() ?: 0).coerceAtLeast(0),
                 performance = (obj.doubleOrNull("performance") ?: 0.0).coerceAtLeast(0.0),
-                type = obj.stringOrNull("type")?.trim()?.ifEmpty { "image" } ?: "image",
+                type = obj.stringOrNull("type")?.trim()?.lowercase()?.ifEmpty { "image" } ?: "image",
             )
         }
         val composite = decoder.beginStructure(descriptor)
@@ -265,7 +265,7 @@ object ActiveModelDtoSerializer : KSerializer<ActiveModelDto> {
             queued = queued.coerceAtLeast(0.0),
             eta = eta.coerceAtLeast(0),
             performance = performance.coerceAtLeast(0.0),
-            type = type.trim().ifEmpty { "image" },
+            type = type.trim().lowercase().ifEmpty { "image" },
         )
     }
 }

@@ -4,7 +4,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
@@ -266,6 +269,7 @@ class ModelAvailabilityUiTest {
     @Test
     fun studioScreen_displaysSelectedModelAvailabilityAndRetryWhenStale() {
         val app = ApplicationProvider.getApplicationContext<HordecraftApp>()
+        app.container.catalogsLoadedOnce = true
         app.container.updateCollapsibleSections { CollapsibleSectionsState() }
         val vm = MainViewModel(app)
 
@@ -274,12 +278,13 @@ class ModelAvailabilityUiTest {
             models = listOf(zeroWorkerModel),
             selectedModels = listOf(zeroWorkerModel.name),
             modelsAvailabilityStale = true,
+            loadingModels = false,
             modelsFetchError = "Could not reach live Horde",
             prompt = "A majestic landscape",
         )
 
         composeTestRule.setContent {
-            val studioState = vm.studio.value
+            val studioState by vm.studio.collectAsStateWithLifecycle()
             HordecraftTheme {
                 StudioScreen(
                     vm = vm,
@@ -294,7 +299,7 @@ class ModelAvailabilityUiTest {
 
         composeTestRule.onNodeWithTag("studio_selected_models_availability").assertIsDisplayed()
         composeTestRule.onNodeWithText("0 active workers right now — request still allowed (higher timeout risk)").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("studio_models_retry_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_models_retry_button").performScrollTo().assertIsDisplayed()
 
         // Submit generation is not blocked when model has 0 workers
         vm.submitGenerate()

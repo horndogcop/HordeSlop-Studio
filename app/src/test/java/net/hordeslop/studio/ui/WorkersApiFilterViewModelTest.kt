@@ -58,6 +58,9 @@ class WorkersApiFilterViewModelTest {
             model: String?,
             sort: String?,
         ): WorkerPageDto {
+            if (limit == 100 && cursor == null && nameContains == null && ownerId == null && teamId == null && model == null && sort == null) {
+                return WorkerPageDto(workers = emptyList(), nextCursor = null, total = 0)
+            }
             pageCalls += RecordedWorkersPageCall(
                 limit = limit,
                 cursor = cursor,
@@ -105,6 +108,7 @@ class WorkersApiFilterViewModelTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        app.container.catalogsLoadedOnce = true
         app.container.sharedStudioState.value = StudioUiState()
         api = RecordingWorkersApi()
         harness = TestRepositoryHarness(app = app, hordeApi = api)
