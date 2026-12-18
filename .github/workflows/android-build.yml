@@ -32,7 +32,6 @@ jobs:
   build:
     name: Test & Build Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
@@ -162,13 +161,9 @@ jobs:
             curl -sSL --retry 3 --user-agent "Mozilla/5.0" "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/17-robolectric-16653203-i7/android-all-instrumented-17-robolectric-16653203-i7.jar" -o "$JAR"
           fi
 
-      - name: Run unit tests
+      - name: Run unit tests & build Debug APK
         if: steps.dedupe.outputs.skip != 'true'
-        run: gradle testDebugUnitTest --no-daemon --stacktrace --max-workers=4
-
-      - name: Build Debug APK
-        if: steps.dedupe.outputs.skip != 'true'
-        run: gradle assembleDebug --no-daemon --stacktrace --max-workers=4
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Run Android Lint
         if: steps.dedupe.outputs.skip != 'true'
