@@ -66,6 +66,8 @@ data class StudioUiState(
     val userStats: UserStatsSummary = UserStatsSummary(authMode = net.hordeslop.studio.domain.AuthMode.ANONYMOUS),
     val hordePerformance: HordePerformanceSummary? = null,
     val loadingModels: Boolean = false,
+    val modelsAvailabilityStale: Boolean = false,
+    val modelsFetchError: String? = null,
     val toastMessage: String? = null,
     val clipSkipInAdvanced: Boolean = true,
     val hiresFix: Boolean = false,
@@ -148,7 +150,18 @@ data class StudioUiState(
         get() = selectedModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
 
     val primaryModel: HordeModel
-        get() = models.firstOrNull { it.name == selectedModels.firstOrNull() } ?: models.first()
+        get() {
+            val firstSelected = selectedModels.firstOrNull()
+            return models.firstOrNull { it.name == firstSelected }
+                ?: firstSelected?.let { sel ->
+                    models.firstOrNull {
+                        HordeModelAvailability.normalizeModelKey(it.name) ==
+                            HordeModelAvailability.normalizeModelKey(sel)
+                    }
+                }
+                ?: models.firstOrNull()
+                ?: HordeConstants.FALLBACK_SEED_MODELS.first()
+        }
 
     fun resolveSize(sizeLockEnabled: Boolean = this.sizeLockEnabled): StyleSizeResolution =
         StyleContractEngine.resolveStyleSize(
@@ -1269,9 +1282,13 @@ class MainViewModel internal constructor(
             val cachedStyles = runCatchingCancellable { repo.loadCachedStylesSnapshot() }.getOrNull()
             if (!cachedModels.isNullOrEmpty() || !cachedStyles.isNullOrEmpty()) {
                 _studio.update { state ->
-                    val mergedModels = if (!cachedModels.isNullOrEmpty()) {
+                    val alreadyHasLiveModels = state.models.any { it.availabilityKnown }
+                    val mergedModels = if (!alreadyHasLiveModels && !cachedModels.isNullOrEmpty()) {
+                        val cachedKeys = cachedModels.mapTo(HashSet()) {
+                            HordeModelAvailability.normalizeModelKey(it.name)
+                        }
                         val extra = state.models.filter { cur ->
-                            cachedModels.none { it.name.equals(cur.name, ignoreCase = true) }
+                            HordeModelAvailability.normalizeModelKey(cur.name) !in cachedKeys
                         }
                         cachedModels + extra
                     } else {
@@ -1296,6 +1313,7 @@ class MainViewModel internal constructor(
                     }
                     state.copy(
                         models = mergedModels,
+                        modelsAvailabilityStale = if (!alreadyHasLiveModels && !cachedModels.isNullOrEmpty()) true else state.modelsAvailabilityStale,
                         styles = mergedStyles,
                         selectedStyleId = cleanedStyleId,
                         selectedStyleIds = cleanedStyleIds,
@@ -1326,17 +1344,54 @@ class MainViewModel internal constructor(
         viewModelScope.launch {
             app.container.awaitInitialSettingsLoaded()
             _studio.update { it.copy(loadingModels = true) }
-            val (fetchedModels, fetchedStyles, fetchedSamplers) = coroutineScope {
-                val modelsDeferred = async { runCatchingCancellable { repo.fetchModels() }.getOrNull() }
+            val (modelsOutcome, fetchedStyles, fetchedSamplers) = coroutineScope {
+                val modelsDeferred = async { runCatchingCancellable { repo.fetchModelsOutcome() }.getOrNull() }
                 val stylesDeferred = async { runCatchingCancellable { repo.fetchStyles(forceRefresh = force) }.getOrNull() }
                 val samplersDeferred = async { runCatchingCancellable { repo.fetchSamplers() }.getOrNull() }
                 Triple(modelsDeferred.await(), stylesDeferred.await(), samplersDeferred.await())
             }
-            if (!fetchedModels.isNullOrEmpty() || (fetchedStyles?.size ?: 0) > 1) {
+            if (modelsOutcome?.hasLiveAvailability == true || (fetchedStyles?.size ?: 0) > 1) {
                 app.container.catalogsLoadedOnce = true
             }
             _studio.update { state ->
-                val nextModels = fetchedModels?.ifEmpty { state.models } ?: state.models
+                val liveSuccess = modelsOutcome != null && modelsOutcome.hasLiveAvailability
+                val nextModels = if (liveSuccess) {
+                    modelsOutcome!!.models.ifEmpty { state.models }
+                } else {
+                    val outcomeModels = modelsOutcome?.models.orEmpty()
+                    val stateOnlyHasFallbackSeeds = state.models.none { it.availabilityKnown || it.workers > 0 } &&
+                        state.models.size <= HordeConstants.FALLBACK_SEED_MODELS.size
+                    val basePreserved = if (stateOnlyHasFallbackSeeds && outcomeModels.isNotEmpty()) {
+                        outcomeModels
+                    } else {
+                        state.models
+                    }
+                    val defaults = modelsOutcome?.savedDefaults.orEmpty()
+                    if (defaults.isEmpty()) {
+                        basePreserved
+                    } else {
+                        val defaultsByNorm = defaults.entries.associate { (k, v) ->
+                            HordeModelAvailability.normalizeModelKey(k) to v
+                        }
+                        basePreserved.map { model ->
+                            val saved = defaults[model.name]
+                                ?: defaultsByNorm[HordeModelAvailability.normalizeModelKey(model.name)]
+                                ?: return@map model
+                            model.copy(
+                                defaultSteps = saved.steps,
+                                defaultSampler = saved.sampler,
+                                defaultScheduler = saved.scheduler,
+                                defaultClipSkip = saved.clipSkip,
+                            )
+                        }
+                    }
+                }
+                val nextModelsStale = !liveSuccess
+                val nextModelsError = if (liveSuccess) {
+                    null
+                } else {
+                    modelsOutcome?.errorMessage ?: "Could not refresh live model worker counts"
+                }
                 val legacyGroupPseudo = state.selectedModels
                     .firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
                     ?.takeIf { it != PseudoModel.LET_HORDE_DECIDE }
@@ -1368,6 +1423,8 @@ class MainViewModel internal constructor(
                 }
                 state.copy(
                     models = nextModels,
+                    modelsAvailabilityStale = nextModelsStale,
+                    modelsFetchError = nextModelsError,
                     selectedModels = nextSelected,
                     multiModelEnabled = nextMultiModel,
                     dispatchMode = nextDispatchMode,

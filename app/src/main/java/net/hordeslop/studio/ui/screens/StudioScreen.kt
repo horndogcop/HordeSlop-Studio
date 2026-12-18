@@ -122,6 +122,7 @@ import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.PromptRecord
@@ -140,6 +141,7 @@ import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
 import net.hordeslop.studio.ui.components.launchActivityForDestination
@@ -428,6 +430,54 @@ fun StudioScreen(
                             modifier = Modifier.testTag("studio_models_picker_button"),
                             onClick = { showModelModal = true },
                         )
+                    }
+                    val modelAvailability = remember(
+                        studio.selectedModels,
+                        studio.models,
+                        studio.loadingModels,
+                        studio.modelsAvailabilityStale,
+                    ) {
+                        HordeModelAvailability.summarizeSelectedModels(
+                            selectedModels = studio.selectedModels,
+                            availableModels = studio.models,
+                            loading = studio.loadingModels,
+                            isStale = studio.modelsAvailabilityStale,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = modelAvailability.text,
+                            fontSize = 11.sp,
+                            color = when {
+                                modelAvailability.isWarning -> HordeColors.AmberText
+                                modelAvailability.isPositive -> HordeColors.TealSoft
+                                else -> HordeColors.TextMuted
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("studio_selected_models_availability"),
+                        )
+                        if (studio.modelsAvailabilityStale && !studio.loadingModels) {
+                            HordeTextButton(
+                                tooltip = "Retry loading live model worker counts",
+                                onClick = { vm.refreshCatalogs(force = true) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("studio_models_retry_button"),
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    fontSize = 11.sp,
+                                    color = HordeColors.AmberText,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
                     Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
                         PickerRowButton(
@@ -1591,6 +1641,9 @@ fun StudioScreen(
             filterState = modelsPickerFilter,
             onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },
             pinNonSdModels = settings.pinNonSdModels,
+            modelsAvailabilityStale = studio.modelsAvailabilityStale,
+            modelsFetchError = studio.modelsFetchError,
+            onRefreshModels = { vm.refreshCatalogs(force = true) },
         )
     }
 

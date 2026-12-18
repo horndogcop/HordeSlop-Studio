@@ -314,6 +314,7 @@ data class HordeModel(
     val description: String = "",
     val modelStyle: String = "",
     val tags: List<String> = emptyList(),
+    val availabilityKnown: Boolean = true,
 )
 
 data class HordeStyle(
@@ -1529,6 +1530,7 @@ object HordeConstants {
             suggestedWidth = 512,
             suggestedHeight = 768,
             modelStyle = "photorealistic",
+            availabilityKnown = false,
         ),
         HordeModel(
             name = "MeinaMix",
@@ -1547,6 +1549,7 @@ object HordeConstants {
             suggestedWidth = 512,
             suggestedHeight = 768,
             modelStyle = "anime",
+            availabilityKnown = false,
         ),
         HordeModel(
             name = "Juggernaut XL",
@@ -1565,6 +1568,7 @@ object HordeConstants {
             suggestedWidth = 1024,
             suggestedHeight = 1024,
             modelStyle = "photorealistic",
+            availabilityKnown = false,
         ),
         HordeModel(
             name = "Illustrious-XL",
@@ -1583,6 +1587,7 @@ object HordeConstants {
             suggestedWidth = 1024,
             suggestedHeight = 1024,
             modelStyle = "anime",
+            availabilityKnown = false,
         ),
     )
 }
@@ -2013,5 +2018,118 @@ data class ModelsPickerFilterState(
                 .sortedBy { it.lowercase() }
     }
 }
+
+data class StudioModelAvailabilitySummary(
+    val text: String,
+    val isWarning: Boolean = false,
+    val isPositive: Boolean = false,
+)
+
+object HordeModelAvailability {
+    fun normalizeModelKey(name: String): String = name.trim().lowercase()
+
+    fun formatWorkerCount(workers: Int): String =
+        if (workers == 1) "1 worker" else "$workers workers"
+
+    fun formatCardSubtitle(
+        model: HordeModel,
+        isStale: Boolean = false,
+    ): String = when {
+        !model.availabilityKnown && model.workers <= 0 ->
+            "${model.baseline} · Availability unknown · requests allowed"
+        model.workers <= 0 ->
+            "${model.baseline} · 0 workers · may wait or time out"
+        isStale || !model.availabilityKnown ->
+            "${model.baseline} · ${formatWorkerCount(model.workers)} (cached) · ${model.etaSeconds}s ETA"
+        else ->
+            "${model.baseline} · ${formatWorkerCount(model.workers)} · ${model.etaSeconds}s ETA"
+    }
+
+    fun formatInfoLiveStatus(
+        model: HordeModel,
+        isStale: Boolean = false,
+    ): String = when {
+        !model.availabilityKnown && model.workers <= 0 ->
+            "Status unavailable (cached/offline) — selectable & requestable"
+        model.workers <= 0 ->
+            "0 active workers · ${model.queued} queued — selectable & requestable (higher timeout risk)"
+        isStale || !model.availabilityKnown ->
+            "${formatWorkerCount(model.workers)} (cached) · ${model.queued} queued · ${model.etaSeconds}s ETA"
+        else ->
+            "${formatWorkerCount(model.workers)} · ${model.queued} queued · ${model.etaSeconds}s ETA"
+    }
+
+    fun formatPseudoCountsSummary(
+        matched: List<HordeModel>,
+        isStale: Boolean = false,
+    ): String {
+        val activeModels = matched.count { it.workers > 0 }
+        val totalWorkers = matched.sumOf { it.workers.coerceAtLeast(0) }
+        val anyKnown = matched.any { it.availabilityKnown }
+        return when {
+            !anyKnown && totalWorkers == 0 -> "${matched.size} matching models · availability unknown"
+            isStale && totalWorkers > 0 -> "$activeModels active models (${formatWorkerCount(totalWorkers)} cached) · ${matched.size} total"
+            else -> "$activeModels active models (${formatWorkerCount(totalWorkers)}) · ${matched.size} total"
+        }
+    }
+
+    fun formatPseudoCardSubtitle(
+        matched: List<HordeModel>,
+        subtitle: String,
+        isStale: Boolean = false,
+    ): String = "${formatPseudoCountsSummary(matched, isStale)} · $subtitle"
+
+    fun summarizeSelectedModels(
+        selectedModels: List<String>,
+        availableModels: List<HordeModel>,
+        loading: Boolean = false,
+        isStale: Boolean = false,
+    ): StudioModelAvailabilitySummary {
+        val selectedPseudo = selectedModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
+        if (selectedPseudo == PseudoModel.LET_HORDE_DECIDE) {
+            return StudioModelAvailabilitySummary(
+                text = "Any online worker (Horde chooses model)",
+                isPositive = true,
+            )
+        }
+        val byKey = availableModels.associateBy { normalizeModelKey(it.name) }
+        val matched = selectedModels
+            .mapNotNull { byKey[normalizeModelKey(it)] }
+            .distinctBy { normalizeModelKey(it.name) }
+        val totalWorkers = matched.sumOf { it.workers.coerceAtLeast(0) }
+        val anyKnown = matched.any { it.availabilityKnown }
+        val activeSelected = matched.count { it.workers > 0 }
+
+        return when {
+            loading && !anyKnown && totalWorkers == 0 -> StudioModelAvailabilitySummary(
+                text = "Checking live worker availability...",
+            )
+            matched.isEmpty() || (!anyKnown && totalWorkers == 0) -> StudioModelAvailabilitySummary(
+                text = "Worker count unavailable — requests are still allowed",
+            )
+            totalWorkers > 0 && (isStale || !anyKnown) -> StudioModelAvailabilitySummary(
+                text = if (matched.size > 1) {
+                    "${formatWorkerCount(totalWorkers)} across $activeSelected/${matched.size} models (cached · refresh failed)"
+                } else {
+                    "${formatWorkerCount(totalWorkers)} (cached · live refresh failed)"
+                },
+                isWarning = true,
+            )
+            totalWorkers > 0 -> StudioModelAvailabilitySummary(
+                text = if (matched.size > 1) {
+                    "${formatWorkerCount(totalWorkers)} online across $activeSelected/${matched.size} models"
+                } else {
+                    "${formatWorkerCount(totalWorkers)} online"
+                },
+                isPositive = true,
+            )
+            else -> StudioModelAvailabilitySummary(
+                text = "0 active workers right now — request still allowed (higher timeout risk)",
+                isWarning = true,
+            )
+        }
+    }
+}
+
 
 

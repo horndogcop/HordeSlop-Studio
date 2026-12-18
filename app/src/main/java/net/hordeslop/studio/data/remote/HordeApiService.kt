@@ -22,10 +22,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import net.hordeslop.studio.domain.stringOrNull
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.domain.GenerationStatusSnapshot
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeNsfwDetector
+import net.hordeslop.studio.domain.doubleOrNull
+import net.hordeslop.studio.domain.intOrNull
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -181,7 +184,7 @@ data class GeneratedImageDto(
     }
 }
 
-@Serializable
+@Serializable(with = ActiveModelDtoSerializer::class)
 data class ActiveModelDto(
     val name: String = "",
     val count: Int = 0,
@@ -190,6 +193,82 @@ data class ActiveModelDto(
     val performance: Double = 0.0,
     val type: String = "image",
 )
+
+object ActiveModelDtoSerializer : KSerializer<ActiveModelDto> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ActiveModelDto") {
+        element<String>("name", isOptional = true)
+        element<Int>("count", isOptional = true)
+        element<Double>("queued", isOptional = true)
+        element<Int>("eta", isOptional = true)
+        element<Double>("performance", isOptional = true)
+        element<String>("type", isOptional = true)
+    }
+
+    override fun serialize(encoder: Encoder, value: ActiveModelDto) {
+        val jsonObj = buildJsonObject {
+            put("name", value.name)
+            put("count", value.count)
+            put("queued", value.queued)
+            put("eta", value.eta)
+            put("performance", value.performance)
+            put("type", value.type)
+        }
+        if (encoder is JsonEncoder) {
+            encoder.encodeJsonElement(jsonObj)
+        } else {
+            val composite = encoder.beginStructure(descriptor)
+            composite.encodeStringElement(descriptor, 0, value.name)
+            composite.encodeIntElement(descriptor, 1, value.count)
+            composite.encodeDoubleElement(descriptor, 2, value.queued)
+            composite.encodeIntElement(descriptor, 3, value.eta)
+            composite.encodeDoubleElement(descriptor, 4, value.performance)
+            composite.encodeStringElement(descriptor, 5, value.type)
+            composite.endStructure(descriptor)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): ActiveModelDto {
+        if (decoder is JsonDecoder) {
+            val obj = decoder.decodeJsonElement() as? JsonObject ?: return ActiveModelDto()
+            return ActiveModelDto(
+                name = obj.stringOrNull("name")?.trim().orEmpty(),
+                count = (obj.intOrNull("count") ?: obj.doubleOrNull("count")?.roundToInt() ?: 0).coerceAtLeast(0),
+                queued = (obj.doubleOrNull("queued") ?: 0.0).coerceAtLeast(0.0),
+                eta = (obj.intOrNull("eta") ?: obj.doubleOrNull("eta")?.roundToInt() ?: 0).coerceAtLeast(0),
+                performance = (obj.doubleOrNull("performance") ?: 0.0).coerceAtLeast(0.0),
+                type = obj.stringOrNull("type")?.trim()?.ifEmpty { "image" } ?: "image",
+            )
+        }
+        val composite = decoder.beginStructure(descriptor)
+        var name = ""
+        var count = 0
+        var queued = 0.0
+        var eta = 0
+        var performance = 0.0
+        var type = "image"
+        while (true) {
+            when (val index = composite.decodeElementIndex(descriptor)) {
+                0 -> name = composite.decodeStringElement(descriptor, 0)
+                1 -> count = composite.decodeIntElement(descriptor, 1)
+                2 -> queued = composite.decodeDoubleElement(descriptor, 2)
+                3 -> eta = composite.decodeIntElement(descriptor, 3)
+                4 -> performance = composite.decodeDoubleElement(descriptor, 4)
+                5 -> type = composite.decodeStringElement(descriptor, 5)
+                CompositeDecoder.DECODE_DONE -> break
+                else -> error("Unexpected index: $index")
+            }
+        }
+        composite.endStructure(descriptor)
+        return ActiveModelDto(
+            name = name.trim(),
+            count = count.coerceAtLeast(0),
+            queued = queued.coerceAtLeast(0.0),
+            eta = eta.coerceAtLeast(0),
+            performance = performance.coerceAtLeast(0.0),
+            type = type.trim().ifEmpty { "image" },
+        )
+    }
+}
 
 @Serializable
 data class StyleExampleDto(
@@ -799,4 +878,12 @@ interface ConditionalHordeStylesService {
         @Query("page") page: Int = 1,
         @Header("If-None-Match") ifNoneMatch: String? = null,
     ): Response<List<HordeStyleDto>>
+}
+
+interface HordeModelStatusService {
+    @GET("status/models")
+    suspend fun getModels(
+        @Query("type") type: String = "image",
+        @Query("model_state") modelState: String = "all",
+    ): List<ActiveModelDto>
 }

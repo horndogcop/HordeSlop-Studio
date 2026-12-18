@@ -18,9 +18,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.security.MessageDigest
+import kotlin.math.roundToInt
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.ModelBaselines
@@ -156,61 +158,148 @@ class ModelReferenceRepository(
         activeModels: List<ActiveModelDto>,
         referenceMap: Map<String, ModelRefEntry>,
         savedDefaults: Map<String, ModelDefaultsEntity>,
+        availabilityKnown: Boolean = true,
     ): List<HordeModel> {
-        val list = if (activeModels.isEmpty()) {
-            HordeConstants.FALLBACK_SEED_MODELS
-        } else {
-            activeModels.filter { it.type == "image" && it.name.isNotBlank() }.map { dto ->
-                val ref = referenceMap[dto.name]
-                val baselineKind = ModelBaselines.classifyKind(
-                    name = dto.name,
-                    rawBaseline = ref?.baseline,
-                    configFilePaths = ref?.configFilePaths.orEmpty(),
-                    homepage = ref?.homepage.orEmpty(),
-                    description = ref?.description.orEmpty(),
-                )
-                val isDistilled = ModelBaselines.isDistilledFastModel(dto.name, ref?.baseline)
-                val defDim = baselineKind.defaultDimension
-                val defWidth = ref?.suggestedWidth ?: defDim
-                val defHeight = ref?.suggestedHeight ?: defDim
-                HordeModel(
-                    name = dto.name,
-                    baseline = baselineKind.displayLabel,
-                    workers = dto.count,
-                    queued = dto.queued.toInt(),
-                    etaSeconds = dto.eta,
-                    defaultSteps = ref?.defaultSteps ?: when {
-                        isDistilled -> 6
-                        defDim >= 1024 -> 30
-                        else -> 28
-                    },
-                    defaultSampler = ref?.defaultSampler ?: "k_euler",
-                    defaultScheduler = ref?.defaultScheduler ?: "normal",
-                    defaultClipSkip = ref?.defaultClipSkip ?: baselineKind.defaultClipSkip,
-                    suggestedMinSteps = ref?.suggestedMinSteps ?: if (isDistilled) 4 else 18,
-                    suggestedMaxSteps = ref?.suggestedMaxSteps ?: if (isDistilled) 10 else 45,
-                    suggestedMinCfg = ref?.suggestedMinCfg ?: if (isDistilled) 1f else 3.5f,
-                    suggestedMaxCfg = ref?.suggestedMaxCfg ?: if (isDistilled) 4f else 9.5f,
-                    suggestedWidth = defWidth,
-                    suggestedHeight = defHeight,
-                    previewImageUrls = ref?.showcases.orEmpty(),
-                    showcaseText = ref?.description?.take(120).orEmpty(),
-                    description = ref?.description.orEmpty(),
-                    modelStyle = ref?.modelStyle.orEmpty(),
-                    tags = ref?.tags.orEmpty(),
+        val refByNorm = HashMap<String, Pair<String, ModelRefEntry>>(referenceMap.size)
+        for ((name, entry) in referenceMap) {
+            val clean = name.trim()
+            if (clean.isEmpty()) continue
+            val norm = HordeModelAvailability.normalizeModelKey(clean)
+            if (norm !in refByNorm) {
+                refByNorm[norm] = clean to entry
+            }
+        }
+        val defaultsByNorm = HashMap<String, ModelDefaultsEntity>(savedDefaults.size)
+        for ((name, entity) in savedDefaults) {
+            val norm = HordeModelAvailability.normalizeModelKey(name)
+            if (norm.isNotEmpty() && norm !in defaultsByNorm) {
+                defaultsByNorm[norm] = entity
+            }
+        }
+
+        val deduplicatedActive = LinkedHashMap<String, ActiveModelDto>()
+        for (dto in activeModels) {
+            val isImageType = dto.type.isBlank() || dto.type.trim().equals("image", ignoreCase = true)
+            val cleanName = dto.name.trim()
+            if (!isImageType || cleanName.isEmpty()) continue
+            val norm = HordeModelAvailability.normalizeModelKey(cleanName)
+            val canonicalName = refByNorm[norm]?.first ?: cleanName
+            val existing = deduplicatedActive[norm]
+            if (existing == null) {
+                deduplicatedActive[norm] = dto.copy(name = canonicalName)
+            } else {
+                deduplicatedActive[norm] = existing.copy(
+                    count = maxOf(existing.count, dto.count),
+                    queued = maxOf(existing.queued, dto.queued),
+                    eta = if (existing.eta > 0 && dto.eta > 0) minOf(existing.eta, dto.eta) else maxOf(existing.eta, dto.eta),
+                    performance = maxOf(existing.performance, dto.performance),
                 )
             }
         }
 
+        fun buildModel(
+            name: String,
+            ref: ModelRefEntry?,
+            workers: Int,
+            queued: Int,
+            etaSeconds: Int,
+        ): HordeModel {
+            val baselineKind = ModelBaselines.classifyKind(
+                name = name,
+                rawBaseline = ref?.baseline,
+                configFilePaths = ref?.configFilePaths.orEmpty(),
+                homepage = ref?.homepage.orEmpty(),
+                description = ref?.description.orEmpty(),
+            )
+            val isDistilled = ModelBaselines.isDistilledFastModel(name, ref?.baseline)
+            val defDim = baselineKind.defaultDimension
+            val defWidth = ref?.suggestedWidth ?: defDim
+            val defHeight = ref?.suggestedHeight ?: defDim
+            return HordeModel(
+                name = name,
+                baseline = baselineKind.displayLabel,
+                workers = workers.coerceAtLeast(0),
+                queued = queued.coerceAtLeast(0),
+                etaSeconds = etaSeconds.coerceAtLeast(0),
+                defaultSteps = ref?.defaultSteps ?: when {
+                    isDistilled -> 6
+                    defDim >= 1024 -> 30
+                    else -> 28
+                },
+                defaultSampler = ref?.defaultSampler ?: "k_euler",
+                defaultScheduler = ref?.defaultScheduler ?: "normal",
+                defaultClipSkip = ref?.defaultClipSkip ?: baselineKind.defaultClipSkip,
+                suggestedMinSteps = ref?.suggestedMinSteps ?: if (isDistilled) 4 else 18,
+                suggestedMaxSteps = ref?.suggestedMaxSteps ?: if (isDistilled) 10 else 45,
+                suggestedMinCfg = ref?.suggestedMinCfg ?: if (isDistilled) 1f else 3.5f,
+                suggestedMaxCfg = ref?.suggestedMaxCfg ?: if (isDistilled) 4f else 9.5f,
+                suggestedWidth = defWidth,
+                suggestedHeight = defHeight,
+                previewImageUrls = ref?.showcases.orEmpty(),
+                showcaseText = ref?.description?.take(120).orEmpty(),
+                description = ref?.description.orEmpty(),
+                modelStyle = ref?.modelStyle.orEmpty(),
+                tags = ref?.tags.orEmpty(),
+                availabilityKnown = availabilityKnown,
+            )
+        }
+
+        val list: List<HordeModel> = when {
+            deduplicatedActive.isEmpty() && refByNorm.isEmpty() ->
+                HordeConstants.FALLBACK_SEED_MODELS.map { it.copy(availabilityKnown = false) }
+            deduplicatedActive.isEmpty() ->
+                refByNorm.values.map { (name, ref) ->
+                    buildModel(
+                        name = name,
+                        ref = ref,
+                        workers = 0,
+                        queued = 0,
+                        etaSeconds = 0,
+                    )
+                }
+            else -> buildList {
+                for ((norm, dto) in deduplicatedActive) {
+                    val ref = referenceMap[dto.name] ?: refByNorm[norm]?.second
+                    add(
+                        buildModel(
+                            name = dto.name,
+                            ref = ref,
+                            workers = dto.count,
+                            queued = dto.queued.roundToInt(),
+                            etaSeconds = dto.eta,
+                        ),
+                    )
+                }
+                for ((norm, pair) in refByNorm) {
+                    if (norm !in deduplicatedActive) {
+                        add(
+                            buildModel(
+                                name = pair.first,
+                                ref = pair.second,
+                                workers = 0,
+                                queued = 0,
+                                etaSeconds = 0,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
         return list.map { model ->
-            val saved = savedDefaults[model.name] ?: return@map model
+            val saved = savedDefaults[model.name]
+                ?: defaultsByNorm[HordeModelAvailability.normalizeModelKey(model.name)]
+                ?: return@map model
             model.copy(
                 defaultSteps = saved.steps,
                 defaultSampler = saved.sampler,
                 defaultScheduler = saved.scheduler,
                 defaultClipSkip = saved.clipSkip,
             )
-        }.sortedByDescending { it.workers }
+        }.sortedWith(
+            compareByDescending<HordeModel> { it.workers }
+                .thenBy { it.name.lowercase() },
+        )
     }
 
     private sealed interface ConditionalFetch<out T> {

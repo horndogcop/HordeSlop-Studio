@@ -79,6 +79,9 @@ class HordecraftRepository(
     private val onInvalidateCacheCategory: ((String) -> Unit)? = null,
     val pollingScheduler: WeightedPollingScheduler = WeightedPollingScheduler(),
     private val monoClockMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val modelStatusService: HordeModelStatusService? = null,
+    val modelCacheManager: net.hordeslop.studio.data.local.ModelCacheManager =
+        net.hordeslop.studio.data.local.ModelCacheManager(context, json),
 ) {
     private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
@@ -109,40 +112,69 @@ class HordecraftRepository(
         list.map { it.toDomain(json) }
     }
 
+    data class ModelsFetchOutcome(
+        val models: List<HordeModel>,
+        val fromLiveStatus: Boolean,
+        val fromLiveWorkers: Boolean,
+        val savedDefaults: Map<String, ModelDefaultsEntity> = emptyMap(),
+        val errorMessage: String? = null,
+    ) {
+        val hasLiveAvailability: Boolean get() = fromLiveStatus || fromLiveWorkers
+    }
+
     suspend fun loadCachedModelsSnapshot(): List<HordeModel>? = withContext(Dispatchers.IO) {
         val savedDefaults = modelDefaultsFlow.first()
+        val cachedCatalog = runCatchingCancellable {
+            modelCacheManager.getCachedModels(savedDefaults)
+        }.getOrNull()
+        if (!cachedCatalog.isNullOrEmpty()) {
+            val cachedKeys = cachedCatalog.mapTo(HashSet()) { HordeModelAvailability.normalizeModelKey(it.name) }
+            val extras = buildSavedDefaultsExtraModels(savedDefaults, cachedKeys)
+            return@withContext cachedCatalog + extras
+        }
         if (savedDefaults.isEmpty()) return@withContext null
-        val base = modelRefRepo.mergeModels(emptyList(), emptyMap(), savedDefaults)
-        val existingNames = base.mapTo(HashSet()) { it.name }
-        val extras = savedDefaults.values
-            .filter { it.modelName.isNotBlank() && it.modelName !in existingNames }
-            .map { saved ->
-                val isXl = saved.modelName.contains("XL", ignoreCase = true)
-                val isFlux = saved.modelName.contains("Flux", ignoreCase = true)
-                HordeModel(
-                    name = saved.modelName,
-                    baseline = when {
-                        isFlux -> "Flux.1"
-                        isXl -> "SDXL"
-                        else -> "SD 1.5"
-                    },
-                    workers = 0,
-                    queued = 0,
-                    etaSeconds = 0,
-                    defaultSteps = saved.steps,
-                    defaultSampler = saved.sampler,
-                    defaultScheduler = saved.scheduler,
-                    defaultClipSkip = saved.clipSkip,
-                    suggestedMinSteps = 10,
-                    suggestedMaxSteps = 60,
-                    suggestedMinCfg = 1f,
-                    suggestedMaxCfg = 15f,
-                    suggestedWidth = if (isXl || isFlux) 1024 else 512,
-                    suggestedHeight = if (isXl || isFlux) 1024 else 512,
-                )
-            }
+        val base = modelRefRepo.mergeModels(
+            activeModels = emptyList(),
+            referenceMap = emptyMap(),
+            savedDefaults = savedDefaults,
+            availabilityKnown = false,
+        )
+        val existingKeys = base.mapTo(HashSet()) { HordeModelAvailability.normalizeModelKey(it.name) }
+        val extras = buildSavedDefaultsExtraModels(savedDefaults, existingKeys)
         base + extras
     }
+
+    private fun buildSavedDefaultsExtraModels(
+        savedDefaults: Map<String, ModelDefaultsEntity>,
+        existingNormKeys: Set<String>,
+    ): List<HordeModel> = savedDefaults.values
+        .filter {
+            it.modelName.isNotBlank() &&
+                HordeModelAvailability.normalizeModelKey(it.modelName) !in existingNormKeys
+        }
+        .map { saved ->
+            val baselineKind = ModelBaselines.classifyKind(name = saved.modelName)
+            val isDistilled = ModelBaselines.isDistilledFastModel(saved.modelName)
+            val defDim = baselineKind.defaultDimension
+            HordeModel(
+                name = saved.modelName,
+                baseline = baselineKind.displayLabel,
+                workers = 0,
+                queued = 0,
+                etaSeconds = 0,
+                defaultSteps = saved.steps,
+                defaultSampler = saved.sampler,
+                defaultScheduler = saved.scheduler,
+                defaultClipSkip = saved.clipSkip,
+                suggestedMinSteps = if (isDistilled) 4 else 18,
+                suggestedMaxSteps = if (isDistilled) 10 else 45,
+                suggestedMinCfg = if (isDistilled) 1f else 3.5f,
+                suggestedMaxCfg = if (isDistilled) 4f else 9.5f,
+                suggestedWidth = defDim,
+                suggestedHeight = defDim,
+                availabilityKnown = false,
+            )
+        }
 
     suspend fun loadCachedStylesSnapshot(): List<HordeStyle>? = withContext(Dispatchers.IO) {
         val settings = settingsStore.settings.first()
@@ -160,11 +192,195 @@ class HordecraftRepository(
         merged
     }
 
-    suspend fun fetchModels(): List<HordeModel> {
+    suspend fun fetchModels(): List<HordeModel> = fetchModelsOutcome().models
+
+    suspend fun fetchModelsOutcome(): ModelsFetchOutcome {
         val savedDefaults = modelDefaultsFlow.first()
         val refMap = modelRefRepo.loadModelReference()
-        val live = runCatchingCancellable { hordeApi.getModels("image") }.getOrDefault(emptyList())
-        return modelRefRepo.mergeModels(live, refMap, savedDefaults)
+        val statusResult = runCatchingCancellable {
+            if (modelStatusService != null) {
+                runCatchingCancellable {
+                    modelStatusService.getModels(type = "image", modelState = "all")
+                }.getOrElse { err ->
+                    val http = (err.cause as? HttpException) ?: (err as? HttpException)
+                    if (http != null && http.code() in 400..499) {
+                        hordeApi.getModels("image")
+                    } else {
+                        throw err
+                    }
+                }
+            } else {
+                hordeApi.getModels("image")
+            }
+        }
+        val statusModels = statusResult.getOrNull().orEmpty()
+        val workerCounts = fetchActiveImageWorkerModelCounts()
+
+        val hasStatusSuccess = statusResult.isSuccess
+        val hasWorkerCounts = workerCounts.isNotEmpty()
+
+        if (!hasStatusSuccess && !hasWorkerCounts) {
+            val cached = runCatchingCancellable { loadCachedModelsSnapshot() }.getOrNull()
+            val errorMsg = statusResult.exceptionOrNull()?.let { classifyApiFailure("fetch models", it).userMessage }
+            val fallbackList = if (!cached.isNullOrEmpty()) {
+                cached
+            } else {
+                modelRefRepo.mergeModels(
+                    activeModels = emptyList(),
+                    referenceMap = refMap,
+                    savedDefaults = savedDefaults,
+                    availabilityKnown = false,
+                )
+            }
+            return ModelsFetchOutcome(
+                models = fallbackList,
+                fromLiveStatus = false,
+                fromLiveWorkers = false,
+                savedDefaults = savedDefaults,
+                errorMessage = errorMsg,
+            )
+        }
+
+        val combinedByNorm = LinkedHashMap<String, ActiveModelDto>()
+        for (dto in statusModels) {
+            val isImageType = dto.type.isBlank() || dto.type.trim().equals("image", ignoreCase = true)
+            val cleanName = dto.name.trim()
+            if (!isImageType || cleanName.isEmpty()) continue
+            val norm = HordeModelAvailability.normalizeModelKey(cleanName)
+            val workerEntry = workerCounts[norm]
+            val mergedCount = maxOf(dto.count.coerceAtLeast(0), workerEntry?.count ?: 0)
+            val existing = combinedByNorm[norm]
+            if (existing == null) {
+                combinedByNorm[norm] = dto.copy(name = cleanName, count = mergedCount)
+            } else {
+                combinedByNorm[norm] = existing.copy(
+                    count = maxOf(existing.count, mergedCount),
+                    queued = maxOf(existing.queued, dto.queued),
+                    eta = if (existing.eta > 0 && dto.eta > 0) minOf(existing.eta, dto.eta) else maxOf(existing.eta, dto.eta),
+                    performance = maxOf(existing.performance, dto.performance),
+                )
+            }
+        }
+        for ((norm, workerEntry) in workerCounts) {
+            if (workerEntry.count > 0 && norm !in combinedByNorm) {
+                combinedByNorm[norm] = ActiveModelDto(
+                    name = workerEntry.canonicalName,
+                    count = workerEntry.count,
+                    queued = 0.0,
+                    eta = 0,
+                    performance = 0.0,
+                    type = "image",
+                )
+            }
+        }
+
+        val mergedModels = if (hasStatusSuccess) {
+            val availabilityKnownForList = combinedByNorm.isNotEmpty() || refMap.isNotEmpty()
+            modelRefRepo.mergeModels(
+                activeModels = combinedByNorm.values.toList(),
+                referenceMap = refMap,
+                savedDefaults = savedDefaults,
+                availabilityKnown = availabilityKnownForList,
+            )
+        } else {
+            val workerMerged = modelRefRepo.mergeModels(
+                activeModels = combinedByNorm.values.toList(),
+                referenceMap = refMap,
+                savedDefaults = savedDefaults,
+                availabilityKnown = true,
+            ).map { model ->
+                if (HordeModelAvailability.normalizeModelKey(model.name) in workerCounts) {
+                    model
+                } else {
+                    model.copy(availabilityKnown = false)
+                }
+            }
+            val cached = runCatchingCancellable { modelCacheManager.getCachedModels(savedDefaults) }.getOrNull().orEmpty()
+            val workerMergedKeys = workerMerged.mapTo(HashSet()) { HordeModelAvailability.normalizeModelKey(it.name) }
+            val extraCached = cached.filter {
+                HordeModelAvailability.normalizeModelKey(it.name) !in workerMergedKeys
+            }
+            (workerMerged + extraCached)
+                .sortedWith(compareByDescending<HordeModel> { it.workers }.thenBy { it.name.lowercase() })
+        }
+
+        if (mergedModels.isNotEmpty() && (combinedByNorm.isNotEmpty() || refMap.isNotEmpty())) {
+            modelCacheManager.saveCachedModels(mergedModels)
+        }
+
+        val errorMsg = if (!hasStatusSuccess) {
+            statusResult.exceptionOrNull()?.let { classifyApiFailure("fetch models", it).userMessage }
+        } else {
+            null
+        }
+        return ModelsFetchOutcome(
+            models = mergedModels,
+            fromLiveStatus = hasStatusSuccess,
+            fromLiveWorkers = hasWorkerCounts,
+            savedDefaults = savedDefaults,
+            errorMessage = errorMsg,
+        )
+    }
+
+    private data class WorkerModelCount(
+        val canonicalName: String,
+        val count: Int,
+    )
+
+    private suspend fun fetchActiveImageWorkerModelCounts(): Map<String, WorkerModelCount> {
+        val workersResult = runCatchingCancellable {
+            val collected = mutableListOf<WorkerDetailsDto>()
+            var cursor: String? = null
+            val seenCursors = HashSet<String>()
+            var pages = 0
+            try {
+                do {
+                    val page = hordeApi.getWorkersPage(
+                        limit = 100,
+                        cursor = cursor,
+                        type = "image",
+                        online = true,
+                    )
+                    collected += page.workers
+                    val next = page.nextCursor?.trim()?.takeIf { it.isNotEmpty() && seenCursors.add(it) }
+                    cursor = next
+                    pages++
+                } while (cursor != null && pages < 3)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                val http = (t.cause as? HttpException) ?: (t as? HttpException)
+                if (http?.code() == 404 && collected.isEmpty()) {
+                    collected += hordeApi.getWorkers(type = "image", name = null)
+                } else {
+                    throw t
+                }
+            }
+            collected
+        }
+        val workers = workersResult.getOrNull().orEmpty()
+        if (workers.isEmpty()) return emptyMap()
+
+        val counts = LinkedHashMap<String, Int>()
+        val canonicalNames = LinkedHashMap<String, String>()
+        val dedupedWorkers = workers.distinctBy { w -> w.id.ifBlank { "${w.name}#${w.owner}" } }
+        for (worker in dedupedWorkers) {
+            val isImageWorker = worker.type.isBlank() || worker.type.trim().equals("image", ignoreCase = true)
+            if (!isImageWorker || !worker.online || worker.maintenanceMode || worker.paused) continue
+            val uniqueModels = worker.models
+                .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+                .distinctBy { HordeModelAvailability.normalizeModelKey(it) }
+            for (modelName in uniqueModels) {
+                val norm = HordeModelAvailability.normalizeModelKey(modelName)
+                canonicalNames.putIfAbsent(norm, modelName)
+                counts[norm] = (counts[norm] ?: 0) + 1
+            }
+        }
+        return counts.mapValues { (norm, count) ->
+            WorkerModelCount(
+                canonicalName = canonicalNames[norm] ?: norm,
+                count = count,
+            )
+        }
     }
 
     suspend fun clearStylesCache(): Boolean = withContext(Dispatchers.IO) {
@@ -2748,7 +2964,7 @@ class HordecraftRepository(
                     val matchesTeam = cleanTeamId == null ||
                         worker.teamId.equals(cleanTeamId, ignoreCase = true)
                     val matchesModel = cleanModel == null ||
-                        worker.models.any { it.equals(cleanModel, ignoreCase = true) }
+                        worker.models.any { it.trim().equals(cleanModel, ignoreCase = true) }
                     matchesType && matchesName && matchesOnline && matchesOwner && matchesTeam && matchesModel
                 }
                 val sorted = HordeManagementPolicy.sortWorkers(

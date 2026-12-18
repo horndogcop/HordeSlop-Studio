@@ -30,6 +30,7 @@ import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.CivitaiApiService
 import net.hordeslop.studio.data.remote.ConditionalHordeStylesService
 import net.hordeslop.studio.data.remote.HordeApiService
+import net.hordeslop.studio.data.remote.HordeModelStatusService
 import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
@@ -494,9 +495,12 @@ class AppContainer(
     val hordeApi: HordeApiService = hordeRetrofit.create(HordeApiService::class.java)
     val conditionalStylesApi: ConditionalHordeStylesService =
         hordeRetrofit.create(ConditionalHordeStylesService::class.java)
+    val modelStatusService: HordeModelStatusService =
+        hordeRetrofit.create(HordeModelStatusService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
     val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
+    val modelCacheManager = net.hordeslop.studio.data.local.ModelCacheManager(context, json)
     val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
     val singleActivityDestination = MutableStateFlow(ActivityDestination.MAIN)
@@ -551,6 +555,8 @@ class AppContainer(
         assetFavoriteDao = database.assetFavoriteDao(),
         conditionalStylesApi = conditionalStylesApi,
         onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
+        modelStatusService = modelStatusService,
+        modelCacheManager = modelCacheManager,
     )
 }
 

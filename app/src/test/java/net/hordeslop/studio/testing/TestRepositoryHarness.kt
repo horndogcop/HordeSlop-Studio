@@ -11,6 +11,7 @@ import net.hordeslop.studio.data.local.WebpStorageManager
 import net.hordeslop.studio.data.remote.CivitaiApiService
 import net.hordeslop.studio.data.remote.ConditionalHordeStylesService
 import net.hordeslop.studio.data.remote.HordeApiService
+import net.hordeslop.studio.data.remote.HordeModelStatusService
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import okhttp3.OkHttpClient
@@ -28,6 +29,7 @@ class TestRepositoryHarness(
     val storageManager: WebpStorageManager = WebpStorageManager(app),
     val styleCacheManager: StyleCacheManager = StyleCacheManager(app, json),
     val conditionalStylesApi: ConditionalHordeStylesService? = null,
+    val modelStatusService: HordeModelStatusService? = null,
 ) {
     val context: Context = app
 
@@ -52,6 +54,7 @@ class TestRepositoryHarness(
         storageManager: WebpStorageManager = this.storageManager,
         styleCacheManager: StyleCacheManager = this.styleCacheManager,
         conditionalStylesApi: ConditionalHordeStylesService? = this.conditionalStylesApi,
+        modelStatusService: HordeModelStatusService? = this.modelStatusService,
     ): HordecraftRepository = HordecraftRepository(
         context = context,
         database = database,
@@ -69,6 +72,7 @@ class TestRepositoryHarness(
         styleCacheManager = styleCacheManager,
         assetFavoriteDao = database.assetFavoriteDao(),
         conditionalStylesApi = conditionalStylesApi,
+        modelStatusService = modelStatusService,
     )
 
     fun close() {

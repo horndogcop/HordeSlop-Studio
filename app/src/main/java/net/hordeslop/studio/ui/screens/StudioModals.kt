@@ -145,6 +145,7 @@ import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MegapixelPreset
 import net.hordeslop.studio.domain.ModelBaselines
@@ -1369,6 +1370,9 @@ fun ModelPickerDialog(
     onTapModel: ((HordeModel) -> Unit)? = null,
     pinNonSdModels: Boolean = false,
     onViewModelWorkers: ((HordeModel) -> Unit)? = null,
+    modelsAvailabilityStale: Boolean = false,
+    modelsFetchError: String? = null,
+    onRefreshModels: (() -> Unit)? = null,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1406,6 +1410,7 @@ fun ModelPickerDialog(
             model = model,
             onDismiss = { inspectedModel = null },
             onViewModelWorkers = onViewModelWorkers,
+            modelsAvailabilityStale = modelsAvailabilityStale,
         )
     }
 
@@ -1466,6 +1471,9 @@ fun ModelPickerDialog(
                     inspectedModel = model
                 }
             },
+            modelsAvailabilityStale = modelsAvailabilityStale,
+            modelsFetchError = modelsFetchError,
+            onRefreshModels = onRefreshModels,
         )
     }
 }
@@ -1496,6 +1504,9 @@ fun ModelBrowserContent(
     onTapModel: ((HordeModel) -> Unit)? = null,
     pinNonSdModels: Boolean = false,
     onViewModelWorkers: ((HordeModel) -> Unit)? = null,
+    modelsAvailabilityStale: Boolean = false,
+    modelsFetchError: String? = null,
+    onRefreshModels: (() -> Unit)? = null,
 ) {
     var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
     val activeFilter = filterState ?: localFilter
@@ -1539,6 +1550,7 @@ fun ModelBrowserContent(
             model = model,
             onDismiss = { inspectedModel = null },
             onViewModelWorkers = onViewModelWorkers,
+            modelsAvailabilityStale = modelsAvailabilityStale,
         )
     }
 
@@ -1547,6 +1559,7 @@ fun ModelBrowserContent(
             pseudo = pseudo,
             models = models,
             onDismiss = { inspectedPseudoModel = null },
+            modelsAvailabilityStale = modelsAvailabilityStale,
         )
     }
 
@@ -1617,6 +1630,9 @@ fun ModelBrowserContent(
                 onTapPseudoModel = { pseudo ->
                     inspectedPseudoModel = pseudo
                 },
+                modelsAvailabilityStale = modelsAvailabilityStale,
+                modelsFetchError = modelsFetchError,
+                onRefreshModels = onRefreshModels,
             )
         }
     }
@@ -1749,6 +1765,9 @@ private fun ModelBrowserBody(
     onApplyModel: (HordeModel) -> Unit,
     onTapModel: (HordeModel) -> Unit,
     onTapPseudoModel: (PseudoModel) -> Unit = {},
+    modelsAvailabilityStale: Boolean = false,
+    modelsFetchError: String? = null,
+    onRefreshModels: (() -> Unit)? = null,
 ) {
     ResponsiveSearchAndFilters(
         searchField = {
@@ -1790,6 +1809,49 @@ private fun ModelBrowserBody(
             }
         },
     )
+
+    if (modelsAvailabilityStale) {
+        Surface(
+            color = HordeColors.AmberZone.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                .testTag("models_availability_stale_banner"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = modelsFetchError?.takeIf { it.isNotBlank() }
+                        ?: "Showing cached model availability — live worker refresh failed",
+                    fontSize = 11.sp,
+                    color = HordeColors.AmberText,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onRefreshModels != null) {
+                    Spacer(Modifier.width(8.dp))
+                    HordeTextButton(
+                        tooltip = "Retry loading live model worker counts",
+                        onClick = onRefreshModels,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("models_availability_retry_button"),
+                    ) {
+                        Text(
+                            text = "Retry",
+                            fontSize = 11.sp,
+                            color = HordeColors.AmberText,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     // Shown ONLY when selectable + multimodel is enabled and multiple models are selected
     if (selectable && multiModelEnabled && selectedModels.size > 1) {
@@ -1840,11 +1902,18 @@ private fun ModelBrowserBody(
         gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
             val selected = selectable && pseudo.displayName in selectedModels
             val groupInfo = when (pseudo) {
-                PseudoModel.LET_HORDE_DECIDE, PseudoModel.RANDOM_MODEL -> pseudo.subtitle
+                PseudoModel.LET_HORDE_DECIDE -> pseudo.subtitle
                 else -> {
                     val matched = PseudoModels.matchingModels(pseudo, models)
-                    val activeWorkers = matched.count { it.workers > 0 }
-                    "$activeWorkers active · ${matched.size} matching models · ${pseudo.subtitle}"
+                    if (pseudo == PseudoModel.RANDOM_MODEL && matched.isEmpty()) {
+                        pseudo.subtitle
+                    } else {
+                        HordeModelAvailability.formatPseudoCardSubtitle(
+                            matched = matched,
+                            subtitle = pseudo.subtitle,
+                            isStale = modelsAvailabilityStale,
+                        )
+                    }
                 }
             }
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
@@ -2014,9 +2083,16 @@ private fun ModelBrowserBody(
                                     )
                                 }
                                 OutlinedText(
-                                    text = "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
+                                    text = HordeModelAvailability.formatCardSubtitle(
+                                        model = model,
+                                        isStale = modelsAvailabilityStale,
+                                    ),
                                     fontSize = 11.sp,
-                                    color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
+                                    color = when {
+                                        hasPreview -> Color.White.copy(alpha = 0.9f)
+                                        model.workers <= 0 && model.availabilityKnown -> HordeColors.AmberText
+                                        else -> HordeColors.TextMuted
+                                    },
                                     outlineColor = Color.Black,
                                     hasOutline = hasPreview,
                                     maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
@@ -2094,6 +2170,7 @@ fun ModelInfoDialog(
     model: HordeModel,
     onDismiss: () -> Unit,
     onViewModelWorkers: ((HordeModel) -> Unit)? = null,
+    modelsAvailabilityStale: Boolean = false,
 ) {
     val fullDescription = model.description.ifBlank { model.showcaseText }
     var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
@@ -2119,8 +2196,11 @@ fun ModelInfoDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "${model.baseline} · ${model.workers} workers · ${model.etaSeconds}s ETA",
-                    color = HordeColors.TextMuted,
+                    text = HordeModelAvailability.formatCardSubtitle(
+                        model = model,
+                        isStale = modelsAvailabilityStale,
+                    ),
+                    color = if (model.workers <= 0 && model.availabilityKnown) HordeColors.AmberText else HordeColors.TextMuted,
                     fontSize = 11.sp,
                 )
             }
@@ -2193,7 +2273,11 @@ fun ModelInfoDialog(
             }
             DetailRow(
                 label = "Live Horde Status",
-                value = "${model.workers} workers · ${model.queued} queued · ${model.etaSeconds}s ETA",
+                value = HordeModelAvailability.formatInfoLiveStatus(
+                    model = model,
+                    isStale = modelsAvailabilityStale,
+                ),
+                valueColor = if (model.workers <= 0 && model.availabilityKnown) HordeColors.AmberText else HordeColors.TextPrimary,
                 monospace = true,
             )
             val supportsClipSkip = ModelBaselines.supportsClipSkip(model)
@@ -2227,10 +2311,11 @@ fun ModelInfoDialog(
 }
 
 @Composable
-private fun PseudoModelInfoDialog(
+fun PseudoModelInfoDialog(
     pseudo: PseudoModel,
     models: List<HordeModel>,
     onDismiss: () -> Unit,
+    modelsAvailabilityStale: Boolean = false,
 ) {
     HordeModalDialog(
         modifier = Modifier.testTag("pseudo_model_info_dialog"),
@@ -2279,11 +2364,13 @@ private fun PseudoModelInfoDialog(
             )
             if (pseudo != PseudoModel.LET_HORDE_DECIDE) {
                 val matched = PseudoModels.matchingModels(pseudo, models)
-                val activeCount = matched.count { it.workers > 0 }
                 val defaults = PseudoModels.resolveGroupDefaults(pseudo)
                 DetailRow(
                     label = "Matching Models",
-                    value = "$activeCount active · ${matched.size} total",
+                    value = HordeModelAvailability.formatPseudoCountsSummary(
+                        matched = matched,
+                        isStale = modelsAvailabilityStale,
+                    ),
                 )
                 DetailRow(
                     label = "Default Sampling",

@@ -1398,6 +1398,9 @@ fun ModelsScreen(
             )
             launchActivityForDestination(context, ActivityDestination.WORKERS)
         },
+        modelsAvailabilityStale = studio.modelsAvailabilityStale,
+        modelsFetchError = studio.modelsFetchError,
+        onRefreshModels = { vm.refreshCatalogs(force = true) },
     )
 }
 
