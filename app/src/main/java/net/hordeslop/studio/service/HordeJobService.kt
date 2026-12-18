@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.WeightedPollingScheduler
 import net.hordeslop.studio.domain.runCatchingCancellable
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 
@@ -83,19 +85,33 @@ class HordeJobService : Service() {
 
     private fun ensurePollingLoop() {
         if (pollingJob?.isActive == true) return
-        val repo = appContainer().repository
+        val container = appContainer()
+        val repo = container.repository
+        val scheduler = repo.pollingScheduler
+        val governor = container.hordeRateLimiter.governor
 
         pollingJob = scope.launch {
+            var lastReconcileMonoMs = 0L
             while (isActive) {
-                repo.syncDismissedJobs().forEach { notif ->
-                    postResultNotification(notif.title, notif.body)
-                }
+                runCatchingCancellable { repo.cleanupDismissedLocalOrTerminalJobs() }
 
-                val visiblePending = repo.getTrackedJobsForPolling().filter { !it.dismissed }
+                val allTracked = runCatchingCancellable { repo.getTrackedJobsForPolling() }.getOrDefault(emptyList())
+                scheduler.pruneMissingJobs(allTracked.mapTo(HashSet()) { it.id })
+
+                val visiblePending = allTracked.filter { !it.dismissed }
                 val activeRunnable = visiblePending.filter {
                     JobStatus.fromStorage(it.status).isRunnable
                 }
                 if (visiblePending.isEmpty()) {
+                    // One final sync pass for any dismissed server jobs before shutting down service
+                    val dismissedServerJobs = allTracked.filter {
+                        it.dismissed && it.requestId.isNotBlank() && it.status != JobStatus.LOCAL_QUEUED.name
+                    }
+                    if (dismissedServerJobs.isNotEmpty()) {
+                        runCatchingCancellable { repo.syncDismissedJobs() }
+                            .getOrDefault(emptyList())
+                            .forEach { notif -> postResultNotification(notif.title, notif.body) }
+                    }
                     ServiceCompat.stopForeground(this@HordeJobService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     break
@@ -106,32 +122,82 @@ class HordeJobService : Service() {
                     continue
                 }
 
-                val (localJobs, serverJobs) = activeRunnable.partition {
+                val budget = container.hordeRateLimiter.currentBudget
+                val (localJobs, visibleServerJobs) = activeRunnable.partition {
                     it.status == JobStatus.LOCAL_QUEUED.name
                 }
-                val progressText = if (localJobs.isNotEmpty() && serverJobs.isNotEmpty()) {
-                    "${serverJobs.size} active · ${localJobs.size} queued locally"
+                val dismissedPollable = allTracked.filter {
+                    it.dismissed && it.requestId.isNotBlank() && it.status != JobStatus.LOCAL_QUEUED.name
+                }
+                val allServerPollable = visibleServerJobs + dismissedPollable
+
+                val progressText = if (localJobs.isNotEmpty() && visibleServerJobs.isNotEmpty()) {
+                    "${visibleServerJobs.size} active · ${localJobs.size} queued locally"
                 } else {
                     "${activeRunnable.size} active request(s)"
                 }
                 updateProgressNotification(progressText)
 
-                for (job in serverJobs) {
-                    if (!isActive) break
-                    val notif = runCatchingCancellable { repo.pollVisibleRunnableJob(job) }.getOrNull()
-                    if (notif != null) {
+                // 1. Periodic /find_user batch reconciliation + Lane 2 immediate harvest for finished jobs
+                val nowBeforeReconcile = SystemClock.elapsedRealtime()
+                val reconcileIntervalMs = if (visibleServerJobs.size > 1) {
+                    budget.reconcileActiveIntervalMs
+                } else {
+                    budget.reconcileIdleIntervalMs
+                }
+                if (allServerPollable.isNotEmpty() &&
+                    governor.getFindUserBackoffRemainingMs(nowBeforeReconcile) == 0L &&
+                    (lastReconcileMonoMs == 0L || nowBeforeReconcile - lastReconcileMonoMs >= reconcileIntervalMs)
+                ) {
+                    lastReconcileMonoMs = nowBeforeReconcile
+                    runCatchingCancellable {
+                        repo.reconcileActiveJobsWithFindUser(allServerPollable)
+                    }.getOrDefault(emptyList()).forEach { notif ->
                         postResultNotification(notif.title, notif.body)
                     }
                 }
-                for (job in localJobs) {
-                    if (!isActive) break
-                    if (!runCatchingCancellable { repo.hasAvailableDispatchSlot() }.getOrDefault(true)) break
-                    val notif = runCatchingCancellable { repo.dispatchLocalQueuedJob(job) }.getOrNull()
-                    if (notif != null) {
-                        postResultNotification(notif.title, notif.body)
+
+                // 2. Single deterministic weighted poll (/generate/check/:id) at most once per tick
+                val nowForCheck = SystemClock.elapsedRealtime()
+                if (allServerPollable.isNotEmpty() && governor.getCheckSchedulerBackoffRemainingMs(nowForCheck) == 0L) {
+                    val candidates = allServerPollable.map { entity ->
+                        scheduler.buildCandidate(
+                            jobId = entity.id,
+                            submittedAtMs = entity.createdAtMillis,
+                            lastWaitTimeS = entity.waitTimeSeconds.takeIf { it > 0 },
+                            processingCount = entity.processing,
+                        )
+                    }
+                    val picked = WeightedPollingScheduler.selectNextCandidate(candidates, nowForCheck)
+                    if (picked != null) {
+                        val pickedEntity = allServerPollable.firstOrNull { it.id == picked.candidate.jobId }
+                        if (pickedEntity != null) {
+                            scheduler.recordChecked(pickedEntity.id, nowForCheck)
+                            val notif = runCatchingCancellable {
+                                repo.pollWeightedJob(pickedEntity)
+                            }.getOrNull()
+                            if (notif != null) {
+                                postResultNotification(notif.title, notif.body)
+                            }
+                        }
                     }
                 }
-                delay(2_000L)
+
+                // 3. Dispatch eligible LOCAL_QUEUED job (respecting 429 submit backoff & concurrency cap)
+                val nowForSubmit = SystemClock.elapsedRealtime()
+                if (localJobs.isNotEmpty() && governor.isSubmitBucketPaused(nowForSubmit) == 0L) {
+                    for (job in localJobs) {
+                        if (!isActive) break
+                        if (!scheduler.canDispatchLocalJob(job.id, nowForSubmit)) continue
+                        if (!runCatchingCancellable { repo.hasAvailableDispatchSlot() }.getOrDefault(true)) break
+                        val notif = runCatchingCancellable { repo.dispatchLocalQueuedJob(job) }.getOrNull()
+                        if (notif != null) {
+                            postResultNotification(notif.title, notif.body)
+                        }
+                    }
+                }
+
+                delay(budget.checkTickIntervalMs)
             }
         }
     }

@@ -121,10 +121,6 @@ object SettingsTestTags {
     const val HORDE_SERVER_ADDRESS_TRIGGER = "horde_server_address_trigger"
     const val HORDE_SERVER_SECTION = "horde_server_inline_section"
     const val HORDE_SERVER_RESET_BUTTON = "horde_server_reset_button"
-    const val HORDE_RATE_LIMIT_CARD = "horde_rate_limit_card"
-    const val HORDE_RATE_LIMIT_LABEL = "horde_rate_limit_label"
-    const val HORDE_RATE_LIMIT_VALUE = "horde_rate_limit_value"
-    const val HORDE_RATE_LIMIT_SLIDER = "horde_rate_limit_slider"
     const val HORDE_MAX_CONCURRENT_CARD = "horde_max_concurrent_card"
     const val HORDE_MAX_CONCURRENT_LABEL = "horde_max_concurrent_label"
     const val HORDE_MAX_CONCURRENT_VALUE = "horde_max_concurrent_value"
@@ -183,7 +179,7 @@ data class SettingsCallbacks(
     val clearToast: () -> Unit,
     val saveHordeApiKey: (String) -> Unit,
     val saveApiBaseUrl: (String) -> Unit,
-    val setGlobalRateLimitSeconds: (Int) -> Unit,
+    val setGlobalRateLimitSeconds: (Int) -> Unit = {},
     val setMaxConcurrentRequests: (Int) -> Unit = {},
     val setBackgroundCollectorAutoMode: (BackgroundCollectorAutoMode) -> Unit = {},
     val setNavLayout: (NavLayoutMode) -> Unit,

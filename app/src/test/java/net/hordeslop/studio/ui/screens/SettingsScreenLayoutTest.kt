@@ -348,17 +348,13 @@ class SettingsScreenLayoutTest {
         setSettingsContent(recorder, width = 360.dp, height = 4450.dp)
 
         val keyBounds = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
-        val rateBounds = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
         val maxConcurrentBounds = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
         val collectorBounds = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
         val linksBounds = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
 
-        assertTrue("Compact API Key card must stack above Rate Limit card", keyBounds.bottom <= rateBounds.top + 1f)
-        assertTrue("Compact Rate Limit card must stack above Max Concurrent card", rateBounds.bottom <= maxConcurrentBounds.top + 1f)
+        assertTrue("Compact API Key card must stack above Max Concurrent card", keyBounds.bottom <= maxConcurrentBounds.top + 1f)
         assertTrue("Compact Max Concurrent card must stack above Background Collector", maxConcurrentBounds.bottom <= collectorBounds.top + 1f)
         assertTrue("Compact Background Collector card must stack above Supported Links", collectorBounds.bottom <= linksBounds.top + 1f)
-        assertTrue("Compact rate card shares left edge with key card", abs(keyBounds.left - rateBounds.left) <= 2f)
-        assertTrue("Compact rate card shares right edge with key card", abs(keyBounds.right - rateBounds.right) <= 2f)
         assertTrue("Compact Max Concurrent card shares left edge with key card", abs(keyBounds.left - maxConcurrentBounds.left) <= 2f)
         assertTrue("Compact Max Concurrent card shares right edge with key card", abs(keyBounds.right - maxConcurrentBounds.right) <= 2f)
         assertTrue("Compact Background Collector card shares left edge with key card", abs(keyBounds.left - collectorBounds.left) <= 2f)
@@ -379,10 +375,11 @@ class SettingsScreenLayoutTest {
         val recorder = RecordingCallbacks()
         setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
 
+        // Row 1: API Key beside Max Concurrent Requests
         val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
-        val rateCard = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_CARD).boundsInRoot
-        assertTrue("Wide layout places API Key and Rate Limit side-by-side", abs(keyCard.top - rateCard.top) <= 2f)
-        assertTrue("API Key column ends before Rate Limit column", keyCard.right < rateCard.left)
+        val maxConcurrentCard = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
+        assertTrue("Wide layout places API Key and Max Concurrent side-by-side", abs(keyCard.top - maxConcurrentCard.top) <= 2f)
+        assertTrue("API Key column ends before Max Concurrent column", keyCard.right < maxConcurrentCard.left)
 
         // Text field + Save button remain paired in the same row inside API Key card
         val keyInput = nodeForTag("horde_api_key_input").boundsInRoot
@@ -394,30 +391,11 @@ class SettingsScreenLayoutTest {
         val serverTrigger = nodeForTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).boundsInRoot
         assertTrue("Server trigger stays inside API Key card", serverTrigger.left >= keyCard.left && serverTrigger.right <= keyCard.right)
 
-        // Rate Limit label, readout, and slider stay together in the same card
-        val rateLabel = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_LABEL).boundsInRoot
-        val rateValue = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_VALUE).boundsInRoot
-        val rateSlider = nodeForTag(SettingsTestTags.HORDE_RATE_LIMIT_SLIDER).boundsInRoot
-        val linksCard = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
-        assertTrue("Supported Links sits below Row 2", linksCard.top >= rateCard.bottom - 2f)
-        assertTrue("Rate Limit slider stays below its label", rateSlider.top >= rateLabel.bottom - 2f)
-        assertTrue(
-            "Rate Limit label, value, and slider remain grouped within the same column",
-            rateLabel.left >= rateCard.left &&
-                rateValue.right <= rateCard.right &&
-                rateSlider.left >= rateCard.left &&
-                rateSlider.right <= rateCard.right,
-        )
-
-        // Max Concurrent Requests sits beside Background Collector and groups label/value/slider
-        val maxConcurrentCard = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_CARD).boundsInRoot
+        // Max Concurrent Requests groups label/value/slider/input inside Row 1 Column 2
         val maxConcurrentLabel = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL).boundsInRoot
         val maxConcurrentValue = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE).boundsInRoot
         val maxConcurrentSlider = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_SLIDER).boundsInRoot
         val maxConcurrentInput = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT).boundsInRoot
-        val collectorCard = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
-        assertTrue("Wide layout places Max Concurrent beside Background Collector", abs(maxConcurrentCard.top - collectorCard.top) <= 2f)
-        assertTrue("Max Concurrent column ends before Background Collector column", maxConcurrentCard.right < collectorCard.left)
         assertTrue(
             "Max Concurrent label, value, slider, and numeric input remain grouped within the same column",
             maxConcurrentLabel.left >= maxConcurrentCard.left &&
@@ -426,6 +404,13 @@ class SettingsScreenLayoutTest {
                 maxConcurrentSlider.right < maxConcurrentInput.left &&
                 maxConcurrentInput.right <= maxConcurrentCard.right,
         )
+
+        // Row 2: Background Collector beside Open Supported Links below Row 1
+        val collectorCard = nodeForTag(SettingsTestTags.HORDE_BACKGROUND_COLLECTOR_CARD).boundsInRoot
+        val linksCard = nodeForTag(SettingsTestTags.OPEN_SUPPORTED_LINKS_ROW).boundsInRoot
+        assertTrue("Row 2 sits below Row 1", collectorCard.top >= keyCard.bottom - 2f && collectorCard.top >= maxConcurrentCard.bottom - 2f)
+        assertTrue("Wide layout places Background Collector beside Supported Links", abs(collectorCard.top - linksCard.top) <= 2f)
+        assertTrue("Background Collector column ends before Supported Links column", collectorCard.right < linksCard.left)
 
         // Interface & Controls multi-column grids render in left-to-right reading order
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_SELECTORS_GRID).assertIsDisplayed()

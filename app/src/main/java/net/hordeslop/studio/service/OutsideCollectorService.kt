@@ -85,32 +85,40 @@ class OutsideCollectorService : Service() {
                     break
                 }
 
+                val backoffMs = container.hordeRateLimiter.governor.getFindUserBackoffRemainingMs()
+                if (backoffMs > 0L) {
+                    delay(BackgroundCollectorPolicy.POLL_INTERVAL_MS.coerceAtLeast(backoffMs))
+                    continue
+                }
+
                 val summary = runCatchingCancellable { repo.collectOutsideClientResults() }.getOrNull()
                 if (summary != null) {
                     val res = summary.fetchResult
-                    container.sharedStudioState.update { state ->
-                        state.copy(
-                            liveRemoteGenerations = res.items,
-                            liveRemoteTextIds = res.textRequestIds,
-                            liveRemoteAlchemyIds = res.alchemyRequestIds,
-                            liveRemoteAuthMode = res.authMode,
-                            liveRemoteError = res.errorMessage,
-                            liveRemoteLastUpdatedMillis = System.currentTimeMillis(),
+                    if (!res.rateLimited) {
+                        container.sharedStudioState.update { state ->
+                            state.copy(
+                                liveRemoteGenerations = res.items,
+                                liveRemoteTextIds = res.textRequestIds,
+                                liveRemoteAlchemyIds = res.alchemyRequestIds,
+                                liveRemoteAuthMode = res.authMode,
+                                liveRemoteError = res.errorMessage,
+                                liveRemoteLastUpdatedMillis = System.currentTimeMillis(),
+                            )
+                        }
+
+                        if (summary.adoptedCount > 0) {
+                            HordeJobService.startPolling(this@OutsideCollectorService)
+                            postDiscoveryNotification(summary.adoptedCount)
+                        }
+
+                        val statusText = BackgroundCollectorPolicy.formatNotificationStatus(
+                            authMode = res.authMode,
+                            totalRemote = res.items.size,
+                            adoptedCount = summary.adoptedCount,
+                            errorMessage = res.errorMessage,
                         )
+                        updateCollectorNotification(statusText)
                     }
-
-                    if (summary.adoptedCount > 0) {
-                        HordeJobService.startPolling(this@OutsideCollectorService)
-                        postDiscoveryNotification(summary.adoptedCount)
-                    }
-
-                    val statusText = BackgroundCollectorPolicy.formatNotificationStatus(
-                        authMode = res.authMode,
-                        totalRemote = res.items.size,
-                        adoptedCount = summary.adoptedCount,
-                        errorMessage = res.errorMessage,
-                    )
-                    updateCollectorNotification(statusText)
                 } else {
                     updateCollectorNotification("Outside check failed · retrying in 30s")
                 }

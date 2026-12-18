@@ -216,25 +216,29 @@ class ApiKeyAndBaseUrlSyncTest {
     }
 
     @Test
-    fun appContainer_globalRateLimit_dynamicallyUpdatesHordeRateLimiter(): Unit = runBlocking {
-        app.container.setGlobalRateLimitSeconds(3)
-        assertEquals(3_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
-        assertEquals(3, app.container.currentHordeRateLimitSeconds)
+    fun appContainer_maxConcurrentAndServerUrl_dynamicallyUpdateSmartRateBudget(): Unit = runBlocking {
+        app.container.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
+        app.container.setMaxConcurrentRequests(30)
+        assertTrue(app.container.hordeRateLimiter.currentBudget.isOfficialServer)
+        assertEquals(300L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(8, app.container.hordeRateLimiter.currentBudget.globalCapacity)
 
-        app.container.setGlobalRateLimitSeconds(1)
-        assertEquals(1_100L, app.container.hordeRateLimiter.currentMinIntervalMs)
-        assertEquals(1, app.container.currentHordeRateLimitSeconds)
+        app.container.setMaxConcurrentRequests(15)
+        assertEquals(600L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(4, app.container.hordeRateLimiter.currentBudget.globalCapacity)
+        assertEquals(15, app.container.settings.value.maxConcurrentRequests)
 
-        app.container.setGlobalRateLimitSeconds(15)
-        assertEquals(15_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
-        assertEquals(15, app.container.currentHordeRateLimitSeconds)
+        app.container.setMaxConcurrentRequests(99) // Clamped to 30
+        assertEquals(300L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        assertEquals(30, app.container.settings.value.maxConcurrentRequests)
 
-        app.container.setGlobalRateLimitSeconds(99) // Clamped to 30
-        assertEquals(30_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
-        assertEquals(30, app.container.currentHordeRateLimitSeconds)
+        app.container.saveApiBaseUrl("https://custom.horde.test/api/v2/")
+        assertFalse(app.container.hordeRateLimiter.currentBudget.isOfficialServer)
+        assertEquals(50L, app.container.hordeRateLimiter.currentMinIntervalMs)
 
         // Reset back to default
-        app.container.setGlobalRateLimitSeconds(3)
-        assertEquals(3_000L, app.container.hordeRateLimiter.currentMinIntervalMs)
+        app.container.saveApiBaseUrl(HordeConstants.DEFAULT_API_BASE_URL)
+        app.container.setMaxConcurrentRequests(30)
+        assertEquals(300L, app.container.hordeRateLimiter.currentMinIntervalMs)
     }
 }

@@ -2,6 +2,7 @@ package net.hordeslop.studio.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.room.withTransaction
@@ -11,6 +12,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -74,6 +76,9 @@ class HordecraftRepository(
         net.hordeslop.studio.data.local.StyleCacheManager(context, json),
     private val assetFavoriteDao: AssetFavoriteDao = database.assetFavoriteDao(),
     private val conditionalStylesApi: ConditionalHordeStylesService? = null,
+    private val onInvalidateCacheCategory: ((String) -> Unit)? = null,
+    val pollingScheduler: WeightedPollingScheduler = WeightedPollingScheduler(),
+    private val monoClockMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
@@ -167,6 +172,7 @@ class HordecraftRepository(
         if (cleared) {
             modelRefRepo.clearStylePreviewsCache()
         }
+        onInvalidateCacheCategory?.invoke("styles")
         cleared
     }
 
@@ -174,6 +180,9 @@ class HordecraftRepository(
         knownUsername: String? = null,
         forceRefresh: Boolean = false,
     ): List<HordeStyle> = coroutineScope {
+        if (forceRefresh) {
+            onInvalidateCacheCategory?.invoke("styles")
+        }
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")
         val settings = settingsStore.settings.first()
         val resolvedUsername = knownUsername ?: if (AuthMode.inferFromKey(settings.hordeApiKey) == AuthMode.USER_KEY) {
@@ -501,7 +510,9 @@ class HordecraftRepository(
         }
     }
 
-    suspend fun fetchLiveRemoteGenerations(): LiveGenerationsFetchResult {
+    suspend fun fetchLiveRemoteGenerations(
+        suppressRateLimitErrors: Boolean = false,
+    ): LiveGenerationsFetchResult {
         val key = settingsStore.settings.first().hordeApiKey
         val mode = AuthMode.inferFromKey(key)
         if (mode != AuthMode.USER_KEY) {
@@ -512,8 +523,13 @@ class HordecraftRepository(
             hordeApi.findUser()
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
+            val is429 = httpStatusCode(t) == 429
+            if (suppressRateLimitErrors && is429) {
+                return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+            }
             return LiveGenerationsFetchResult(
                 authMode = mode,
+                rateLimited = is429,
                 errorMessage = formatSubmissionError(t),
             )
         }
@@ -543,6 +559,9 @@ class HordecraftRepository(
                 hordeApi.getImageRequestParameters(requestId)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
+                    return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+                }
                 lookupError = formatSubmissionError(t)
                 null
             }
@@ -551,6 +570,9 @@ class HordecraftRepository(
                 hordeApi.checkGeneration(requestId).toSnapshot()
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
+                    return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+                }
                 if (lookupError == null) {
                     lookupError = formatSubmissionError(t)
                 }
@@ -600,8 +622,8 @@ class HordecraftRepository(
     }
 
     suspend fun collectOutsideClientResults(): OutsideCollectionSummary {
-        val fetchResult = fetchLiveRemoteGenerations()
-        if (fetchResult.authMode != AuthMode.USER_KEY || fetchResult.errorMessage != null) {
+        val fetchResult = fetchLiveRemoteGenerations(suppressRateLimitErrors = true)
+        if (fetchResult.authMode != AuthMode.USER_KEY || fetchResult.errorMessage != null || fetchResult.rateLimited) {
             return OutsideCollectionSummary(
                 fetchResult = fetchResult,
                 adoptedRequestIds = emptyList(),
@@ -1132,6 +1154,7 @@ class HordecraftRepository(
         val submitResult = runCatchingCancellable { hordeApi.submitAsync(apiPayload) }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
+            pollingScheduler.clearSubmitRetries(currentJob.id)
             val warnings = resp.warnings.map { w ->
                 RequestWarning(code = w.code, message = w.message)
             }
@@ -1172,6 +1195,21 @@ class HordecraftRepository(
         }
 
         val err = submitResult.exceptionOrNull()
+        if (httpStatusCodeOrNull(err) == 429) {
+            val retryAfterMs = (err as? HttpException)?.response()?.headers()?.get("Retry-After")
+                ?.let { HordeRateLimitGovernor.parseRetryAfterMs(it, System.currentTimeMillis()) }
+            val keepRetrying = pollingScheduler.recordSubmit429(
+                jobId = currentJob.id,
+                nowMs = monoClockMs(),
+                headerDelayMs = retryAfterMs,
+            )
+            if (keepRetrying) {
+                return@withLock null
+            }
+        } else {
+            pollingScheduler.clearSubmitRetries(currentJob.id)
+        }
+
         val message = formatSubmissionError(err)
         val failedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
             previousStatus = JobStatus.fromStorage(currentJob.status),
@@ -1244,19 +1282,22 @@ class HordecraftRepository(
             }
             val statusDto = try {
                 hordeApi.cancelGeneration(jobId)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                if (isHttp404(t)) {
-                    val expiredTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
-                    activeJobDao.upsert(job.applying(expiredTransition, dismissed = false))
-                    return@withRequestLock 0
+            } catch (firstErr: Throwable) {
+                if (firstErr is CancellationException) throw firstErr
+                if (httpStatusCode(firstErr) == 429) {
+                    val retryAfterMs = (firstErr as? HttpException)?.response()?.headers()?.get("Retry-After")
+                        ?.let { HordeRateLimitGovernor.parseRetryAfterMs(it, System.currentTimeMillis()) }
+                        ?: 5_000L
+                    delay(retryAfterMs.coerceIn(1_000L, 15_000L))
+                    try {
+                        hordeApi.cancelGeneration(jobId)
+                    } catch (retryErr: Throwable) {
+                        if (retryErr is CancellationException) throw retryErr
+                        return@withRequestLock handleCancelFailure(job, retryErr)
+                    }
+                } else {
+                    return@withRequestLock handleCancelFailure(job, firstErr)
                 }
-                val transient = GenerationLifecycleClassifier.classify(
-                    job.toProgressState(),
-                    PollApiOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t)),
-                )
-                activeJobDao.upsert(job.applying(transient))
-                return@withRequestLock 0
             }
             val persistResult = persistGenerationsFromStatus(job, statusDto, partialFromCancel = true)
             val savedCount = persistResult.savedCount
@@ -1289,8 +1330,152 @@ class HordecraftRepository(
         }
     }
 
+    private suspend fun handleCancelFailure(job: ActiveJobEntity, t: Throwable): Int {
+        if (isHttp404(t)) {
+            val expiredTransition = GenerationLifecycleClassifier.classify(job.toProgressState(), PollApiOutcome.NotFound)
+            activeJobDao.upsert(job.applying(expiredTransition, dismissed = false))
+            return 0
+        }
+        val transient = GenerationLifecycleClassifier.classify(
+            job.toProgressState(),
+            PollApiOutcome.TransientFailure(formatPollingError(t), httpStatusCode(t)),
+        )
+        activeJobDao.upsert(job.applying(transient))
+        return 0
+    }
+
     suspend fun pollVisibleRunnableJob(job: ActiveJobEntity): JobPollNotification? =
         pollJob(job = job, isDismissedSync = false)
+
+    suspend fun pollWeightedJob(job: ActiveJobEntity): JobPollNotification? =
+        pollJob(job = job, isDismissedSync = job.dismissed)
+
+    suspend fun cleanupDismissedLocalOrTerminalJobs() {
+        val dismissedJobs = activeJobDao.getDismissed()
+        for (job in dismissedJobs) {
+            val status = JobStatus.fromStorage(job.status)
+            if ((job.requestId.isBlank() || status == JobStatus.LOCAL_QUEUED) && status.isTerminal) {
+                activeJobDao.deleteById(job.id)
+            }
+        }
+    }
+
+    suspend fun reconcileActiveJobsWithFindUser(
+        activeServerJobs: List<ActiveJobEntity>,
+    ): List<JobPollNotification> {
+        val key = settingsStore.settings.first().hordeApiKey
+        if (AuthMode.inferFromKey(key) != AuthMode.USER_KEY) {
+            return emptyList()
+        }
+        val candidates = activeServerJobs.filter { job ->
+            val status = JobStatus.fromStorage(job.status)
+            job.requestId.isNotBlank() && status.isRunnable && status != JobStatus.LOCAL_QUEUED
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        onInvalidateCacheCategory?.invoke("user")
+        val userDto = runCatchingCancellable { hordeApi.findUser() }.getOrNull() ?: return emptyList()
+        val activeImageIds = userDto.activeGenerations?.image?.toSet() ?: return emptyList()
+
+        val nowWall = System.currentTimeMillis()
+        val missingFromActive = candidates.filter { job ->
+            job.requestId !in activeImageIds && (nowWall - job.createdAtMillis) >= 3_000L
+        }
+        if (missingFromActive.isEmpty()) return emptyList()
+
+        val notifications = mutableListOf<JobPollNotification>()
+        for (job in missingFromActive) {
+            harvestJobAfterReconcile(job)?.let(notifications::add)
+        }
+        return notifications
+    }
+
+    private suspend fun harvestJobAfterReconcile(job: ActiveJobEntity): JobPollNotification? {
+        val lockKey = job.requestId.ifBlank { job.id }
+        return persistenceCoordinator.withRequestLock(lockKey) {
+            val currentJob = activeJobDao.findById(job.id) ?: job
+            val currentStatus = JobStatus.fromStorage(currentJob.status)
+            if (currentStatus.isTerminal && !currentJob.dismissed) {
+                return@withRequestLock null
+            }
+            val isDismissedSync = currentJob.dismissed
+            when (val statusResult = fetchStatusOutcome(currentJob.id)) {
+                is GenerationFetchResult.NotFound -> {
+                    if (isDismissedSync && currentStatus.isTerminal) {
+                        activeJobDao.deleteById(currentJob.id)
+                        return@withRequestLock null
+                    }
+                    val expired = GenerationLifecycleClassifier.classify(
+                        currentJob.toProgressState(),
+                        PollApiOutcome.NotFound,
+                    )
+                    activeJobDao.upsert(
+                        currentJob.applying(
+                            transition = expired,
+                            dismissed = false,
+                            dismissedAtFinishedCount = 0,
+                        ),
+                    )
+                    expiredNotification(expired)
+                }
+
+                is GenerationFetchResult.TransientFailure -> {
+                    if (statusResult.httpCode == 429) {
+                        pollingScheduler.deferJob(currentJob.id, monoClockMs() + 15_000L)
+                    }
+                    null
+                }
+
+                is GenerationFetchResult.Success -> {
+                    val syntheticCheck = GenerationLifecycleClassifier.classify(
+                        currentJob.toProgressState(),
+                        PollApiOutcome.Success(statusResult.data.toSnapshot()),
+                    )
+                    val resolution = resolveStatusPollTransition(
+                        currentJob = currentJob,
+                        currentStatus = currentStatus,
+                        checkTransition = syntheticCheck,
+                        statusDto = statusResult.data,
+                    )
+                    if (isDismissedSync) {
+                        val newFinishedArrived = shouldResurfaceDismissedJob(
+                            currentJob.dismissedAtFinishedCount,
+                            resolution.finalFinished,
+                        )
+                        val becameTerminal = !currentStatus.isTerminal && resolution.resolvedTransition.isTerminal
+                        if (!newFinishedArrived && !becameTerminal) {
+                            return@withRequestLock null
+                        }
+                    } else if (!resolution.statusTransition.isTerminal) {
+                        activeJobDao.upsert(
+                            currentJob.applying(
+                                transition = resolution.resolvedTransition,
+                                seed = resolution.resolvedSeed,
+                            ),
+                        )
+                        return@withRequestLock null
+                    }
+
+                    val autoClear = !isDismissedSync &&
+                        resolution.resolvedTransition.nextStatus == JobStatus.COMPLETED &&
+                        settingsStore.settings.first().autoClearCompletedQueue
+                    activeJobDao.upsert(
+                        currentJob.applying(
+                            transition = resolution.resolvedTransition,
+                            dismissed = autoClear,
+                            dismissedAtFinishedCount = if (autoClear) resolution.finalFinished else 0,
+                            seed = resolution.resolvedSeed,
+                        ),
+                    )
+                    buildPolledStatusNotification(
+                        job = currentJob,
+                        resolution = resolution,
+                        isDismissedSync = isDismissedSync,
+                    )
+                }
+            }
+        }
+    }
 
     suspend fun syncDismissedJobs(): List<JobPollNotification> {
         val dismissedJobs = activeJobDao.getDismissed()
@@ -1321,6 +1506,10 @@ class HordecraftRepository(
             }
 
             val checkOutcome = fetchCheckOutcome(currentJob.id)
+            if (checkOutcome is PollApiOutcome.TransientFailure && checkOutcome.httpCode == 429) {
+                pollingScheduler.deferJob(currentJob.id, monoClockMs() + 15_000L)
+                return@withRequestLock null
+            }
             if (isDismissedSync) {
                 if (checkOutcome is PollApiOutcome.NotFound) {
                     if (currentStatus.isTerminal) {
@@ -1375,6 +1564,10 @@ class HordecraftRepository(
                 }
 
                 is GenerationFetchResult.TransientFailure -> {
+                    if (statusResult.httpCode == 429) {
+                        pollingScheduler.deferJob(currentJob.id, monoClockMs() + 15_000L)
+                        return@withRequestLock null
+                    }
                     if (isDismissedSync) return@withRequestLock null
                     val unobservable = GenerationLifecycleClassifier.classify(
                         currentJob.toProgressState(),
@@ -1721,7 +1914,9 @@ class HordecraftRepository(
 
     private suspend fun downloadGenerationBytes(imgField: String): ByteArray? = withContext(Dispatchers.IO) {
         if (imgField.startsWith("http://") || imgField.startsWith("https://")) {
-            val req = Request.Builder().url(imgField).build()
+            val req = HordeRateLimiterInterceptor.sanitizePresignedDownloadRequest(
+                Request.Builder().url(imgField).build(),
+            )
             downloadOkHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 return@withContext resp.body?.bytes()
@@ -1827,6 +2022,14 @@ class HordecraftRepository(
     internal fun formatApiError(t: Throwable?, fallbackLabel: String = "API error"): String {
         if (t is HttpException) {
             val parsed = parseHttpErrorBody(t)
+            if (parsed.code == 429) {
+                val retryAfterSec = t.response()?.headers()?.get("Retry-After")
+                    ?.let { HordeRateLimitGovernor.parseRetryAfterMs(it, System.currentTimeMillis()) }
+                    ?.let { ((it + 999L) / 1000L).coerceAtLeast(1L) }
+                val waitHint = if (retryAfterSec != null) " Retry in ~${retryAfterSec}s." else " Please wait a moment and try again."
+                return parsed.message?.let { "Rate limited (HTTP 429): $it$waitHint" }
+                    ?: "Rate limited by AI Horde (HTTP 429).$waitHint"
+            }
             return parsed.message?.let { "HTTP ${parsed.code}: $it" }
                 ?: "HTTP ${parsed.code} $fallbackLabel"
         }
@@ -2299,6 +2502,9 @@ class HordecraftRepository(
         )
     }
 
+    private fun httpStatusCodeOrNull(t: Throwable?): Int? =
+        (t as? HttpException)?.code()
+
     private fun httpStatusCode(t: Throwable): Int? =
         (t as? HttpException)?.code()
 
@@ -2331,6 +2537,7 @@ class HordecraftRepository(
         val textRequestIds: List<String> = emptyList(),
         val alchemyRequestIds: List<String> = emptyList(),
         val errorMessage: String? = null,
+        val rateLimited: Boolean = false,
     )
 
     data class OutsideCollectionSummary(
@@ -2762,16 +2969,20 @@ class HordecraftRepository(
         if (err is HttpException) {
             val parsed = parseHttpErrorBody(err)
             Log.e("HordeApi", "[$actionLabel] HTTP Status: ${parsed.code}, Response Dump: ${parsed.rawBody.ifBlank { "<empty>" }}")
-            val userMsg = parsed.message?.let { "HTTP ${parsed.code}: $it" }
-                ?: if (parsed.isNonJson) {
-                    "HTTP ${parsed.code}: Unexpected non-JSON response from server. Please try again later."
-                } else {
-                    "HTTP ${parsed.code} $actionLabel failed"
-                }
+            val userMsg = if (parsed.code == 429) {
+                formatApiError(err, "$actionLabel failed")
+            } else {
+                parsed.message?.let { "HTTP ${parsed.code}: $it" }
+                    ?: if (parsed.isNonJson) {
+                        "HTTP ${parsed.code}: Unexpected non-JSON response from server. Please try again later."
+                    } else {
+                        "HTTP ${parsed.code} $actionLabel failed"
+                    }
+            }
             return ApiFailureInfo(
                 userMessage = userMsg,
                 isNonJson = parsed.isNonJson,
-                shouldRetryNonJson = parsed.isNonJson || parsed.code >= 500,
+                shouldRetryNonJson = parsed.code != 429 && (parsed.isNonJson || parsed.code >= 500),
             )
         }
         val msg = err.localizedMessage ?: err.message ?: "Network error"

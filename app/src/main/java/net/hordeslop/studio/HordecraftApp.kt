@@ -40,6 +40,7 @@ import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.service.ForegroundServiceStarter
@@ -89,6 +90,7 @@ class AppContainer(
 
     private val currentBaseUrl = AtomicReference(HordeConstants.DEFAULT_API_BASE_URL)
     private val currentApiKey = AtomicReference(HordeConstants.ANONYMOUS_KEY)
+    private val activeImageJobsCount = AtomicInteger(0)
     internal val currentHordeApiKey: String
         get() = currentApiKey.get()
     internal val currentHordeBaseUrl: String
@@ -240,6 +242,7 @@ class AppContainer(
 
     suspend fun saveHordeApiKey(key: String): AppSettings {
         val clean = key.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
+        val keyChanged = currentApiKey.get() != clean
         return mutateSettingsAndPersistAndAwait(
             transform = { prev ->
                 if (prev.hordeApiKey != clean) {
@@ -253,7 +256,14 @@ class AppContainer(
                 }
             },
             persist = { settingsStore.setHordeApiKey(clean) },
-        )
+        ).also {
+            if (keyChanged) {
+                hordeRateLimiter.invalidateCacheCategory("user")
+                hordeRateLimiter.invalidateCacheCategory("users")
+                hordeRateLimiter.invalidateCacheCategory("sharedkeys")
+                hordeRateLimiter.invalidateCacheCategory("workers")
+            }
+        }
     }
 
     suspend fun saveCivitaiApiKey(key: String): AppSettings {
@@ -266,14 +276,20 @@ class AppContainer(
 
     suspend fun saveApiBaseUrl(url: String): AppSettings {
         val normalized = HordeConstants.normalizeBaseUrl(url)
+        val urlChanged = currentBaseUrl.get() != normalized
         return mutateSettingsAndPersistAndAwait(
             transform = { it.copy(apiBaseUrl = normalized) },
             persist = { settingsStore.setApiBaseUrl(normalized) },
-        )
+        ).also {
+            if (urlChanged) {
+                hordeRateLimiter.clearCache()
+            }
+        }
     }
 
     suspend fun completeOnboarding(keyInput: String): AppSettings {
         val clean = keyInput.trim().ifEmpty { HordeConstants.ANONYMOUS_KEY }
+        val keyChanged = currentApiKey.get() != clean
         return mutateSettingsAndPersistAndAwait(
             transform = { prev ->
                 if (prev.hordeApiKey != clean) {
@@ -291,7 +307,14 @@ class AppContainer(
                 }
             },
             persist = { settingsStore.completeOnboarding(clean) },
-        )
+        ).also {
+            if (keyChanged) {
+                hordeRateLimiter.invalidateCacheCategory("user")
+                hordeRateLimiter.invalidateCacheCategory("users")
+                hordeRateLimiter.invalidateCacheCategory("sharedkeys")
+                hordeRateLimiter.invalidateCacheCategory("workers")
+            }
+        }
     }
 
     suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
@@ -425,15 +448,22 @@ class AppContainer(
                 onStoreSettingsEmission(s)
             }
         }
+        appScope.launch {
+            database.activeJobDao().observeVisibleSummaries().collect { summaries ->
+                val count = summaries.count { summary ->
+                    val status = JobStatus.fromStorage(summary.status)
+                    !summary.dismissed && status.isRunnable && status != JobStatus.LOCAL_QUEUED
+                }
+                activeImageJobsCount.set(count)
+            }
+        }
     }
+
     val hordeRateLimiter: HordeRateLimiterInterceptor = HordeRateLimiterInterceptor(
         baseUrlProvider = { currentBaseUrl.get() },
         apiKeyProvider = { currentApiKey.get() },
-        minIntervalMsProvider = {
-            HordeRateLimiterInterceptor.effectiveMinIntervalMs(
-                currentSettings.get().globalRateLimitSeconds,
-            )
-        },
+        maxConcurrentProvider = { currentSettings.get().maxConcurrentRequests },
+        activeImageJobsProvider = { activeImageJobsCount.get() },
     )
 
     private val hordeOkHttp = OkHttpClient.Builder()
@@ -520,6 +550,7 @@ class AppContainer(
         styleCacheManager = styleCacheManager,
         assetFavoriteDao = database.assetFavoriteDao(),
         conditionalStylesApi = conditionalStylesApi,
+        onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
     )
 }
 

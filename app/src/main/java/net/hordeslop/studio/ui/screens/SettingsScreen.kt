@@ -460,26 +460,6 @@ fun SettingsScreen(
                     }
                 }
 
-                var draftRateLimit by remember(settings.globalRateLimitSeconds) {
-                    mutableIntStateOf(settings.globalRateLimitSeconds.coerceIn(1, 30))
-                }
-
-                val rateLimitSection: @Composable () -> Unit = {
-                    SettingsSliderCard(
-                        label = "Rate Limit",
-                        valueText = "1 request / ${draftRateLimit}s",
-                        value = draftRateLimit.toFloat(),
-                        onValueChange = { draftRateLimit = it.roundToInt().coerceIn(1, 30) },
-                        onValueChangeFinished = { callbacks.setGlobalRateLimitSeconds(draftRateLimit) },
-                        valueRange = 1f..30f,
-                        steps = 28,
-                        cardTestTag = SettingsTestTags.HORDE_RATE_LIMIT_CARD,
-                        labelTestTag = SettingsTestTags.HORDE_RATE_LIMIT_LABEL,
-                        valueTestTag = SettingsTestTags.HORDE_RATE_LIMIT_VALUE,
-                        sliderTestTag = SettingsTestTags.HORDE_RATE_LIMIT_SLIDER,
-                    )
-                }
-
                 val supportedLinksSection: @Composable () -> Unit = {
                     SettingsActionRowCard(
                         title = "Open Supported Links",
@@ -495,11 +475,6 @@ fun SettingsScreen(
                         },
                     )
                 }
-
-                // Row 1: API Key beside Rate Limit
-                SettingsResponsiveColumns(
-                    items = listOf(apiKeySection, rateLimitSection),
-                )
 
                 val currentMaxConcurrent = ConcurrentRequestPolicy.clampLimit(settings.maxConcurrentRequests)
                 var draftMaxConcurrent by remember {
@@ -530,6 +505,17 @@ fun SettingsScreen(
                 }
 
                 val maxConcurrentSection: @Composable () -> Unit = {
+                    val sharePct = ((draftMaxConcurrent.toFloat() / ConcurrentRequestPolicy.MAX_LIMIT.toFloat()) * 100f)
+                        .roundToInt()
+                        .coerceIn(1, 100)
+                    val smartRateHelperText = when {
+                        !isOfficialEndpoint ->
+                            "Cap active server requests (1–30). Custom servers use relaxed automatic rate limits."
+                        draftMaxConcurrent >= ConcurrentRequestPolicy.MAX_LIMIT ->
+                            "Cap active server requests (1–30). Smart rate limiter is at 100% budget."
+                        else ->
+                            "Cap active server requests (1–30) and scale smart rate budget to $sharePct% when sharing with another UI."
+                    }
                     SettingsSliderCard(
                         label = "Max Concurrent Requests",
                         valueText = ConcurrentRequestPolicy.formatLabel(draftMaxConcurrent),
@@ -544,7 +530,7 @@ fun SettingsScreen(
                         },
                         valueRange = ConcurrentRequestPolicy.MIN_LIMIT.toFloat()..ConcurrentRequestPolicy.MAX_LIMIT.toFloat(),
                         steps = 0,
-                        helperText = "Cap active server requests (1–30) so other interfaces (like Discord) keep concurrency slots.",
+                        helperText = smartRateHelperText,
                         cardTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_CARD,
                         labelTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL,
                         valueTestTag = SettingsTestTags.HORDE_MAX_CONCURRENT_VALUE,
@@ -623,13 +609,15 @@ fun SettingsScreen(
                     }
                 }
 
-                // Row 2: Max Concurrent Requests beside Background Collector
+                // Row 1: API Key beside Max Concurrent Requests
                 SettingsResponsiveColumns(
-                    items = listOf(maxConcurrentSection, backgroundCollectorSection),
+                    items = listOf(apiKeySection, maxConcurrentSection),
                 )
 
-                // Row 3: Open Supported Links
-                supportedLinksSection()
+                // Row 2: Background Collector beside Open Supported Links
+                SettingsResponsiveColumns(
+                    items = listOf(backgroundCollectorSection, supportedLinksSection),
+                )
             }
 
             // 2. Interface & Controls
