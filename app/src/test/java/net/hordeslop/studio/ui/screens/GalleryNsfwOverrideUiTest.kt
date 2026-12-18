@@ -145,12 +145,12 @@ class GalleryNsfwOverrideUiTest {
 
             vm.setSavedImageNsfwOverride(imageId, false)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("Marked as SFW", vm.toastMessage.first())
+            assertEquals("Marked as SFW", vm.studio.first().toastMessage)
             assertEquals(false, dao.findById(imageId)?.nsfwOverride)
 
             vm.setSavedImageNsfwOverride(imageId, true)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("Marked as NSFW", vm.toastMessage.first())
+            assertEquals("Marked as NSFW", vm.studio.first().toastMessage)
             assertEquals(true, dao.findById(imageId)?.nsfwOverride)
         } finally {
             dao.deleteById(imageId)
