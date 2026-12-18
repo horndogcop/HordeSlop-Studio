@@ -1235,6 +1235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val collapsibleSections: StateFlow<CollapsibleSectionsState> = app.container.collapsibleSections
     val stylesPickerFilter: StateFlow<StylesPickerFilterState> = app.container.stylesPickerFilter
     val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter
+    val galleryFilter: StateFlow<GalleryFilterPreferences> = app.container.galleryFilter
 
     private var allWorkersFetchJob: Job? = null
 
@@ -2577,6 +2578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setGalleryNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
+        app.container.updateGalleryFilter { it.withNsfwDisplayMode(null) }
         viewModelScope.launch { repo.settingsStore.setGalleryNsfwDisplayMode(mode) }
     }
 
@@ -2742,6 +2744,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
     ) {
         app.container.updateModelsPickerFilter(transform)
+    }
+
+    fun updateGalleryFilter(
+        transform: (GalleryFilterPreferences) -> GalleryFilterPreferences,
+    ) {
+        app.container.updateGalleryFilter(transform)
     }
 
     fun setAiNoticeDismissed(dismissed: Boolean) {

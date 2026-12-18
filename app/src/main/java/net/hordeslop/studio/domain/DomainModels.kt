@@ -5,7 +5,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import net.hordeslop.studio.BuildConfig
 
 enum class ActivityDestination(val label: String, val routeKey: String) {
@@ -1540,13 +1545,25 @@ object GallerySearchFilter {
             (job.errorMessage?.lowercase()?.contains(query) == true)
 }
 
-enum class GalleryStatusCategory {
-    LOCALLY_QUEUED,
-    SENT_TO_SERVER,
-    ERRORS,
-    COMPLETE_GENERATIONS,
+@Serializable
+enum class GalleryStatusCategory(val storageKey: String) {
+    LOCALLY_QUEUED("locally_queued"),
+    SENT_TO_SERVER("sent_to_server"),
+    ERRORS("errors"),
+    COMPLETE_GENERATIONS("complete_generations"),
+    ;
+
+    companion object {
+        fun fromKeyOrNull(key: String?): GalleryStatusCategory? {
+            val normalized = key?.trim()?.lowercase() ?: return null
+            return entries.firstOrNull {
+                it.storageKey == normalized || it.name.lowercase() == normalized
+            }
+        }
+    }
 }
 
+@Serializable
 data class GalleryFilterState(
     val selectedCategories: Set<GalleryStatusCategory> = setOf(GalleryStatusCategory.COMPLETE_GENERATIONS),
 ) {
@@ -1598,6 +1615,78 @@ data class GalleryFilterState(
     fun matchesJob(job: HordeJob): Boolean {
         val cat = jobCategory(job) ?: return false
         return cat in selectedCategories
+    }
+}
+
+@Serializable
+data class GalleryFilterPreferences(
+    val searchQuery: String = "",
+    val favoritesOnly: Boolean = false,
+    val filterState: GalleryFilterState = GalleryFilterState(),
+    val nsfwDisplayModeKey: String? = null,
+) {
+    val nsfwDisplayModeOverride: GalleryNsfwDisplayMode?
+        get() = nsfwDisplayModeKey?.let { key ->
+            GalleryNsfwDisplayMode.entries.firstOrNull { it.storageKey == key }
+        }
+
+    fun withNsfwDisplayMode(mode: GalleryNsfwDisplayMode?): GalleryFilterPreferences =
+        copy(nsfwDisplayModeKey = mode?.storageKey)
+
+    fun ensureCompleteGenerationsVisible(query: String = searchQuery): GalleryFilterPreferences {
+        val nextFilter = if (filterState.includesCompleteGenerations) {
+            filterState
+        } else {
+            filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
+        }
+        return copy(
+            searchQuery = query,
+            filterState = nextFilter,
+        )
+    }
+
+    companion object {
+        fun decodeSafe(
+            raw: String,
+            json: Json = HordeJson.app,
+        ): GalleryFilterPreferences {
+            if (raw.isBlank()) return GalleryFilterPreferences()
+            runCatching { json.decodeFromString<GalleryFilterPreferences>(raw) }
+                .getOrNull()
+                ?.let { parsed ->
+                    return parsed.copy(nsfwDisplayModeKey = parsed.nsfwDisplayModeOverride?.storageKey)
+                }
+            return runCatching {
+                val obj = json.parseToJsonElement(raw) as? JsonObject
+                    ?: return@runCatching GalleryFilterPreferences()
+                val query = (obj["searchQuery"] as? JsonPrimitive)?.contentOrNull ?: ""
+                val favorites = (obj["favoritesOnly"] as? JsonPrimitive)?.booleanOrNull ?: false
+                val rawNsfwKey = (obj["nsfwDisplayModeKey"] as? JsonPrimitive)?.contentOrNull
+                val validNsfwKey = rawNsfwKey?.let { key ->
+                    GalleryNsfwDisplayMode.entries.firstOrNull { it.storageKey == key }?.storageKey
+                }
+                val filterObj = obj["filterState"] as? JsonObject
+                val categoriesEl = filterObj?.get("selectedCategories") ?: obj["selectedCategories"]
+                val selectedCategories = if (categoriesEl is JsonArray) {
+                    val parsed = categoriesEl.mapNotNull { el ->
+                        (el as? JsonPrimitive)?.contentOrNull?.let(GalleryStatusCategory::fromKeyOrNull)
+                    }.toSet()
+                    if (categoriesEl.isNotEmpty() && parsed.isEmpty()) {
+                        setOf(GalleryStatusCategory.COMPLETE_GENERATIONS)
+                    } else {
+                        parsed
+                    }
+                } else {
+                    setOf(GalleryStatusCategory.COMPLETE_GENERATIONS)
+                }
+                GalleryFilterPreferences(
+                    searchQuery = query,
+                    favoritesOnly = favorites,
+                    filterState = GalleryFilterState(selectedCategories = selectedCategories),
+                    nsfwDisplayModeKey = validNsfwKey,
+                )
+            }.getOrDefault(GalleryFilterPreferences())
+        }
     }
 }
 

@@ -2001,6 +2001,7 @@ class HordecraftRepository(
                     collapsibleSections = current.collapsibleSections,
                     stylesPickerFilter = current.stylesPickerFilter,
                     modelsPickerFilter = current.modelsPickerFilter,
+                    galleryFilter = current.galleryFilter,
                     onboardingCompleted = current.onboardingCompleted,
                     aiNoticeDismissed = current.aiNoticeDismissed,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,
