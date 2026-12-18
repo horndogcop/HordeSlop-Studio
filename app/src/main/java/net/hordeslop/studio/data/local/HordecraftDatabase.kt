@@ -131,6 +131,7 @@ data class ActiveJobEntity(
     val createdAtMillis: Long = 0L,
     val dismissed: Boolean = false,
     val dismissedAtFinishedCount: Int = 0,
+    val studioDismissed: Boolean = false,
     val warningsJson: String = "[]",
     val styleId: String? = null,
     val styleName: String? = null,
@@ -467,6 +468,9 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     fun observeVisible(): Flow<List<ActiveJobEntity>>
 
+    @Query("SELECT * FROM active_jobs WHERE dismissed = 0 AND studioDismissed = 0 ORDER BY createdAtMillis DESC")
+    fun observeStudioVisible(): Flow<List<ActiveJobEntity>>
+
     @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     suspend fun getVisibleSummaries(): List<ActiveJobSummary>
 
@@ -509,10 +513,22 @@ interface ActiveJobDao {
     @Query("UPDATE active_jobs SET status = 'QUEUED' WHERE status = 'PAUSED' AND requestId != '' AND dismissed = 0")
     suspend fun resumeAllServerPaused()
 
-    @Query("UPDATE active_jobs SET dismissed = 1, dismissedAtFinishedCount = :finishedAtDismiss WHERE id = :id")
+    @Query("UPDATE active_jobs SET dismissed = 1, studioDismissed = 1, dismissedAtFinishedCount = :finishedAtDismiss WHERE id = :id")
     suspend fun dismissById(id: String, finishedAtDismiss: Int)
 
-    @Query("UPDATE active_jobs SET dismissed = 1, dismissedAtFinishedCount = finished WHERE status IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED') AND dismissed = 0")
+    @Query("UPDATE active_jobs SET studioDismissed = 1 WHERE id = :id")
+    suspend fun dismissFromStudioById(id: String)
+
+    @Query(
+        """
+        UPDATE active_jobs
+        SET
+            dismissed = CASE WHEN status IN ('COMPLETED', 'CANCELLED_PARTIAL') THEN 1 ELSE dismissed END,
+            dismissedAtFinishedCount = CASE WHEN status IN ('COMPLETED', 'CANCELLED_PARTIAL') THEN finished ELSE dismissedAtFinishedCount END,
+            studioDismissed = 1
+        WHERE status IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED') AND dismissed = 0
+        """,
+    )
     suspend fun dismissCompleted()
 
     @Query("DELETE FROM active_jobs WHERE id = :id")
@@ -530,7 +546,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -625,6 +641,12 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN studioDismissed INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -639,6 +661,7 @@ abstract class HordecraftDatabase : RoomDatabase() {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
+                MIGRATION_9_10,
             )
                 .fallbackToDestructiveMigration()
                 .build()

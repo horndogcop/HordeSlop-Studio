@@ -1371,7 +1371,10 @@ fun StudioScreen(
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (hasClearable) {
-                                    OutlinedButton(onClick = vm::clearCompletedJobs) {
+                                    OutlinedButton(
+                                        onClick = vm::clearCompletedJobs,
+                                        modifier = Modifier.testTag("studio_clear_done_button"),
+                                    ) {
                                         Text("Clear done", fontSize = 11.sp)
                                     }
                                 }
@@ -1398,6 +1401,7 @@ fun StudioScreen(
                                 color = HordeColors.SubCardSurface,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
+                                    .testTag("studio_queue_card_${job.id}")
                                     .fillMaxWidth()
                                     .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                             ) {
@@ -1447,12 +1451,15 @@ fun StudioScreen(
                                                 }
                                             }
                                             if (isActive) {
-                                                IconButton(onClick = { vm.cancelJob(job.id) }, modifier = Modifier.size(28.dp)) {
-                                                    Icon(Icons.Outlined.Stop, "Cancel", tint = HordeColors.RoseText, modifier = Modifier.size(16.dp))
+                                                IconButton(onClick = { vm.cancelJob(job.id) }) {
+                                                    Icon(Icons.Outlined.Stop, "Cancel", tint = HordeColors.RoseText, modifier = Modifier.size(18.dp))
                                                 }
                                             } else {
-                                                IconButton(onClick = { vm.dismissJob(job.id) }, modifier = Modifier.size(28.dp)) {
-                                                    Icon(Icons.Outlined.DeleteOutline, "Clear", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                                IconButton(
+                                                    onClick = { vm.dismissJobFromStudio(job.id) },
+                                                    modifier = Modifier.testTag("studio_queue_clear_${job.id}"),
+                                                ) {
+                                                    Icon(Icons.Outlined.DeleteOutline, "Clear", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                         }

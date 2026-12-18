@@ -121,6 +121,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
             val history by vm.history.collectAsStateWithLifecycle()
             val savedImages by vm.savedImages.collectAsStateWithLifecycle()
             val activeJobs by vm.activeJobs.collectAsStateWithLifecycle()
+            val studioJobs by vm.studioJobs.collectAsStateWithLifecycle()
             val pendingGalleryQuery by vm.pendingGallerySearchQuery.collectAsStateWithLifecycle()
             val singleActivityDest by vm.singleActivityDestination.collectAsStateWithLifecycle()
 
@@ -191,7 +192,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             studio = studio,
                             settings = settings,
                             history = history,
-                            jobs = activeJobs,
+                            jobs = studioJobs,
                         )
                         ActivityDestination.GALLERY -> GalleryScreen(
                             vm = vm,

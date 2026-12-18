@@ -1219,6 +1219,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emptyList(),
     )
 
+    val studioJobs: StateFlow<List<HordeJob>> = repo.studioJobsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList(),
+    )
+
     val assetFavorites: StateFlow<List<AssetFavorite>> = repo.assetFavoritesFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -2387,6 +2393,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissJob(jobId: String) {
         viewModelScope.launch { repo.dismissJob(jobId) }
+    }
+
+    fun dismissJobFromStudio(jobId: String) {
+        viewModelScope.launch { repo.dismissJobFromStudio(jobId) }
     }
 
     fun clearCompletedJobs() {

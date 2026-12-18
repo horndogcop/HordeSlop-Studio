@@ -100,6 +100,10 @@ class HordecraftRepository(
         list.map { it.toDomain(json) }
     }
 
+    val studioJobsFlow: Flow<List<HordeJob>> = activeJobDao.observeStudioVisible().map { list ->
+        list.map { it.toDomain(json) }
+    }
+
     suspend fun loadCachedModelsSnapshot(): List<HordeModel>? = withContext(Dispatchers.IO) {
         val savedDefaults = modelDefaultsFlow.first()
         if (savedDefaults.isEmpty()) return@withContext null
@@ -1324,7 +1328,14 @@ class HordecraftRepository(
                         return@withRequestLock null
                     }
                     val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
-                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false, dismissedAtFinishedCount = 0))
+                    activeJobDao.upsert(
+                        currentJob.applying(
+                            transition = expired,
+                            dismissed = false,
+                            dismissedAtFinishedCount = 0,
+                            studioDismissed = false,
+                        ),
+                    )
                     return@withRequestLock expiredNotification(expired)
                 }
                 if (checkOutcome !is PollApiOutcome.Success) {
@@ -1341,12 +1352,14 @@ class HordecraftRepository(
                     return@withRequestLock null
                 }
             } else if (!checkTransition.shouldFetchFullStatus) {
+                val nextExpired = checkTransition.nextStatus == JobStatus.EXPIRED
                 val updated = currentJob.applying(
                     transition = checkTransition,
-                    dismissed = if (checkTransition.nextStatus == JobStatus.EXPIRED) false else currentJob.dismissed,
+                    dismissed = if (nextExpired) false else currentJob.dismissed,
+                    studioDismissed = if (nextExpired) false else currentJob.studioDismissed,
                 )
                 activeJobDao.upsert(updated)
-                return@withRequestLock if (checkTransition.nextStatus == JobStatus.EXPIRED) {
+                return@withRequestLock if (nextExpired) {
                     expiredNotification(checkTransition)
                 } else {
                     null
@@ -1357,7 +1370,7 @@ class HordecraftRepository(
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync) return@withRequestLock null
                     val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
-                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false))
+                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false, studioDismissed = false))
                     expiredNotification(expired)
                 }
 
@@ -1397,6 +1410,7 @@ class HordecraftRepository(
                             transition = resolution.resolvedTransition,
                             dismissed = autoClear,
                             dismissedAtFinishedCount = if (autoClear) resolution.finalFinished else 0,
+                            studioDismissed = autoClear,
                             seed = resolution.resolvedSeed,
                         ),
                     )
@@ -1549,6 +1563,15 @@ class HordecraftRepository(
     suspend fun dismissJob(jobId: String) {
         val job = activeJobDao.findById(jobId) ?: return
         activeJobDao.dismissById(job.id, job.finished)
+    }
+
+    suspend fun dismissJobFromStudio(jobId: String) {
+        val job = activeJobDao.findById(jobId) ?: return
+        if (JobStatus.fromStorage(job.status).isError) {
+            activeJobDao.dismissFromStudioById(job.id)
+        } else {
+            activeJobDao.dismissById(job.id, job.finished)
+        }
     }
 
     suspend fun clearCompletedJobs() {
@@ -2251,6 +2274,7 @@ class HordecraftRepository(
         transition: ClassifiedJobTransition,
         dismissed: Boolean = this.dismissed,
         dismissedAtFinishedCount: Int = this.dismissedAtFinishedCount,
+        studioDismissed: Boolean = this.studioDismissed,
         seed: String = this.seed,
     ): ActiveJobEntity {
         val resolvedWarnings = GenerationLifecycleClassifier.resolveWarningsForTransition(
@@ -2271,6 +2295,7 @@ class HordecraftRepository(
             warningsJson = encodeWarnings(resolvedWarnings),
             dismissed = dismissed,
             dismissedAtFinishedCount = dismissedAtFinishedCount,
+            studioDismissed = studioDismissed,
         )
     }
 
