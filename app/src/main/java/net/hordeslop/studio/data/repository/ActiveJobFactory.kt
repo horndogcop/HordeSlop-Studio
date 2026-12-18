@@ -403,6 +403,7 @@ object ActiveJobFactory {
                 submittedPayloadJson = existing.submittedPayloadJson.ifBlank { externalRawRequestJson },
                 dismissed = false,
                 dismissedAtFinishedCount = 0,
+                studioDismissed = false,
             )
         } else {
             ActiveJobEntity(

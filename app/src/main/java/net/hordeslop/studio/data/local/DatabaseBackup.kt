@@ -370,6 +370,7 @@ object DatabaseBackupCodec {
                     createdAtMillis = c.lng("createdAtMillis", 0L),
                     dismissed = c.bool("dismissed", false),
                     dismissedAtFinishedCount = c.int("dismissedAtFinishedCount", 0),
+                    studioDismissed = c.bool("studioDismissed", false),
                     warningsJson = c.str("warningsJson", "[]"),
                     styleId = c.nullableStr("styleId"),
                     styleName = c.nullableStr("styleName"),
