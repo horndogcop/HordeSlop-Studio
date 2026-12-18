@@ -6,8 +6,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.SavedImageEntity
 import net.hordeslop.studio.data.local.toDomain
@@ -34,6 +35,15 @@ class GalleryNsfwOverrideUiTest {
 
     @get:Rule
     val composeTestRule = createCleanComposeRule()
+
+    private suspend fun awaitToastMessage(vm: MainViewModel, message: String) {
+        withTimeout(10_000L) {
+            while (vm.studio.value.toastMessage != message) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(10L)
+            }
+        }
+    }
 
     private fun sampleEntity(
         id: String,
@@ -144,19 +154,13 @@ class GalleryNsfwOverrideUiTest {
             dao.upsert(sampleEntity(id = imageId, apiNsfw = true, nsfwOverride = null))
 
             vm.setSavedImageNsfwOverride(imageId, false)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(
-                "Marked as SFW",
-                vm.studio.first { it.toastMessage == "Marked as SFW" }.toastMessage,
-            )
+            awaitToastMessage(vm, "Marked as SFW")
+            assertEquals("Marked as SFW", vm.studio.value.toastMessage)
             assertEquals(false, dao.findById(imageId)?.nsfwOverride)
 
             vm.setSavedImageNsfwOverride(imageId, true)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(
-                "Marked as NSFW",
-                vm.studio.first { it.toastMessage == "Marked as NSFW" }.toastMessage,
-            )
+            awaitToastMessage(vm, "Marked as NSFW")
+            assertEquals("Marked as NSFW", vm.studio.value.toastMessage)
             assertEquals(true, dao.findById(imageId)?.nsfwOverride)
         } finally {
             dao.deleteById(imageId)
