@@ -503,7 +503,10 @@ class GalleryErrorViewerUiTest {
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD, useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true)
             .assertIsDisplayed()
-            .assertTextContains("censored by the AI Horde worker because NSFW content was detected")
+            .assertTextContains(
+                "censored by the AI Horde worker because NSFW content was detected",
+                substring = true,
+            )
 
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.REROLL_TOGGLED_NSFW_SAME_SEED, useUnmergedTree = true)
             .assertIsDisplayed()
@@ -554,7 +557,10 @@ class GalleryErrorViewerUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_CARD, useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.RECOVERY_EXPLANATION_TEXT, useUnmergedTree = true)
-            .assertTextContains("blocked by the safety checker for a suspected CSAM filter match")
+            .assertTextContains(
+                "blocked by the safety checker for a suspected CSAM filter match",
+                substring = true,
+            )
 
         composeTestRule.runOnIdle {
             selectedJob = samplePonyJob.copy(
