@@ -37,6 +37,7 @@ import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.ModelsPickerFilterState
@@ -136,9 +137,17 @@ class AppContainer(
         scope = appScope,
     )
 
+    private val galleryFilterCoordinator = StartupPreferenceSyncCoordinator(
+        initialValue = GalleryFilterPreferences(),
+        extractFromSettings = { it.galleryFilter },
+        persistValue = { settingsStore.setGalleryFilter(it) },
+        scope = appScope,
+    )
+
     val collapsibleSections: StateFlow<CollapsibleSectionsState> = sectionsCoordinator.stateFlow
     val stylesPickerFilter: StateFlow<StylesPickerFilterState> = stylesPickerCoordinator.stateFlow
     val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = modelsPickerCoordinator.stateFlow
+    val galleryFilter: StateFlow<GalleryFilterPreferences> = galleryFilterCoordinator.stateFlow
 
     fun updateCollapsibleSections(
         transform: (CollapsibleSectionsState) -> CollapsibleSectionsState,
@@ -159,6 +168,10 @@ class AppContainer(
     fun updateModelsPickerFilter(
         transform: (ModelsPickerFilterState) -> ModelsPickerFilterState,
     ): ModelsPickerFilterState = modelsPickerCoordinator.update(transform = transform)
+
+    fun updateGalleryFilter(
+        transform: (GalleryFilterPreferences) -> GalleryFilterPreferences,
+    ): GalleryFilterPreferences = galleryFilterCoordinator.update(transform = transform)
 
     suspend fun awaitInitialSettingsLoaded() {
         initialSettingsLoaded.await()
@@ -397,6 +410,7 @@ class AppContainer(
         sectionsCoordinator.onStoreSettings(merged)
         stylesPickerCoordinator.onStoreSettings(merged)
         modelsPickerCoordinator.onStoreSettings(merged)
+        galleryFilterCoordinator.onStoreSettings(merged)
         if (shouldStartCollector) {
             OutsideCollectorService.start(context, requireForeground = true)
         }

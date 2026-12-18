@@ -202,20 +202,14 @@ fun GalleryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
+    val galleryFilter by vm.galleryFilter.collectAsStateWithLifecycle()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var filterState by remember { mutableStateOf(GalleryFilterState()) }
+    val searchQuery = galleryFilter.searchQuery
+    val favoritesOnly = galleryFilter.favoritesOnly
+    val filterState = galleryFilter.filterState
+    val nsfwDisplayMode = galleryFilter.nsfwDisplayModeOverride ?: settings.galleryNsfwDisplayMode
     var filterMenuExpanded by remember { mutableStateOf(false) }
-    var nsfwDisplayMode by remember { mutableStateOf(settings.galleryNsfwDisplayMode) }
-    var hasLocalNsfwModeOverride by remember { mutableStateOf(false) }
     var revealedNsfwIds by remember { mutableStateOf(emptySet<String>()) }
-
-    LaunchedEffect(settings.galleryNsfwDisplayMode) {
-        if (!hasLocalNsfwModeOverride) {
-            nsfwDisplayMode = settings.galleryNsfwDisplayMode
-        }
-    }
 
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
     var viewerItemsSnapshot by remember { mutableStateOf<List<GalleryViewerItem>?>(null) }
@@ -267,10 +261,7 @@ fun GalleryScreen(
 
     LaunchedEffect(pendingSearchQuery) {
         if (!pendingSearchQuery.isNullOrBlank()) {
-            searchQuery = pendingSearchQuery
-            if (!filterState.includesCompleteGenerations) {
-                filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
-            }
+            vm.updateGalleryFilter { it.ensureCompleteGenerationsVisible(pendingSearchQuery) }
             viewerStartIndex = null
             viewerItemsSnapshot = null
             inspectedJobId = null
@@ -372,20 +363,23 @@ fun GalleryScreen(
         ) {
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = { nextQuery -> vm.updateGalleryFilter { it.copy(searchQuery = nextQuery) } },
                 singleLine = true,
                 placeholder = { Text("Search prompt (### negative), model, or ID...", fontSize = 12.sp) },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
                         HordeIconButton(
                             tooltip = "Clear search query",
-                            onClick = { searchQuery = "" },
+                            onClick = { vm.updateGalleryFilter { it.copy(searchQuery = "") } },
+                            modifier = Modifier.testTag("gallery_search_clear_button"),
                         ) {
                             Icon(Icons.Outlined.Clear, "Clear search", tint = HordeColors.TextSecondary)
                         }
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .testTag("gallery_search_input")
+                    .weight(1f),
             )
             Box {
                 val filterActive = !filterState.isDefault
@@ -416,40 +410,56 @@ fun GalleryScreen(
                     FilterCheckboxMenuItem(
                         label = "All images",
                         checked = filterState.isAllSelected,
-                        onToggle = { filterState = filterState.toggleAll() },
+                        onToggle = { vm.updateGalleryFilter { it.copy(filterState = it.filterState.toggleAll()) } },
                     )
                     FilterCheckboxMenuItem(
                         label = "All queued images",
                         checked = filterState.isAllQueuedSelected,
-                        onToggle = { filterState = filterState.toggleAllQueued() },
+                        onToggle = { vm.updateGalleryFilter { it.copy(filterState = it.filterState.toggleAllQueued()) } },
                     )
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     FilterCheckboxMenuItem(
                         label = "Locally queued",
                         checked = GalleryStatusCategory.LOCALLY_QUEUED in filterState.selectedCategories,
-                        onToggle = { filterState = filterState.toggleCategory(GalleryStatusCategory.LOCALLY_QUEUED) },
+                        onToggle = {
+                            vm.updateGalleryFilter {
+                                it.copy(filterState = it.filterState.toggleCategory(GalleryStatusCategory.LOCALLY_QUEUED))
+                            }
+                        },
                     )
                     FilterCheckboxMenuItem(
                         label = "Sent to server",
                         checked = GalleryStatusCategory.SENT_TO_SERVER in filterState.selectedCategories,
-                        onToggle = { filterState = filterState.toggleCategory(GalleryStatusCategory.SENT_TO_SERVER) },
+                        onToggle = {
+                            vm.updateGalleryFilter {
+                                it.copy(filterState = it.filterState.toggleCategory(GalleryStatusCategory.SENT_TO_SERVER))
+                            }
+                        },
                     )
                     FilterCheckboxMenuItem(
                         label = "Errors",
                         checked = GalleryStatusCategory.ERRORS in filterState.selectedCategories,
-                        onToggle = { filterState = filterState.toggleCategory(GalleryStatusCategory.ERRORS) },
+                        onToggle = {
+                            vm.updateGalleryFilter {
+                                it.copy(filterState = it.filterState.toggleCategory(GalleryStatusCategory.ERRORS))
+                            }
+                        },
                     )
                     FilterCheckboxMenuItem(
                         label = "Complete generations",
                         checked = GalleryStatusCategory.COMPLETE_GENERATIONS in filterState.selectedCategories,
-                        onToggle = { filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS) },
+                        onToggle = {
+                            vm.updateGalleryFilter {
+                                it.copy(filterState = it.filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS))
+                            }
+                        },
                     )
                 }
             }
             HordeIconButton(
                 tooltip = if (favoritesOnly) "Show all generations" else "Show favorites only",
                 enabled = favoritesEnabled,
-                onClick = { favoritesOnly = !favoritesOnly },
+                onClick = { vm.updateGalleryFilter { it.copy(favoritesOnly = !it.favoritesOnly) } },
                 modifier = Modifier
                     .testTag("gallery_favorites_button")
                     .size(42.dp)
@@ -521,8 +531,8 @@ fun GalleryScreen(
                 NsfwModeToggleChip(
                     mode = nsfwDisplayMode,
                     onClick = {
-                        hasLocalNsfwModeOverride = true
-                        nsfwDisplayMode = nsfwDisplayMode.next()
+                        val nextMode = nsfwDisplayMode.next()
+                        vm.updateGalleryFilter { it.withNsfwDisplayMode(nextMode) }
                     },
                     modifier = Modifier.testTag(GalleryNsfwTags.GALLERY_TOGGLE),
                 )
@@ -685,8 +695,7 @@ fun GalleryScreen(
                             tooltip = "Switch Gallery NSFW mode to Blur NSFW",
                             modifier = Modifier.testTag(GalleryNsfwTags.GRID_HIDDEN_BLUR_BUTTON),
                             onClick = {
-                                hasLocalNsfwModeOverride = true
-                                nsfwDisplayMode = GalleryNsfwDisplayMode.BLUR
+                                vm.updateGalleryFilter { it.withNsfwDisplayMode(GalleryNsfwDisplayMode.BLUR) }
                             },
                         ) {
                             Text("Blur NSFW instead")
@@ -960,10 +969,7 @@ fun GalleryScreen(
                 onCopyCurl = vm::copyJsonRequestAsCurl,
                 onViewCompleted = { reqId ->
                     inspectedJobId = null
-                    searchQuery = reqId
-                    if (!filterState.includesCompleteGenerations) {
-                        filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
-                    }
+                    vm.updateGalleryFilter { it.ensureCompleteGenerationsVisible(reqId) }
                 },
                 onSendToStudio = {
                     vm.applyJobParametersToStudio(currentJob)
@@ -1074,10 +1080,7 @@ fun GalleryScreen(
                     viewerStartIndex = null
                     viewerItemsSnapshot = null
                     isFullscreen = false
-                    searchQuery = reqId
-                    if (!filterState.includesCompleteGenerations) {
-                        filterState = filterState.toggleCategory(GalleryStatusCategory.COMPLETE_GENERATIONS)
-                    }
+                    vm.updateGalleryFilter { it.ensureCompleteGenerationsVisible(reqId) }
                 },
                 onCopyImage = { img -> vm.copyImage(img.fileUri) },
                 onCopyText = vm::copyText,

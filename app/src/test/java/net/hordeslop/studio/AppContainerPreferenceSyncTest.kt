@@ -15,6 +15,10 @@ import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.GalleryFilterPreferences
+import net.hordeslop.studio.domain.GalleryFilterState
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
+import net.hordeslop.studio.domain.GalleryStatusCategory
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.ui.MainViewModel
@@ -42,11 +46,13 @@ class AppContainerPreferenceSyncTest {
         app.container.settingsStore.setPersistCollapsedSections(true, CollapsibleSectionsState())
         app.container.settingsStore.setStylesPickerFilter(StylesPickerFilterState())
         app.container.settingsStore.setModelsPickerFilter(ModelsPickerFilterState())
+        app.container.settingsStore.setGalleryFilter(GalleryFilterPreferences())
         app.container.settingsStore.setLockStyleSize(false)
         app.container.settingsStore.setUseSeparateActivities(true)
         app.container.updateCollapsibleSections { CollapsibleSectionsState() }
         app.container.updateStylesPickerFilter { StylesPickerFilterState() }
         app.container.updateModelsPickerFilter { ModelsPickerFilterState() }
+        app.container.updateGalleryFilter { GalleryFilterPreferences() }
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -175,11 +181,23 @@ class AppContainerPreferenceSyncTest {
                 filterPseudo = true,
                 twoColumns = true,
             )
+            val expectedGallery = GalleryFilterPreferences(
+                searchQuery = "pre-init-gallery",
+                favoritesOnly = true,
+                filterState = GalleryFilterState(
+                    selectedCategories = setOf(
+                        GalleryStatusCategory.ERRORS,
+                        GalleryStatusCategory.COMPLETE_GENERATIONS,
+                    ),
+                ),
+                nsfwDisplayModeKey = GalleryNsfwDisplayMode.SHOW_ALL.storageKey,
+            )
 
-            // Mutate all three preference slices before DataStore has emitted its initial value
+            // Mutate all preference slices before DataStore has emitted its initial value
             container.updateCollapsibleSections { expectedSections }
             container.updateStylesPickerFilter { expectedStyles }
             container.updateModelsPickerFilter { expectedModels }
+            container.updateGalleryFilter { expectedGallery }
 
             // Emit delayed initial DataStore snapshot with completely different stored values
             fakeStoreFlow.emit(
@@ -188,6 +206,7 @@ class AppContainerPreferenceSyncTest {
                     collapsibleSections = CollapsibleSectionsState(studioModelsCollapsed = true),
                     stylesPickerFilter = StylesPickerFilterState(query = "disk-style"),
                     modelsPickerFilter = ModelsPickerFilterState(query = "disk-model"),
+                    galleryFilter = GalleryFilterPreferences(searchQuery = "disk-gallery"),
                 ),
             )
 
@@ -195,12 +214,14 @@ class AppContainerPreferenceSyncTest {
                 val saved = container.settingsStore.settings.first()
                 saved.collapsibleSections == expectedSections &&
                     saved.stylesPickerFilter == expectedStyles &&
-                    saved.modelsPickerFilter == expectedModels
+                    saved.modelsPickerFilter == expectedModels &&
+                    saved.galleryFilter == expectedGallery
             }
 
             assertEquals(expectedSections, container.collapsibleSections.value)
             assertEquals(expectedStyles, container.stylesPickerFilter.value)
             assertEquals(expectedModels, container.modelsPickerFilter.value)
+            assertEquals(expectedGallery, container.galleryFilter.value)
         } finally {
             testScope.cancel()
         }
@@ -321,6 +342,7 @@ class AppContainerPreferenceSyncTest {
         assertSame(app.container.collapsibleSections, vm1.collapsibleSections)
         assertSame(app.container.stylesPickerFilter, vm1.stylesPickerFilter)
         assertSame(app.container.modelsPickerFilter, vm1.modelsPickerFilter)
+        assertSame(app.container.galleryFilter, vm1.galleryFilter)
 
         vm1.setLockStyleSize(true)
         assertTrue(vm2.settings.value.lockStyleSize)

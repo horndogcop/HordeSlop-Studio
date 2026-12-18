@@ -26,6 +26,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
@@ -94,6 +95,7 @@ data class AppSettings(
     val collapsibleSections: CollapsibleSectionsState = CollapsibleSectionsState(),
     val stylesPickerFilter: StylesPickerFilterState = StylesPickerFilterState(),
     val modelsPickerFilter: ModelsPickerFilterState = ModelsPickerFilterState(),
+    val galleryFilter: GalleryFilterPreferences = GalleryFilterPreferences(),
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
@@ -142,6 +144,7 @@ class SettingsDataStore(private val context: Context) {
         val COLLAPSED_SECTIONS_JSON = stringPreferencesKey("collapsed_sections_json")
         val STYLES_PICKER_FILTER_JSON = stringPreferencesKey("styles_picker_filter_json")
         val MODELS_PICKER_FILTER_JSON = stringPreferencesKey("models_picker_filter_json")
+        val GALLERY_FILTER_JSON = stringPreferencesKey("gallery_filter_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
@@ -286,6 +289,9 @@ class SettingsDataStore(private val context: Context) {
             modelsPickerFilter = prefs[Keys.MODELS_PICKER_FILTER_JSON]?.let { raw ->
                 runCatching { sectionsJson.decodeFromString<ModelsPickerFilterState>(raw) }.getOrNull()
             } ?: ModelsPickerFilterState(),
+            galleryFilter = prefs[Keys.GALLERY_FILTER_JSON]?.let { raw ->
+                GalleryFilterPreferences.decodeSafe(raw, sectionsJson)
+            } ?: GalleryFilterPreferences(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
@@ -469,6 +475,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setModelsPickerFilter(state: ModelsPickerFilterState) {
         editPrefs { prefs ->
             prefs[Keys.MODELS_PICKER_FILTER_JSON] = sectionsJson.encodeToString(state)
+        }
+    }
+
+    suspend fun setGalleryFilter(state: GalleryFilterPreferences) {
+        editPrefs { prefs ->
+            prefs[Keys.GALLERY_FILTER_JSON] = sectionsJson.encodeToString(state)
         }
     }
 
