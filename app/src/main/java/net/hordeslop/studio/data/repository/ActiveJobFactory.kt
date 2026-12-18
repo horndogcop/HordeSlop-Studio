@@ -334,12 +334,6 @@ object ActiveJobFactory {
             if (overrideCensorNsfw != null) {
                 put("censor_nsfw", overrideCensorNsfw)
             }
-                put("prompt", combinePrompt(job.prompt, job.negativePrompt))
-                if (job.models.isNotEmpty()) {
-                    put("models", JsonArray(job.models.map { JsonPrimitive(it) }))
-                }
-                put("params", cleanedParams)
-            }
         }
 
         val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
@@ -449,9 +443,13 @@ object ActiveJobFactory {
         if (rawCombined == null) {
             return fallbackPrompt to fallbackNegative
         }
-        val (rawPos, neg) = HordePromptFormat.splitCombinedPrompt(rawCombined)
-        val pos = if (preserveFallbackOnEmptyPositive) rawPos.ifEmpty { fallbackPrompt } else rawPos
-        return pos to neg
+        val splitPromptPair = HordePromptFormat.splitCombinedPrompt(rawCombined)
+        val pos = if (preserveFallbackOnEmptyPositive) {
+            splitPromptPair.first.ifEmpty { fallbackPrompt }
+        } else {
+            splitPromptPair.first
+        }
+        return pos to splitPromptPair.second
     }
 
     private fun combinePrompt(prompt: String, negativePrompt: String): String =
