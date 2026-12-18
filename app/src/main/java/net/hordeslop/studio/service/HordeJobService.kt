@@ -118,6 +118,14 @@ class HordeJobService : Service() {
                 }
                 if (activeRunnable.isEmpty()) {
                     updateProgressNotification("Paused (${visiblePending.size} waiting)")
+                    val dismissedPollable = allTracked.filter {
+                        it.dismissed && it.requestId.isNotBlank() && it.status != JobStatus.LOCAL_QUEUED.name
+                    }
+                    if (dismissedPollable.isNotEmpty()) {
+                        runCatchingCancellable { repo.syncDismissedJobs() }
+                            .getOrDefault(emptyList())
+                            .forEach { notif -> postResultNotification(notif.title, notif.body) }
+                    }
                     delay(2_500L)
                     continue
                 }
