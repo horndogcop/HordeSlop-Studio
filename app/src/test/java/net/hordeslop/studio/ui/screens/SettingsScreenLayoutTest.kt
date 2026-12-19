@@ -10,9 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -709,5 +712,54 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         assertEquals(true, recorder.currentSettings.pinNonSdModels)
+    }
+
+    @Test
+    fun serverEditIconIsCompactNextToHostAndCollapsedByDefault() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+
+        // Editor stays collapsed until tapped
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_SECTION).assertDoesNotExist()
+
+        val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
+        val trigger = nodeForTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).boundsInRoot
+        val minTouchPx = with(composeTestRule.density) { SettingsLayoutSpec.MinTouchTarget.toPx() }
+        val maxIconGapPx = with(composeTestRule.density) { 12.dp.toPx() }
+
+        assertTrue("Trigger meets minimum accessible touch target height", trigger.height >= minTouchPx - 1f)
+        assertTrue("Trigger meets minimum accessible touch target width", trigger.width >= minTouchPx - 1f)
+        assertTrue("Trigger is compact and does not span full card width", trigger.right < keyCard.right - minTouchPx)
+
+        val hostBounds = composeTestRule.onNode(
+            hasText("aihorde.net") and hasParent(hasTestTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER)),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val editIconBounds = composeTestRule.onNodeWithContentDescription(
+            "Edit server address",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Edit icon appears directly to the right of active server host",
+            editIconBounds.left >= hostBounds.right - 1f &&
+                (editIconBounds.left - hostBounds.right) <= maxIconGapPx,
+        )
+
+        // Tapping opens editor and updates icon description
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER, useUnmergedTree = true)
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_SECTION).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(
+            "Close server address editor",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+
+        // Tapping again collapses editor
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER, useUnmergedTree = true)
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_SECTION).assertDoesNotExist()
     }
 }

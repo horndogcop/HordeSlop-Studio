@@ -38,8 +38,6 @@ import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -66,6 +64,7 @@ import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -380,20 +379,24 @@ fun SettingsScreen(
                             inputTestTag = SettingsTestTags.HORDE_KEY_INPUT,
                             buttonTestTag = "save_horde_api_key_button",
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { serverAddressExpanded = !serverAddressExpanded }
-                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                                .testTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        val serverTriggerLabel = if (serverAddressExpanded) {
+                            "Close server address editor"
+                        } else {
+                            "Edit server address"
+                        }
+                        HordeTooltipBox(
+                            tooltip = serverTriggerLabel,
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .testTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER)
+                                    .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                    .widthIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { serverAddressExpanded = !serverAddressExpanded }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = "Server:",
@@ -406,14 +409,17 @@ fun SettingsScreen(
                                     fontFamily = FontFamily.Monospace,
                                     color = if (isOfficialEndpoint) HordeColors.TealSoft else HordeColors.AmberText,
                                     fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = serverTriggerLabel,
+                                    tint = if (serverAddressExpanded) HordeColors.TealSoft else HordeColors.TextMuted,
+                                    modifier = Modifier.size(14.dp),
                                 )
                             }
-                            Icon(
-                                imageVector = if (serverAddressExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                contentDescription = if (serverAddressExpanded) "Collapse server address settings" else "Expand server address settings",
-                                tint = HordeColors.TextMuted,
-                                modifier = Modifier.size(16.dp),
-                            )
                         }
                         if (serverAddressExpanded) {
                             Column(
