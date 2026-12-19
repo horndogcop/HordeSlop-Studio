@@ -61,6 +61,7 @@ import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Clear
@@ -164,6 +165,7 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.ImageUriReadabilityChecker
 import net.hordeslop.studio.data.local.OpenInAppResult
 import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
@@ -216,6 +218,11 @@ fun GalleryScreen(
     val nsfwDisplayMode = galleryFilter.nsfwDisplayModeOverride ?: settings.galleryNsfwDisplayMode
     var filterMenuExpanded by remember { mutableStateOf(false) }
     var revealedNsfwIds by remember { mutableStateOf(emptySet<String>()) }
+    val imageReadabilityKey = remember(images) { images.map { it.id to it.fileUri } }
+    var unreadableImageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(imageReadabilityKey) {
+        unreadableImageIds = ImageUriReadabilityChecker.findUnreadableImageIds(images, context)
+    }
 
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
     var viewerItemsSnapshot by remember { mutableStateOf<List<GalleryViewerItem>?>(null) }
@@ -524,10 +531,14 @@ fun GalleryScreen(
 
         @Composable
         fun GalleryControlsCluster(modifier: Modifier = Modifier) {
-            val countLabel = if (filterState.isDefault) {
-                "${gridEntries.size} images"
-            } else {
-                "${gridEntries.size} items"
+            val missingInGrid = remember(gridEntries, unreadableImageIds) {
+                gridEntries.count { it is GalleryGridEntry.Completed && it.image.id in unreadableImageIds }
+            }
+            val countLabel = buildString {
+                append(if (filterState.isDefault) "${gridEntries.size} images" else "${gridEntries.size} items")
+                if (missingInGrid > 0) {
+                    append(" · $missingInGrid missing")
+                }
             }
             Row(
                 modifier = modifier,
@@ -734,15 +745,20 @@ fun GalleryScreen(
                         settings = settings,
                         nsfwDisplayMode = nsfwDisplayMode,
                         isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
+                        isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
                         onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                         onImageClick = { img ->
-                            val imgIdx = modalViewerEntries.indexOfFirst {
-                                it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                            }.coerceAtLeast(0)
-                            viewerStartIndex = imgIdx
-                            viewerItemsSnapshot = modalViewerEntries
-                            isFullscreen = settings.skipGalleryModalToFullscreen
-                            fullscreenHudVisible = false
+                            if (img.id in unreadableImageIds) {
+                                vm.showToast("Image file is missing or unreadable")
+                            } else {
+                                val imgIdx = modalViewerEntries.indexOfFirst {
+                                    it is GalleryViewerItem.ImageResult && it.image.id == img.id
+                                }.coerceAtLeast(0)
+                                viewerStartIndex = imgIdx
+                                viewerItemsSnapshot = modalViewerEntries
+                                isFullscreen = settings.skipGalleryModalToFullscreen
+                                fullscreenHudVisible = false
+                            }
                         },
                         onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
                         onJobClick = { job ->
@@ -805,15 +821,20 @@ fun GalleryScreen(
                                 settings = settings,
                                 nsfwDisplayMode = nsfwDisplayMode,
                                 isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
+                                isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
                                 onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                                 onImageClick = { img ->
-                                    val imgIdx = modalViewerEntries.indexOfFirst {
-                                        it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                                    }.coerceAtLeast(0)
-                                    viewerStartIndex = imgIdx
-                                    viewerItemsSnapshot = modalViewerEntries
-                                    isFullscreen = settings.skipGalleryModalToFullscreen
-                                    fullscreenHudVisible = false
+                                    if (img.id in unreadableImageIds) {
+                                        vm.showToast("Image file is missing or unreadable")
+                                    } else {
+                                        val imgIdx = modalViewerEntries.indexOfFirst {
+                                            it is GalleryViewerItem.ImageResult && it.image.id == img.id
+                                        }.coerceAtLeast(0)
+                                        viewerStartIndex = imgIdx
+                                        viewerItemsSnapshot = modalViewerEntries
+                                        isFullscreen = settings.skipGalleryModalToFullscreen
+                                        fullscreenHudVisible = false
+                                    }
                                 },
                                 onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
                                 onJobClick = { job ->
@@ -1017,6 +1038,7 @@ fun GalleryScreen(
                 initialIndex = safeStart,
                 initialNsfwDisplayMode = nsfwDisplayMode,
                 revealedNsfwIds = revealedNsfwIds,
+                unreadableImageIds = unreadableImageIds,
                 onRevealNsfwImage = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                 isFullscreen = isFullscreen,
                 fullscreenHudVisible = fullscreenHudVisible,
@@ -1738,6 +1760,7 @@ internal fun GalleryViewerModal(
     onReportFeedback: (String) -> Unit = {},
     initialNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     revealedNsfwIds: Set<String> = emptySet(),
+    unreadableImageIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
     onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
 ) {
@@ -1773,6 +1796,7 @@ internal fun GalleryViewerModal(
         onReportFeedback = onReportFeedback,
         initialNsfwDisplayMode = initialNsfwDisplayMode,
         revealedNsfwIds = revealedNsfwIds,
+        unreadableImageIds = unreadableImageIds,
         onRevealNsfwImage = onRevealNsfwImage,
         onSetNsfwOverride = onSetNsfwOverride,
     )
@@ -1815,6 +1839,7 @@ internal fun GalleryViewerModal(
     onReportFeedback: (String) -> Unit = {},
     initialNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     revealedNsfwIds: Set<String> = emptySet(),
+    unreadableImageIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
     onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
 ) {
@@ -1830,15 +1855,23 @@ internal fun GalleryViewerModal(
         onRevealNsfwImage(img)
     }
 
-    val visibleItems = remember(items, viewerNsfwMode) {
-        if (viewerNsfwMode == GalleryNsfwDisplayMode.HIDE) {
-            items.filterNot { it is GalleryViewerItem.ImageResult && it.image.effectiveIsNsfw }
-        } else {
+    val readableItems = remember(items, unreadableImageIds) {
+        if (unreadableImageIds.isEmpty()) {
             items
+        } else {
+            items.filterNot { it is GalleryViewerItem.ImageResult && it.image.id in unreadableImageIds }
         }
     }
+    val visibleItems = remember(readableItems, viewerNsfwMode) {
+        if (viewerNsfwMode == GalleryNsfwDisplayMode.HIDE) {
+            readableItems.filterNot { it is GalleryViewerItem.ImageResult && it.image.effectiveIsNsfw }
+        } else {
+            readableItems
+        }
+    }
+    val allItemsMissing = items.isNotEmpty() && readableItems.isEmpty()
 
-    val safeInitialIndex = remember(items, initialIndex) {
+    val safeInitialIndex = remember(items, initialIndex, unreadableImageIds) {
         if (visibleItems.isEmpty()) {
             0
         } else {
@@ -2330,13 +2363,17 @@ internal fun GalleryViewerModal(
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    AsyncImage(
+                                    GalleryManagedAsyncImage(
                                         model = Uri.parse(img.fileUri),
                                         contentDescription = if (isBlurred) "Blurred NSFW image" else img.prompt,
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(blurModifier),
+                                        modifier = Modifier.fillMaxSize(),
+                                        imageModifier = blurModifier,
+                                        isMissing = img.id in unreadableImageIds,
+                                        missingLabel = "File missing",
+                                        missingDetail = "This image could not be read from storage.",
+                                        compact = false,
+                                        missingTestTag = GalleryMissingImageTags.viewerPlaceholder(img.id),
                                     )
                                     if (isBlurred) {
                                         NsfwBlurOverlay(
@@ -2458,39 +2495,53 @@ internal fun GalleryViewerModal(
                             TopActionBar(fullscreenMode = false)
 
                             if (visibleItems.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 180.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(HordeColors.SubCardSurface)
-                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp))
-                                        .padding(16.dp)
-                                        .testTag(GalleryNsfwTags.VIEWER_HIDDEN_PLACEHOLDER),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                if (allItemsMissing) {
+                                    MissingImagePlaceholder(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 200.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp))
+                                            .testTag(GalleryMissingImageTags.VIEWER_EMPTY_PLACEHOLDER),
+                                        label = "Image files unavailable",
+                                        detail = "These files could not be opened on this device. Metadata is kept intact.",
+                                        compact = false,
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 180.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(HordeColors.SubCardSurface)
+                                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp))
+                                            .padding(16.dp)
+                                            .testTag(GalleryNsfwTags.VIEWER_HIDDEN_PLACEHOLDER),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.VisibilityOff,
-                                            contentDescription = null,
-                                            tint = HordeColors.RoseText,
-                                            modifier = Modifier.size(26.dp),
-                                        )
-                                        Text(
-                                            text = "NSFW images are hidden",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = HordeColors.TextPrimary,
-                                        )
-                                        HordeOutlinedButton(
-                                            tooltip = "Switch viewer NSFW mode to Blur NSFW",
-                                            modifier = Modifier.testTag(GalleryNsfwTags.VIEWER_HIDDEN_BLUR_BUTTON),
-                                            onClick = { viewerNsfwMode = GalleryNsfwDisplayMode.BLUR },
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Text("Blur NSFW instead")
+                                            Icon(
+                                                imageVector = Icons.Outlined.VisibilityOff,
+                                                contentDescription = null,
+                                                tint = HordeColors.RoseText,
+                                                modifier = Modifier.size(26.dp),
+                                            )
+                                            Text(
+                                                text = "NSFW images are hidden",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = HordeColors.TextPrimary,
+                                            )
+                                            HordeOutlinedButton(
+                                                tooltip = "Switch viewer NSFW mode to Blur NSFW",
+                                                modifier = Modifier.testTag(GalleryNsfwTags.VIEWER_HIDDEN_BLUR_BUTTON),
+                                                onClick = { viewerNsfwMode = GalleryNsfwDisplayMode.BLUR },
+                                            ) {
+                                                Text("Blur NSFW instead")
+                                            }
                                         }
                                     }
                                 }
@@ -2538,13 +2589,17 @@ internal fun GalleryViewerModal(
                                                         ),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    AsyncImage(
+                                                    GalleryManagedAsyncImage(
                                                         model = Uri.parse(img.fileUri),
                                                         contentDescription = if (isBlurred) "Blurred NSFW image" else img.prompt,
                                                         contentScale = ContentScale.Fit,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .then(blurModifier),
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        imageModifier = blurModifier,
+                                                        isMissing = img.id in unreadableImageIds,
+                                                        missingLabel = "File missing",
+                                                        missingDetail = "This image could not be read from storage.",
+                                                        compact = false,
+                                                        missingTestTag = GalleryMissingImageTags.viewerPlaceholder(img.id),
                                                     )
                                                     if (isBlurred) {
                                                         NsfwBlurOverlay(
@@ -3131,6 +3186,98 @@ private fun NsfwModeToggleChip(
     }
 }
 
+internal object GalleryMissingImageTags {
+    const val PLACEHOLDER = "gallery_missing_image_placeholder"
+    const val VIEWER_EMPTY_PLACEHOLDER = "gallery_viewer_missing_all_placeholder"
+    const val INSPECTOR_PLACEHOLDER = "gallery_metadata_missing_image_placeholder"
+
+    fun gridPlaceholder(imageId: String): String = "gallery_grid_missing_$imageId"
+    fun viewerPlaceholder(imageId: String): String = "gallery_viewer_missing_$imageId"
+}
+
+@Composable
+internal fun MissingImagePlaceholder(
+    modifier: Modifier = Modifier,
+    label: String = "File missing",
+    detail: String? = null,
+    compact: Boolean = false,
+) {
+    val accessibleText = if (detail.isNullOrBlank()) {
+        "$label. Image file is missing or unreadable."
+    } else {
+        "$label. $detail"
+    }
+    Box(
+        modifier = modifier
+            .background(HordeColors.SubCardSurface)
+            .semantics { contentDescription = accessibleText }
+            .padding(if (compact) 8.dp else 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.BrokenImage,
+                contentDescription = null,
+                tint = HordeColors.TextMuted,
+                modifier = Modifier.size(if (compact) 24.dp else 32.dp),
+            )
+            Text(
+                text = label,
+                fontSize = if (compact) 11.sp else 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!compact && !detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    fontSize = 12.sp,
+                    color = HordeColors.TextMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GalleryManagedAsyncImage(
+    model: Uri,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier,
+    imageModifier: Modifier = Modifier,
+    isMissing: Boolean = false,
+    missingLabel: String = "File missing",
+    missingDetail: String? = null,
+    compact: Boolean = false,
+    missingTestTag: String = GalleryMissingImageTags.PLACEHOLDER,
+) {
+    var loadFailed by remember(model) { mutableStateOf(false) }
+    if (isMissing || loadFailed) {
+        MissingImagePlaceholder(
+            modifier = modifier.testTag(missingTestTag),
+            label = missingLabel,
+            detail = missingDetail,
+            compact = compact,
+        )
+    } else {
+        AsyncImage(
+            model = model,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            onSuccess = { loadFailed = false },
+            onError = { loadFailed = true },
+            modifier = modifier.then(imageModifier),
+        )
+    }
+}
+
 @Composable
 private fun NsfwBlurOverlay(
     modifier: Modifier = Modifier,
@@ -3185,6 +3332,7 @@ private fun GalleryGridCard(
     settings: AppSettings,
     nsfwDisplayMode: GalleryNsfwDisplayMode,
     isNsfwRevealed: Boolean,
+    isMissing: Boolean = false,
     onRevealNsfw: (SavedImage) -> Unit,
     onImageClick: (SavedImage) -> Unit,
     onToggleFavorite: (SavedImage) -> Unit,
@@ -3217,15 +3365,18 @@ private fun GalleryGridCard(
                     }
                     .testTag("gallery_grid_card_${img.id}"),
             ) {
-                AsyncImage(
+                GalleryManagedAsyncImage(
                     model = Uri.parse(img.fileUri),
                     contentDescription = if (isBlurred) "Blurred NSFW image" else img.model,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(blurModifier),
+                    modifier = Modifier.fillMaxSize(),
+                    imageModifier = blurModifier,
+                    isMissing = isMissing,
+                    missingLabel = "File missing",
+                    compact = true,
+                    missingTestTag = GalleryMissingImageTags.gridPlaceholder(img.id),
                 )
-                if (isBlurred) {
+                if (isBlurred && !isMissing) {
                     NsfwBlurOverlay(
                         modifier = Modifier
                             .fillMaxSize()
@@ -3916,11 +4067,15 @@ fun ImageMetadataViewerModal(
                                 .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            AsyncImage(
+                            GalleryManagedAsyncImage(
                                 model = uri,
                                 contentDescription = metadata.prompt.ifBlank { "Inspected Image" },
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize(),
+                                isMissing = false,
+                                missingLabel = "Preview unavailable",
+                                compact = true,
+                                missingTestTag = GalleryMissingImageTags.INSPECTOR_PLACEHOLDER,
                             )
                         }
                     }

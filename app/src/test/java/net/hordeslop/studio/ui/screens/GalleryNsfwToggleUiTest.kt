@@ -1,5 +1,7 @@
 package net.hordeslop.studio.ui.screens
 
+import java.io.File
+
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,6 +37,12 @@ class GalleryNsfwToggleUiTest {
     @get:Rule
     val composeTestRule = createCleanComposeRule()
 
+    private fun createReadableTestFileUri(id: String): String =
+        File.createTempFile("gallery_nsfw_test_${id}_", ".webp").apply {
+            writeBytes(byteArrayOf(1))
+            deleteOnExit()
+        }.toURI().toString()
+
     private fun sampleEntity(
         id: String,
         prompt: String,
@@ -46,7 +54,7 @@ class GalleryNsfwToggleUiTest {
         id = id,
         requestId = "req_$id",
         generationId = "gen_$id",
-        fileUri = "",
+        fileUri = createReadableTestFileUri(id),
         prompt = prompt,
         negativePrompt = "blurry",
         model = "Juggernaut XL",

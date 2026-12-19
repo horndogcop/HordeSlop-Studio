@@ -1,5 +1,7 @@
 package net.hordeslop.studio.ui.screens
 
+import java.io.File
+
 import android.os.Looper
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
@@ -66,6 +68,12 @@ class GalleryViewerFullscreenReturnTest {
         createdAtMillis = createdAtMillis,
     )
 
+    private fun createReadableTestFileUri(id: String): String =
+        File.createTempFile("gallery_fs_test_${id}_", ".webp").apply {
+            writeBytes(byteArrayOf(1))
+            deleteOnExit()
+        }.toURI().toString()
+
     private fun sampleEntity(
         id: String,
         prompt: String,
@@ -74,7 +82,7 @@ class GalleryViewerFullscreenReturnTest {
         id = id,
         requestId = "req_$id",
         generationId = "gen_$id",
-        fileUri = "",
+        fileUri = createReadableTestFileUri(id),
         prompt = prompt,
         negativePrompt = "blurry",
         model = "Juggernaut XL",
