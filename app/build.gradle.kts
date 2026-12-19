@@ -15,16 +15,6 @@ android {
     val overrideVersionName = findProperty("versionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
     defaultConfig {
-        applicationId = "net.hordeslop.studio"
-        minSdk = 24
-        targetSdk = 35
-        versionCode = overrideVersionCode ?: 1
-        versionName = overrideVersionName ?: "0.5.0-beta.19"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)\"")
-        buildConfigField("String", "REPO_URL", "\"https://github.com/horndogcop/hordeslop-studio\"")
-
         fun gitOutput(vararg args: String): String? = runCatching {
             val exec = providers.exec {
                 isIgnoreExitValue = true
@@ -36,6 +26,21 @@ android {
                 null
             }
         }.getOrNull()
+
+        val defaultGitVersionCode = gitOutput("git", "rev-list", "--count", "HEAD")
+            ?.toIntOrNull()
+            ?.plus(10)
+            ?: 360
+
+        applicationId = "net.hordeslop.studio"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = overrideVersionCode ?: defaultGitVersionCode
+        versionName = overrideVersionName ?: "0.9.1-beta"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "AI_ATTRIBUTION_MODEL", "\"models/gemini-4-hydrogen, Gemini 3.5 flash lite, Gemini flash latest via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)\"")
+        buildConfigField("String", "REPO_URL", "\"https://github.com/horndogcop/hordeslop-studio\"")
 
         fun escapeBuildConfigString(value: String): String =
             value.replace("\\", "\\\\").replace("\"", "\\\"")
