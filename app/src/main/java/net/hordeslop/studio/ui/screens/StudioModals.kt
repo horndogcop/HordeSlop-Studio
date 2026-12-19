@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -449,64 +448,65 @@ fun FullscreenPromptDialog(
 ) {
     val initialPrompt = remember { prompt }
     var draftPrompt by remember { mutableStateOf(prompt) }
+    val hasUnsavedChanges = draftPrompt != initialPrompt
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            color = HordeColors.CardSurface,
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        hasUnsavedChanges = hasUnsavedChanges,
+        unsavedChangesTitle = "Discard prompt changes?",
+        unsavedChangesMessage = "You have unsaved prompt edits. Keep editing or discard them?",
+        header = {
+            Text(
+                text = "Edit Prompt",
+                color = HordeColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("fullscreen_prompt_dialog_title"),
+            )
+        },
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Edit Prompt",
-                    color = HordeColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                OutlinedTextField(
-                    value = draftPrompt,
-                    onValueChange = { draftPrompt = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
+                HordeTextButton(
+                    tooltip = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("fullscreen_prompt_cancel_button"),
                 ) {
-                    HordeTextButton(tooltip = "Cancel", onClick = onDismiss) {
-                        Text("Cancel")
-                    }
-                    HordeOutlinedButton(
-                        tooltip = "Revert prompt to original",
-                        onClick = { draftPrompt = initialPrompt },
-                        enabled = draftPrompt != initialPrompt,
-                    ) {
-                        Text("Revert")
-                    }
-                    HordeButton(
-                        tooltip = "Apply prompt",
-                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                        onClick = {
-                            onChange(draftPrompt)
-                            onDismiss()
-                        },
-                    ) {
-                        Text("OK", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
-                    }
+                    Text("Cancel")
+                }
+                HordeOutlinedButton(
+                    tooltip = "Revert prompt to original",
+                    onClick = { draftPrompt = initialPrompt },
+                    enabled = hasUnsavedChanges,
+                    modifier = Modifier.testTag("fullscreen_prompt_revert_button"),
+                ) {
+                    Text("Revert")
+                }
+                HordeButton(
+                    tooltip = "Apply prompt",
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                    onClick = {
+                        onChange(draftPrompt)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("fullscreen_prompt_ok_button"),
+                ) {
+                    Text("OK", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
+        },
+    ) {
+        OutlinedTextField(
+            value = draftPrompt,
+            onValueChange = { draftPrompt = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 180.dp)
+                .testTag("fullscreen_prompt_input"),
+        )
     }
 }
 

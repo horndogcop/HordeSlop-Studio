@@ -155,6 +155,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 ### UI & Accessibility
 
 - Reuse shared primitives in `ui/components/HordeCommonComponents.kt`: `HordeModalDialog`, `HordeAdaptiveModalDialog`, `DetailRow`, `StatTile`, `HordeToastBanner`, `ConfirmDeleteDialog`, `HordeCheckboxRow`, `CollapsibleSectionHeader`, and `ResponsiveTwoColumnGrid`.
+- **Edge-to-edge & IME insets**: `HordeModeScaffold` applies `padding(paddingValues).consumeWindowInsets(paddingValues)` on its content row and `imePadding()` on the screen container so pinned bottom controls and active inputs stay above the soft keyboard without double-padding system bars. `HordeAdaptiveModalDialog` uses `decorFitsSystemWindows = false` with `systemBars ∪ displayCutout` + `consumeWindowInsets` + `imePadding()`, and supports an optional `hasUnsavedChanges` dismiss confirmation guard (reusing `ConfirmDeleteDialog`).
 - Maintain `>= 48.dp` minimum touch targets on interactive controls, chips, and icon buttons.
 - **Model/style selection UX**: Tapping a model or style card selects/toggles it; tapping the dedicated name/info button opens inspection details without selecting. Single-selection mode auto-dismisses the picker; multi-model mode keeps it open.
 - **Semantics `testTag` hygiene**: Give overlay/modal elements unique `testTag`s distinct from background grid/list cards to prevent semantics node collisions in Compose tests.
