@@ -30,6 +30,7 @@ concurrency:
 
 jobs:
   build:
+    timeout-minutes: 15
     name: Test & Build Debug APK
     runs-on: ubuntu-latest
     if: >-

@@ -26,6 +26,7 @@ on:
 
 jobs:
   test:
+    timeout-minutes: 15
     name: Run Tests on ${{ inputs.branch }}
     runs-on: ubuntu-latest
 

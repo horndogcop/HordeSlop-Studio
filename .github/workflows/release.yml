@@ -39,6 +39,7 @@ permissions:
 
 jobs:
   release:
+    timeout-minutes: 15
     name: Build Signed Release & Publish
     runs-on: ubuntu-latest
     steps:
