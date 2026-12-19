@@ -181,26 +181,6 @@ fun HordeModeScaffold(
     val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    // Keep launcher registered outside conditional dialog branches so onResult is delivered reliably.
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-        onResult = { /* status is read live from NotificationPermissionHelper */ },
-    )
-    var notificationPromptHandled by remember(settings.notificationPromptShown) { mutableStateOf(false) }
-
-    val shouldEvaluateNotificationPrompt =
-        onMarkNotificationPromptShown != null &&
-            settings.onboardingCompleted &&
-            !settings.notificationPromptShown
-    val needsRuntimeNotificationPermission = shouldEvaluateNotificationPrompt &&
-        NotificationPermissionHelper.isPermissionRequired() &&
-        !NotificationPermissionHelper.hasRuntimePermission(context)
-
-    LaunchedEffect(shouldEvaluateNotificationPrompt, needsRuntimeNotificationPermission) {
-        if (shouldEvaluateNotificationPrompt && !needsRuntimeNotificationPermission) {
-            onMarkNotificationPromptShown?.invoke()
-        }
-    }
 
     val isWideScreen = config.screenWidthDp >= 600
     val useRail = settings.navLayout == NavLayoutMode.ADAPTIVE && isWideScreen
@@ -473,19 +453,53 @@ fun HordeModeScaffold(
 
     if (!settings.onboardingCompleted) {
         FirstRunOnboardingDialog(onComplete = onDismissOnboarding)
-    } else if (needsRuntimeNotificationPermission && !notificationPromptHandled) {
+    }
+    if (onMarkNotificationPromptShown != null) {
+        NotificationPermissionOnboardingHost(
+            settings = settings,
+            onMarkNotificationPromptShown = onMarkNotificationPromptShown,
+        )
+    }
+}
+
+@Composable
+private fun NotificationPermissionOnboardingHost(
+    settings: AppSettings,
+    onMarkNotificationPromptShown: () -> Unit,
+) {
+    val context = LocalContext.current
+    // Keep launcher registered outside conditional dialog branches so onResult is delivered reliably.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* status is read live from NotificationPermissionHelper */ },
+    )
+    var notificationPromptHandled by remember(settings.notificationPromptShown) { mutableStateOf(false) }
+
+    val shouldEvaluateNotificationPrompt =
+        settings.onboardingCompleted && !settings.notificationPromptShown
+    val needsRuntimeNotificationPermission = shouldEvaluateNotificationPrompt &&
+        NotificationPermissionHelper.isPermissionRequired() &&
+        !NotificationPermissionHelper.hasRuntimePermission(context)
+
+    LaunchedEffect(shouldEvaluateNotificationPrompt, needsRuntimeNotificationPermission) {
+        if (shouldEvaluateNotificationPrompt && !needsRuntimeNotificationPermission) {
+            onMarkNotificationPromptShown()
+        }
+    }
+
+    if (needsRuntimeNotificationPermission && !notificationPromptHandled) {
         NotificationPermissionOnboardingDialog(
             onAllow = {
                 if (!notificationPromptHandled) {
                     notificationPromptHandled = true
-                    onMarkNotificationPromptShown?.invoke()
+                    onMarkNotificationPromptShown()
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             },
             onDismiss = {
                 if (!notificationPromptHandled) {
                     notificationPromptHandled = true
-                    onMarkNotificationPromptShown?.invoke()
+                    onMarkNotificationPromptShown()
                 }
             },
         )
