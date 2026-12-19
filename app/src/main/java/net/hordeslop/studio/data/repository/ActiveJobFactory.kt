@@ -19,6 +19,7 @@ import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.StyleContractEngine
@@ -385,22 +386,87 @@ object ActiveJobFactory {
         val total = live.imageCount
             .coerceAtLeast(live.finished + live.processing + live.waiting)
             .coerceAtLeast(1)
-        val nextStatus = if (live.processing > 0) JobStatus.PROCESSING else JobStatus.QUEUED
-        val fallbackPrompt = live.prompt.ifBlank { "Request ${live.requestId.take(8)}" }
+        val hasIncomingRequestDetails = !LiveGenerationParser.isEmptyPayloadJson(live.rawRequestJson)
+        val expiredBeforeFetch = !hasIncomingRequestDetails &&
+            live.requestLookupError == LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE &&
+            (existing == null || LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson))
 
-        return if (existing != null) {
+        // Keep done/faulted remote jobs in runnable PROCESSING state on adoption so HordeJobService
+        // fetches /generate/status/{id} and downloads/persists the generated WebP images before
+        // transitioning the job to terminal COMPLETED/FAILED.
+        val computedStatus = when {
+            expiredBeforeFetch -> JobStatus.EXPIRED
+            live.done || live.faulted || live.processing > 0 -> JobStatus.PROCESSING
+            !live.isPossible -> JobStatus.WAITING_IMPOSSIBLE
+            else -> JobStatus.QUEUED
+        }
+        val nextStatus = if (existing != null && JobStatus.fromStorage(existing.status).isTerminal) {
+            JobStatus.fromStorage(existing.status)
+        } else {
+            computedStatus
+        }
+
+        val existingPromptValid = existing?.prompt
+            ?.takeIf { !LiveGenerationParser.isFallbackPrompt(it, live.requestId) }
+        val incomingPromptValid = live.prompt
+            .takeIf { !LiveGenerationParser.isFallbackPrompt(it, live.requestId) }
+        val resolvedPrompt = incomingPromptValid
+            ?: existingPromptValid
+            ?: existing?.prompt?.takeIf { it.isNotBlank() }
+            ?: "Request ${live.requestId.take(8)}"
+
+        val resolvedNegative = live.negativePrompt.ifBlank { existing?.negativePrompt.orEmpty() }
+        val resolvedModelsJoined = live.models.joinToString("||").ifBlank { existing?.modelsJoined.orEmpty() }
+
+        val resolvedPayload = when {
+            !LiveGenerationParser.isEmptyPayloadJson(externalRawRequestJson) -> externalRawRequestJson
+            !LiveGenerationParser.isEmptyPayloadJson(live.rawRequestJson) -> live.rawRequestJson
+            existing != null && !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) ->
+                existing.submittedPayloadJson
+            else -> "{}"
+        }
+
+        val resolvedSeed = live.seed?.takeIf { it.isNotBlank() }
+            ?: existing?.seed?.takeIf { it.isNotBlank() }
+            .orEmpty()
+
+        val resolvedError = when {
+            nextStatus == JobStatus.EXPIRED ->
+                existing?.errorMessage?.takeIf { it.isNotBlank() }
+                    ?: if (expiredBeforeFetch) {
+                        LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE
+                    } else {
+                        "Request expired from API"
+                    }
+            nextStatus == JobStatus.FAILED ->
+                existing?.errorMessage?.takeIf { it.isNotBlank() } ?: "Remote generation faulted"
+            nextStatus == JobStatus.WAITING_IMPOSSIBLE ->
+                existing?.errorMessage?.takeIf { it.isNotBlank() } ?: "No workers currently available for this request"
+            else -> existing?.errorMessage ?: live.requestLookupError
+        }
+
+        val candidate = if (existing != null) {
             existing.copy(
                 requestId = live.requestId,
-                prompt = existing.prompt.ifBlank { fallbackPrompt },
-                negativePrompt = existing.negativePrompt.ifBlank { live.negativePrompt },
-                modelsJoined = existing.modelsJoined.ifBlank { live.models.joinToString("||") },
-                status = if (JobStatus.fromStorage(existing.status).isTerminal) existing.status else nextStatus.name,
-                waitTimeSeconds = live.waitTimeSeconds,
-                queuePosition = live.queuePosition,
+                prompt = resolvedPrompt,
+                negativePrompt = resolvedNegative,
+                modelsJoined = resolvedModelsJoined,
+                steps = live.steps ?: existing.steps,
+                cfg = live.cfg ?: existing.cfg,
+                clipSkip = live.clipSkip ?: existing.clipSkip,
+                sampler = live.sampler?.takeIf { it.isNotBlank() } ?: existing.sampler,
+                scheduler = live.scheduler?.takeIf { it.isNotBlank() } ?: existing.scheduler,
+                width = live.width ?: existing.width,
+                height = live.height ?: existing.height,
+                seed = resolvedSeed,
+                status = nextStatus.name,
+                waitTimeSeconds = if (nextStatus.isTerminal) 0 else live.waitTimeSeconds,
+                queuePosition = if (nextStatus.isTerminal) 0 else live.queuePosition,
                 finished = maxOf(existing.finished, live.finished),
-                processing = live.processing,
+                processing = if (nextStatus.isTerminal) 0 else live.processing,
                 total = maxOf(existing.total, total),
-                submittedPayloadJson = existing.submittedPayloadJson.ifBlank { externalRawRequestJson },
+                submittedPayloadJson = resolvedPayload,
+                errorMessage = resolvedError,
                 dismissed = false,
                 dismissedAtFinishedCount = 0,
                 studioDismissed = false,
@@ -409,30 +475,77 @@ object ActiveJobFactory {
             ActiveJobEntity(
                 id = live.requestId,
                 requestId = live.requestId,
-                prompt = fallbackPrompt,
-                negativePrompt = live.negativePrompt,
-                modelsJoined = live.models.joinToString("||"),
+                prompt = resolvedPrompt,
+                negativePrompt = resolvedNegative,
+                modelsJoined = resolvedModelsJoined,
                 status = nextStatus.name,
-                waitTimeSeconds = live.waitTimeSeconds,
-                queuePosition = live.queuePosition,
+                waitTimeSeconds = if (nextStatus.isTerminal) 0 else live.waitTimeSeconds,
+                queuePosition = if (nextStatus.isTerminal) 0 else live.queuePosition,
                 finished = live.finished,
-                processing = live.processing,
+                processing = if (nextStatus.isTerminal) 0 else live.processing,
                 total = total,
-                seed = live.seed.orEmpty(),
+                seed = resolvedSeed,
                 steps = live.steps ?: 30,
                 cfg = live.cfg ?: 7.0f,
                 clipSkip = live.clipSkip ?: 1,
-                sampler = live.sampler ?: "k_euler",
-                scheduler = live.scheduler ?: "normal",
+                sampler = live.sampler?.takeIf { it.isNotBlank() } ?: "k_euler",
+                scheduler = live.scheduler?.takeIf { it.isNotBlank() } ?: "normal",
                 width = live.width ?: 512,
                 height = live.height ?: 512,
-                submittedPayloadJson = externalRawRequestJson,
-                errorMessage = null,
+                submittedPayloadJson = resolvedPayload,
+                errorMessage = resolvedError,
                 createdAtMillis = nowMillis,
                 dismissed = false,
                 dismissedAtFinishedCount = 0,
             )
         }
+        return preserveLocalMetadata(existing = existing, incoming = candidate)
+    }
+
+    fun preserveLocalMetadata(
+        existing: ActiveJobEntity?,
+        incoming: ActiveJobEntity,
+    ): ActiveJobEntity {
+        if (existing == null) return incoming
+        val reqId = incoming.requestId.ifBlank { existing.requestId }.ifBlank { existing.id }
+
+        val preservedPrompt = when {
+            !LiveGenerationParser.isFallbackPrompt(incoming.prompt, reqId) -> incoming.prompt
+            !LiveGenerationParser.isFallbackPrompt(existing.prompt, reqId) -> existing.prompt
+            incoming.prompt.isNotBlank() -> incoming.prompt
+            else -> existing.prompt
+        }
+
+        val preservedPayload = when {
+            !LiveGenerationParser.isEmptyPayloadJson(incoming.submittedPayloadJson) -> incoming.submittedPayloadJson
+            !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) -> existing.submittedPayloadJson
+            else -> incoming.submittedPayloadJson.ifBlank { "{}" }
+        }
+
+        val incomingHasFullParams = !LiveGenerationParser.isEmptyPayloadJson(incoming.submittedPayloadJson)
+        val existingHasFullParams = !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson)
+        val keepExistingNumericParams = existingHasFullParams && !incomingHasFullParams
+
+        return incoming.copy(
+            requestId = reqId,
+            prompt = preservedPrompt,
+            negativePrompt = incoming.negativePrompt.ifBlank { existing.negativePrompt },
+            modelsJoined = incoming.modelsJoined.ifBlank { existing.modelsJoined },
+            steps = if (keepExistingNumericParams) existing.steps else incoming.steps,
+            cfg = if (keepExistingNumericParams) existing.cfg else incoming.cfg,
+            clipSkip = if (keepExistingNumericParams) existing.clipSkip else incoming.clipSkip,
+            sampler = if (keepExistingNumericParams) existing.sampler else incoming.sampler.ifBlank { existing.sampler },
+            scheduler = if (keepExistingNumericParams) existing.scheduler else incoming.scheduler.ifBlank { existing.scheduler },
+            width = if (keepExistingNumericParams) existing.width else incoming.width,
+            height = if (keepExistingNumericParams) existing.height else incoming.height,
+            seed = incoming.seed.ifBlank { existing.seed },
+            submittedPayloadJson = preservedPayload,
+            warningsJson = incoming.warningsJson,
+            styleId = incoming.styleId ?: existing.styleId,
+            styleName = incoming.styleName ?: existing.styleName,
+            rawPrompt = incoming.rawPrompt ?: existing.rawPrompt,
+            rawNegativePrompt = incoming.rawNegativePrompt ?: existing.rawNegativePrompt,
+        )
     }
 
     fun splitCombinedPrompt(

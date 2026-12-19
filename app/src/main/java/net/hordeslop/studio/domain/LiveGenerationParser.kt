@@ -11,12 +11,27 @@ import kotlinx.serialization.json.intOrNull
 object LiveGenerationParser {
     private val prettyJson = HordeJson.pretty
 
+    const val EXPIRED_BEFORE_FETCH_NOTICE = "Server expired before request parameters were fetched"
+
+    fun isFallbackPrompt(prompt: String, requestId: String): Boolean {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) return true
+        val shortId = requestId.take(8)
+        return shortId.isNotEmpty() && trimmed == "Request $shortId"
+    }
+
+    fun isEmptyPayloadJson(payloadJson: String): Boolean {
+        val trimmed = payloadJson.trim()
+        return trimmed.isEmpty() || trimmed == "{}" || trimmed == "null"
+    }
+
     fun parse(
         requestId: String,
         requestJson: JsonObject?,
         check: GenerationStatusSnapshot? = null,
         isTrackedLocally: Boolean = false,
         requestLookupError: String? = null,
+        requestNotFound: Boolean = false,
     ): LiveRemoteGeneration {
         val rawPrompt = requestJson?.stringOrNull("prompt")
         val promptOmittedLegacy = requestJson != null && rawPrompt == null
@@ -48,6 +63,11 @@ object LiveGenerationParser {
             prettyJson.encodeToString(JsonObject.serializer(), requestJson)
         } else {
             "{}"
+        }
+
+        val resolvedLookupError = when {
+            requestJson == null && requestNotFound -> EXPIRED_BEFORE_FETCH_NOTICE
+            else -> requestLookupError
         }
 
         return LiveRemoteGeneration(
@@ -86,7 +106,7 @@ object LiveGenerationParser {
             kudos = check?.kudos ?: 0.0,
             isTrackedLocally = isTrackedLocally,
             rawRequestJson = formattedJson,
-            requestLookupError = requestLookupError,
+            requestLookupError = resolvedLookupError,
         )
     }
 

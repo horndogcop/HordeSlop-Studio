@@ -156,6 +156,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.OpenInAppResult
@@ -3505,8 +3510,32 @@ private fun ErrorResultPreviewContent(
                 textAlign = TextAlign.Center,
             )
         }
-        if (effectiveSeed.isNotBlank()) {
+        val paramsObj = remember(job.submittedPayloadJson) {
+            HordeJson.parseObjectOrNull(job.submittedPayloadJson)?.get("params") as? JsonObject
+        }
+        val pWidth = (paramsObj?.get("width") as? JsonPrimitive)?.intOrNull
+        val pHeight = (paramsObj?.get("height") as? JsonPrimitive)?.intOrNull
+        val pSteps = (paramsObj?.get("steps") as? JsonPrimitive)?.intOrNull
+        val pCfg = (paramsObj?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
+        val pSampler = (paramsObj?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val localParamsSummary = buildList {
+            if (pWidth != null && pHeight != null && pWidth > 0 && pHeight > 0) add("${pWidth}x${pHeight}")
+            if (pSteps != null && pSteps > 0) add("$pSteps steps")
+            if (pCfg != null && pCfg > 0f) add("CFG $pCfg")
+            if (pSampler != null) add(pSampler)
+        }.joinToString(" · ")
+        if (localParamsSummary.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
+            Text(
+                text = localParamsSummary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TextMuted,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (effectiveSeed.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Seed: $effectiveSeed",
                 fontSize = 11.sp,
@@ -3600,8 +3629,25 @@ private fun buildErrorDetailsText(job: HordeJob): String {
     return buildString {
         appendLine("Status: ${lifecycle.detailStatusText}")
         appendLine("Request ID: ${job.requestId.ifBlank { "Pending local dispatch" }}")
-        appendLine("Models: ${job.models.joinToString(", ")}")
+        appendLine("Models: ${job.models.joinToString(", ").ifBlank { "(Unavailable)" }}")
         appendLine("Progress: ${job.finished}/${job.total} finished (${job.processing} processing)")
+        val paramsObj = HordeJson.parseObjectOrNull(job.submittedPayloadJson)?.get("params") as? JsonObject
+        val pWidth = (paramsObj?.get("width") as? JsonPrimitive)?.intOrNull
+        val pHeight = (paramsObj?.get("height") as? JsonPrimitive)?.intOrNull
+        val pSteps = (paramsObj?.get("steps") as? JsonPrimitive)?.intOrNull
+        val pCfg = (paramsObj?.get("cfg_scale") as? JsonPrimitive)?.floatOrNull
+        val pClipSkip = (paramsObj?.get("clip_skip") as? JsonPrimitive)?.intOrNull
+        val pSampler = (paramsObj?.get("sampler_name") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val pScheduler = (paramsObj?.get("scheduler") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (pWidth != null && pHeight != null && pWidth > 0 && pHeight > 0) {
+            appendLine("Size: ${pWidth}x${pHeight}")
+        }
+        if (pSteps != null || pCfg != null || pClipSkip != null) {
+            appendLine("Steps: ${pSteps ?: "-"} · CFG: ${pCfg ?: "-"} · Clip Skip: ${pClipSkip ?: "-"}")
+        }
+        if (pSampler != null || pScheduler != null) {
+            appendLine("Sampler: ${pSampler ?: "-"} · Scheduler: ${pScheduler ?: "-"}")
+        }
         if (effectiveSeed.isNotBlank()) {
             appendLine("Seed: $effectiveSeed")
         }
@@ -3712,17 +3758,24 @@ private fun GalleryJobDetailDialog(
                         color = HordeColors.TextSecondary,
                     )
                 }
+                val hasLocalRequestPayload = job.submittedPayloadJson.trim().let {
+                    it.isNotEmpty() && it != "{}" && it != "null"
+                }
+                val canLoadIntoStudio = hasLocalRequestPayload ||
+                    (job.prompt.isNotBlank() && job.prompt.trim() != "Request ${job.requestId.ifBlank { job.id }.take(8)}")
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
-                    HordeOutlinedButton(tooltip = "Copy payload JSON", onClick = { onCopyText("request JSON", job.submittedPayloadJson) }) {
-                        Text("Copy JSON", fontSize = 11.sp)
+                    if (hasLocalRequestPayload) {
+                        HordeOutlinedButton(tooltip = "Copy payload JSON", onClick = { onCopyText("request JSON", job.submittedPayloadJson) }) {
+                            Text("Copy JSON", fontSize = 11.sp)
+                        }
+                        HordeOutlinedButton(tooltip = "Copy curl command", onClick = { onCopyCurl(job.submittedPayloadJson) }) {
+                            Text("curl", fontSize = 11.sp)
+                        }
                     }
-                    HordeOutlinedButton(tooltip = "Copy curl command", onClick = { onCopyCurl(job.submittedPayloadJson) }) {
-                        Text("curl", fontSize = 11.sp)
-                    }
-                    if (onSendToStudio != null) {
+                    if (onSendToStudio != null && canLoadIntoStudio) {
                         HordeOutlinedButton(tooltip = "Send settings to Studio", onClick = onSendToStudio) {
                             Text("Send to Studio", fontSize = 11.sp)
                         }

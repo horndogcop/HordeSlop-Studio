@@ -768,41 +768,53 @@ class HordecraftRepository(
             .filter { it.isNotBlank() }
             .toSet()
 
-        val items = mutableListOf<LiveRemoteGeneration>()
-        for (requestId in imageIds) {
-            var lookupError: String? = null
-            val requestJson = try {
-                hordeApi.getImageRequestParameters(requestId)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
-                    return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
-                }
-                lookupError = formatSubmissionError(t)
-                null
-            }
-
-            val checkSnapshot = try {
-                hordeApi.checkGeneration(requestId).toSnapshot()
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
-                    return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
-                }
-                if (lookupError == null) {
+            val items = mutableListOf<LiveRemoteGeneration>()
+            for (requestId in imageIds) {
+                var lookupError: String? = null
+                var requestNotFound = false
+                val requestJson = try {
+                    hordeApi.getImageRequestParameters(requestId)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
+                        return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+                    }
+                    if (isHttp404(t)) {
+                        requestNotFound = true
+                    }
                     lookupError = formatSubmissionError(t)
+                    null
                 }
-                null
-            }
 
-            items += LiveGenerationParser.parse(
-                requestId = requestId,
-                requestJson = requestJson,
-                check = checkSnapshot,
-                isTrackedLocally = requestId in trackedRequestIds,
-                requestLookupError = lookupError,
-            )
-        }
+                val checkSnapshot = try {
+                    hordeApi.checkGeneration(requestId).toSnapshot()
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
+                        return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+                    }
+                    if (isHttp404(t)) {
+                        requestNotFound = true
+                    }
+                    if (lookupError == null) {
+                        lookupError = formatSubmissionError(t)
+                    }
+                    null
+                }
+
+                val parsed = LiveGenerationParser.parse(
+                    requestId = requestId,
+                    requestJson = requestJson,
+                    check = checkSnapshot,
+                    isTrackedLocally = requestId in trackedRequestIds,
+                    requestLookupError = lookupError,
+                    requestNotFound = requestNotFound,
+                )
+                if (!LiveGenerationParser.isEmptyPayloadJson(parsed.rawRequestJson)) {
+                    persistFetchedMetadataIfTracked(parsed)
+                }
+                items += parsed
+            }
 
         return LiveGenerationsFetchResult(
             authMode = mode,
@@ -826,15 +838,45 @@ class HordecraftRepository(
         return prettyJson.encodeToString(JsonObject.serializer(), marked)
     }
 
+    private suspend fun persistFetchedMetadataIfTracked(live: LiveRemoteGeneration) {
+        persistenceCoordinator.withRequestLock(live.requestId) {
+            val existing = activeJobDao.findById(live.requestId) ?: return@withRequestLock
+            if (!LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) &&
+                !LiveGenerationParser.isFallbackPrompt(existing.prompt, live.requestId)
+            ) {
+                return@withRequestLock
+            }
+            val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
+            val merged = ActiveJobFactory.buildOrMergeAdoptedJob(
+                existing = existing,
+                live = live,
+                externalRawRequestJson = externalRawRequestJson,
+            ).copy(
+                status = existing.status,
+                finished = maxOf(existing.finished, live.finished),
+                processing = existing.processing,
+                waitTimeSeconds = existing.waitTimeSeconds,
+                queuePosition = existing.queuePosition,
+                errorMessage = existing.errorMessage,
+                dismissed = existing.dismissed,
+                dismissedAtFinishedCount = existing.dismissedAtFinishedCount,
+                studioDismissed = existing.studioDismissed,
+            )
+            activeJobDao.upsert(ActiveJobFactory.preserveLocalMetadata(existing, merged))
+        }
+    }
+
     suspend fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
-        val existing = activeJobDao.findById(live.requestId)
-        val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
-        val entity = ActiveJobFactory.buildOrMergeAdoptedJob(
-            existing = existing,
-            live = live,
-            externalRawRequestJson = externalRawRequestJson,
-        )
-        activeJobDao.upsert(entity)
+        persistenceCoordinator.withRequestLock(live.requestId) {
+            val existing = activeJobDao.findById(live.requestId)
+            val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
+            val entity = ActiveJobFactory.buildOrMergeAdoptedJob(
+                existing = existing,
+                live = live,
+                externalRawRequestJson = externalRawRequestJson,
+            )
+            activeJobDao.upsert(ActiveJobFactory.preserveLocalMetadata(existing, entity))
+        }
     }
 
     suspend fun collectOutsideClientResults(): OutsideCollectionSummary {
@@ -845,7 +887,8 @@ class HordecraftRepository(
                 adoptedRequestIds = emptyList(),
             )
         }
-        val existingIds = activeJobDao.getAllSummaries()
+        val allSummaries = activeJobDao.getAllSummaries()
+        val existingIds = allSummaries
             .flatMap { listOf(it.id, it.requestId) }
             .filter { it.isNotBlank() }
             .toSet()
@@ -857,6 +900,12 @@ class HordecraftRepository(
         for (item in toAdopt) {
             runCatchingCancellable { adoptRemoteGeneration(item) }
                 .onSuccess { adoptedIds += item.requestId }
+        }
+        val toAdoptIds = toAdopt.mapTo(HashSet()) { it.requestId }
+        for (item in fetchResult.items) {
+            if (item.requestId !in toAdoptIds && !LiveGenerationParser.isEmptyPayloadJson(item.rawRequestJson)) {
+                runCatchingCancellable { persistFetchedMetadataIfTracked(item) }
+            }
         }
         val adoptedSet = adoptedIds.toSet()
         val updatedItems = if (adoptedSet.isEmpty()) {
@@ -1758,14 +1807,14 @@ class HordecraftRepository(
                 }
             } else if (!checkTransition.shouldFetchFullStatus) {
                 val nextExpired = checkTransition.nextStatus == JobStatus.EXPIRED
-                val updated = currentJob.applying(
-                    transition = checkTransition,
-                    dismissed = if (nextExpired) false else currentJob.dismissed,
-                    studioDismissed = if (nextExpired) false else currentJob.studioDismissed,
-                )
-                activeJobDao.upsert(updated)
-                return@withRequestLock if (nextExpired) {
-                    expiredNotification(checkTransition)
+                    val updated = currentJob.applying(
+                        transition = checkTransition,
+                        dismissed = if (nextExpired) false else currentJob.dismissed,
+                        studioDismissed = if (nextExpired) false else currentJob.studioDismissed,
+                    )
+                    activeJobDao.upsert(updated)
+                    return@withRequestLock if (nextExpired) {
+                        expiredNotification(checkTransition.copy(errorMessage = updated.errorMessage))
                 } else {
                     null
                 }
@@ -1774,9 +1823,10 @@ class HordecraftRepository(
             when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id })) {
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync) return@withRequestLock null
-                    val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
-                    activeJobDao.upsert(currentJob.applying(expired, dismissed = false, studioDismissed = false))
-                    expiredNotification(expired)
+                        val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
+                        val updated = currentJob.applying(expired, dismissed = false, studioDismissed = false)
+                        activeJobDao.upsert(updated)
+                        expiredNotification(expired.copy(errorMessage = updated.errorMessage))
                 }
 
                 is GenerationFetchResult.TransientFailure -> {
@@ -2704,19 +2754,28 @@ class HordecraftRepository(
             finished = transition.finished,
             warnings = decodeWarnings(warningsJson),
         )
-        return copy(
+        val resolvedError = if (transition.nextStatus == JobStatus.EXPIRED &&
+            LiveGenerationParser.isEmptyPayloadJson(submittedPayloadJson) &&
+            LiveGenerationParser.isFallbackPrompt(prompt, requestId.ifBlank { id })
+        ) {
+            LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE
+        } else {
+            transition.errorMessage
+        }
+        val updated = copy(
             status = transition.nextStatus.name,
             finished = transition.finished,
             processing = transition.processing,
             waitTimeSeconds = transition.waitTimeSeconds,
             queuePosition = transition.queuePosition,
-            seed = seed,
-            errorMessage = transition.errorMessage,
+            seed = seed.ifBlank { this.seed },
+            errorMessage = resolvedError,
             warningsJson = encodeWarnings(resolvedWarnings),
             dismissed = dismissed,
             dismissedAtFinishedCount = dismissedAtFinishedCount,
             studioDismissed = studioDismissed,
         )
+        return ActiveJobFactory.preserveLocalMetadata(existing = this, incoming = updated)
     }
 
     private fun httpStatusCodeOrNull(t: Throwable?): Int? =
