@@ -167,11 +167,16 @@ class HordeJobService : Service() {
 
                 // 2. Single deterministic weighted poll (/generate/check/:id) at most once per tick
                 val nowForCheck = SystemClock.elapsedRealtime()
+                val nowWallMs = System.currentTimeMillis()
                 if (allServerPollable.isNotEmpty() && governor.getCheckSchedulerBackoffRemainingMs(nowForCheck) == 0L) {
                     val candidates = allServerPollable.map { entity ->
                         scheduler.buildCandidate(
                             jobId = entity.id,
-                            submittedAtMs = entity.createdAtMillis,
+                            submittedAtMs = WeightedPollingScheduler.toMonotonicSubmittedAtMs(
+                                createdAtWallMs = entity.createdAtMillis,
+                                nowMonoMs = nowForCheck,
+                                nowWallMs = nowWallMs,
+                            ),
                             lastWaitTimeS = entity.waitTimeSeconds.takeIf { it > 0 },
                             processingCount = entity.processing,
                         )

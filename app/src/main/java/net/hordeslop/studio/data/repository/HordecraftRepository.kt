@@ -1591,7 +1591,7 @@ class HordecraftRepository(
 
         onInvalidateCacheCategory?.invoke("user")
         val userDto = runCatchingCancellable { hordeApi.findUser() }.getOrNull() ?: return emptyList()
-        val activeImageIds = userDto.activeGenerations?.image?.toSet() ?: return emptyList()
+        val activeImageIds = userDto.activeGenerations?.image?.toSet().orEmpty()
 
         val nowWall = System.currentTimeMillis()
         val missingFromActive = candidates.filter { job ->
@@ -1615,7 +1615,7 @@ class HordecraftRepository(
                 return@withRequestLock null
             }
             val isDismissedSync = currentJob.dismissed
-            when (val statusResult = fetchStatusOutcome(currentJob.id)) {
+            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id })) {
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync && currentStatus.isTerminal) {
                         activeJobDao.deleteById(currentJob.id)
@@ -1721,7 +1721,7 @@ class HordecraftRepository(
                 return@withRequestLock null
             }
 
-            val checkOutcome = fetchCheckOutcome(currentJob.id)
+            val checkOutcome = fetchCheckOutcome(currentJob.requestId.ifBlank { currentJob.id })
             if (checkOutcome is PollApiOutcome.TransientFailure && checkOutcome.httpCode == 429) {
                 pollingScheduler.deferJob(currentJob.id, monoClockMs() + 15_000L)
                 return@withRequestLock null
@@ -1771,7 +1771,7 @@ class HordecraftRepository(
                 }
             }
 
-            when (val statusResult = fetchStatusOutcome(currentJob.id)) {
+            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id })) {
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync) return@withRequestLock null
                     val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
@@ -2133,10 +2133,11 @@ class HordecraftRepository(
             val req = HordeRateLimiterInterceptor.sanitizePresignedDownloadRequest(
                 Request.Builder().url(imgField).build(),
             )
-            downloadOkHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                return@withContext resp.body?.bytes()
-            }
+            return@withContext runCatchingCancellable {
+                downloadOkHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null else resp.body?.bytes()
+                }
+            }.getOrNull()
         }
         runCatching { Base64.decode(imgField, Base64.DEFAULT) }.getOrNull()
     }

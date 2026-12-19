@@ -125,4 +125,42 @@ class WeightedPollingSchedulerTest {
         now += 40_000L
         assertFalse(scheduler.recordSubmit429("local-1", now))
     }
+
+    @Test
+    fun toMonotonicSubmittedAtMsMakesWallClockJobsEligibleAfterInitialDelay() {
+        val nowWallMs = 1_766_000_000_000L
+        val nowMonoMs = 300_000L
+        val scheduler = WeightedPollingScheduler()
+
+        val tooNewWall = nowWallMs - 1_000L
+        val tooNewMono = WeightedPollingScheduler.toMonotonicSubmittedAtMs(tooNewWall, nowMonoMs, nowWallMs)
+        assertEquals(nowMonoMs - 1_000L, tooNewMono)
+        assertNull(
+            WeightedPollingScheduler.scoreCandidate(
+                scheduler.buildCandidate("j-new", tooNewMono, lastWaitTimeS = 10, processingCount = 0),
+                nowMonoMs,
+            ),
+        )
+
+        val eligibleWall = nowWallMs - 5_000L
+        val eligibleMono = WeightedPollingScheduler.toMonotonicSubmittedAtMs(eligibleWall, nowMonoMs, nowWallMs)
+        assertEquals(nowMonoMs - 5_000L, eligibleMono)
+        assertNotNull(
+            WeightedPollingScheduler.scoreCandidate(
+                scheduler.buildCandidate("j-ready", eligibleMono, lastWaitTimeS = 10, processingCount = 0),
+                nowMonoMs,
+            ),
+        )
+
+        // Job older than device uptime clamps safely to 0L
+        val olderThanBootWall = nowWallMs - (nowMonoMs + 60_000L)
+        val olderThanBootMono = WeightedPollingScheduler.toMonotonicSubmittedAtMs(olderThanBootWall, nowMonoMs, nowWallMs)
+        assertEquals(0L, olderThanBootMono)
+        assertNotNull(
+            WeightedPollingScheduler.scoreCandidate(
+                scheduler.buildCandidate("j-old", olderThanBootMono, lastWaitTimeS = 10, processingCount = 0),
+                nowMonoMs,
+            ),
+        )
+    }
 }

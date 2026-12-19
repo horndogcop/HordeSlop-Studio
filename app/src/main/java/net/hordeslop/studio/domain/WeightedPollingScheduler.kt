@@ -114,6 +114,21 @@ class WeightedPollingScheduler {
         const val SUBMIT_RETRY_MAX_MS = 60_000L
         const val SUBMIT_MAX_ATTEMPTS = 5
 
+        /**
+         * Converts a persisted wall-clock submission timestamp ([createdAtWallMs], e.g. from
+         * `System.currentTimeMillis()`) into the monotonic clock domain used by [scoreCandidate]
+         * (`SystemClock.elapsedRealtime()`). Prevents negative job ages from making jobs permanently
+         * ineligible for polling.
+         */
+        fun toMonotonicSubmittedAtMs(
+            createdAtWallMs: Long,
+            nowMonoMs: Long,
+            nowWallMs: Long,
+        ): Long {
+            val ageWallMs = (nowWallMs - createdAtWallMs).coerceAtLeast(0L)
+            return (nowMonoMs - ageWallMs).coerceAtLeast(0L)
+        }
+
         fun scoreCandidate(candidate: PollCandidate, nowMs: Long): ScoredPollCandidate? {
             val lastChecked = candidate.lastCheckedAtMs
             val starvationElapsedMs = if (lastChecked != null) {

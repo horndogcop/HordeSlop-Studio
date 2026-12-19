@@ -9,8 +9,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +26,8 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
+import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.WeightedPollingScheduler
 import net.hordeslop.studio.domain.runCatchingCancellable
 import net.hordeslop.studio.ui.components.buildIntentForDestination
 
@@ -106,9 +110,56 @@ class OutsideCollectorService : Service() {
                             )
                         }
 
-                        if (summary.adoptedCount > 0) {
+                        val hasTrackedRemote = summary.adoptedCount > 0 || res.items.any { it.isTrackedLocally }
+                        val pollingStarted = if (hasTrackedRemote) {
                             HordeJobService.startPolling(this@OutsideCollectorService)
+                        } else {
+                            true
+                        }
+                        if (summary.adoptedCount > 0) {
                             postDiscoveryNotification(summary.adoptedCount)
+                        }
+                        if (!pollingStarted) {
+                            // Android 12+ blocks starting HordeJobService from background; delegate
+                            // one scheduler-governed poll per tick to this active foreground service.
+                            val nowForCheck = SystemClock.elapsedRealtime()
+                            val nowWallMs = System.currentTimeMillis()
+                            if (container.hordeRateLimiter.governor.getCheckSchedulerBackoffRemainingMs(nowForCheck) == 0L) {
+                                val runnableServerJobs = runCatchingCancellable {
+                                    repo.getTrackedJobsForPolling()
+                                }.getOrDefault(emptyList()).filter { entity ->
+                                    !entity.dismissed &&
+                                        entity.requestId.isNotBlank() &&
+                                        entity.status != JobStatus.LOCAL_QUEUED.name &&
+                                        JobStatus.fromStorage(entity.status).isRunnable
+                                }
+                                if (runnableServerJobs.isNotEmpty()) {
+                                    val scheduler = repo.pollingScheduler
+                                    val candidates = runnableServerJobs.map { entity ->
+                                        scheduler.buildCandidate(
+                                            jobId = entity.id,
+                                            submittedAtMs = WeightedPollingScheduler.toMonotonicSubmittedAtMs(
+                                                createdAtWallMs = entity.createdAtMillis,
+                                                nowMonoMs = nowForCheck,
+                                                nowWallMs = nowWallMs,
+                                            ),
+                                            lastWaitTimeS = entity.waitTimeSeconds.takeIf { it > 0 },
+                                            processingCount = entity.processing,
+                                        )
+                                    }
+                                    val picked = WeightedPollingScheduler.selectNextCandidate(candidates, nowForCheck)
+                                    val pickedEntity = picked?.let { sel ->
+                                        runnableServerJobs.firstOrNull { it.id == sel.candidate.jobId }
+                                    }
+                                    if (pickedEntity != null) {
+                                        scheduler.recordChecked(pickedEntity.id, nowForCheck)
+                                        val notif = runCatchingCancellable { repo.pollWeightedJob(pickedEntity) }.getOrNull()
+                                        if (notif != null) {
+                                            postResultNotification(notif.title, notif.body)
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         val statusText = BackgroundCollectorPolicy.formatNotificationStatus(
@@ -195,6 +246,31 @@ class OutsideCollectorService : Service() {
         }
     }
 
+    private fun postResultNotification(title: String, body: String) {
+        if (!NotificationPermissionHelper.canPostNotifications(this)) return
+        runCatching {
+            val galleryIntent = buildIntentForDestination(this, ActivityDestination.GALLERY)
+            val pendingGallery = PendingIntent.getActivity(
+                this,
+                203,
+                galleryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
+                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setContentIntent(pendingGallery)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notifId = resultNotificationId.getAndUpdate { current ->
+                if (current >= 4999) NOTIF_ID_RESULT_BASE else current + 1
+            }
+            nm.notify(notifId, notif)
+        }
+    }
+
     override fun onDestroy() {
         isRunning = false
         collectorJob?.cancel()
@@ -208,8 +284,11 @@ class OutsideCollectorService : Service() {
     companion object {
         const val NOTIF_ID_COLLECTOR = 4002
         const val NOTIF_ID_COLLECTOR_EVENT = 4003
+        private const val NOTIF_ID_RESULT_BASE = 4100
         const val ACTION_START = "net.hordeslop.studio.action.START_OUTSIDE_COLLECTOR"
         const val ACTION_STOP = "net.hordeslop.studio.action.STOP_OUTSIDE_COLLECTOR"
+
+        private val resultNotificationId = AtomicInteger(NOTIF_ID_RESULT_BASE)
 
         @Volatile
         var isRunning: Boolean = false
