@@ -2537,6 +2537,7 @@ class HordecraftRepository(
                     galleryFilter = current.galleryFilter,
                     onboardingCompleted = current.onboardingCompleted,
                     aiNoticeDismissed = current.aiNoticeDismissed,
+                    notificationPromptShown = current.notificationPromptShown,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,
                 ) else current
                 DatabaseBackupCodec.mergeSettings(settingsDto, base)

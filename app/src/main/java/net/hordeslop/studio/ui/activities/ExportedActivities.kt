@@ -175,6 +175,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     activeJobs = activeJobs,
                     queuePaused = studio.queuePaused,
                     onDismissOnboarding = vm::completeOnboarding,
+                    onMarkNotificationPromptShown = { vm.setNotificationPromptShown(true) },
                 ) {
                     when (activeDestination) {
                         ActivityDestination.MAIN -> MainHubScreen(

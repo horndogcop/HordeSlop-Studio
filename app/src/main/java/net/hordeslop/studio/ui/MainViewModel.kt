@@ -2887,6 +2887,10 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun setNotificationPromptShown(shown: Boolean) {
+        app.container.setNotificationPromptShown(shown)
+    }
+
     fun saveLoraFavorite(lora: AttachedLora, customName: String? = null) {
         viewModelScope.launch {
             runCatchingCancellable { repo.saveLoraFavorite(lora, customName) }

@@ -358,7 +358,12 @@ fun UserScreen(
         onResult = { /* handled */ },
     )
     val toggleCollector: (Boolean) -> Unit = { enabled ->
-        if (enabled && NotificationPermissionHelper.isPermissionRequired() && !NotificationPermissionHelper.hasRuntimePermission(context)) {
+        if (enabled &&
+            !settings.notificationPromptShown &&
+            NotificationPermissionHelper.isPermissionRequired() &&
+            !NotificationPermissionHelper.hasRuntimePermission(context)
+        ) {
+            vm.setNotificationPromptShown(true)
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
         vm.setBackgroundCollectorEnabled(enabled)

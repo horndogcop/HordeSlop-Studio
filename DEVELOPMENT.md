@@ -111,7 +111,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 - **Server calibration & caching**: Continuously calibrate from `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers. Reuse `HordeResponseCache` and ETag (`If-None-Match` -> `304 Not Modified`) caching for catalog downloads.
 - **Weighted polling (`WeightedPollingScheduler`)**: Compute job age using monotonic time (`SystemClock.elapsedRealtime()`) rather than wall clock time so clock skew cannot produce negative ages or stall polling.
 - **Deduplicated request/poll helpers**: Keep Civitai LoRA/TI searches, `GenerationProgressDto` handling, error body parsing, and status poll transitions shared instead of duplicating HTTP paths.
-- **Background service lifecycle**: Guard foreground starts on Android 12+, request `POST_NOTIFICATIONS` on Android 13+, keep queues pausable, support post-cancel partial recovery, and stop services automatically when the queue empties.
+- **Background service lifecycle**: Guard foreground starts on Android 12+, request `POST_NOTIFICATIONS` on Android 13+, keep queues pausable, support post-cancel partial recovery, and stop services automatically when the queue empties. `HordeModeScaffold` sequences a one-time notification permission rationale and OS prompt after `FirstRunOnboardingDialog` (or once on launch for existing users who lack permission), gated by the device-bound `notificationPromptShown` preference so declined prompts are not repeated automatically while **Settings → Notifications** remains available for manual changes.
 
 ### Studio, Models, Styles & Workers
 
@@ -130,7 +130,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 
 - **Room schema (`HordecraftDatabase`, v10)**: Maintain the complete migration chain (`MIGRATION_1_2` through `MIGRATION_9_10`). Use `ActiveJobSummary` projections for background polling loops instead of scanning full job entities.
   - *Note*: `exportSchema = true` is enabled on `@Database`, though `app/schemas/` is not currently committed in the repository.
-- **Round-trip rule**: Whenever you add or rename a persisted entity column or `AppSettings` preference (such as `pinNonSdModels`, `apiNsfw`, `nsfwOverride`, or `studioDismissed`), update the Room migration, `AppSettings`, and `DatabaseBackup` import/export together.
+- **Round-trip rule**: Whenever you add or rename a persisted entity column or `AppSettings` preference (such as `pinNonSdModels`, `apiNsfw`, `nsfwOverride`, or `studioDismissed`), update the Room migration, `AppSettings`, and `DatabaseBackup` import/export together. Device-bound flags (including `onboardingCompleted`, `aiNoticeDismissed`, and `notificationPromptShown`) stay excluded from `DatabaseBackup` and must be copied from `current` in replace-mode imports.
 - **Credential isolation**: Store `horde_api_key` and `civitai_api_key` exclusively in the segregated `hordeslop_studio_credentials` DataStore. Both `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml` exclude `datastore/hordeslop_studio_credentials.preferences_pb` from cloud backup and device transfer — preserve those exclusions.
 - **Scoped DataStore instances**: Keep `SettingsDataStore` scoped per `applicationContext` with serialized writes so tests and multi-activity lifecycles do not open duplicate DataStore instances.
 

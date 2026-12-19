@@ -32,7 +32,7 @@ typealias AssetFavoriteBackupDto = AssetFavoriteEntity
  * - OPTIONAL SECRETS (explicit opt-in only): hordeApiKey, civitaiApiKey — excluded by default
  *   unless the user explicitly confirms including API keys during backup creation.
  * - EXCLUDED (device-bound): safTreeUri, launcherIcon, useSeparateActivities, onboardingCompleted,
- *   aiNoticeDismissed, collapsibleSections — omitted; safe defaults are used on restore.
+ *   aiNoticeDismissed, notificationPromptShown, collapsibleSections — omitted; safe defaults are used on restore.
  * - EXCLUDED (device-bound storage): storageMode, safFolderLabel, keepImagesInInternalStorage —
  *   device-specific, omitted.
  * - apiBaseUrl: included because it may point to a private/self-hosted instance the user intentionally

@@ -1,8 +1,11 @@
 package net.hordeslop.studio.ui.components
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import net.hordeslop.studio.HordecraftApp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +92,7 @@ import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.service.NotificationPermissionHelper
 import net.hordeslop.studio.ui.activities.AlchemistActivity
 import net.hordeslop.studio.ui.activities.GalleryActivity
 import net.hordeslop.studio.ui.activities.ImageGenActivity
@@ -169,12 +174,33 @@ fun HordeModeScaffold(
     activeJobs: List<HordeJob>,
     queuePaused: Boolean,
     onDismissOnboarding: (String) -> Unit,
+    onMarkNotificationPromptShown: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    // Keep launcher registered outside conditional dialog branches so onResult is delivered reliably.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* status is read live from NotificationPermissionHelper */ },
+    )
+    var notificationPromptHandled by remember(settings.notificationPromptShown) { mutableStateOf(false) }
+
+    val shouldEvaluateNotificationPrompt =
+        onMarkNotificationPromptShown != null &&
+            settings.onboardingCompleted &&
+            !settings.notificationPromptShown
+    val needsRuntimeNotificationPermission = shouldEvaluateNotificationPrompt &&
+        NotificationPermissionHelper.isPermissionRequired() &&
+        !NotificationPermissionHelper.hasRuntimePermission(context)
+
+    LaunchedEffect(shouldEvaluateNotificationPrompt, needsRuntimeNotificationPermission) {
+        if (shouldEvaluateNotificationPrompt && !needsRuntimeNotificationPermission) {
+            onMarkNotificationPromptShown?.invoke()
+        }
+    }
 
     val isWideScreen = config.screenWidthDp >= 600
     val useRail = settings.navLayout == NavLayoutMode.ADAPTIVE && isWideScreen
@@ -447,7 +473,81 @@ fun HordeModeScaffold(
 
     if (!settings.onboardingCompleted) {
         FirstRunOnboardingDialog(onComplete = onDismissOnboarding)
+    } else if (needsRuntimeNotificationPermission && !notificationPromptHandled) {
+        NotificationPermissionOnboardingDialog(
+            onAllow = {
+                if (!notificationPromptHandled) {
+                    notificationPromptHandled = true
+                    onMarkNotificationPromptShown?.invoke()
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onDismiss = {
+                if (!notificationPromptHandled) {
+                    notificationPromptHandled = true
+                    onMarkNotificationPromptShown?.invoke()
+                }
+            },
+        )
     }
+}
+
+@Composable
+internal fun NotificationPermissionOnboardingDialog(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        title = { Text("Enable notifications?", color = HordeColors.TextPrimary, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Allow notifications to see generation progress, completion alerts, and error updates while HordeSlop Studio works in the background.",
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(HordeColors.SubCardSurface)
+                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        text = "You can change this anytime in Settings → Notifications or Android system settings.",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            HordeOutlinedButton(
+                tooltip = "Continue without enabling notifications",
+                onClick = onDismiss,
+                modifier = Modifier.testTag("notification_permission_not_now_button"),
+            ) {
+                Text("Not now")
+            }
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = "Continue to Android notification permission prompt",
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                onClick = onAllow,
+                modifier = Modifier.testTag("notification_permission_allow_button"),
+            ) {
+                Text(
+                    text = "Allow",
+                    color = Color(0xFF020617),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+    )
 }
 
 @Composable

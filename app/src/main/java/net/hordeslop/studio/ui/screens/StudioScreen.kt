@@ -169,7 +169,11 @@ fun StudioScreen(
         onResult = { /* state handled by system settings/helper */ },
     )
     val requestNotificationPermissionIfNeeded = {
-        if (NotificationPermissionHelper.isPermissionRequired() && !NotificationPermissionHelper.hasRuntimePermission(context)) {
+        if (!settings.notificationPromptShown &&
+            NotificationPermissionHelper.isPermissionRequired() &&
+            !NotificationPermissionHelper.hasRuntimePermission(context)
+        ) {
+            vm.setNotificationPromptShown(true)
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }

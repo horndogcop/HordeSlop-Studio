@@ -98,6 +98,7 @@ data class AppSettings(
     val galleryFilter: GalleryFilterPreferences = GalleryFilterPreferences(),
     val onboardingCompleted: Boolean = false,
     val aiNoticeDismissed: Boolean = false,
+    val notificationPromptShown: Boolean = false,
     val globalRateLimitSeconds: Int = 3,
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = 2,
@@ -147,6 +148,7 @@ class SettingsDataStore(private val context: Context) {
         val GALLERY_FILTER_JSON = stringPreferencesKey("gallery_filter_json")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
+        val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
         val MAX_CONCURRENT_REQUESTS = intPreferencesKey("max_concurrent_requests")
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
@@ -294,6 +296,7 @@ class SettingsDataStore(private val context: Context) {
             } ?: GalleryFilterPreferences(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
+            notificationPromptShown = prefs[Keys.NOTIFICATION_PROMPT_SHOWN] ?: false,
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
             maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(
                 prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.DEFAULT_LIMIT,
@@ -514,6 +517,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setAiNoticeDismissed(dismissed: Boolean) {
         editPrefs { it[Keys.AI_NOTICE_DISMISSED] = dismissed }
+    }
+
+    suspend fun setNotificationPromptShown(shown: Boolean) {
+        editPrefs { it[Keys.NOTIFICATION_PROMPT_SHOWN] = shown }
     }
 
     suspend fun setShowGalleryPromptOverlay(enabled: Boolean) {

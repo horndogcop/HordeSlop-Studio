@@ -318,6 +318,13 @@ class AppContainer(
         }
     }
 
+    fun setNotificationPromptShown(shown: Boolean) {
+        mutateSettingsAndPersist(
+            transform = { it.copy(notificationPromptShown = shown) },
+            persist = { settingsStore.setNotificationPromptShown(shown) },
+        )
+    }
+
     suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
         val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return mutateSettingsAndPersistAndAwait(
