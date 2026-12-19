@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import net.hordeslop.studio.domain.CensorshipRecoveryPolicy
+import net.hordeslop.studio.domain.LiveGenerationParser
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LastPage
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -2663,12 +2664,18 @@ internal fun GalleryViewerModal(
                 }
             }
             activeErrorJob != null -> when (mode) {
-                "request" -> activeErrorJob.submittedPayloadJson
+                "request" -> if (LiveGenerationParser.isEmptyPayloadJson(activeErrorJob.submittedPayloadJson)) {
+                    "Request parameters unavailable\n\nThis request expired on the server before its full parameters could be fetched locally."
+                } else {
+                    activeErrorJob.submittedPayloadJson
+                }
                 "response" -> buildErrorServerResponseJson(activeErrorJob)
                 else -> buildErrorDetailsText(activeErrorJob)
             }
             else -> ""
         }
+        val hasRequestPayloadForErrorJob = activeErrorJob == null ||
+            !LiveGenerationParser.isEmptyPayloadJson(activeErrorJob.submittedPayloadJson)
         val filePrefix = activeImage?.generationId?.take(8)
             ?: activeErrorJob?.requestId?.ifBlank { activeErrorJob.id }?.take(8)
             ?: "result"
@@ -2705,7 +2712,7 @@ internal fun GalleryViewerModal(
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HordeOutlinedButton(tooltip = "Copy details", onClick = { onCopyText(mode, jsonContent) }) { Text("Copy") }
-                    if (mode == "request") {
+                    if (mode == "request" && hasRequestPayloadForErrorJob) {
                         HordeOutlinedButton(tooltip = "Copy as curl command", onClick = { onCopyCurl(jsonContent) }) { Text("curl") }
                     }
                 }
@@ -2855,7 +2862,14 @@ private fun ViewerMetadataHeader(
     }
     val promptText = when {
         activeImage != null -> activeImage.prompt
-        activeErrorJob != null -> activeErrorJob.prompt.ifBlank { "(No prompt)" }
+        activeErrorJob != null -> {
+            val keyId = activeErrorJob.requestId.ifBlank { activeErrorJob.id }
+            if (LiveGenerationParser.isFallbackPrompt(activeErrorJob.prompt, keyId)) {
+                "(No prompt)"
+            } else {
+                activeErrorJob.prompt
+            }
+        }
         else -> ""
     }
     Row(
@@ -3364,8 +3378,13 @@ private fun GalleryJobGridCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val displayPrompt = if (LiveGenerationParser.isFallbackPrompt(job.prompt, job.requestId.ifBlank { job.id })) {
+                    "(No prompt)"
+                } else {
+                    job.prompt
+                }
                 Text(
-                    text = job.prompt.ifBlank { "(No prompt)" },
+                    text = displayPrompt,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     color = HordeColors.TextPrimary,
@@ -3652,6 +3671,9 @@ private fun buildErrorDetailsText(job: HordeJob): String {
             appendLine("Seed: $effectiveSeed")
         }
         appendLine("Queued at: ${GalleryTimestampFormatter.formatFull(job.createdAtMillis)}")
+        if (job.status == JobStatus.EXPIRED && job.waitTimeSeconds > 0) {
+            appendLine("Last wait estimate: ~${job.waitTimeSeconds}s")
+        }
         if (!job.errorMessage.isNullOrBlank()) {
             appendLine()
             appendLine(if (lifecycle.isError) "Error:" else "Notice:")
@@ -3669,7 +3691,18 @@ private fun buildErrorDetailsText(job: HordeJob): String {
         }
         appendLine()
         appendLine("Prompt:")
-        appendLine(job.prompt)
+        val promptKeyId = job.requestId.ifBlank { job.id }
+        if (LiveGenerationParser.isFallbackPrompt(job.prompt, promptKeyId)) {
+            appendLine(
+                if (job.status == JobStatus.EXPIRED) {
+                    "Unavailable (server expired before parameters were fetched)"
+                } else {
+                    "Unavailable"
+                },
+            )
+        } else {
+            appendLine(job.prompt)
+        }
         if (job.negativePrompt.isNotBlank()) {
             appendLine()
             appendLine("Negative:")
@@ -3758,11 +3791,8 @@ private fun GalleryJobDetailDialog(
                         color = HordeColors.TextSecondary,
                     )
                 }
-                val hasLocalRequestPayload = job.submittedPayloadJson.trim().let {
-                    it.isNotEmpty() && it != "{}" && it != "null"
-                }
-                val canLoadIntoStudio = hasLocalRequestPayload ||
-                    (job.prompt.isNotBlank() && job.prompt.trim() != "Request ${job.requestId.ifBlank { job.id }.take(8)}")
+                val hasLocalRequestPayload = !LiveGenerationParser.isEmptyPayloadJson(job.submittedPayloadJson)
+                val canLoadIntoStudio = LiveGenerationParser.hasAnyJobParameters(job)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

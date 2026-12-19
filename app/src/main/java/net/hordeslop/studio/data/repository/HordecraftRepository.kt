@@ -86,6 +86,19 @@ class HordecraftRepository(
     private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
     private val dispatchMutex = Mutex()
+    private val requestParametersCache = object : java.util.LinkedHashMap<String, JsonObject>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JsonObject>?): Boolean = size > 128
+    }
+
+    private fun getCachedRequestParameters(requestId: String): JsonObject? =
+        synchronized(requestParametersCache) { requestParametersCache[requestId] }
+
+    private fun cacheRequestParameters(requestId: String, obj: JsonObject?) {
+        if (requestId.isBlank() || obj == null || !LiveGenerationParser.hasMeaningfulRequestJson(obj)) return
+        synchronized(requestParametersCache) {
+            requestParametersCache[requestId] = obj
+        }
+    }
 
     val settingsFlow: Flow<AppSettings> = settingsStore.settings
 
@@ -762,18 +775,38 @@ class HordecraftRepository(
             )
         }
 
-        val trackedRequestIds = activeJobDao.getVisibleSummaries()
+        val existingRows = activeJobDao.findByIdsOrRequestIds(imageIds)
+        val existingByKey = buildMap<String, ActiveJobEntity> {
+            for (row in existingRows) {
+                if (row.id.isNotBlank()) put(row.id, row)
+                if (row.requestId.isNotBlank()) put(row.requestId, row)
+            }
+        }
+        val trackedRequestIds = existingRows
             .filter { !it.dismissed }
             .flatMap { listOf(it.id, it.requestId) }
             .filter { it.isNotBlank() }
             .toSet()
 
-            val items = mutableListOf<LiveRemoteGeneration>()
-            for (requestId in imageIds) {
-                var lookupError: String? = null
-                var requestNotFound = false
-                val requestJson = try {
-                    hordeApi.getImageRequestParameters(requestId)
+        val items = mutableListOf<LiveRemoteGeneration>()
+        for (requestId in imageIds) {
+            val existing = existingByKey[requestId]
+            var lookupError: String? = null
+            var requestNotFound = false
+            var checkNotFound = false
+
+            val storedRequestJson = existing?.submittedPayloadJson
+                ?.let { HordeJson.parseObjectOrNull(it) }
+                ?.takeIf { LiveGenerationParser.hasMeaningfulRequestJson(it) }
+            val reusedRequestJson = getCachedRequestParameters(requestId) ?: storedRequestJson
+            val requestJson = if (reusedRequestJson != null) {
+                cacheRequestParameters(requestId, reusedRequestJson)
+                reusedRequestJson
+            } else {
+                try {
+                    hordeApi.getImageRequestParameters(requestId).also { fetched ->
+                        cacheRequestParameters(requestId, fetched)
+                    }
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
                     if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
@@ -785,36 +818,42 @@ class HordecraftRepository(
                     lookupError = formatSubmissionError(t)
                     null
                 }
-
-                val checkSnapshot = try {
-                    hordeApi.checkGeneration(requestId).toSnapshot()
-                } catch (t: Throwable) {
-                    if (t is CancellationException) throw t
-                    if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
-                        return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
-                    }
-                    if (isHttp404(t)) {
-                        requestNotFound = true
-                    }
-                    if (lookupError == null) {
-                        lookupError = formatSubmissionError(t)
-                    }
-                    null
-                }
-
-                val parsed = LiveGenerationParser.parse(
-                    requestId = requestId,
-                    requestJson = requestJson,
-                    check = checkSnapshot,
-                    isTrackedLocally = requestId in trackedRequestIds,
-                    requestLookupError = lookupError,
-                    requestNotFound = requestNotFound,
-                )
-                if (!LiveGenerationParser.isEmptyPayloadJson(parsed.rawRequestJson)) {
-                    persistFetchedMetadataIfTracked(parsed)
-                }
-                items += parsed
             }
+
+            val checkSnapshot = try {
+                hordeApi.checkGeneration(requestId).toSnapshot()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (suppressRateLimitErrors && httpStatusCode(t) == 429) {
+                    return LiveGenerationsFetchResult(authMode = mode, rateLimited = true)
+                }
+                if (isHttp404(t)) {
+                    checkNotFound = true
+                }
+                if (lookupError == null) {
+                    lookupError = formatSubmissionError(t)
+                }
+                null
+            }
+
+            val parsed = LiveGenerationParser.parse(
+                requestId = requestId,
+                requestJson = requestJson,
+                check = checkSnapshot,
+                isTrackedLocally = requestId in trackedRequestIds,
+                requestLookupError = lookupError,
+                requestNotFound = requestNotFound,
+                checkNotFound = checkNotFound,
+            )
+            if (existing != null &&
+                !LiveGenerationParser.isEmptyPayloadJson(parsed.rawRequestJson) &&
+                (LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) ||
+                    LiveGenerationParser.isFallbackPrompt(existing.prompt, requestId))
+            ) {
+                persistFetchedMetadataIfTracked(parsed)
+            }
+            items += parsed
+        }
 
         return LiveGenerationsFetchResult(
             authMode = mode,
@@ -825,9 +864,8 @@ class HordecraftRepository(
     }
 
     private fun markExternalRawRequestJson(rawJson: String): String {
-        val trimmed = rawJson.trim()
-        if (!trimmed.startsWith("{")) return rawJson
-        val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull() ?: return rawJson
+        val obj = HordeJson.parseObjectOrNull(rawJson) ?: return "{}"
+        if (!LiveGenerationParser.hasMeaningfulRequestJson(obj)) return "{}"
         if (obj.containsKey("generator") || obj.containsKey("studio_style") || obj.containsKey("studio_loras")) {
             return rawJson
         }
@@ -840,9 +878,11 @@ class HordecraftRepository(
 
     private suspend fun persistFetchedMetadataIfTracked(live: LiveRemoteGeneration) {
         persistenceCoordinator.withRequestLock(live.requestId) {
-            val existing = activeJobDao.findById(live.requestId) ?: return@withRequestLock
+            val existing = activeJobDao.findByIdsOrRequestIds(listOf(live.requestId)).firstOrNull()
+                ?: return@withRequestLock
+            val keyId = existing.requestId.ifBlank { live.requestId }
             if (!LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) &&
-                !LiveGenerationParser.isFallbackPrompt(existing.prompt, live.requestId)
+                !LiveGenerationParser.isFallbackPrompt(existing.prompt, keyId)
             ) {
                 return@withRequestLock
             }
@@ -851,6 +891,7 @@ class HordecraftRepository(
                 existing = existing,
                 live = live,
                 externalRawRequestJson = externalRawRequestJson,
+                preserveDismissedState = true,
             ).copy(
                 status = existing.status,
                 finished = maxOf(existing.finished, live.finished),
@@ -862,20 +903,25 @@ class HordecraftRepository(
                 dismissedAtFinishedCount = existing.dismissedAtFinishedCount,
                 studioDismissed = existing.studioDismissed,
             )
-            activeJobDao.upsert(ActiveJobFactory.preserveLocalMetadata(existing, merged))
+            activeJobDao.upsert(merged)
         }
     }
 
-    suspend fun adoptRemoteGeneration(live: LiveRemoteGeneration) {
+    suspend fun adoptRemoteGeneration(
+        live: LiveRemoteGeneration,
+        preserveDismissedState: Boolean = false,
+    ) {
+        cacheRequestParameters(live.requestId, HordeJson.parseObjectOrNull(live.rawRequestJson))
         persistenceCoordinator.withRequestLock(live.requestId) {
-            val existing = activeJobDao.findById(live.requestId)
+            val existing = activeJobDao.findByIdsOrRequestIds(listOf(live.requestId)).firstOrNull()
             val externalRawRequestJson = markExternalRawRequestJson(live.rawRequestJson)
             val entity = ActiveJobFactory.buildOrMergeAdoptedJob(
                 existing = existing,
                 live = live,
                 externalRawRequestJson = externalRawRequestJson,
+                preserveDismissedState = preserveDismissedState,
             )
-            activeJobDao.upsert(ActiveJobFactory.preserveLocalMetadata(existing, entity))
+            activeJobDao.upsert(entity)
         }
     }
 
@@ -900,12 +946,6 @@ class HordecraftRepository(
         for (item in toAdopt) {
             runCatchingCancellable { adoptRemoteGeneration(item) }
                 .onSuccess { adoptedIds += item.requestId }
-        }
-        val toAdoptIds = toAdopt.mapTo(HashSet()) { it.requestId }
-        for (item in fetchResult.items) {
-            if (item.requestId !in toAdoptIds && !LiveGenerationParser.isEmptyPayloadJson(item.rawRequestJson)) {
-                runCatchingCancellable { persistFetchedMetadataIfTracked(item) }
-            }
         }
         val adoptedSet = adoptedIds.toSet()
         val updatedItems = if (adoptedSet.isEmpty()) {
@@ -2738,6 +2778,8 @@ class HordecraftRepository(
         hasRequestId = requestId.isNotBlank(),
         errorMessage = errorMessage,
         warnings = decodeWarnings(warningsJson),
+        hasRequestMetadata = !LiveGenerationParser.isEmptyPayloadJson(submittedPayloadJson) ||
+            !LiveGenerationParser.isFallbackPrompt(prompt, requestId.ifBlank { id }),
     )
 
     private fun ActiveJobEntity.applying(
@@ -2754,14 +2796,6 @@ class HordecraftRepository(
             finished = transition.finished,
             warnings = decodeWarnings(warningsJson),
         )
-        val resolvedError = if (transition.nextStatus == JobStatus.EXPIRED &&
-            LiveGenerationParser.isEmptyPayloadJson(submittedPayloadJson) &&
-            LiveGenerationParser.isFallbackPrompt(prompt, requestId.ifBlank { id })
-        ) {
-            LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE
-        } else {
-            transition.errorMessage
-        }
         val updated = copy(
             status = transition.nextStatus.name,
             finished = transition.finished,
@@ -2769,7 +2803,7 @@ class HordecraftRepository(
             waitTimeSeconds = transition.waitTimeSeconds,
             queuePosition = transition.queuePosition,
             seed = seed.ifBlank { this.seed },
-            errorMessage = resolvedError,
+            errorMessage = transition.errorMessage,
             warningsJson = encodeWarnings(resolvedWarnings),
             dismissed = dismissed,
             dismissedAtFinishedCount = dismissedAtFinishedCount,

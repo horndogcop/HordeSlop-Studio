@@ -238,9 +238,27 @@ object ActiveJobFactory {
         nowMillis: Long = System.currentTimeMillis(),
         idGenerator: () -> String = { UUID.randomUUID().toString() },
     ): ActiveJobEntity {
+        val hasJobPayload = !LiveGenerationParser.isEmptyPayloadJson(job.submittedPayloadJson)
+        val hasEntityPayload = existingEntity != null &&
+            !LiveGenerationParser.isEmptyPayloadJson(existingEntity.submittedPayloadJson)
+        val sourcePayloadJson = when {
+            hasJobPayload -> job.submittedPayloadJson
+            hasEntityPayload -> existingEntity!!.submittedPayloadJson
+            else -> ""
+        }
         val parsedReq = runCatching {
-            json.parseToJsonElement(job.submittedPayloadJson).jsonObject
+            if (sourcePayloadJson.isNotBlank()) json.parseToJsonElement(sourcePayloadJson).jsonObject else null
         }.getOrNull()
+        val sanitizedJobPrompt = job.prompt.takeUnless {
+            LiveGenerationParser.isFallbackPrompt(it, job.requestId.ifBlank { job.id })
+        }.orEmpty()
+        val sanitizedEntityPrompt = existingEntity?.prompt?.takeUnless {
+            LiveGenerationParser.isFallbackPrompt(it, existingEntity.requestId.ifBlank { existingEntity.id })
+        }.orEmpty()
+        val effectiveFallbackPrompt = sanitizedJobPrompt.ifBlank { sanitizedEntityPrompt }
+        if (!LiveGenerationParser.hasMeaningfulRequestJson(parsedReq) && effectiveFallbackPrompt.isBlank()) {
+            throw IllegalStateException("Request parameters are unavailable for retry")
+        }
         val existingParams = parsedReq?.get("params") as? JsonObject
         val payloadSeed = (existingParams?.get("seed") as? JsonPrimitive)
             ?.contentOrNull
@@ -323,9 +341,11 @@ object ActiveJobFactory {
                     put("params", cleanedParams)
                 }
             } else {
-                put("prompt", combinePrompt(job.prompt, job.negativePrompt))
-                if (job.models.isNotEmpty()) {
-                    put("models", JsonArray(job.models.map { JsonPrimitive(it) }))
+                put("prompt", combinePrompt(effectiveFallbackPrompt, job.negativePrompt.ifBlank { existingEntity?.negativePrompt.orEmpty() }))
+                val effectiveModels = job.models.filter { it.isNotBlank() }
+                    .ifEmpty { existingEntity?.modelsJoined?.split("||")?.filter { it.isNotBlank() }.orEmpty() }
+                if (effectiveModels.isNotEmpty()) {
+                    put("models", JsonArray(effectiveModels.map { JsonPrimitive(it) }))
                 }
                 put("params", cleanedParams)
             }
@@ -342,8 +362,8 @@ object ActiveJobFactory {
         val rawPrompt = payload["prompt"]?.jsonPrimitive?.contentOrNull
         val resolvedPromptPair = splitCombinedPrompt(
             rawCombined = rawPrompt,
-            fallbackPrompt = job.prompt,
-            fallbackNegative = job.negativePrompt,
+            fallbackPrompt = effectiveFallbackPrompt,
+            fallbackNegative = job.negativePrompt.ifBlank { existingEntity?.negativePrompt.orEmpty() },
             preserveFallbackOnEmptyPositive = false,
         )
         val resolvedPrompt = resolvedPromptPair.first
@@ -382,26 +402,32 @@ object ActiveJobFactory {
         live: LiveRemoteGeneration,
         externalRawRequestJson: String,
         nowMillis: Long = System.currentTimeMillis(),
+        preserveDismissedState: Boolean = false,
     ): ActiveJobEntity {
         val total = live.imageCount
             .coerceAtLeast(live.finished + live.processing + live.waiting)
             .coerceAtLeast(1)
         val hasIncomingRequestDetails = !LiveGenerationParser.isEmptyPayloadJson(live.rawRequestJson)
-        val expiredBeforeFetch = !hasIncomingRequestDetails &&
-            live.requestLookupError == LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE &&
-            (existing == null || LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson))
+        val hasExistingRequestDetails = existing != null &&
+            !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson)
+        val expiredByCheck = live.checkNotFound
+        val expiredBeforeFetch = expiredByCheck && !hasIncomingRequestDetails && !hasExistingRequestDetails
+
+        val existingStatus = existing?.let { JobStatus.fromStorage(it.status) }
+        val keepExistingRuntimeState = existing != null &&
+            (existingStatus?.isTerminal == true || (!live.hasCheckSnapshot && !expiredByCheck))
 
         // Keep done/faulted remote jobs in runnable PROCESSING state on adoption so HordeJobService
         // fetches /generate/status/{id} and downloads/persists the generated WebP images before
         // transitioning the job to terminal COMPLETED/FAILED.
         val computedStatus = when {
-            expiredBeforeFetch -> JobStatus.EXPIRED
+            expiredByCheck -> JobStatus.EXPIRED
             live.done || live.faulted || live.processing > 0 -> JobStatus.PROCESSING
             !live.isPossible -> JobStatus.WAITING_IMPOSSIBLE
             else -> JobStatus.QUEUED
         }
-        val nextStatus = if (existing != null && JobStatus.fromStorage(existing.status).isTerminal) {
-            JobStatus.fromStorage(existing.status)
+        val nextStatus = if (keepExistingRuntimeState) {
+            existingStatus!!
         } else {
             computedStatus
         }
@@ -410,19 +436,15 @@ object ActiveJobFactory {
             ?.takeIf { !LiveGenerationParser.isFallbackPrompt(it, live.requestId) }
         val incomingPromptValid = live.prompt
             .takeIf { !LiveGenerationParser.isFallbackPrompt(it, live.requestId) }
-        val resolvedPrompt = incomingPromptValid
-            ?: existingPromptValid
-            ?: existing?.prompt?.takeIf { it.isNotBlank() }
-            ?: "Request ${live.requestId.take(8)}"
+        val resolvedPrompt = incomingPromptValid ?: existingPromptValid.orEmpty()
 
         val resolvedNegative = live.negativePrompt.ifBlank { existing?.negativePrompt.orEmpty() }
         val resolvedModelsJoined = live.models.joinToString("||").ifBlank { existing?.modelsJoined.orEmpty() }
 
         val resolvedPayload = when {
             !LiveGenerationParser.isEmptyPayloadJson(externalRawRequestJson) -> externalRawRequestJson
-            !LiveGenerationParser.isEmptyPayloadJson(live.rawRequestJson) -> live.rawRequestJson
-            existing != null && !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) ->
-                existing.submittedPayloadJson
+            hasIncomingRequestDetails -> live.rawRequestJson
+            hasExistingRequestDetails -> existing!!.submittedPayloadJson
             else -> "{}"
         }
 
@@ -431,12 +453,13 @@ object ActiveJobFactory {
             .orEmpty()
 
         val resolvedError = when {
+            keepExistingRuntimeState -> existing!!.errorMessage
             nextStatus == JobStatus.EXPIRED ->
                 existing?.errorMessage?.takeIf { it.isNotBlank() }
                     ?: if (expiredBeforeFetch) {
                         LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE
                     } else {
-                        "Request expired from API"
+                        LiveGenerationParser.EXPIRED_DEFAULT_MESSAGE
                     }
             nextStatus == JobStatus.FAILED ->
                 existing?.errorMessage?.takeIf { it.isNotBlank() } ?: "Remote generation faulted"
@@ -445,7 +468,36 @@ object ActiveJobFactory {
             else -> existing?.errorMessage ?: live.requestLookupError
         }
 
+        val resolvedWait = if (keepExistingRuntimeState) {
+            existing!!.waitTimeSeconds
+        } else if (expiredByCheck) {
+            existing?.waitTimeSeconds?.takeIf { it > 0 } ?: live.waitTimeSeconds
+        } else if (nextStatus.isTerminal) {
+            0
+        } else {
+            live.waitTimeSeconds
+        }
+        val resolvedQueuePos = if (keepExistingRuntimeState) {
+            existing!!.queuePosition
+        } else if (expiredByCheck) {
+            existing?.queuePosition?.takeIf { it > 0 } ?: live.queuePosition
+        } else if (nextStatus.isTerminal) {
+            0
+        } else {
+            live.queuePosition
+        }
+        val resolvedProcessing = if (keepExistingRuntimeState) {
+            existing!!.processing
+        } else if (nextStatus.isTerminal) {
+            0
+        } else {
+            live.processing
+        }
+
         val candidate = if (existing != null) {
+            val nextDismissed = if (preserveDismissedState) existing.dismissed else false
+            val nextDismissedCount = if (preserveDismissedState) existing.dismissedAtFinishedCount else 0
+            val nextStudioDismissed = if (preserveDismissedState) existing.studioDismissed else false
             existing.copy(
                 requestId = live.requestId,
                 prompt = resolvedPrompt,
@@ -460,16 +512,16 @@ object ActiveJobFactory {
                 height = live.height ?: existing.height,
                 seed = resolvedSeed,
                 status = nextStatus.name,
-                waitTimeSeconds = if (nextStatus.isTerminal) 0 else live.waitTimeSeconds,
-                queuePosition = if (nextStatus.isTerminal) 0 else live.queuePosition,
+                waitTimeSeconds = resolvedWait,
+                queuePosition = resolvedQueuePos,
                 finished = maxOf(existing.finished, live.finished),
-                processing = if (nextStatus.isTerminal) 0 else live.processing,
+                processing = resolvedProcessing,
                 total = maxOf(existing.total, total),
                 submittedPayloadJson = resolvedPayload,
                 errorMessage = resolvedError,
-                dismissed = false,
-                dismissedAtFinishedCount = 0,
-                studioDismissed = false,
+                dismissed = nextDismissed,
+                dismissedAtFinishedCount = nextDismissedCount,
+                studioDismissed = nextStudioDismissed,
             )
         } else {
             ActiveJobEntity(
@@ -479,10 +531,10 @@ object ActiveJobFactory {
                 negativePrompt = resolvedNegative,
                 modelsJoined = resolvedModelsJoined,
                 status = nextStatus.name,
-                waitTimeSeconds = if (nextStatus.isTerminal) 0 else live.waitTimeSeconds,
-                queuePosition = if (nextStatus.isTerminal) 0 else live.queuePosition,
+                waitTimeSeconds = resolvedWait,
+                queuePosition = resolvedQueuePos,
                 finished = live.finished,
-                processing = if (nextStatus.isTerminal) 0 else live.processing,
+                processing = resolvedProcessing,
                 total = total,
                 seed = resolvedSeed,
                 steps = live.steps ?: 30,
@@ -512,19 +564,18 @@ object ActiveJobFactory {
         val preservedPrompt = when {
             !LiveGenerationParser.isFallbackPrompt(incoming.prompt, reqId) -> incoming.prompt
             !LiveGenerationParser.isFallbackPrompt(existing.prompt, reqId) -> existing.prompt
-            incoming.prompt.isNotBlank() -> incoming.prompt
-            else -> existing.prompt
+            else -> ""
         }
 
+        val incomingHasPayload = !LiveGenerationParser.isEmptyPayloadJson(incoming.submittedPayloadJson)
+        val existingHasPayload = !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson)
         val preservedPayload = when {
-            !LiveGenerationParser.isEmptyPayloadJson(incoming.submittedPayloadJson) -> incoming.submittedPayloadJson
-            !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson) -> existing.submittedPayloadJson
-            else -> incoming.submittedPayloadJson.ifBlank { "{}" }
+            incomingHasPayload -> incoming.submittedPayloadJson
+            existingHasPayload -> existing.submittedPayloadJson
+            else -> "{}"
         }
 
-        val incomingHasFullParams = !LiveGenerationParser.isEmptyPayloadJson(incoming.submittedPayloadJson)
-        val existingHasFullParams = !LiveGenerationParser.isEmptyPayloadJson(existing.submittedPayloadJson)
-        val keepExistingNumericParams = existingHasFullParams && !incomingHasFullParams
+        val keepExistingNumericParams = existingHasPayload && !incomingHasPayload
 
         return incoming.copy(
             requestId = reqId,

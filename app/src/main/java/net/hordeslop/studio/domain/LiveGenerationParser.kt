@@ -12,6 +12,22 @@ object LiveGenerationParser {
     private val prettyJson = HordeJson.pretty
 
     const val EXPIRED_BEFORE_FETCH_NOTICE = "Server expired before request parameters were fetched"
+    const val EXPIRED_DEFAULT_MESSAGE = "Request expired or was removed from API"
+
+    private val REQUEST_MEANINGFUL_KEYS = setOf(
+        "prompt",
+        "params",
+        "models",
+        "style",
+        "styleId",
+        "style_id",
+        "studio_style",
+        "studio_loras",
+        "source_image",
+        "source_mask",
+        "nsfw",
+        "censor_nsfw",
+    )
 
     fun isFallbackPrompt(prompt: String, requestId: String): Boolean {
         val trimmed = prompt.trim()
@@ -20,9 +36,26 @@ object LiveGenerationParser {
         return shortId.isNotEmpty() && trimmed == "Request $shortId"
     }
 
+    fun hasMeaningfulRequestJson(obj: JsonObject?): Boolean =
+        obj != null && obj.keys.any { it in REQUEST_MEANINGFUL_KEYS }
+
     fun isEmptyPayloadJson(payloadJson: String): Boolean {
-        val trimmed = payloadJson.trim()
-        return trimmed.isEmpty() || trimmed == "{}" || trimmed == "null"
+        val parsed = HordeJson.parseObjectOrNull(payloadJson)
+        return !hasMeaningfulRequestJson(parsed)
+    }
+
+    fun hasResubmittableMetadata(job: HordeJob): Boolean {
+        val keyId = job.requestId.ifBlank { job.id }
+        return !isEmptyPayloadJson(job.submittedPayloadJson) ||
+            !isFallbackPrompt(job.prompt, keyId)
+    }
+
+    fun hasAnyJobParameters(job: HordeJob): Boolean {
+        val keyId = job.requestId.ifBlank { job.id }
+        return hasResubmittableMetadata(job) ||
+            job.models.any { it.isNotBlank() } ||
+            job.negativePrompt.isNotBlank() ||
+            job.seed.isNotBlank()
     }
 
     fun parse(
@@ -32,9 +65,11 @@ object LiveGenerationParser {
         isTrackedLocally: Boolean = false,
         requestLookupError: String? = null,
         requestNotFound: Boolean = false,
+        checkNotFound: Boolean = false,
     ): LiveRemoteGeneration {
+        val meaningfulRequest = hasMeaningfulRequestJson(requestJson)
         val rawPrompt = requestJson?.stringOrNull("prompt")
-        val promptOmittedLegacy = requestJson != null && rawPrompt == null
+        val promptOmittedLegacy = meaningfulRequest && rawPrompt == null
         val (prompt, negativePrompt) = HordePromptFormat.splitCombinedPrompt(rawPrompt)
 
         val models = requestJson?.arrayOrNull("models")
@@ -59,14 +94,14 @@ object LiveGenerationParser {
         val loras = paramsObj?.arrayOrNull("loras")?.mapNotNull(::formatLoraEntry) ?: emptyList()
         val tis = paramsObj?.arrayOrNull("tis")?.mapNotNull(::formatTiEntry) ?: emptyList()
 
-        val formattedJson = if (requestJson != null) {
+        val formattedJson = if (meaningfulRequest && requestJson != null) {
             prettyJson.encodeToString(JsonObject.serializer(), requestJson)
         } else {
             "{}"
         }
 
         val resolvedLookupError = when {
-            requestJson == null && requestNotFound -> EXPIRED_BEFORE_FETCH_NOTICE
+            !meaningfulRequest && requestNotFound && checkNotFound -> EXPIRED_BEFORE_FETCH_NOTICE
             else -> requestLookupError
         }
 
@@ -107,6 +142,8 @@ object LiveGenerationParser {
             isTrackedLocally = isTrackedLocally,
             rawRequestJson = formattedJson,
             requestLookupError = resolvedLookupError,
+            hasCheckSnapshot = check != null,
+            checkNotFound = checkNotFound,
         )
     }
 

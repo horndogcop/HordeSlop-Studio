@@ -98,18 +98,20 @@ data class GalleryViewerCapabilities(
 
         fun forJob(job: HordeJob): GalleryViewerCapabilities {
             val kind = classifyJob(job)
-            val hasRequestPayload = job.submittedPayloadJson.isNotBlank()
+            val hasRequestPayload = !LiveGenerationParser.isEmptyPayloadJson(job.submittedPayloadJson)
+            val hasResubmittable = LiveGenerationParser.hasResubmittableMetadata(job)
+            val hasAnyParams = LiveGenerationParser.hasAnyJobParameters(job)
             return GalleryViewerCapabilities(
                 entryKind = kind,
                 canToggleFavorite = false,
                 canDirectReroll = false,
-                canResubmitWithSeedMenu = true,
-                canApplySettingsToStudio = true,
+                canResubmitWithSeedMenu = hasResubmittable,
+                canApplySettingsToStudio = hasAnyParams,
                 canToggleFullscreen = true,
                 canOpenMoreMenu = true,
                 canViewRequestInfo = true,
                 canViewServerResponse = true,
-                canShareParameters = true,
+                canShareParameters = hasResubmittable,
                 canCopyRequestJson = hasRequestPayload,
                 canCopyCurl = hasRequestPayload,
                 canOpenInExternalApp = false,

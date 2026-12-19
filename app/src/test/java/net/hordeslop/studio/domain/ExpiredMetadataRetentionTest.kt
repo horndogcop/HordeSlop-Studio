@@ -1,5 +1,6 @@
 package net.hordeslop.studio.domain
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -88,6 +89,7 @@ class ExpiredMetadataRetentionTest {
             isTrackedLocally = true,
             requestLookupError = "HTTP 404 submission error",
             requestNotFound = true,
+            checkNotFound = true,
         )
         val mergedAfter404 = ActiveJobFactory.buildOrMergeAdoptedJob(
             existing = persisted,
@@ -95,6 +97,7 @@ class ExpiredMetadataRetentionTest {
             externalRawRequestJson = expiredLive.rawRequestJson,
         )
 
+        assertEquals(JobStatus.EXPIRED.name, mergedAfter404.status)
         assertEquals("ethereal forest temple", mergedAfter404.prompt)
         assertEquals("bad anatomy", mergedAfter404.negativePrompt)
         assertEquals("Juggernaut XL", mergedAfter404.modelsJoined)
@@ -109,30 +112,108 @@ class ExpiredMetadataRetentionTest {
     }
 
     @Test
-    fun `collector job expired before parameters fetched sets clear notice and retains partial fields`() {
-        val reqId = "req-deadbeef-0001"
-        val liveExpiredEarly = LiveGenerationParser.parse(
+    fun `request 404 with live check snapshot stays active and never marks EXPIRED`() {
+        val reqId = "req-livecheck-0001"
+        val liveCheckStillActive = LiveGenerationParser.parse(
             requestId = reqId,
             requestJson = null,
-            check = GenerationStatusSnapshot(waitTimeSeconds = 45, isPossible = true),
+            check = GenerationStatusSnapshot(waiting = 1, waitTimeSeconds = 45, isPossible = true),
             isTrackedLocally = false,
             requestLookupError = "HTTP 404 submission error",
             requestNotFound = true,
+            checkNotFound = false,
         )
         val adopted = ActiveJobFactory.buildOrMergeAdoptedJob(
             existing = null,
-            live = liveExpiredEarly,
-            externalRawRequestJson = liveExpiredEarly.rawRequestJson,
+            live = liveCheckStillActive,
+            externalRawRequestJson = liveCheckStillActive.rawRequestJson,
         )
 
-        assertEquals(JobStatus.EXPIRED.name, adopted.status)
-        assertEquals(LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE, adopted.errorMessage)
-        assertEquals("Request req-dead", adopted.prompt)
+        assertEquals(JobStatus.QUEUED.name, adopted.status)
+        assertEquals("", adopted.prompt)
+        assertEquals(45, adopted.waitTimeSeconds)
         assertEquals("{}", adopted.submittedPayloadJson)
     }
 
     @Test
-    fun `preserveLocalMetadata never overwrites stored fields with fallback or empty payload`() {
+    fun `check 404 with fetched request JSON marks EXPIRED default message while keeping metadata`() {
+        val reqId = "req-check404-0002"
+        val reqJson = buildJsonObject {
+            put("prompt", "ancient library at dusk###watermark")
+            put("models", buildJsonArray { add(JsonPrimitive("Juggernaut XL")) })
+            put("params", buildJsonObject { put("steps", 24) })
+        }
+        val live = LiveGenerationParser.parse(
+            requestId = reqId,
+            requestJson = reqJson,
+            check = null,
+            isTrackedLocally = false,
+            requestNotFound = false,
+            checkNotFound = true,
+        )
+        val adopted = ActiveJobFactory.buildOrMergeAdoptedJob(
+            existing = null,
+            live = live,
+            externalRawRequestJson = live.rawRequestJson,
+        )
+
+        assertEquals(JobStatus.EXPIRED.name, adopted.status)
+        assertEquals(LiveGenerationParser.EXPIRED_DEFAULT_MESSAGE, adopted.errorMessage)
+        assertEquals("ancient library at dusk", adopted.prompt)
+        assertEquals("watermark", adopted.negativePrompt)
+        assertEquals("Juggernaut XL", adopted.modelsJoined)
+        assertEquals(24, adopted.steps)
+        assertFalse(LiveGenerationParser.isEmptyPayloadJson(adopted.submittedPayloadJson))
+    }
+
+    @Test
+    fun `both request and check 404 without metadata marks EXPIRED before fetch notice and preserves wait estimate`() {
+        val reqId = "req-deadbeef-0001"
+        val existing = sampleEntity(id = reqId, status = JobStatus.QUEUED).copy(
+            prompt = "",
+            negativePrompt = "",
+            modelsJoined = "",
+            submittedPayloadJson = "{}",
+            waitTimeSeconds = 45,
+            queuePosition = 3,
+        )
+        val liveExpiredEarly = LiveGenerationParser.parse(
+            requestId = reqId,
+            requestJson = null,
+            check = null,
+            isTrackedLocally = true,
+            requestLookupError = "HTTP 404 submission error",
+            requestNotFound = true,
+            checkNotFound = true,
+        )
+        val merged = ActiveJobFactory.buildOrMergeAdoptedJob(
+            existing = existing,
+            live = liveExpiredEarly,
+            externalRawRequestJson = liveExpiredEarly.rawRequestJson,
+        )
+
+        assertEquals(JobStatus.EXPIRED.name, merged.status)
+        assertEquals(LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE, merged.errorMessage)
+        assertEquals("", merged.prompt)
+        assertEquals(45, merged.waitTimeSeconds)
+        assertEquals(3, merged.queuePosition)
+        assertEquals("{}", merged.submittedPayloadJson)
+    }
+
+    @Test
+    fun `isEmptyPayloadJson rejects blank empty error and wrapper-only objects`() {
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson(""))
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson("{}"))
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson("{ }"))
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson("null"))
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson("""{"generator":"AI Horde (External)"}"""))
+        assertTrue(LiveGenerationParser.isEmptyPayloadJson("""{"message":"not found"}"""))
+        assertFalse(LiveGenerationParser.isEmptyPayloadJson("""{"prompt":"sunset"}"""))
+        assertFalse(LiveGenerationParser.isEmptyPayloadJson("""{"params":{"steps":20}}"""))
+    }
+
+    @Test
+    fun `preserveLocalMetadata never overwrites stored fields with fallback or parameterless payload`() {
         val existing = sampleEntity(status = JobStatus.PROCESSING)
         val degradedIncoming = existing.copy(
             prompt = "Request ${existing.requestId.take(8)}",
@@ -147,7 +228,7 @@ class ExpiredMetadataRetentionTest {
             height = 512,
             seed = "",
             status = JobStatus.EXPIRED.name,
-            submittedPayloadJson = "{}",
+            submittedPayloadJson = """{"generator":"AI Horde (External)"}""",
             errorMessage = "Request expired from API",
             warningsJson = "[]",
             styleId = null,
@@ -180,21 +261,107 @@ class ExpiredMetadataRetentionTest {
     }
 
     @Test
-    fun `lifecycle classifier transitions to EXPIRED on NotFound while retaining local capability flags`() {
+    fun `buildOrMergeAdoptedJob preserves dismissed state when requested`() {
+        val existing = sampleEntity(status = JobStatus.QUEUED).copy(
+            dismissed = true,
+            dismissedAtFinishedCount = 1,
+            studioDismissed = true,
+        )
+        val live = LiveGenerationParser.parse(
+            requestId = existing.requestId,
+            requestJson = buildJsonObject { put("prompt", "updated prompt") },
+            check = GenerationStatusSnapshot(waiting = 1, isPossible = true),
+            isTrackedLocally = false,
+        )
+
+        val merged = ActiveJobFactory.buildOrMergeAdoptedJob(
+            existing = existing,
+            live = live,
+            externalRawRequestJson = live.rawRequestJson,
+            preserveDismissedState = true,
+        )
+
+        assertTrue(merged.dismissed)
+        assertEquals(1, merged.dismissedAtFinishedCount)
+        assertTrue(merged.studioDismissed)
+        assertEquals("updated prompt", merged.prompt)
+    }
+
+    @Test
+    fun `viewer capabilities disable metadata actions when job lacks parameters`() {
+        val job = HordeJob(
+            id = "req-empty-001",
+            requestId = "req-empty-001",
+            prompt = "Request req-empt",
+            negativePrompt = "",
+            models = emptyList(),
+            status = JobStatus.EXPIRED,
+            waitTimeSeconds = 12,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            seed = "",
+            submittedPayloadJson = "{}",
+            errorMessage = LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE,
+            createdAtMillis = 1_700_000_000_000L,
+        )
+
+        val caps = GalleryViewerCapabilities.forJob(job)
+
+        assertFalse(caps.canCopyRequestJson)
+        assertFalse(caps.canCopyCurl)
+        assertFalse(caps.canResubmitWithSeedMenu)
+        assertFalse(caps.canShareParameters)
+        assertFalse(caps.canApplySettingsToStudio)
+    }
+
+    @Test
+    fun `lifecycle classifier transitions to EXPIRED on NotFound with before-fetch notice when metadata missing`() {
         val transition = GenerationLifecycleClassifier.classify(
             current = JobProgressState(
                 status = JobStatus.PROCESSING,
                 total = 1,
                 finished = 0,
                 processing = 1,
-                waitTimeSeconds = 0,
-                queuePosition = 0,
+                waitTimeSeconds = 17,
+                queuePosition = 2,
                 hasRequestId = true,
+                hasRequestMetadata = false,
             ),
             outcome = PollApiOutcome.NotFound,
         )
         assertEquals(JobStatus.EXPIRED, transition.nextStatus)
         assertTrue(transition.isTerminal)
-        assertEquals("Request expired or was removed from API", transition.errorMessage)
+        assertEquals(LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE, transition.errorMessage)
+        assertEquals(17, transition.waitTimeSeconds)
+        assertEquals(2, transition.queuePosition)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `buildResubmitJob throws when neither job nor entity has metadata`() {
+        val emptyJob = HordeJob(
+            id = "req-empty-002",
+            requestId = "req-empty-002",
+            prompt = "Request req-empt",
+            negativePrompt = "",
+            models = emptyList(),
+            status = JobStatus.EXPIRED,
+            waitTimeSeconds = 0,
+            queuePosition = 0,
+            finished = 0,
+            processing = 0,
+            total = 1,
+            seed = "",
+            submittedPayloadJson = "{}",
+            errorMessage = LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE,
+            createdAtMillis = 1_700_000_000_000L,
+        )
+        ActiveJobFactory.buildResubmitJob(
+            job = emptyJob,
+            existingEntity = null,
+            keepSameSeed = false,
+            json = Json { ignoreUnknownKeys = true },
+        )
     }
 }

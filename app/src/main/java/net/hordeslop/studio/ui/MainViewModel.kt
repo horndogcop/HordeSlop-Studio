@@ -320,7 +320,9 @@ data class StudioUiState(
         val isExternalJob = !genHeader.isNullOrBlank() && !genHeader.equals("HordeSlop Studio", ignoreCase = true)
         return applyingGenerationParameters(
             payloadJson = job.submittedPayloadJson,
-            explicitPrompt = job.prompt,
+            explicitPrompt = job.prompt.takeUnless {
+                LiveGenerationParser.isFallbackPrompt(it, job.requestId.ifBlank { job.id })
+            },
             explicitNegativePrompt = job.negativePrompt,
             explicitModels = job.models.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() },
             explicitStyleId = job.styleId,
@@ -2322,7 +2324,7 @@ class MainViewModel internal constructor(
 
     fun copyJsonRequestAsCurl(requestJsonString: String) {
         val parsed = HordeJson.parseObjectOrNull(requestJsonString)
-        if (parsed == null) {
+        if (parsed == null || !LiveGenerationParser.hasMeaningfulRequestJson(parsed)) {
             showToast("Request JSON unavailable")
             return
         }

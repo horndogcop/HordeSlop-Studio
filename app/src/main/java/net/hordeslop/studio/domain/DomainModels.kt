@@ -1268,6 +1268,8 @@ data class LiveRemoteGeneration(
     val isTrackedLocally: Boolean = false,
     val rawRequestJson: String = "{}",
     val requestLookupError: String? = null,
+    val hasCheckSnapshot: Boolean = true,
+    val checkNotFound: Boolean = false,
 )
 
 data class OssCredit(

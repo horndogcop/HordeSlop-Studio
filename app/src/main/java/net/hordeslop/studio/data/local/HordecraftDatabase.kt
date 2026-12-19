@@ -489,6 +489,9 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): ActiveJobEntity?
 
+    @Query("SELECT * FROM active_jobs WHERE id IN (:ids) OR requestId IN (:ids)")
+    suspend fun findByIdsOrRequestIds(ids: List<String>): List<ActiveJobEntity>
+
     @Query("SELECT * FROM active_jobs ORDER BY createdAtMillis DESC")
     suspend fun getAll(): List<ActiveJobEntity>
 

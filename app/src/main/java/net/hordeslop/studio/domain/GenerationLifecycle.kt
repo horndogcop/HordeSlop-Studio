@@ -35,6 +35,7 @@ data class JobProgressState(
     val hasRequestId: Boolean,
     val errorMessage: String? = null,
     val warnings: List<RequestWarning> = emptyList(),
+    val hasRequestMetadata: Boolean = true,
 ) {
     val hasNoAvailableWorkerWarning: Boolean
         get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }
@@ -85,17 +86,20 @@ object GenerationLifecycleClassifier {
 
         return when (outcome) {
             is PollApiOutcome.NotFound -> {
-                val msg = if (current.finished > 0) {
-                    "Request expired from API (${current.finished}/${current.total} saved)"
-                } else {
-                    "Request expired or was removed from API"
+                val msg = when {
+                    current.finished > 0 ->
+                        "Request expired from API (${current.finished}/${current.total} saved)"
+                    !current.hasRequestMetadata && current.hasRequestId ->
+                        LiveGenerationParser.EXPIRED_BEFORE_FETCH_NOTICE
+                    else ->
+                        "Request expired or was removed from API"
                 }
                 ClassifiedJobTransition(
                     nextStatus = JobStatus.EXPIRED,
                     finished = current.finished,
                     processing = 0,
-                    waitTimeSeconds = 0,
-                    queuePosition = 0,
+                    waitTimeSeconds = current.waitTimeSeconds,
+                    queuePosition = current.queuePosition,
                     errorMessage = msg,
                     shouldFetchFullStatus = false,
                     isTerminal = true,
