@@ -10,6 +10,10 @@ This guide is a working reference for both human contributors and AI coding agen
 - **Respect AI Horde v2 API semantics**: Honors rate-limit headers, endpoint priorities, `429` recovery, and server-side validation rather than hammering endpoints or faking missing metadata.
 - **Privacy & backup hygiene**: Keeps API credentials excluded from cloud backups and device transfers, and strips image metadata on demand when sharing.
 - **Predictable, responsive Compose UI**: Reuses shared primitives, maintains `>= 48.dp` touch targets, and preserves user state across app restarts and screen rotations.
+- **Code reuse & deduplication**: Extracts and reuses shared helpers, DTOs, math/parsing engines, UI components, and test doubles instead of duplicating logic across screens, modals, repositories, or services.
+- **Maintainability & clarity**: Keeps module boundaries clear, changes scoped and easy to review, and invariants documented rather than accumulating ad-hoc workarounds or speculative abstractions.
+- **Reliability & fail-safety**: Degrades gracefully on offline states, transient API failures, missing local files, partial responses, and clock skew without corrupting persisted state or fabricating fallback data.
+- **Accessibility & ergonomics**: Provides clear content descriptions, tooltips, `>= 48.dp` touch targets, and narrow-to-wide layouts consistently across phone and tablet screens.
 
 ## Toolchain & Local Setup
 
@@ -197,6 +201,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 - [ ] Used `HordeJson` / `buildJsonObject`, `ClipboardHelper`, and shared `HordeCommonComponents` (`>= 48.dp` touch targets, unique `testTag`s).
 - [ ] Used `createCleanComposeRule()`, paused-looper idling, and shared test doubles for Robolectric Compose tests.
 - [ ] Kept `README.md` plain-language and jargon-free if user-facing copy changed; used tooling for any diagram edits.
+- [ ] Updated `DEVELOPMENT.md` as necessary when architecture, invariants, conventions, or testing practices changed.
 
 ## References & License
 
