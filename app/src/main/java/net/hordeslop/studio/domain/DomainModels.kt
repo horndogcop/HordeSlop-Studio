@@ -887,7 +887,7 @@ enum class WorkerDirectoryScope(val label: String) {
 }
 
 enum class WorkerTypeFilter(val label: String, val apiValue: String?) {
-    ALL("All Types", null),
+    ALL("All", null),
     IMAGE("Image", "image"),
     TEXT("Text", "text"),
     ALCHEMIST("Alchemist", "interrogation"),

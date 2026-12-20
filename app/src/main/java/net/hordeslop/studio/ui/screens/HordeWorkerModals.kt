@@ -721,23 +721,19 @@ fun WorkersBrowserContent(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             WorkerFilterChip.entries.forEach { chip ->
-                val count = HordeManagementPolicy.filterWorkers(
-                    workers = workers,
-                    statusChip = chip,
-                    typeFilter = selectedTypeFilter,
-                    searchQuery = searchQuery,
-                    ignoreSearchFilter = ignoreSearchFilter,
-                    modelFilter = modelFilter,
-                    teamIdFilter = selectedTeamId,
-                    ownerIdFilter = ownerIdFilter,
-                ).size
                 val chipLabel = if (isServerDirectory) {
-                    if (chip == selectedFilter && chip != WorkerFilterChip.MAINTENANCE) {
-                        "${chip.label} ($displayTotalCount)"
-                    } else {
-                        chip.label
-                    }
+                    chip.label
                 } else {
+                    val count = HordeManagementPolicy.filterWorkers(
+                        workers = workers,
+                        statusChip = chip,
+                        typeFilter = selectedTypeFilter,
+                        searchQuery = searchQuery,
+                        ignoreSearchFilter = ignoreSearchFilter,
+                        modelFilter = modelFilter,
+                        teamIdFilter = selectedTeamId,
+                        ownerIdFilter = ownerIdFilter,
+                    ).size
                     "${chip.label} ($count)"
                 }
                 FilterChip(
@@ -1189,13 +1185,39 @@ fun WorkersBrowserContent(
                     )
                 }
             } else {
-                groupedWorkers.forEach { (typeKey, groupWorkers) ->
+                val showCountOnSingleGroupHeader = isServerDirectory &&
+                    selectedTypeFilter != WorkerTypeFilter.ALL &&
+                    groupedWorkers.size == 1
+                if (!showCountOnSingleGroupHeader) {
                     Text(
-                        text = "${typeKey.replaceFirstChar { it.uppercase() }} Workers (${groupWorkers.size})",
+                        text = "Showing ${filteredWorkers.size}/$displayTotalCount",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextSecondary,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .testTag("workers_list_count_summary"),
+                    )
+                }
+                groupedWorkers.forEach { (typeKey, groupWorkers) ->
+                    val typeLabel = typeKey.replaceFirstChar { it.uppercase() }
+                    val groupHeaderText = if (showCountOnSingleGroupHeader) {
+                        "$typeLabel Workers (${groupWorkers.size}/$displayTotalCount)"
+                    } else {
+                        "$typeLabel Workers (${groupWorkers.size})"
+                    }
+                    Text(
+                        text = groupHeaderText,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = HordeColors.TealSoft,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = if (showCountOnSingleGroupHeader) {
+                            Modifier
+                                .padding(top = 4.dp)
+                                .testTag("workers_list_count_summary")
+                        } else {
+                            Modifier.padding(top = 4.dp)
+                        },
                     )
                     groupWorkers.forEach { worker ->
                         val manageable = canManageWorker(worker)

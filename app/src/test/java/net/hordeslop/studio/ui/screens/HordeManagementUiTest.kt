@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -734,6 +735,94 @@ class HordeManagementUiTest {
         assertEquals(listOf(42L), lookedUpIds)
         composeTestRule.onNodeWithTag("worker_user_lookup_banner").assertIsDisplayed()
         composeTestRule.onNodeWithText("This user's workers are private / hidden by the owner.").assertIsDisplayed()
+    }
+
+    @Test
+    fun workersBrowserShowsShortAllLabelCleanChipsAndLoadedTotalRatio() {
+        val workers = listOf(
+            HordeWorker(id = "w-img-1", name = "ImageNode1", type = "image", online = true, owner = "alice#42"),
+            HordeWorker(id = "w-img-2", name = "ImageNode2", type = "image", online = false, owner = "bob#99"),
+            HordeWorker(id = "w-txt-1", name = "TextNode1", type = "text", online = true, owner = "carol#77"),
+        )
+        var scope by mutableStateOf(WorkerDirectoryScope.ALL_WORKERS)
+        var typeFilter by mutableStateOf(WorkerTypeFilter.ALL)
+        var totalCount by mutableStateOf(900)
+        var lookupResult by mutableStateOf<UserWorkersLookupResult?>(null)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersBrowserContent(
+                    workers = lookupResult?.workers ?: workers,
+                    teams = emptyList(),
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = {},
+                    onRefreshWorkerDetail = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    authMode = AuthMode.USER_KEY,
+                    selectedScope = scope,
+                    selectedTypeFilter = typeFilter,
+                    totalCount = totalCount,
+                    userLookupResult = lookupResult,
+                    onSelectScope = { scope = it },
+                    onSelectTypeFilter = { typeFilter = it },
+                    canManageWorker = { false },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_type_all").assertTextEquals("All")
+        composeTestRule.onNodeWithText("All Types").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All")
+        composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online")
+        composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline")
+        composeTestRule.onNodeWithTag("worker_filter_maintenance").assertTextEquals("Maintenance")
+        composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 3/900")
+        composeTestRule.onNodeWithText("Image Workers (2)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Text Workers (1)").assertIsDisplayed()
+
+        // Single non-All type filter in server directory mode shows loaded/total on that group header
+        typeFilter = WorkerTypeFilter.TEXT
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Text Workers (1/900)")
+        composeTestRule.onNodeWithText("Showing 1/900").assertDoesNotExist()
+
+        // My Workers keeps client-side per-chip counts and shows loaded/total summary
+        typeFilter = WorkerTypeFilter.ALL
+        scope = WorkerDirectoryScope.MY_WORKERS
+        totalCount = workers.size
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All (3)")
+        composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online (2)")
+        composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline (1)")
+        composeTestRule.onNodeWithTag("worker_filter_maintenance").assertTextEquals("Maintenance (0)")
+        composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 3/3")
+
+        // User lookup mode keeps client-side counts and shows loaded/total summary
+        scope = WorkerDirectoryScope.ALL_WORKERS
+        lookupResult = UserWorkersLookupResult(
+            userId = 42L,
+            username = "alice#42",
+            totalWorkerCount = 2,
+            workers = workers.take(2),
+        )
+        totalCount = 2
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All (2)")
+        composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 2/2")
     }
 
     @Test
