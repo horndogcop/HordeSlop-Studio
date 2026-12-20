@@ -152,6 +152,12 @@ object SettingsTestTags {
     const val STYLES_ADD_BUTTON = "styles_repos_add_button"
     const val STYLES_RESET_BUTTON = "styles_repos_reset_button"
     const val CLEAR_STYLES_CACHE_BUTTON = "clear_styles_cache_button"
+    fun stylesRepoRow(index: Int): String = "styles_repo_row_$index"
+    fun stylesRepoPrimaryBadge(index: Int): String = "styles_repo_primary_badge_$index"
+    fun stylesRepoMoveUp(index: Int): String = "styles_repo_move_up_$index"
+    fun stylesRepoMoveDown(index: Int): String = "styles_repo_move_down_$index"
+    fun stylesRepoEdit(index: Int): String = "styles_repo_edit_$index"
+    fun stylesRepoRemove(index: Int): String = "styles_repo_remove_$index"
 
     const val STORAGE_PICKER_CARD = "storage_picker_card"
     const val STORAGE_DOWNLOADS_BUTTON = "storage_downloads_button"

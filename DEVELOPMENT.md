@@ -127,6 +127,8 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 
 ### Studio, Models, Styles & Workers
 
+- **Styles repository order**: `settings.stylesRepoUrls` order is authoritative (index `0` is primary: unprefixed style IDs and official repo previews enabled only when primary). Reorder using `StylesRepoListPolicy` (`DomainModels.kt`); `MainViewModel.saveStylesRepoUrls` persists the order and calls `refreshCatalogs(force = true)` so `ModelReferenceRepository.loadRepoStylesFromUrls` recomputes `isPrimaryRepo`, `idPrefix`, and `allowRepoPreviews`.
+
 - **Baselines & pseudo-models**: `ModelBaselines` classifies models (including hidden checkpoints and unreferenced Horde models) across architectures such as SD 1.5, SD 2.x, SDXL, Pony, Illustrious, NoobAI, Flux.1, Stable Cascade, Z-Image Turbo, Qwen-Image, Anima, Krea, and MOSS-Image. `PseudoModels` exposes baseline selectors (`Let Horde Decide`, `Random Model`, `SD 1.5`, `SD 2.x`, `SDXL`, `Pony`, `Illustrious`, `NoobAI`) with sensible starting resolutions and Clip Skip defaults. Exclude pseudo-models from Styles.
 - **Clip Skip omission**: Hide Clip Skip controls and omit `clip_skip` from outbound request JSON whenever all selected models exclude Clip Skip.
 - **Model availability & offline safety**: Cross-check `/v2/status/models` with online workers from `/v2/workers`. Track `availabilityKnown` explicitly so unknown/stale availability is never confused with confirmed `0` active workers. Keep zero-worker models selectable, inspectable, and requestable. Keep `ActiveModelDtoSerializer` tolerant of float counts/ETA, whitespace, and mixed-case `type` values.

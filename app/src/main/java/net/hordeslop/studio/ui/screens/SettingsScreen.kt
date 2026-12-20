@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -107,6 +109,7 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
+import net.hordeslop.studio.domain.StylesRepoListPolicy
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordeColors
 import kotlin.math.roundToInt
@@ -951,6 +954,7 @@ fun SettingsScreen(
                     Text("Clear styles cache", fontSize = 12.sp)
                 }
 
+                val hasMultipleRepos = settings.stylesRepoUrls.size > 1
                 if (settings.stylesRepoUrls.isEmpty()) {
                     SettingsSubCard {
                         Text(
@@ -960,18 +964,48 @@ fun SettingsScreen(
                         )
                     }
                 } else {
+                    if (hasMultipleRepos) {
+                        Text(
+                            text = "Top repository is primary (unprefixed style IDs; official repo previews enabled only when primary).",
+                            fontSize = 11.sp,
+                            color = HordeColors.TextMuted,
+                        )
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
                         settings.stylesRepoUrls.forEachIndexed { idx, repoUrl ->
-                            Row(
+                            val isPrimary = hasMultipleRepos && idx == 0
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(SettingsLayoutSpec.SubCardShape)
                                     .background(HordeColors.SubCardSurface)
-                                    .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
-                                    .padding(start = SettingsLayoutSpec.SubCardPadding, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .border(
+                                        1.dp,
+                                        if (isPrimary) HordeColors.TealPrimary.copy(alpha = 0.6f) else HordeColors.BorderSubtle,
+                                        SettingsLayoutSpec.SubCardShape,
+                                    )
+                                    .padding(
+                                        start = SettingsLayoutSpec.SubCardPadding,
+                                        end = 4.dp,
+                                        top = 8.dp,
+                                        bottom = 2.dp,
+                                    )
+                                    .testTag(SettingsTestTags.stylesRepoRow(idx)),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
+                                if (isPrimary) {
+                                    Text(
+                                        text = "Primary",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = HordeColors.TealSoft,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(HordeColors.TealContainer)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag(SettingsTestTags.stylesRepoPrimaryBadge(idx)),
+                                    )
+                                }
                                 Text(
                                     text = repoUrl,
                                     fontSize = 12.sp,
@@ -980,36 +1014,86 @@ fun SettingsScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 4.dp),
+                                        .fillMaxWidth()
+                                        .padding(end = 8.dp),
                                 )
-                                HordeIconButton(
-                                    tooltip = "Edit repository URL",
-                                    onClick = {
-                                        draftRepoUrl = repoUrl
-                                        editingRepoIndex = idx
-                                    },
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.Edit,
-                                        contentDescription = "Edit repo",
-                                        tint = HordeColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                HordeIconButton(
-                                    tooltip = "Remove repository",
-                                    onClick = {
-                                        val updated = settings.stylesRepoUrls.toMutableList().apply { removeAt(idx) }
-                                        callbacks.saveStylesRepoUrls(updated)
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Remove repo",
-                                        tint = HordeColors.RoseText,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    if (hasMultipleRepos) {
+                                        HordeIconButton(
+                                            tooltip = "Move repository up",
+                                            enabled = idx > 0,
+                                            onClick = {
+                                                val reordered = StylesRepoListPolicy.moveBy(settings.stylesRepoUrls, idx, -1)
+                                                if (reordered != settings.stylesRepoUrls) {
+                                                    callbacks.saveStylesRepoUrls(reordered)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag(SettingsTestTags.stylesRepoMoveUp(idx)),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.ArrowUpward,
+                                                contentDescription = "Move repo up",
+                                                tint = if (idx > 0) HordeColors.TextSecondary else HordeColors.TextMuted.copy(alpha = 0.4f),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        HordeIconButton(
+                                            tooltip = "Move repository down",
+                                            enabled = idx < settings.stylesRepoUrls.lastIndex,
+                                            onClick = {
+                                                val reordered = StylesRepoListPolicy.moveBy(settings.stylesRepoUrls, idx, 1)
+                                                if (reordered != settings.stylesRepoUrls) {
+                                                    callbacks.saveStylesRepoUrls(reordered)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag(SettingsTestTags.stylesRepoMoveDown(idx)),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.ArrowDownward,
+                                                contentDescription = "Move repo down",
+                                                tint = if (idx < settings.stylesRepoUrls.lastIndex) {
+                                                    HordeColors.TextSecondary
+                                                } else {
+                                                    HordeColors.TextMuted.copy(alpha = 0.4f)
+                                                },
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    HordeIconButton(
+                                        tooltip = "Edit repository URL",
+                                        onClick = {
+                                            draftRepoUrl = repoUrl
+                                            editingRepoIndex = idx
+                                        },
+                                        modifier = Modifier.testTag(SettingsTestTags.stylesRepoEdit(idx)),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Edit,
+                                            contentDescription = "Edit repo",
+                                            tint = HordeColors.TextSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    HordeIconButton(
+                                        tooltip = "Remove repository",
+                                        onClick = {
+                                            val updated = settings.stylesRepoUrls.toMutableList().apply { removeAt(idx) }
+                                            callbacks.saveStylesRepoUrls(updated)
+                                        },
+                                        modifier = Modifier.testTag(SettingsTestTags.stylesRepoRemove(idx)),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Remove repo",
+                                            tint = HordeColors.RoseText,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

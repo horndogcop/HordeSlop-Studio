@@ -659,6 +659,24 @@ object AssetFavoritePolicy {
     }
 }
 
+object StylesRepoListPolicy {
+    fun move(urls: List<String>, fromIndex: Int, toIndex: Int): List<String> {
+        if (fromIndex == toIndex || fromIndex !in urls.indices || toIndex !in urls.indices) {
+            return urls
+        }
+        val mutable = urls.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        return mutable
+    }
+
+    fun moveBy(urls: List<String>, index: Int, delta: Int): List<String> =
+        move(urls, fromIndex = index, toIndex = index + delta)
+
+    fun promoteToPrimary(urls: List<String>, index: Int): List<String> =
+        move(urls, fromIndex = index, toIndex = 0)
+}
+
 data class CivitaiBaseModelGroup(
     val id: String,
     val label: String,
