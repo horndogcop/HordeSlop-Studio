@@ -34,6 +34,8 @@ class WorkersPaginationViewModelTest {
 
     private class PagedWorkersApi : FakeHordeApiService() {
         val requestedCursors = mutableListOf<String?>()
+        val requestedSorts = mutableListOf<String?>()
+        val requestedOnline = mutableListOf<Boolean?>()
 
         private fun pageFor(cursor: String?): WorkerPageDto = when (cursor) {
             null -> WorkerPageDto(
@@ -69,6 +71,8 @@ class WorkersPaginationViewModelTest {
                 return WorkerPageDto(workers = emptyList(), nextCursor = null, total = 0)
             }
             requestedCursors += cursor
+            requestedSorts += sort
+            requestedOnline += online
             return pageFor(cursor)
         }
     }
@@ -156,6 +160,8 @@ class WorkersPaginationViewModelTest {
         val vm = MainViewModel(app, harness.repository)
         shadowOf(Looper.getMainLooper()).idle()
         api.requestedCursors.clear()
+        api.requestedSorts.clear()
+        api.requestedOnline.clear()
 
         vm.setWorkersPagedMode(true)
         vm.prepareWorkersBrowser(scope = WorkerDirectoryScope.ALL_WORKERS)
@@ -165,9 +171,10 @@ class WorkersPaginationViewModelTest {
         awaitCondition { api.requestedCursors.size == 2 && !vm.studio.value.workersLoading }
         assertEquals(2, vm.studio.value.workersPager.pageNumber)
 
-        vm.setWorkersSort(WorkerSortOption.SPEED)
+        vm.setWorkersSort(WorkerSortOption.KUDOS_REWARDS)
         awaitCondition { api.requestedCursors.size == 3 && !vm.studio.value.workersLoading }
         assertNull(api.requestedCursors[2])
+        assertEquals(WorkerSortOption.KUDOS_REWARDS.apiValue, api.requestedSorts[2])
         assertEquals(1, vm.studio.value.workersPager.pageNumber)
         assertFalse(vm.studio.value.workersPager.hasPrevious)
         assertEquals(1, vm.studio.value.workersPager.cachedPages.size)
@@ -179,6 +186,7 @@ class WorkersPaginationViewModelTest {
         vm.setWorkersFilter(WorkerFilterChip.ONLINE)
         awaitCondition { api.requestedCursors.size == 5 && !vm.studio.value.workersLoading }
         assertNull(api.requestedCursors[4])
+        assertEquals(true, api.requestedOnline[4])
         assertEquals(1, vm.studio.value.workersPager.pageNumber)
 
         vm.refreshActiveWorkers()
