@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Pause
@@ -206,6 +207,25 @@ fun StudioScreen(
     var viewOnlyRawJsonPayloads by remember { mutableStateOf<List<String>?>(null) }
 
     val assetFavorites by vm.assetFavorites.collectAsState()
+
+    fun openFavoriteDetails(fav: AssetFavorite) {
+        when (fav) {
+            is AssetFavorite.Lora -> {
+                loraDetailTarget = AssetFavoritePolicy.resolveLoraDetailTarget(
+                    favorite = fav,
+                    attachedLoras = studio.loras,
+                    catalogLoras = studio.civitaiResultsLoras,
+                )
+            }
+            is AssetFavorite.TextualInversion -> {
+                tiDetailTarget = AssetFavoritePolicy.resolveTiDetailTarget(
+                    favorite = fav,
+                    attachedTis = studio.tis,
+                    catalogTis = studio.civitaiResultsTis,
+                )
+            }
+        }
+    }
 
     fun openCivitaiBrowser(tab: String) {
         val modelsKey = studio.selectedModels.joinToString("|")
@@ -1009,6 +1029,21 @@ fun StudioScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                                if (fav.modelId > 0L || fav.modelVersionId > 0L) {
+                                                    IconButton(
+                                                        onClick = { openFavoriteDetails(fav) },
+                                                        modifier = Modifier
+                                                            .size(20.dp)
+                                                            .testTag("studio_inline_fav_view_details_${fav.id}"),
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.Info,
+                                                            contentDescription = "View ${fav.name} details",
+                                                            tint = HordeColors.TextMuted,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                }
                                                 IconButton(
                                                     onClick = { editingFavorite = fav },
                                                     modifier = Modifier.size(20.dp),
@@ -1700,6 +1735,7 @@ fun StudioScreen(
                 vm.applyAssetFavorite(fav)
                 civitaiSearchTab = null
             },
+            onViewFavoriteDetails = ::openFavoriteDetails,
             onEditFavorite = { fav -> editingFavorite = fav },
             onRemoveFavorite = { fav -> pendingRemoveFavorite = fav },
             onMoveFavorite = vm::moveAssetFavorite,
@@ -1754,6 +1790,16 @@ fun StudioScreen(
     }
 
     tiDetailTarget?.let { target ->
+        LaunchedEffect(target.id, target.modelId, target.modelVersionId) {
+            if ((target.versions.size <= 1 || target.description.isBlank() || target.previews.isEmpty()) &&
+                (target.modelId > 0L || target.modelVersionId > 0L)
+            ) {
+                val hydrated = vm.hydrateTiDetails(target)
+                if (hydrated != target && tiDetailTarget?.id == target.id) {
+                    tiDetailTarget = hydrated
+                }
+            }
+        }
         val isDetailFavorite = assetFavorites.any {
             it.type == AssetFavoriteType.TEXTUAL_INVERSION &&
                 it.modelId == target.modelId &&
@@ -1834,6 +1880,10 @@ fun StudioScreen(
         EditAssetFavoriteDialog(
             favorite = fav,
             isAvailable = available,
+            onViewDetails = { target ->
+                editingFavorite = null
+                openFavoriteDetails(target)
+            },
             onSave = { updated ->
                 vm.updateAssetFavorite(updated)
                 editingFavorite = null

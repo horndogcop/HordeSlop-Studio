@@ -578,6 +578,85 @@ object AssetFavoritePolicy {
             }
         }
     }
+
+    fun resolveLoraDetailTarget(
+        favorite: AssetFavorite.Lora,
+        attachedLoras: List<AttachedLora>,
+        catalogLoras: List<AttachedLora>,
+    ): AttachedLora {
+        val attachedMatch = attachedLoras.firstOrNull {
+            it.modelId == favorite.modelId && it.modelVersionId == favorite.modelVersionId
+        }
+        if (attachedMatch != null) return attachedMatch
+
+        val catalogMatch = catalogLoras.firstOrNull {
+            it.modelId == favorite.modelId &&
+                (it.modelVersionId == favorite.modelVersionId || it.versions.any { v -> v.id == favorite.modelVersionId })
+        }
+        if (catalogMatch != null) {
+            val matchedVersion = catalogMatch.versions.firstOrNull { it.id == favorite.modelVersionId }
+            val resolvedVersionId = if (favorite.modelVersionId > 0L) favorite.modelVersionId else catalogMatch.modelVersionId
+            return catalogMatch.copy(
+                id = "lora_${favorite.modelId}_$resolvedVersionId",
+                modelVersionId = resolvedVersionId,
+                versionName = matchedVersion?.name ?: favorite.versionLabel.ifBlank { catalogMatch.versionName },
+                baseModel = matchedVersion?.baseModel ?: favorite.baseModel.ifBlank { catalogMatch.baseModel },
+                trainedWords = matchedVersion?.trainedWords?.ifEmpty { catalogMatch.trainedWords } ?: catalogMatch.trainedWords,
+                previews = matchedVersion?.previews?.ifEmpty { catalogMatch.previews } ?: catalogMatch.previews,
+                strengthModel = favorite.strengthModel,
+                strengthClip = favorite.strengthClip,
+                isNsfw = catalogMatch.isNsfw || favorite.isNsfw,
+            )
+        }
+
+        return AttachedLora(
+            id = "lora_${favorite.modelId}_${favorite.modelVersionId}",
+            modelId = favorite.modelId,
+            name = favorite.assetName.ifBlank { favorite.name },
+            versionName = favorite.versionLabel.ifBlank {
+                if (favorite.modelVersionId > 0L) "v${favorite.modelVersionId}" else ""
+            },
+            modelVersionId = favorite.modelVersionId,
+            strengthModel = favorite.strengthModel,
+            strengthClip = favorite.strengthClip,
+            baseModel = favorite.baseModel.ifBlank { "SDXL 1.0" },
+            isNsfw = favorite.isNsfw,
+        )
+    }
+
+    fun resolveTiDetailTarget(
+        favorite: AssetFavorite.TextualInversion,
+        attachedTis: List<AttachedTi>,
+        catalogTis: List<AttachedTi>,
+    ): AttachedTi {
+        val attachedMatch = attachedTis.firstOrNull { it.modelId == favorite.modelId }
+        if (attachedMatch != null) return attachedMatch
+
+        val catalogMatch = catalogTis.firstOrNull { it.modelId == favorite.modelId }
+        if (catalogMatch != null) {
+            val resolvedVersionId = if (favorite.modelVersionId > 0L) favorite.modelVersionId else catalogMatch.modelVersionId
+            return catalogMatch.copy(
+                id = "ti_${favorite.modelId}_$resolvedVersionId",
+                modelVersionId = resolvedVersionId,
+                versionLabel = favorite.versionLabel.ifBlank { catalogMatch.versionLabel },
+                baseModel = favorite.baseModel.ifBlank { catalogMatch.baseModel },
+                strength = favorite.strength,
+                isNsfw = catalogMatch.isNsfw || favorite.isNsfw,
+            )
+        }
+
+        return AttachedTi(
+            id = "ti_${favorite.modelId}_${favorite.modelVersionId}",
+            modelId = favorite.modelId,
+            modelVersionId = favorite.modelVersionId,
+            name = favorite.assetName.ifBlank { favorite.name },
+            versionLabel = favorite.versionLabel,
+            strength = favorite.strength,
+            injectTi = TiInjectMode.PROMPT,
+            baseModel = favorite.baseModel.ifBlank { "SD 1.5" },
+            isNsfw = favorite.isNsfw,
+        )
+    }
 }
 
 data class CivitaiBaseModelGroup(

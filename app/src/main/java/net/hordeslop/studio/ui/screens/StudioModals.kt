@@ -3097,6 +3097,7 @@ fun CivitaiSearchDialog(
     onToggleFavoriteLora: (AttachedLora) -> Unit = {},
     onToggleFavoriteTi: (AttachedTi) -> Unit = {},
     onApplyFavorite: (AssetFavorite) -> Unit = {},
+    onViewFavoriteDetails: (AssetFavorite) -> Unit = {},
     onEditFavorite: (AssetFavorite) -> Unit = {},
     onRemoveFavorite: (AssetFavorite) -> Unit = {},
     onMoveFavorite: (String, Int) -> Unit = { _, _ -> },
@@ -3442,6 +3443,7 @@ fun CivitaiSearchDialog(
                                     is AssetFavorite.Lora -> fav.modelId in attachedLoraIds
                                     is AssetFavorite.TextualInversion -> fav.modelId in attachedTiIds
                                 }
+                                val canViewDetails = fav.modelId > 0L || fav.modelVersionId > 0L
                                 Surface(
                                     color = HordeColors.SubCardSurface,
                                     shape = RoundedCornerShape(10.dp),
@@ -3466,7 +3468,14 @@ fun CivitaiSearchDialog(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable(enabled = canViewDetails) { onViewFavoriteDetails(fav) }
+                                                    .padding(end = 4.dp)
+                                                    .testTag("favorite_card_info_${fav.id}"),
+                                            ) {
                                                 Text(
                                                     text = fav.name,
                                                     fontSize = 13.sp,
@@ -3505,6 +3514,18 @@ fun CivitaiSearchDialog(
                                                     color = HordeColors.TextSecondary,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            HordeIconButton(
+                                                tooltip = "View ${fav.name} details",
+                                                enabled = canViewDetails,
+                                                onClick = { onViewFavoriteDetails(fav) },
+                                                modifier = Modifier.testTag("favorite_view_details_${fav.id}"),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Info,
+                                                    contentDescription = "View ${fav.name} details",
+                                                    tint = if (canViewDetails) HordeColors.TealSoft else HordeColors.TextMuted,
                                                 )
                                             }
                                             if (canReorder) {
@@ -3832,6 +3853,7 @@ fun CivitaiSearchDialog(
 fun EditAssetFavoriteDialog(
     favorite: AssetFavorite,
     isAvailable: Boolean = favorite.isAvailable,
+    onViewDetails: ((AssetFavorite) -> Unit)? = null,
     onSave: (AssetFavorite) -> Unit,
     onRemove: (AssetFavorite) -> Unit,
     onDismiss: () -> Unit,
@@ -3936,6 +3958,32 @@ fun EditAssetFavoriteDialog(
                 fontFamily = FontFamily.Monospace,
                 color = HordeColors.TextMuted,
             )
+            val canViewDetails = onViewDetails != null && (favorite.modelId > 0L || favorite.modelVersionId > 0L)
+            if (canViewDetails) {
+                HordeOutlinedButton(
+                    tooltip = if (favorite.type == AssetFavoriteType.LORA) {
+                        "Open LoRA details viewer"
+                    } else {
+                        "Open embedding details viewer"
+                    },
+                    onClick = { onViewDetails?.invoke(favorite) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("edit_favorite_view_details_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "View details",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
             if (!isAvailable) {
                 Surface(
                     color = HordeColors.RoseText.copy(alpha = 0.12f),
@@ -4034,6 +4082,66 @@ fun EditAssetFavoriteDialog(
                     text = weightError,
                     fontSize = 11.sp,
                     color = HordeColors.RoseText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AssetDescriptionCard(
+    versionDescription: String,
+    modelDescription: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    if (versionDescription.isBlank() && modelDescription.isBlank()) return
+    val hasDistinctModelDesc = modelDescription.isNotBlank() && modelDescription != versionDescription
+    val showSectionLabels = versionDescription.isNotBlank() && hasDistinctModelDesc
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (versionDescription.isNotBlank()) {
+                if (showSectionLabels) {
+                    Text(
+                        text = "Version description",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                }
+                Text(
+                    text = versionDescription,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextSecondary,
+                    modifier = Modifier.testTag("${testTag}_version"),
+                )
+            }
+            if (hasDistinctModelDesc) {
+                if (showSectionLabels) {
+                    Text(
+                        text = "Model description",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                }
+                Text(
+                    text = modelDescription,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextMuted,
+                    modifier = Modifier.testTag("${testTag}_model"),
                 )
             }
         }
@@ -4326,36 +4434,11 @@ fun LoraDetailDialog(
                 }
             }
 
-            if (cleanVersionDesc.isNotBlank() || cleanModelDesc.isNotBlank()) {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (cleanVersionDesc.isNotBlank()) {
-                            Text(
-                                text = cleanVersionDesc,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextSecondary,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (cleanModelDesc.isNotBlank() && cleanModelDesc != cleanVersionDesc) {
-                            Text(
-                                text = cleanModelDesc,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            AssetDescriptionCard(
+                versionDescription = cleanVersionDesc,
+                modelDescription = cleanModelDesc,
+                testTag = "lora_detail_description",
+            )
 
             LogFloatSliderRow(
                 label = "Model weight",
@@ -4504,8 +4587,36 @@ fun TiDetailDialog(
     onOpenCivitaiUrl: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(ti) { mutableStateOf(ti) }
-    var includeMaturePreviews by remember(ti, defaultIncludeMaturePreviews) {
+    var draft by remember(ti.id, ti.modelId, ti.modelVersionId) { mutableStateOf(ti) }
+    LaunchedEffect(
+        ti.name,
+        ti.modelId,
+        ti.modelVersionId,
+        ti.versionLabel,
+        ti.versions,
+        ti.previews,
+        ti.description,
+    ) {
+        if (ti.versions.size > draft.versions.size ||
+            (draft.previews.isEmpty() && ti.previews.isNotEmpty()) ||
+            (draft.description.isBlank() && ti.description.isNotBlank()) ||
+            (draft.baseModel.isBlank() && ti.baseModel.isNotBlank()) ||
+            (draft.modelVersionId <= 0L && ti.modelVersionId > 0L) ||
+            (draft.versionLabel.isBlank() && ti.versionLabel.isNotBlank()) ||
+            ((draft.name.isBlank() || draft.name.toLongOrNull() != null) && ti.name.isNotBlank() && ti.name.toLongOrNull() == null)
+        ) {
+            draft = draft.copy(
+                name = if (draft.name.isBlank() || draft.name.toLongOrNull() != null) ti.name else draft.name,
+                modelVersionId = if (draft.modelVersionId > 0L) draft.modelVersionId else ti.modelVersionId,
+                versionLabel = draft.versionLabel.ifBlank { ti.versionLabel },
+                versions = ti.versions.ifEmpty { draft.versions },
+                previews = ti.previews.ifEmpty { draft.previews },
+                description = draft.description.ifBlank { ti.description },
+                baseModel = draft.baseModel.ifBlank { ti.baseModel },
+            )
+        }
+    }
+    var includeMaturePreviews by remember(ti.id, ti.modelId, defaultIncludeMaturePreviews) {
         mutableStateOf(defaultIncludeMaturePreviews || ti.isNsfw)
     }
     val previews = draft.previewsForDisplay().filter { includeMaturePreviews || !it.isMature }
@@ -4664,36 +4775,11 @@ fun TiDetailDialog(
                 }
             }
 
-            if (cleanVersionDesc.isNotBlank() || cleanModelDesc.isNotBlank()) {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (cleanVersionDesc.isNotBlank()) {
-                            Text(
-                                text = cleanVersionDesc,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextSecondary,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (cleanModelDesc.isNotBlank() && cleanModelDesc != cleanVersionDesc) {
-                            Text(
-                                text = cleanModelDesc,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            AssetDescriptionCard(
+                versionDescription = cleanVersionDesc,
+                modelDescription = cleanModelDesc,
+                testTag = "ti_detail_description",
+            )
 
             LogFloatSliderRow(
                 label = "Weight",

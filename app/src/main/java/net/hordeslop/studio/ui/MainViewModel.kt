@@ -2231,6 +2231,41 @@ class MainViewModel internal constructor(
         )
     }
 
+    suspend fun hydrateTiDetails(ti: AttachedTi): AttachedTi {
+        if (ti.modelId <= 0L && ti.modelVersionId <= 0L) return ti
+        if (ti.versions.size > 1 &&
+            ti.description.isNotBlank() &&
+            ti.previews.isNotEmpty() &&
+            ti.name.isNotBlank() &&
+            ti.name.toLongOrNull() == null
+        ) {
+            return ti
+        }
+        val fetched = repo.fetchCivitaiTiById(
+            modelId = ti.modelId,
+            preferredVersionId = ti.modelVersionId.takeIf { it > 0L },
+        ) ?: return ti
+        val activeVersion = ti.modelVersionId.takeIf { it > 0L }?.let { vid ->
+            fetched.versions.firstOrNull { it.id == vid }
+        } ?: fetched.selectedVersion
+        val resolvedName = if (ti.name.isBlank() || ti.name.toLongOrNull() != null) {
+            fetched.name.ifBlank { ti.name }
+        } else {
+            ti.name
+        }
+        return ti.copy(
+            modelId = if (ti.modelId > 0L) ti.modelId else fetched.modelId,
+            modelVersionId = ti.modelVersionId.takeIf { it > 0L } ?: fetched.modelVersionId,
+            name = resolvedName,
+            versionLabel = ti.versionLabel.ifBlank { activeVersion?.name ?: fetched.versionLabel },
+            baseModel = activeVersion?.baseModel ?: ti.baseModel.ifBlank { fetched.baseModel },
+            description = ti.description.ifBlank { fetched.description },
+            versions = fetched.versions.ifEmpty { ti.versions },
+            previews = ti.previews.ifEmpty { activeVersion?.previews?.ifEmpty { fetched.previews } ?: fetched.previews },
+            isNsfw = ti.isNsfw || fetched.isNsfw,
+        )
+    }
+
     suspend fun resolveCivitaiPreviewMetadata(
         preview: CivitaiPreview,
         modelVersionId: Long,

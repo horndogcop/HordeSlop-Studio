@@ -994,12 +994,13 @@ class HordecraftRepository(
         isNsfwOf = { it.isNsfw },
     )
 
-    suspend fun fetchCivitaiLoraById(
+    private suspend fun fetchCivitaiAssetVersionOrModel(
         modelId: Long,
-        preferredVersionId: Long? = null,
-    ): AttachedLora? {
+        preferredVersionId: Long?,
+        fallbackToModelIdWhenVersionMissing: Boolean,
+    ): Pair<CivitaiModelDto?, CivitaiModelVersionDto?> {
         val verId = preferredVersionId?.takeIf { it > 0L }
-        if (modelId <= 0L && verId == null) return null
+        if (modelId <= 0L && verId == null) return null to null
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
@@ -1014,32 +1015,89 @@ class HordecraftRepository(
                     runCatchingCancellable { civitaiApi.getModelById(auth, pid) }.getOrNull()
                         ?.takeIf { dto -> dto.id == pid || dto.modelVersions.any { mv -> mv.id == resolvedVersionId } }
                 }
-                if (parentDto != null) {
-                    return mapCivitaiLoraDto(parentDto, preferredVersionId = resolvedVersionId)
-                }
-                val mappedVersion = mapVersionDto(v.copy(id = resolvedVersionId), modelNsfw = v.model?.nsfw == true)
-                val fallbackName = v.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "LoRA #$resolvedVersionId"
-                return AttachedLora(
-                    id = "lora_${parentId ?: 0L}_$resolvedVersionId",
-                    modelId = parentId ?: 0L,
-                    name = fallbackName,
-                    versionName = v.name.ifBlank { "v$resolvedVersionId" },
-                    modelVersionId = resolvedVersionId,
-                    baseModel = v.baseModel.ifBlank { "SDXL 1.0" },
-                    trainedWords = v.trainedWords.filter { w -> w.isNotBlank() },
-                    versions = listOf(mappedVersion),
-                    previews = mappedVersion.previews,
-                    description = CivitaiModelHelper.formatDescription(v.description),
-                    isNsfw = v.model?.nsfw == true,
-                )
+                return parentDto to v.copy(id = resolvedVersionId)
             }
         }
 
-        if (modelId > 0L && verId == null) {
+        if (modelId > 0L && (verId == null || fallbackToModelIdWhenVersionMissing)) {
             val dto = runCatchingCancellable { civitaiApi.getModelById(auth, modelId) }.getOrNull()
             if (dto != null && (dto.id == modelId || dto.name.isNotBlank())) {
-                return mapCivitaiLoraDto(dto, preferredVersionId = null)
+                return dto to null
             }
+        }
+        return null to null
+    }
+
+    suspend fun fetchCivitaiLoraById(
+        modelId: Long,
+        preferredVersionId: Long? = null,
+    ): AttachedLora? {
+        val (parentDto, versionDto) = fetchCivitaiAssetVersionOrModel(
+            modelId = modelId,
+            preferredVersionId = preferredVersionId,
+            fallbackToModelIdWhenVersionMissing = false,
+        )
+        if (parentDto != null) {
+            return mapCivitaiLoraDto(parentDto, preferredVersionId = versionDto?.id)
+        }
+        if (versionDto != null) {
+            val resolvedVersionId = versionDto.id
+            val parentId = versionDto.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
+            val mappedVersion = mapVersionDto(versionDto, modelNsfw = versionDto.model?.nsfw == true)
+            val fallbackName = versionDto.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "LoRA #$resolvedVersionId"
+            return AttachedLora(
+                id = "lora_${parentId ?: 0L}_$resolvedVersionId",
+                modelId = parentId ?: 0L,
+                name = fallbackName,
+                versionName = versionDto.name.ifBlank { "v$resolvedVersionId" },
+                modelVersionId = resolvedVersionId,
+                baseModel = versionDto.baseModel.ifBlank { "SDXL 1.0" },
+                trainedWords = versionDto.trainedWords.filter { w -> w.isNotBlank() },
+                versions = listOf(mappedVersion),
+                previews = mappedVersion.previews,
+                description = CivitaiModelHelper.formatDescription(versionDto.description),
+                isNsfw = versionDto.model?.nsfw == true,
+            )
+        }
+        return null
+    }
+
+    suspend fun fetchCivitaiTiById(
+        modelId: Long,
+        preferredVersionId: Long? = null,
+    ): AttachedTi? {
+        val (parentDto, versionDto) = fetchCivitaiAssetVersionOrModel(
+            modelId = modelId,
+            preferredVersionId = preferredVersionId,
+            fallbackToModelIdWhenVersionMissing = true,
+        )
+        if (parentDto != null) {
+            return mapCivitaiTiDto(
+                dto = parentDto,
+                preferredBaseModels = null,
+                preferredVersionId = versionDto?.id ?: preferredVersionId?.takeIf { it > 0L },
+            )
+        }
+        if (versionDto != null) {
+            val resolvedVersionId = versionDto.id
+            val parentId = versionDto.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
+            val mappedVersion = mapVersionDto(versionDto, modelNsfw = versionDto.model?.nsfw == true)
+            val fallbackName = versionDto.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Embedding #${parentId ?: resolvedVersionId}"
+            val resolvedBaseModel = versionDto.baseModel.ifBlank { "SD 1.5" }
+            return AttachedTi(
+                id = "ti_${parentId ?: 0L}_$resolvedVersionId",
+                modelId = parentId ?: 0L,
+                modelVersionId = resolvedVersionId,
+                name = fallbackName,
+                versionLabel = "${versionDto.name.ifBlank { "v$resolvedVersionId" }} ($resolvedBaseModel)",
+                strength = 1.0f,
+                injectTi = TiInjectMode.NEGPROMPT,
+                baseModel = resolvedBaseModel,
+                description = CivitaiModelHelper.formatDescription(versionDto.description),
+                isNsfw = versionDto.model?.nsfw == true,
+                versions = listOf(mappedVersion),
+                previews = mappedVersion.previews,
+            )
         }
         return null
     }
