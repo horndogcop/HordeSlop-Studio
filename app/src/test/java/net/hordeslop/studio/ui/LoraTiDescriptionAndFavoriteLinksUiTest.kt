@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AttachedLora
@@ -53,8 +54,23 @@ class LoraTiDescriptionAndFavoriteLinksUiTest {
         val action = node.fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)
         val invoked = action?.action?.invoke(layouts) == true
         assertTrue("Expected text layout result for $tag", invoked && layouts.isNotEmpty())
-        assertTrue("Expected > 4 lines rendered for $tag, got ${layouts.first().lineCount}", layouts.first().lineCount > 4)
-        assertFalse("Expected no visual overflow for $tag", layouts.first().hasVisualOverflow)
+        val layout = layouts.first()
+        assertEquals("Expected unlimited maxLines for $tag", Int.MAX_VALUE, layout.layoutInput.maxLines)
+        assertTrue("Expected non-ellipsis overflow for $tag", layout.layoutInput.overflow != TextOverflow.Ellipsis)
+        assertTrue("Expected > 4 lines rendered for $tag, got ${layout.lineCount}", layout.lineCount > 4)
+        assertFalse("Expected $tag not to exceed maxLines", layout.multiParagraph.didExceedMaxLines)
+        assertFalse("Expected last line not ellipsized for $tag", layout.isLineEllipsized(layout.lineCount - 1))
+        assertFalse(
+            "Expected no visual overflow for $tag (" +
+                "didOverflowWidth=${layout.didOverflowWidth}, " +
+                "didOverflowHeight=${layout.didOverflowHeight}, " +
+                "didExceedMaxLines=${layout.multiParagraph.didExceedMaxLines}, " +
+                "size=${layout.size}, " +
+                "mpWidth=${layout.multiParagraph.width}, " +
+                "mpHeight=${layout.multiParagraph.height}, " +
+                "lineCount=${layout.lineCount})",
+            layout.hasVisualOverflow,
+        )
     }
 
     @Test

@@ -4124,8 +4124,11 @@ internal fun AssetDescriptionCard(
                 Text(
                     text = versionDescription,
                     fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     color = HordeColors.TextSecondary,
-                    modifier = Modifier.testTag("${testTag}_version"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("${testTag}_version"),
                 )
             }
             if (hasDistinctModelDesc) {
@@ -4140,8 +4143,11 @@ internal fun AssetDescriptionCard(
                 Text(
                     text = modelDescription,
                     fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     color = HordeColors.TextMuted,
-                    modifier = Modifier.testTag("${testTag}_model"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("${testTag}_model"),
                 )
             }
         }
