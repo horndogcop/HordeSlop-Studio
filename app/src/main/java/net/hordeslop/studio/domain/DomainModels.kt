@@ -1083,6 +1083,15 @@ object HordeManagementPolicy {
         return cBase.isNotEmpty() && cBase == uBase
     }
 
+    fun sortTeamsWithOwnedFirst(
+        teams: List<HordeTeam>,
+        userStats: UserStatsSummary,
+    ): List<HordeTeam> {
+        if (teams.size <= 1 || userStats.authMode != AuthMode.USER_KEY) return teams
+        val (owned, others) = teams.partition { isTeamOwnedByUser(it, userStats) }
+        return if (owned.isEmpty()) teams else owned + others
+    }
+
     private val TEAM_UUID_REGEX =
         Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 

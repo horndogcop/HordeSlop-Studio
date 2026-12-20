@@ -116,6 +116,44 @@ class HordeManagementPolicyTest {
     }
 
     @Test
+    fun sortTeamsWithOwnedFirstPinsOwnedAndPreservesOrder() {
+        val currentUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 1234L,
+            username = "horndog#1234",
+        )
+        val other1 = HordeTeam(id = "t-other-1", name = "Alpha Public", creator = "alice#1")
+        val owned1 = HordeTeam(id = "t-owned-1", name = "My First", creator = "horndog#1234")
+        val missing = HordeTeam(id = "t-missing", name = "No Creator", creator = null)
+        val owned2 = HordeTeam(id = "t-owned-2", name = "My Second", creator = "HornDog#1234")
+        val other2 = HordeTeam(id = "t-other-2", name = "Zeta Public", creator = "horndog#9999")
+        val mixed = listOf(other1, owned1, missing, owned2, other2)
+
+        assertEquals(
+            listOf("t-owned-1", "t-owned-2", "t-other-1", "t-missing", "t-other-2"),
+            HordeManagementPolicy.sortTeamsWithOwnedFirst(mixed, currentUser).map { it.id },
+        )
+
+        val noOwnedList = listOf(other1, missing, other2)
+        assertEquals(
+            noOwnedList.map { it.id },
+            HordeManagementPolicy.sortTeamsWithOwnedFirst(noOwnedList, currentUser).map { it.id },
+        )
+
+        val sharedKeyUser = currentUser.copy(authMode = AuthMode.SHARED_KEY)
+        assertEquals(
+            mixed.map { it.id },
+            HordeManagementPolicy.sortTeamsWithOwnedFirst(mixed, sharedKeyUser).map { it.id },
+        )
+
+        val anonymousUser = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
+        assertEquals(
+            mixed.map { it.id },
+            HordeManagementPolicy.sortTeamsWithOwnedFirst(mixed, anonymousUser).map { it.id },
+        )
+    }
+
+    @Test
     fun parseUserIdLookupQueryParsesNumericAndHandleForms() {
         assertEquals(12345L, HordeManagementPolicy.parseUserIdLookupQuery("12345"))
         assertEquals(12345L, HordeManagementPolicy.parseUserIdLookupQuery("#12345"))

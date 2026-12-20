@@ -32,6 +32,7 @@ import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -575,6 +576,76 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("team_edit_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("team_delete_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("team_read_only_notice").assertDoesNotExist()
+    }
+
+    @Test
+    fun teamsModalPinsOwnedTeamsAboveOtherTeams() {
+        val otherTeam1 = HordeTeam(
+            id = "team-other-1",
+            name = "Public First",
+            creator = "alice#11",
+            workerCount = 4,
+        )
+        val ownedTeam = HordeTeam(
+            id = "team-owned",
+            name = "My Squad",
+            creator = "horndog#77",
+            workerCount = 2,
+        )
+        val otherTeam2 = HordeTeam(
+            id = "team-other-2",
+            name = "Public Second",
+            creator = "bob#22",
+            workerCount = 6,
+        )
+        var userStats by mutableStateOf(
+            UserStatsSummary(
+                authMode = AuthMode.USER_KEY,
+                userId = 77L,
+                username = "horndog#77",
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                TeamsManagementModalContent(
+                    teams = listOf(otherTeam1, ownedTeam, otherTeam2),
+                    selectedTeam = null,
+                    loading = false,
+                    userStats = userStats,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onSelectTeam = {},
+                    onCreateTeam = { _, _, onDone -> onDone() },
+                    onUpdateTeam = { _, _, _, onDone -> onDone() },
+                    onDeleteTeam = {},
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("teams_owned_section_header").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("teams_other_section_header").assertIsDisplayed()
+
+        val ownedTop = composeTestRule.onNodeWithTag("team_card_team-owned").fetchSemanticsNode().boundsInRoot.top
+        val other1Top = composeTestRule.onNodeWithTag("team_card_team-other-1").fetchSemanticsNode().boundsInRoot.top
+        val other2Top = composeTestRule.onNodeWithTag("team_card_team-other-2").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(ownedTop < other1Top)
+        assertTrue(other1Top < other2Top)
+
+        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("teams_owned_section_header").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("teams_other_section_header").assertDoesNotExist()
+
+        val anonOther1Top = composeTestRule.onNodeWithTag("team_card_team-other-1").fetchSemanticsNode().boundsInRoot.top
+        val anonOwnedTop = composeTestRule.onNodeWithTag("team_card_team-owned").fetchSemanticsNode().boundsInRoot.top
+        val anonOther2Top = composeTestRule.onNodeWithTag("team_card_team-other-2").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(anonOther1Top < anonOwnedTop)
+        assertTrue(anonOwnedTop < anonOther2Top)
     }
 
     @Test

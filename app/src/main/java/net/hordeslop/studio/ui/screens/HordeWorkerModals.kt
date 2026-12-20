@@ -2356,37 +2356,52 @@ fun TeamsManagementModalContent(
                     }
                 }
             } else {
-                teams.forEach { team ->
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
+                val orderedTeams = remember(teams, userStats) {
+                    HordeManagementPolicy.sortTeamsWithOwnedFirst(teams, userStats)
+                }
+                val ownedCount = remember(orderedTeams, userStats) {
+                    orderedTeams.count { HordeManagementPolicy.isTeamOwnedByUser(it, userStats) }
+                }
+                val ownedTeams = remember(orderedTeams, ownedCount) { orderedTeams.take(ownedCount) }
+                val otherTeams = remember(orderedTeams, ownedCount) { orderedTeams.drop(ownedCount) }
+
+                if (ownedTeams.isNotEmpty()) {
+                    Text(
+                        text = "Your Teams",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TealSoft,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable { onSelectTeam(team) }
-                            .testTag("team_card_${team.id}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(team.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                                val isOwned = HordeManagementPolicy.isTeamOwnedByUser(team, userStats)
-                                Text(
-                                    text = "${team.workerCount} workers · ${String.format(Locale.getDefault(), "%,.0f", team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
-                                        if (isOwned) " · Owned" else "",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = HordeColors.TealSoft,
-                                )
-                            }
-                            Icon(Icons.Outlined.ChevronRight, "Inspect team", tint = HordeColors.TextMuted)
-                        }
+                            .padding(top = 2.dp)
+                            .testTag("teams_owned_section_header"),
+                    )
+                    ownedTeams.forEach { team ->
+                        TeamListCard(
+                            team = team,
+                            isOwned = true,
+                            onClick = { onSelectTeam(team) },
+                        )
+                    }
+                    if (otherTeams.isNotEmpty()) {
+                        Text(
+                            text = "Other Teams",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.TextSecondary,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .testTag("teams_other_section_header"),
+                        )
                     }
                 }
-                if (!loading && teams.isEmpty()) {
+                otherTeams.forEach { team ->
+                    TeamListCard(
+                        team = team,
+                        isOwned = false,
+                        onClick = { onSelectTeam(team) },
+                    )
+                }
+                if (!loading && orderedTeams.isEmpty()) {
                     Text("No teams returned by AI Horde.", fontSize = 12.sp, color = HordeColors.TextMuted)
                 }
             }
@@ -2425,6 +2440,43 @@ fun TeamsManagementModalContent(
             },
             onDismiss = { deletingTeam = null },
         )
+    }
+}
+
+@Composable
+private fun TeamListCard(
+    team: HordeTeam,
+    isOwned: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (isOwned) HordeColors.TealPrimary.copy(alpha = 0.5f) else HordeColors.BorderSubtle
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag("team_card_${team.id}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(team.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                Text(
+                    text = "${team.workerCount} workers · ${String.format(Locale.getDefault(), "%,.0f", team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
+                        if (isOwned) " · Owned" else "",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = HordeColors.TealSoft,
+                )
+            }
+            Icon(Icons.Outlined.ChevronRight, "Inspect team", tint = HordeColors.TextMuted)
+        }
     }
 }
 
