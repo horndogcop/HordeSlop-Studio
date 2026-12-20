@@ -1,6 +1,6 @@
 # HordeSlop Studio — Developer Guide
 
-> **AI Attribution Notice ("Vibeslopped")**: All coding, architecture, and documentation in this project are 100% **vibeslopped** by AI (`models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest` via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)). Issues were written with **GitHub Copilot (GPT-5.2)**.
+> **AI Attribution Notice ("Vibeslopped")**: All coding, architecture, and documentation in this project are 100% **vibeslopped** by AI (`models/gemini-4-hydrogen`, `Gemini 3.5 flash lite`, `Gemini flash latest` via Google AI Studio; Grok (via grok.com); Claude (via duck.ai)). Issues (and a few PRs/fixes) were written with **GitHub Copilot (GPT-5.2)**.
 
 This guide is a working reference for both human contributors and AI coding agents. It covers project goals, architecture, non-obvious invariants, conventions, and testing practices. For the end-user overview, see [README.md](README.md).
 
@@ -19,6 +19,9 @@ This guide is a working reference for both human contributors and AI coding agen
 
 Open the repository root in Android Studio with **JDK 17** and an Android SDK covering API 35.
 
+<details>
+<summary>Android studio and gradle should take care of this automatically</summary>
+
 | Component | Version / Setting |
 | --- | --- |
 | Android SDK | `minSdk 24`, `compileSdk 35`, `targetSdk 35` |
@@ -31,7 +34,10 @@ Open the repository root in Android Studio with **JDK 17** and an Android SDK co
 | Media & Async | Coil `2.7.0`, Coroutines `1.9.0`, ExifInterface `1.3.7`, DocumentFile `1.1.0` |
 | Testing | JUnit `4.13.2`, Robolectric `4.18.1` (`17-robolectric-16653203-i7`) |
 
-Notes from `app/build.gradle.kts`:
+</details>
+
+<details>
+<summary>Notes from <code>app/build.gradle.kts</code></summary>
 
 - `versionName` defaults to `0.9.1-beta` (debug builds append `-debug`); `versionCode` defaults to `git rev-list --count HEAD + 10` (fallback `360`). Both accept `-PversionName` / `-PversionCode` overrides.
 - `BuildConfig` exposes `AI_ATTRIBUTION_MODEL`, `REPO_URL`, `GIT_BRANCH`, `GIT_COMMIT`, and `GIT_TAG`.
@@ -42,6 +48,8 @@ When running locally with a configured Android SDK and Gradle installation:
 ```bash
 gradle testDebugUnitTest assembleDebug
 ```
+
+</details>
 
 ## Architecture & Package Map
 
@@ -152,7 +160,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 
 - **Single-activity default**: `useSeparateActivities = false` is the default; keep secondary `singleTask` activities working when enabled in Settings.
 - **Intent routing**: Route incoming intents through `BaseHordeActivity.onNewIntent` -> `handleIncomingIntent` / `dispatchIncomingIntent` without duplicate handling.
-- **Chooser & domain safety**: Build external choosers through `IntentChooserHelper` (excluding the app's own package on API 24+). Keep defunct domains (`stableui.org`, `stableui.net`) excluded from manifest intent filters and `GenerationUrlParser`.
+- **Chooser & domain safety**: Build external choosers through `IntentChooserHelper` (excluding the app's own package on API 24+).
 - **Launcher icons**: All adaptive icon foreground drawables managed by `LauncherIconManager` must stay within the `66dp` safe-zone circle on the `108dp x 108dp` canvas.
 
 ## UI, Code, Documentation & Concurrency Conventions
@@ -169,7 +177,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 ### Documentation Conventions
 
 - **`README.md` is strictly for human consumption**: Write it in plain, approachable language for everyday users who do not know or care about domain-specific internals. Avoid jargon, excessive technical detail, developer notes, and unwanted AI-oriented output. Put architecture, invariants, and testing details in `DEVELOPMENT.md`.
-- **Diagrams**: Do not hand-draw ASCII diagrams — hand-authored box art easily drifts out of alignment across fonts and editors. Generate ASCII diagrams with a CLI script that computes box widths and verifies uniform line lengths, or render an SVG with an existing tool onto a separate assets branch and link to it.
+- **Diagrams**: Do not hand-draw ASCII diagrams — hand-authored box art easily drifts out of alignment across fonts and editors. Generate ASCII diagrams with a CLI script that computes box widths and verifies uniform line lengths, or render an SVG with an existing tool onto a separate assets branch (or a gist) and link to it. *Use mermaid diagrams inside code blocks or external SVG files for user-facing images; for internal LLM/AI use, use whatever's most efficient.*
 - **Keep `DEVELOPMENT.md` durable**: Write guides and invariants rather than changelogs, PR/issue number lists, or volatile file/test counts.
 
 ### Concurrency & State Mutation
