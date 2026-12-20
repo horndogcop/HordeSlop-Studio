@@ -96,7 +96,7 @@ class WorkersPaginationViewModelTest {
         harness.close()
     }
 
-    private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: suspend () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
