@@ -721,25 +721,10 @@ fun WorkersBrowserContent(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             WorkerFilterChip.entries.forEach { chip ->
-                val chipLabel = if (isServerDirectory) {
-                    chip.label
-                } else {
-                    val count = HordeManagementPolicy.filterWorkers(
-                        workers = workers,
-                        statusChip = chip,
-                        typeFilter = selectedTypeFilter,
-                        searchQuery = searchQuery,
-                        ignoreSearchFilter = ignoreSearchFilter,
-                        modelFilter = modelFilter,
-                        teamIdFilter = selectedTeamId,
-                        ownerIdFilter = ownerIdFilter,
-                    ).size
-                    "${chip.label} ($count)"
-                }
                 FilterChip(
                     selected = selectedFilter == chip,
                     onClick = { onSelectFilter(chip) },
-                    label = { Text(chipLabel, fontSize = 11.sp) },
+                    label = { Text(chip.label, fontSize = 11.sp) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = HordeColors.TealContainer,
                         selectedLabelColor = HordeColors.TealSoft,

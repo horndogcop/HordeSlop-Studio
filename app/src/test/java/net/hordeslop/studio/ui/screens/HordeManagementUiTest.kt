@@ -800,18 +800,18 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Text Workers (1/900)")
         composeTestRule.onNodeWithText("Showing 1/900").assertDoesNotExist()
 
-        // My Workers keeps client-side per-chip counts and shows loaded/total summary
+        // My Workers also keeps status filter chips count-free and shows loaded/total summary
         typeFilter = WorkerTypeFilter.ALL
         scope = WorkerDirectoryScope.MY_WORKERS
         totalCount = workers.size
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All (3)")
-        composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online (2)")
-        composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline (1)")
-        composeTestRule.onNodeWithTag("worker_filter_maintenance").assertTextEquals("Maintenance (0)")
+        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All")
+        composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online")
+        composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline")
+        composeTestRule.onNodeWithTag("worker_filter_maintenance").assertTextEquals("Maintenance")
         composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 3/3")
 
-        // User lookup mode keeps client-side counts and shows loaded/total summary
+        // User lookup mode also keeps status filter chips count-free and shows loaded/total summary
         scope = WorkerDirectoryScope.ALL_WORKERS
         lookupResult = UserWorkersLookupResult(
             userId = 42L,
@@ -821,7 +821,10 @@ class HordeManagementUiTest {
         )
         totalCount = 2
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All (2)")
+        composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All")
+        composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online")
+        composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline")
+        composeTestRule.onNodeWithTag("worker_filter_maintenance").assertTextEquals("Maintenance")
         composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 2/2")
     }
 
