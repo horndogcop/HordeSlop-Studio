@@ -529,4 +529,21 @@ class StyleContractEngineTest {
         assertEquals(768, lockedByPolicyChunk.height)
         assertFalse(lockedByPolicyChunk.payload["params"]!!.jsonObject.containsKey("width"))
     }
+
+    @Test
+    fun normalizesNsfwFlagsToMutuallyExclusivePairsMatchingEffectiveNsfw() {
+        assertEquals(false to true, StyleContractEngine.normalizeNsfwFlags(nsfw = false, censorNsfw = true))
+        assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = true, censorNsfw = false))
+        assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = true, censorNsfw = true))
+        assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = false, censorNsfw = false))
+
+        listOf(false to true, true to false, true to true, false to false).forEach { (nsfw, censor) ->
+            val (normNsfw, normCensor) = StyleContractEngine.normalizeNsfwFlags(nsfw, censor)
+            assertTrue("Normalized flags must be mutually exclusive", normNsfw != normCensor)
+            assertEquals(
+                StyleContractEngine.resolveEffectiveNsfw(nsfw, censor),
+                StyleContractEngine.resolveEffectiveNsfw(normNsfw, normCensor),
+            )
+        }
+    }
 }

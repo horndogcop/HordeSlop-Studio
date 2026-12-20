@@ -691,12 +691,14 @@ fun StudioScreen(
                                 label = "Allow NSFW",
                                 checked = studio.nsfw,
                                 onCheckedChange = vm::updateNsfw,
+                                testTag = "studio_allow_nsfw_checkbox",
                                 modifier = Modifier.weight(1f),
                             )
                             HordeCheckboxRow(
                                 label = "Censor NSFW",
                                 checked = studio.censorNsfw,
                                 onCheckedChange = vm::updateCensorNsfw,
+                                testTag = "studio_censor_nsfw_checkbox",
                                 modifier = Modifier.weight(1f),
                             )
                         }

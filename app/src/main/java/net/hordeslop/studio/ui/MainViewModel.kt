@@ -927,6 +927,16 @@ data class StudioUiState(
         val manualHeightOverride = matchedStyle?.let { st ->
             st.hasValidHeight() && (snappedHeight != SizeMathEngine.snapTo64(st.height!!))
         } ?: false
+        val (normalizedNsfw, normalizedCensorNsfw) = when {
+            rawNsfw != null && rawCensorNsfw != null ->
+                StyleContractEngine.normalizeNsfwFlags(rawNsfw, rawCensorNsfw)
+            rawNsfw != null ->
+                rawNsfw to !rawNsfw
+            rawCensorNsfw != null ->
+                !rawCensorNsfw to rawCensorNsfw
+            else ->
+                StyleContractEngine.normalizeNsfwFlags(nsfw, censorNsfw)
+        }
 
         return copy(
             prompt = nextPrompt,
@@ -964,8 +974,8 @@ data class StudioUiState(
             extraSlowWorkers = rawExtraSlowWorkers ?: if (hasPayloadBody || resetMissingFlags) false else extraSlowWorkers,
             allowDowngrade = rawAllowDowngrade ?: if (hasPayloadBody || resetMissingFlags) true else allowDowngrade,
             replacementFilter = rawReplacementFilter ?: if (hasPayloadBody || resetMissingFlags) true else replacementFilter,
-            nsfw = rawNsfw ?: nsfw,
-            censorNsfw = rawCensorNsfw ?: censorNsfw,
+            nsfw = normalizedNsfw,
+            censorNsfw = normalizedCensorNsfw,
             loras = nextLoras,
             tis = nextTis,
             toastMessage = toastMessage,
@@ -1533,8 +1543,12 @@ class MainViewModel internal constructor(
     fun updateSampler(value: String) = _studio.update { it.copy(sampler = value) }
     fun updateScheduler(value: String) = _studio.update { it.copy(scheduler = value) }
     fun toggleAllSamplers() = _studio.update { it.copy(showAllSamplers = !it.showAllSamplers) }
-    fun updateNsfw(value: Boolean) = _studio.update { it.copy(nsfw = value) }
-    fun updateCensorNsfw(value: Boolean) = _studio.update { it.copy(censorNsfw = value) }
+    fun updateNsfw(value: Boolean) = _studio.update {
+        it.copy(nsfw = value, censorNsfw = !value)
+    }
+    fun updateCensorNsfw(value: Boolean) = _studio.update {
+        it.copy(nsfw = !value, censorNsfw = value)
+    }
     fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value) }
     fun updateTransparent(value: Boolean) = _studio.update { it.copy(transparent = value) }
     fun updateFaceFixer(value: String?) = _studio.update {

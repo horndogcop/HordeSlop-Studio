@@ -617,6 +617,13 @@ object StyleContractEngine {
     fun resolveEffectiveNsfw(nsfw: Boolean, censorNsfw: Boolean): Boolean =
         nsfw || !censorNsfw
 
+    fun normalizeNsfwFlags(nsfw: Boolean, censorNsfw: Boolean): Pair<Boolean, Boolean> =
+        if (resolveEffectiveNsfw(nsfw, censorNsfw)) {
+            true to false
+        } else {
+            false to true
+        }
+
     fun normalizeCensorNsfwPayload(payload: JsonObject): JsonObject {
         val censorDisabled = payload["censor_nsfw"]?.let { elem ->
             runCatching { elem.jsonPrimitive.booleanOrNull }.getOrNull()
