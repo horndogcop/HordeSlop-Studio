@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
@@ -132,12 +133,14 @@ object SettingsTestTags {
     const val APP_ICON_ROW = "app_icon_setting_row"
     const val INTERFACE_NAV_CARD = "interface_nav_card"
     const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
+    const val INTERFACE_GALLERY_DELETE_CARD = "interface_gallery_delete_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
     const val INTERFACE_TOGGLES_GRID = "interface_controls_dual_grid"
     const val INTERFACE_PIN_NON_SD_TOGGLE = "interface_pin_non_sd_toggle"
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
     fun galleryNsfwChip(mode: GalleryNsfwDisplayMode): String = "gallery_nsfw_chip_${mode.storageKey}"
+    fun galleryDeleteChip(pref: GalleryDeleteImagePreference): String = "gallery_delete_chip_${pref.storageKey}"
 
     const val CIVITAI_KEY_CARD = "civitai_api_key_card"
     const val HORDE_KEY_INPUT = "horde_api_key_input"
@@ -215,6 +218,7 @@ data class SettingsCallbacks(
     val setPreventMediaIndexing: (Boolean) -> Unit,
     val setEmbedMetadataOnSave: (Boolean) -> Unit = {},
     val setShareMetadataPreference: (ShareMetadataPreference) -> Unit = {},
+    val setGalleryDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
     val moveAllInternalImagesToExternal: () -> Unit,
     val exportDatabase: (Uri, Boolean) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
@@ -257,6 +261,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setPreventMediaIndexing = ::setPreventMediaIndexing,
     setEmbedMetadataOnSave = ::setEmbedMetadataOnSave,
     setShareMetadataPreference = ::setShareMetadataPreference,
+    setGalleryDeleteImagePreference = ::setGalleryDeleteImagePreference,
     moveAllInternalImagesToExternal = ::moveAllInternalImagesToExternal,
     exportDatabase = { uri, includeApiKeys -> exportDatabase(uri, includeApiKeys) },
     importDatabase = ::importDatabase,

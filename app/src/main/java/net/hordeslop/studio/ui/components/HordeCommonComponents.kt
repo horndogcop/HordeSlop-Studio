@@ -465,6 +465,11 @@ fun ConfirmDeleteDialog(
     confirmButtonTestTag: String? = null,
     dismissButtonTestTag: String? = null,
     showWarningIcon: Boolean = true,
+    showNeverAskAgain: Boolean = false,
+    neverAskAgainChecked: Boolean = false,
+    onNeverAskAgainCheckedChange: ((Boolean) -> Unit)? = null,
+    neverAskAgainLabel: String = "Never ask again",
+    neverAskAgainTestTag: String? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     AlertDialog(
@@ -484,7 +489,7 @@ fun ConfirmDeleteDialog(
                 color = HordeColors.TextPrimary,
             )
         },
-        text = if (message != null || content != null) {
+        text = if (message != null || content != null || (showNeverAskAgain && onNeverAskAgainCheckedChange != null)) {
             {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (message != null) {
@@ -495,6 +500,15 @@ fun ConfirmDeleteDialog(
                         )
                     }
                     content?.invoke(this)
+                    if (showNeverAskAgain && onNeverAskAgainCheckedChange != null) {
+                        HordeCheckboxRow(
+                            label = neverAskAgainLabel,
+                            checked = neverAskAgainChecked,
+                            onCheckedChange = onNeverAskAgainCheckedChange,
+                            testTag = neverAskAgainTestTag,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         } else {

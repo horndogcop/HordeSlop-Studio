@@ -10,6 +10,7 @@ import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
@@ -65,6 +66,7 @@ data class AppSettingsBackupDto(
     val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
+    val galleryDeleteImagePreference: String = GalleryDeleteImagePreference.ASK.storageKey,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -97,6 +99,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     backgroundCollectorAutoMode = backgroundCollectorAutoMode.storageKey,
     embedMetadataOnSave = embedMetadataOnSave,
     shareMetadataPreference = shareMetadataPreference.storageKey,
+    galleryDeleteImagePreference = galleryDeleteImagePreference.storageKey,
     civitaiLinkPreference = civitaiLinkPreference.storageKey,
     hordeApiKey = if (includeApiKeys) {
         hordeApiKey.trim().takeIf { key ->
@@ -205,6 +208,7 @@ object DatabaseBackupCodec {
         backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
         embedMetadataOnSave = dto.embedMetadataOnSave,
         shareMetadataPreference = ShareMetadataPreference.fromKey(dto.shareMetadataPreference),
+        galleryDeleteImagePreference = GalleryDeleteImagePreference.fromKey(dto.galleryDeleteImagePreference),
         civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(dto.civitaiLinkPreference),
     )
 

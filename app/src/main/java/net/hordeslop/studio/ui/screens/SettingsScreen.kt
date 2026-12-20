@@ -100,6 +100,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
@@ -706,6 +707,24 @@ fun SettingsScreen(
                                         .minimumInteractiveComponentSize()
                                         .testTag(SettingsTestTags.galleryNsfwChip(mode)),
                                     onClick = { callbacks.setGalleryNsfwDisplayMode(mode) },
+                                )
+                            }
+                        }
+                    },
+                    {
+                        SettingsChipGroupCard(
+                            title = "When deleting images",
+                            subtitle = "Choose whether the gallery asks before deleting images",
+                            cardTestTag = SettingsTestTags.INTERFACE_GALLERY_DELETE_CARD,
+                        ) {
+                            GalleryDeleteImagePreference.entries.forEach { pref ->
+                                ToggleChipButton(
+                                    text = pref.label,
+                                    selected = settings.galleryDeleteImagePreference == pref,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.galleryDeleteChip(pref)),
+                                    onClick = { callbacks.setGalleryDeleteImagePreference(pref) },
                                 )
                             }
                         }

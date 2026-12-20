@@ -26,6 +26,7 @@ import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
@@ -111,6 +112,7 @@ data class AppSettings(
     val backgroundCollectorLastEnabled: Boolean = false,
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
+    val galleryDeleteImagePreference: GalleryDeleteImagePreference = GalleryDeleteImagePreference.ASK,
     val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
     val publicWorkersUserId: Long = 0L,
     val publicWorkersEnabled: Boolean = false,
@@ -162,6 +164,7 @@ class SettingsDataStore(private val context: Context) {
         val BACKGROUND_COLLECTOR_LAST_ENABLED = booleanPreferencesKey("background_collector_last_enabled")
         val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
         val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
+        val GALLERY_DELETE_IMAGE_PREFERENCE = stringPreferencesKey("gallery_delete_image_preference")
         val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
         val PUBLIC_WORKERS_USER_ID = longPreferencesKey("public_workers_user_id")
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
@@ -316,6 +319,9 @@ class SettingsDataStore(private val context: Context) {
             embedMetadataOnSave = prefs[Keys.EMBED_METADATA_ON_SAVE] ?: true,
             shareMetadataPreference = ShareMetadataPreference.fromKey(
                 prefs[Keys.SHARE_METADATA_PREFERENCE],
+            ),
+            galleryDeleteImagePreference = GalleryDeleteImagePreference.fromKey(
+                prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE],
             ),
             civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(
                 prefs[Keys.CIVITAI_LINK_PREFERENCE],
@@ -588,6 +594,16 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setGalleryDeleteImagePreference(preference: GalleryDeleteImagePreference) {
+        editPrefs { prefs ->
+            if (preference == GalleryDeleteImagePreference.ASK) {
+                prefs.remove(Keys.GALLERY_DELETE_IMAGE_PREFERENCE)
+            } else {
+                prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE] = preference.storageKey
+            }
+        }
+    }
+
     suspend fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
         editPrefs { prefs ->
             prefs[Keys.CIVITAI_LINK_PREFERENCE] = preference.storageKey
@@ -653,6 +669,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
                     prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
                     prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
+                    prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE] = merged.galleryDeleteImagePreference.storageKey
                     prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
                 }
             }

@@ -157,6 +157,30 @@ enum class ShareMetadataPreference(val storageKey: String, val label: String) {
     }
 }
 
+enum class GalleryDeleteImagePreference(
+    val storageKey: String,
+    val label: String,
+) {
+    ASK("ask", "Ask every time"),
+    REMOVE_ONLY("remove_only", "Remove only (no prompt)"),
+    DELETE_FILE("delete_file", "Delete file (no prompt)"),
+    ;
+
+    val skipsConfirmation: Boolean
+        get() = this != ASK
+
+    val defaultDeleteFile: Boolean
+        get() = this != REMOVE_ONLY
+
+    companion object {
+        fun fromKey(key: String?): GalleryDeleteImagePreference =
+            entries.firstOrNull { it.storageKey == key } ?: ASK
+
+        fun fromChoice(alsoDeleteFile: Boolean): GalleryDeleteImagePreference =
+            if (alsoDeleteFile) DELETE_FILE else REMOVE_ONLY
+    }
+}
+
 enum class GalleryNsfwDisplayMode(val storageKey: String, val label: String) {
     SHOW_ALL("show_all", "Show all"),
     BLUR("blur", "Blur NSFW"),

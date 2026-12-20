@@ -2859,6 +2859,12 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun setGalleryDeleteImagePreference(preference: GalleryDeleteImagePreference) {
+        viewModelScope.launch {
+            repo.settingsStore.setGalleryDeleteImagePreference(preference)
+        }
+    }
+
     fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
         viewModelScope.launch {
             repo.settingsStore.setCivitaiLinkPreference(preference)

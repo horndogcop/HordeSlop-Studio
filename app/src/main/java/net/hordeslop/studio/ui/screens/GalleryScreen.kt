@@ -175,6 +175,7 @@ import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.GalleryFilterState
 import net.hordeslop.studio.domain.GalleryGridEntry
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GalleryPageAnchor
 import net.hordeslop.studio.domain.GalleryPaginationEngine
@@ -1030,6 +1031,8 @@ fun GalleryScreen(
                 revealedNsfwIds = revealedNsfwIds,
                 unreadableImageIds = unreadableImageIds,
                 onRevealNsfwImage = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
+                deleteImagePreference = settings.galleryDeleteImagePreference,
+                onSetDeleteImagePreference = vm::setGalleryDeleteImagePreference,
                 isFullscreen = isFullscreen,
                 fullscreenHudVisible = fullscreenHudVisible,
                 onEnterFullscreen = {
@@ -1365,6 +1368,8 @@ internal object GalleryErrorViewerTags {
     const val DETAILS_PILL = "gallery_viewer_details_pill"
     const val DELETE_PILL = "gallery_viewer_delete_pill"
     const val DELETE_CONFIRM_BUTTON = "gallery_viewer_delete_confirm_button"
+    const val DELETE_ALSO_FILE_CHECKBOX = "gallery_viewer_delete_also_file_checkbox"
+    const val DELETE_NEVER_ASK_CHECKBOX = "gallery_viewer_delete_never_ask_checkbox"
     const val RECOVERY_EXPLANATION_CARD = "gallery_viewer_recovery_explanation_card"
     const val RECOVERY_EXPLANATION_TEXT = "gallery_viewer_recovery_explanation_text"
     const val REROLL_TOGGLED_NSFW_SAME_SEED = "gallery_viewer_reroll_toggled_nsfw_same_seed"
@@ -1755,6 +1760,8 @@ internal fun GalleryViewerModal(
     unreadableImageIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
     onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
+    deleteImagePreference: GalleryDeleteImagePreference = GalleryDeleteImagePreference.ASK,
+    onSetDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
 ) {
     GalleryViewerModal(
         items = images.map { GalleryViewerItem.ImageResult(it) },
@@ -1791,6 +1798,8 @@ internal fun GalleryViewerModal(
         unreadableImageIds = unreadableImageIds,
         onRevealNsfwImage = onRevealNsfwImage,
         onSetNsfwOverride = onSetNsfwOverride,
+        deleteImagePreference = deleteImagePreference,
+        onSetDeleteImagePreference = onSetDeleteImagePreference,
     )
 }
 
@@ -1834,6 +1843,8 @@ internal fun GalleryViewerModal(
     unreadableImageIds: Set<String> = emptySet(),
     onRevealNsfwImage: (SavedImage) -> Unit = {},
     onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
+    deleteImagePreference: GalleryDeleteImagePreference = GalleryDeleteImagePreference.ASK,
+    onSetDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -1928,6 +1939,7 @@ internal fun GalleryViewerModal(
     var deleteConfirmTarget by remember { mutableStateOf<SavedImage?>(null) }
     var deleteErrorConfirmTarget by remember { mutableStateOf<HordeJob?>(null) }
     var deleteFileChecked by remember { mutableStateOf(true) }
+    var deleteNeverAskAgainChecked by remember { mutableStateOf(false) }
     var jsonToSave by remember { mutableStateOf<String?>(null) }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(
@@ -2267,8 +2279,13 @@ internal fun GalleryViewerModal(
                 onMoveToExternal = { activeImage?.let(onMoveToExternal) },
                 onDelete = {
                     if (activeImage != null) {
-                        deleteFileChecked = true
-                        deleteConfirmTarget = activeImage
+                        if (deleteImagePreference.skipsConfirmation) {
+                            onDelete(activeImage, deleteImagePreference.defaultDeleteFile)
+                        } else {
+                            deleteFileChecked = deleteImagePreference.defaultDeleteFile
+                            deleteNeverAskAgainChecked = false
+                            deleteConfirmTarget = activeImage
+                        }
                     } else if (activeErrorJob != null) {
                         deleteErrorConfirmTarget = activeErrorJob
                     }
@@ -2786,16 +2803,32 @@ internal fun GalleryViewerModal(
             title = "Delete image?",
             confirmTooltip = "Delete image",
             confirmButtonTestTag = GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON,
+            showNeverAskAgain = true,
+            neverAskAgainChecked = deleteNeverAskAgainChecked,
+            onNeverAskAgainCheckedChange = { deleteNeverAskAgainChecked = it },
+            neverAskAgainTestTag = GalleryErrorViewerTags.DELETE_NEVER_ASK_CHECKBOX,
             onConfirm = {
+                val persistNeverAsk = deleteNeverAskAgainChecked
+                val deleteFile = deleteFileChecked
                 deleteConfirmTarget = null
-                onDelete(target, deleteFileChecked)
+                deleteNeverAskAgainChecked = false
+                if (persistNeverAsk) {
+                    onSetDeleteImagePreference(
+                        GalleryDeleteImagePreference.fromChoice(alsoDeleteFile = deleteFile),
+                    )
+                }
+                onDelete(target, deleteFile)
             },
-            onDismiss = { deleteConfirmTarget = null },
+            onDismiss = {
+                deleteConfirmTarget = null
+                deleteNeverAskAgainChecked = false
+            },
         ) {
             HordeCheckboxRow(
                 label = "Also delete file from ${target.destinationLabel}",
                 checked = deleteFileChecked,
                 onCheckedChange = { deleteFileChecked = it },
+                testTag = GalleryErrorViewerTags.DELETE_ALSO_FILE_CHECKBOX,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -30,6 +30,7 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
@@ -133,6 +134,9 @@ class SettingsScreenLayoutTest {
             },
             setShareMetadataPreference = { pref ->
                 currentSettings = currentSettings.copy(shareMetadataPreference = pref)
+            },
+            setGalleryDeleteImagePreference = { pref ->
+                currentSettings = currentSettings.copy(galleryDeleteImagePreference = pref)
             },
             moveAllInternalImagesToExternal = { moveExternalCalls++ },
             exportDatabase = { _: Uri, _: Boolean -> },
@@ -538,6 +542,17 @@ class SettingsScreenLayoutTest {
         }
         composeTestRule.onNodeWithText("1").performScrollTo().performClick()
         assertEquals(1, recorder.currentSettings.galleryColumns)
+
+        // Gallery delete confirmation preference
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_GALLERY_DELETE_CARD).performScrollTo()
+        composeTestRule.onNodeWithTag(SettingsTestTags.galleryDeleteChip(GalleryDeleteImagePreference.REMOVE_ONLY))
+            .performScrollTo()
+            .performClick()
+        assertEquals(GalleryDeleteImagePreference.REMOVE_ONLY, recorder.currentSettings.galleryDeleteImagePreference)
+        composeTestRule.onNodeWithTag(SettingsTestTags.galleryDeleteChip(GalleryDeleteImagePreference.ASK))
+            .performScrollTo()
+            .performClick()
+        assertEquals(GalleryDeleteImagePreference.ASK, recorder.currentSettings.galleryDeleteImagePreference)
 
         // Save Civitai API key
         composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT).performScrollTo().performTextReplacement("civ-123")
