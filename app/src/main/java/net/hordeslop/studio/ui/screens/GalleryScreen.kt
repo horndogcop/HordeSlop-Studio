@@ -142,10 +142,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -180,6 +183,7 @@ import net.hordeslop.studio.domain.GalleryStatusCategory
 import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.GalleryViewerCapabilities
 import net.hordeslop.studio.domain.GalleryViewerEntryKind
+import net.hordeslop.studio.domain.GalleryViewerHeaderFormatter
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
 import net.hordeslop.studio.domain.GenerationShareEncoder
 import net.hordeslop.studio.domain.HordeJob
@@ -1367,6 +1371,8 @@ internal object GalleryErrorViewerTags {
     const val REROLL_TOGGLED_NSFW_NEW_SEED = "gallery_viewer_reroll_toggled_nsfw_new_seed"
     const val SEND_TO_STUDIO_TOGGLED_NSFW = "gallery_viewer_send_to_studio_toggled_nsfw"
     const val RERUN_CLIP_SKIP_2_BUTTON = "gallery_viewer_rerun_clip_skip_2_button"
+    const val HEADER_ID_SEED = "gallery_viewer_header_id_seed"
+    const val HEADER_MODEL_STYLE = "gallery_viewer_header_model_style"
 }
 
 internal object GalleryShareMenuTags {
@@ -2881,20 +2887,31 @@ private fun OverlayPill(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ViewerMetadataHeader(
     activeImage: SavedImage?,
     activeErrorJob: HordeJob?,
 ) {
-    val leftLabel = when {
-        activeImage != null -> "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}"
-        activeErrorJob != null -> "${activeErrorJob.requestId.ifBlank { activeErrorJob.id }.take(8)} · ${activeErrorJob.finished}/${activeErrorJob.total}"
-        else -> ""
-    }
-    val rightLabel = when {
-        activeImage != null -> activeImage.model
-        activeErrorJob != null -> activeErrorJob.models.joinToString(", ")
-        else -> ""
+    val leftLabel = GalleryViewerHeaderFormatter.formatIdAndSeedLabel(activeImage, activeErrorJob)
+    val modelLabel = GalleryViewerHeaderFormatter.formatModelLabel(activeImage, activeErrorJob)
+    val styleLabel = GalleryViewerHeaderFormatter.formatStyleLabel(activeImage, activeErrorJob)
+    val rightAnnotated = buildAnnotatedString {
+        if (modelLabel.isNotEmpty()) {
+            withStyle(SpanStyle(color = HordeColors.TealSoft)) {
+                append(modelLabel)
+            }
+        }
+        if (modelLabel.isNotEmpty() && styleLabel != null) {
+            withStyle(SpanStyle(color = HordeColors.TextMuted)) {
+                append(" · ")
+            }
+        }
+        if (styleLabel != null) {
+            withStyle(SpanStyle(color = HordeColors.AmberText)) {
+                append(styleLabel)
+            }
+        }
     }
     val timestampLabel = when {
         activeImage != null -> "Generated: ${GalleryTimestampFormatter.formatShort(activeImage.createdAtMillis)}"
@@ -2913,23 +2930,30 @@ private fun ViewerMetadataHeader(
         }
         else -> ""
     }
-    Row(
+
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             text = leftLabel,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             color = HordeColors.TextSecondary,
-        )
-        Text(
-            text = rightLabel,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            color = HordeColors.TealSoft,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(end = 12.dp)
+                .testTag(GalleryErrorViewerTags.HEADER_ID_SEED),
+        )
+        Text(
+            text = rightAnnotated,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag(GalleryErrorViewerTags.HEADER_MODEL_STYLE),
         )
     }
     Text(

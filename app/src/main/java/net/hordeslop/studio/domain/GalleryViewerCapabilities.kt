@@ -155,3 +155,75 @@ data class GalleryViewerCapabilities(
         )
     }
 }
+
+/**
+ * Formats the shared Gallery viewer metadata header lines (ID/seed and model/style)
+ * so windowed and fullscreen HUD surfaces stay consistent and omit absent/pseudo styles.
+ */
+object GalleryViewerHeaderFormatter {
+    fun resolveDisplayStyleName(styleId: String?, styleName: String?): String? {
+        fun cleanRealToken(raw: String?, isId: Boolean): String? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            if (trimmed.equals("none", ignoreCase = true)) return null
+            if (trimmed.equals("Raw Prompt", ignoreCase = true)) return null
+            if (isId) {
+                if (PseudoModels.isPseudoStyleId(trimmed)) return null
+            } else {
+                if (PseudoModels.fromModelName(trimmed) != null || PseudoModels.isPseudoStyleId(trimmed)) {
+                    return null
+                }
+            }
+            return trimmed
+        }
+        return cleanRealToken(styleName, isId = false) ?: cleanRealToken(styleId, isId = true)
+    }
+
+    fun formatIdAndSeedLabel(
+        activeImage: SavedImage?,
+        activeErrorJob: HordeJob?,
+    ): String {
+        val base = when {
+            activeImage != null -> "${activeImage.requestId.take(8)} · ${activeImage.generationId.take(8)}"
+            activeErrorJob != null -> "${activeErrorJob.requestId.ifBlank { activeErrorJob.id }.take(8)} · ${activeErrorJob.finished}/${activeErrorJob.total}"
+            else -> return ""
+        }
+        val seed = when {
+            activeImage != null -> activeImage.seed.trim()
+            activeErrorJob != null -> CensorshipRecoveryPolicy.resolveSeed(activeErrorJob)
+            else -> ""
+        }
+        return if (seed.isNotEmpty()) "$base · $seed" else base
+    }
+
+    fun formatModelLabel(
+        activeImage: SavedImage?,
+        activeErrorJob: HordeJob?,
+    ): String = when {
+        activeImage != null -> activeImage.model.trim()
+        activeErrorJob != null -> activeErrorJob.models.joinToString(", ").trim()
+        else -> ""
+    }
+
+    fun formatStyleLabel(
+        activeImage: SavedImage?,
+        activeErrorJob: HordeJob?,
+    ): String? = when {
+        activeImage != null -> resolveDisplayStyleName(activeImage.styleId, activeImage.styleName)
+        activeErrorJob != null -> resolveDisplayStyleName(activeErrorJob.styleId, activeErrorJob.styleName)
+        else -> null
+    }
+
+    fun formatModelAndStyleLabel(
+        activeImage: SavedImage?,
+        activeErrorJob: HordeJob?,
+    ): String {
+        val model = formatModelLabel(activeImage, activeErrorJob)
+        val style = formatStyleLabel(activeImage, activeErrorJob)
+        return when {
+            model.isNotEmpty() && style != null -> "$model · $style"
+            style != null -> style
+            else -> model
+        }
+    }
+}
