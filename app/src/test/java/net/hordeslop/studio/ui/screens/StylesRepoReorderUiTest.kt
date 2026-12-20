@@ -34,7 +34,6 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -199,7 +198,7 @@ class StylesRepoReorderUiTest {
     }
 
     @Test
-    fun loadRepoStylesFromUrls_swappingPrimaryUpdatesIdsAndOfficialPreviews() = runBlocking {
+    fun loadRepoStylesFromUrls_swappingPrimaryUpdatesIdsAndKeepsPreviewsOnDefaultRepo() = runBlocking {
         val json = Json { ignoreUnknownKeys = true; isLenient = true }
         val officialStyles = """{ "Watercolor": { "prompt": "{p}, official###{np}" } }"""
         val customStyles = """{ "Watercolor": { "prompt": "{p}, custom###{np}" } }"""
@@ -227,11 +226,12 @@ class StylesRepoReorderUiTest {
         try {
             val cacheManager = StyleCacheManager(json = json, baseCacheDir = cacheRoot)
             val repo = ModelReferenceRepository(client, json)
+            val expectedPreview = "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/watercolor.webp"
             val previews = mapOf(
-                "watercolor" to listOf("https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/watercolor.webp"),
+                "watercolor" to listOf(expectedPreview),
             )
 
-            // Official repo primary -> unprefixed ID gets official preview
+            // Official repo primary -> unprefixed ID gets official preview; custom secondary gets none
             val (officialPrimary, _) = repo.loadRepoStylesFromUrls(
                 repoUrls = listOf(repoA, repoB),
                 previewsMap = previews,
@@ -241,11 +241,12 @@ class StylesRepoReorderUiTest {
             val officialWhenPrimary = officialPrimary.first { it.promptTemplate.contains("official") }
             val customWhenSecondary = officialPrimary.first { it.promptTemplate.contains("custom") }
             assertEquals("Watercolor", officialWhenPrimary.id)
-            assertNotNull(officialWhenPrimary.previewImageUrl)
+            assertEquals(expectedPreview, officialWhenPrimary.previewImageUrl)
             assertTrue(customWhenSecondary.id != "Watercolor")
             assertNull(customWhenSecondary.previewImageUrl)
 
-            // Swap so custom repo is primary -> custom gets unprefixed ID, official loses previews
+            // Swap so custom repo is primary -> custom gets unprefixed ID (still no previews),
+            // official gets prefixed ID and keeps built-in previews
             val (customPrimary, _) = repo.loadRepoStylesFromUrls(
                 repoUrls = listOf(repoB, repoA),
                 previewsMap = previews,
@@ -257,7 +258,7 @@ class StylesRepoReorderUiTest {
             assertEquals("Watercolor", customWhenPrimary.id)
             assertNull(customWhenPrimary.previewImageUrl)
             assertTrue(officialWhenSecondary.id != "Watercolor")
-            assertNull(officialWhenSecondary.previewImageUrl)
+            assertEquals(expectedPreview, officialWhenSecondary.previewImageUrl)
         } finally {
             cacheRoot.deleteRecursively()
         }

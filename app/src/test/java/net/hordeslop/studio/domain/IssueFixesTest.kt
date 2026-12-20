@@ -323,14 +323,27 @@ class IssueFixesTest {
                 assertEquals(null, cachedSecondaryWatercolor.previewImageUrl)
                 assertTrue(cachedSecondaryWatercolor.previewImageUrls.isEmpty())
 
-                // If official repo is configured as a secondary repo (index > 0), previews are also disabled
+                // When a custom repo is primary (index 0) and the official default repo is secondary (index > 0),
+                // built-in previews still apply only to the default repo and never to the custom repo.
                 val (secondaryOfficial, _) = repo.loadRepoStylesFromUrls(
                     repoUrls = listOf(secondaryUrl, primaryUrl),
                     previewsMap = previewsMap,
                     styleCacheManager = cacheManager,
                     forceRefresh = true,
                 )
-                assertTrue(secondaryOfficial.all { it.previewImageUrl == null && it.previewImageUrls.isEmpty() })
+                val customPrimaryWatercolor = secondaryOfficial.first { it.name == "Watercolor" && it.id == "Watercolor" }
+                val officialSecondaryWatercolor = secondaryOfficial.first { it.name == "Watercolor" && it.id != "Watercolor" }
+                val officialSecondaryOnlyPrimary = secondaryOfficial.first { it.name == "OnlyPrimary" }
+                assertEquals(null, customPrimaryWatercolor.previewImageUrl)
+                assertTrue(customPrimaryWatercolor.previewImageUrls.isEmpty())
+                assertEquals(
+                    "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/watercolor.webp",
+                    officialSecondaryWatercolor.previewImageUrl,
+                )
+                assertEquals(
+                    "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/onlyprimary.webp",
+                    officialSecondaryOnlyPrimary.previewImageUrl,
+                )
             } finally {
                 cacheRoot.deleteRecursively()
             }

@@ -966,7 +966,7 @@ fun SettingsScreen(
                 } else {
                     if (hasMultipleRepos) {
                         Text(
-                            text = "Top repository is primary (unprefixed style IDs; official repo previews enabled only when primary).",
+                            text = "Top repository is primary (unprefixed style IDs). Built-in previews apply only to the default AI Horde styles repo.",
                             fontSize = 11.sp,
                             color = HordeColors.TextMuted,
                         )

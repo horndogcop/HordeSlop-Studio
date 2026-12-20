@@ -533,8 +533,9 @@ class ModelReferenceRepository(
         for ((repoIndex, stylesUrl) in normalizedRepos.withIndex()) {
             val isPrimaryRepo = repoIndex == 0
             val isOfficialRepo = isOfficialStylesRepoUrl(stylesUrl)
-            // Secondary repos do not support previews and must never inherit primary repo previews.
-            val allowRepoPreviews = isPrimaryRepo && isOfficialRepo
+            // Built-in previews come from the fixed official previews repo and apply only to the
+            // default AI Horde styles repo regardless of list position; custom repos never inherit them.
+            val allowRepoPreviews = isOfficialRepo
             val idPrefix = if (isPrimaryRepo) null else secondaryRepoStyleIdPrefix(stylesUrl)
 
             fun sanitizeRepoStyle(st: HordeStyle): HordeStyle {
