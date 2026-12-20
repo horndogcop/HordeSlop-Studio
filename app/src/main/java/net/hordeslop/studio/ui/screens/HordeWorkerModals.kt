@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -117,8 +119,200 @@ import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.PagedScrollToggleChip
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.theme.HordeColors
+
+@Composable
+private fun WorkersHeaderRow(
+    titleText: String,
+    compactTitle: Boolean,
+    pagedMode: Boolean,
+    showPagedToggle: Boolean,
+    onTogglePagedMode: (Boolean) -> Unit,
+    onOpenTeams: () -> Unit,
+    onRefresh: () -> Unit,
+    titleTestTag: String? = null,
+    onOpenFullscreen: (() -> Unit)? = null,
+) {
+    val actionsContent: @Composable () -> Unit = {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showPagedToggle) {
+                PagedScrollToggleChip(
+                    paged = pagedMode,
+                    pagedTooltip = "Switch to scrolling workers list",
+                    scrollTooltip = "Switch to paged workers list",
+                    onToggle = { onTogglePagedMode(!pagedMode) },
+                    modifier = Modifier.testTag("workers_paged_toggle"),
+                )
+            }
+            HordeOutlinedButton(
+                tooltip = "Manage AI Horde teams and worker assignments",
+                onClick = onOpenTeams,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("workers_open_teams_button"),
+            ) {
+                Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.size(4.dp))
+                Text("Teams", fontSize = 11.sp, maxLines = 1)
+            }
+            if (onOpenFullscreen != null) {
+                HordeIconButton(
+                    tooltip = "Open Workers in full screen",
+                    onClick = onOpenFullscreen,
+                    modifier = Modifier.testTag("workers_open_fullscreen_button"),
+                ) {
+                    Icon(
+                        Icons.Outlined.Fullscreen,
+                        "Full screen",
+                        tint = HordeColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            HordeIconButton(
+                tooltip = "Refresh workers list",
+                onClick = onRefresh,
+                modifier = Modifier.testTag("workers_refresh_button"),
+            ) {
+                Icon(
+                    Icons.Outlined.Refresh,
+                    "Refresh workers",
+                    tint = HordeColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+
+    val titleContent: @Composable (Modifier) -> Unit = { rowModifier ->
+        Row(
+            modifier = rowModifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
+            Text(
+                text = titleText,
+                fontSize = if (compactTitle) 16.sp else 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier,
+            )
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth < 390.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                titleContent(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    actionsContent()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                titleContent(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                actionsContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkersPaginationBar(
+    pageNumber: Int,
+    rangeStart: Int,
+    pageItemCount: Int,
+    totalCount: Int,
+    hasPreviousPage: Boolean,
+    hasNextPage: Boolean,
+    loading: Boolean,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
+) {
+    val rangeLabel = if (pageItemCount > 0) {
+        val rangeEnd = rangeStart + pageItemCount - 1
+        "$rangeStart–$rangeEnd/$totalCount"
+    } else {
+        "0/$totalCount"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("workers_pagination_bar"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HordeOutlinedButton(
+            tooltip = "Previous workers page",
+            onClick = onPreviousPage,
+            enabled = hasPreviousPage && !loading,
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("workers_page_prev"),
+        ) {
+            Icon(Icons.Outlined.ChevronLeft, contentDescription = "Previous page", modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
+            Text("Prev", fontSize = 12.sp)
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.testTag("workers_page_indicator"),
+        ) {
+            Text(
+                text = "Page $pageNumber",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+            )
+            Text(
+                text = rangeLabel,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TextMuted,
+            )
+        }
+
+        HordeOutlinedButton(
+            tooltip = "Next workers page",
+            onClick = onNextPage,
+            enabled = hasNextPage && !loading,
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("workers_page_next"),
+        ) {
+            Text("Next", fontSize = 12.sp)
+            Spacer(Modifier.size(4.dp))
+            Icon(Icons.Outlined.ChevronRight, contentDescription = "Next page", modifier = Modifier.size(16.dp))
+        }
+    }
+}
 
 @Composable
 fun WorkersManagementModal(
@@ -126,6 +320,7 @@ fun WorkersManagementModal(
     vm: MainViewModel,
     onOpenFullscreen: (() -> Unit)? = null,
 ) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val activeWorkers = when {
         studio.workersScope == WorkerDirectoryScope.ALL_WORKERS && studio.workersUserLookupResult != null ->
             studio.workersUserLookupResult.workers
@@ -215,6 +410,15 @@ fun WorkersManagementModal(
         onApplyOwnerIdFilter = vm::setWorkersOwnerIdFilter,
         onClearAllFilters = vm::clearWorkersDirectoryFilters,
         onLoadMore = vm::loadMoreAllWorkers,
+        pagedMode = settings.workersPagedMode,
+        pageNumber = studio.workersPager.pageNumber,
+        pageRangeStart = studio.workersPager.pageRangeStart(),
+        hasPreviousPage = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            studio.workersUserLookupResult == null &&
+            studio.workersPager.hasPrevious,
+        onTogglePagedMode = vm::setWorkersPagedMode,
+        onPreviousPage = vm::goToPreviousWorkersPage,
+        onNextPage = vm::goToNextWorkersPage,
         canManageWorker = { worker ->
             HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
         },
@@ -278,6 +482,13 @@ fun WorkersManagementModalContent(
     onApplyOwnerIdFilter: (Long?) -> Unit = {},
     onClearAllFilters: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    pagedMode: Boolean = false,
+    pageNumber: Int = 1,
+    pageRangeStart: Int = 1,
+    hasPreviousPage: Boolean = false,
+    onTogglePagedMode: (Boolean) -> Unit = {},
+    onPreviousPage: () -> Unit = {},
+    onNextPage: () -> Unit = {},
     canManageWorker: (HordeWorker) -> Boolean = { true },
     onOpenFullscreen: (() -> Unit)? = null,
 ) {
@@ -289,53 +500,16 @@ fun WorkersManagementModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("workers_management_modal"),
         header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
-                    Text(
-                        text = "Workers ($displayTotalCount)",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    HordeOutlinedButton(
-                        tooltip = "Manage AI Horde teams and worker assignments",
-                        onClick = onOpenTeams,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("workers_open_teams_button"),
-                    ) {
-                        Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Teams", fontSize = 11.sp)
-                    }
-                    if (onOpenFullscreen != null) {
-                        HordeIconButton(
-                            tooltip = "Open Workers in full screen",
-                            onClick = onOpenFullscreen,
-                            modifier = Modifier.size(32.dp).testTag("workers_open_fullscreen_button"),
-                        ) {
-                            Icon(Icons.Outlined.Fullscreen, "Full screen", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    HordeIconButton(
-                        tooltip = "Refresh workers list",
-                        onClick = onRefresh,
-                        modifier = Modifier.size(32.dp).testTag("workers_refresh_button"),
-                    ) {
-                        Icon(Icons.Outlined.Refresh, "Refresh workers", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            WorkersHeaderRow(
+                titleText = "Workers ($displayTotalCount)",
+                compactTitle = true,
+                pagedMode = pagedMode,
+                showPagedToggle = userLookupResult == null,
+                onTogglePagedMode = onTogglePagedMode,
+                onOpenTeams = onOpenTeams,
+                onOpenFullscreen = onOpenFullscreen,
+                onRefresh = onRefresh,
+            )
         },
         footer = {
             HordeTextButton(
@@ -393,6 +567,13 @@ fun WorkersManagementModalContent(
             onApplyOwnerIdFilter = onApplyOwnerIdFilter,
             onClearAllFilters = onClearAllFilters,
             onLoadMore = onLoadMore,
+            pagedMode = pagedMode,
+            pageNumber = pageNumber,
+            pageRangeStart = pageRangeStart,
+            hasPreviousPage = hasPreviousPage,
+            onTogglePagedMode = onTogglePagedMode,
+            onPreviousPage = onPreviousPage,
+            onNextPage = onNextPage,
             canManageWorker = canManageWorker,
             showHeader = false,
             fillListHeight = false,
@@ -457,6 +638,13 @@ fun WorkersBrowserContent(
     onApplyOwnerIdFilter: (Long?) -> Unit = {},
     onClearAllFilters: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    pagedMode: Boolean = false,
+    pageNumber: Int = 1,
+    pageRangeStart: Int = 1,
+    hasPreviousPage: Boolean = false,
+    onTogglePagedMode: (Boolean) -> Unit = {},
+    onPreviousPage: () -> Unit = {},
+    onNextPage: () -> Unit = {},
     canManageWorker: (HordeWorker) -> Boolean = { true },
     showHeader: Boolean = true,
     fillListHeight: Boolean = true,
@@ -510,45 +698,16 @@ fun WorkersBrowserContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (showHeader) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Dns, null, tint = HordeColors.TealSoft)
-                    Text(
-                        text = "Workers ($displayTotalCount)",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                        modifier = Modifier.testTag("workers_browser_title"),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    HordeOutlinedButton(
-                        tooltip = "Manage AI Horde teams and worker assignments",
-                        onClick = onOpenTeams,
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("workers_open_teams_button"),
-                    ) {
-                        Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Teams", fontSize = 11.sp)
-                    }
-                    HordeIconButton(
-                        tooltip = "Refresh workers list",
-                        onClick = onRefresh,
-                        modifier = Modifier.size(32.dp).testTag("workers_refresh_button"),
-                    ) {
-                        Icon(Icons.Outlined.Refresh, "Refresh workers", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            WorkersHeaderRow(
+                titleText = "Workers ($displayTotalCount)",
+                titleTestTag = "workers_browser_title",
+                compactTitle = false,
+                pagedMode = pagedMode,
+                showPagedToggle = userLookupResult == null,
+                onTogglePagedMode = onTogglePagedMode,
+                onOpenTeams = onOpenTeams,
+                onRefresh = onRefresh,
+            )
         }
 
         HordeToastBanner(
@@ -1170,12 +1329,19 @@ fun WorkersBrowserContent(
                     )
                 }
             } else {
+                val showPagedRange = isServerDirectory && pagedMode && userLookupResult == null
+                val countRatioText = if (showPagedRange) {
+                    val rangeEnd = pageRangeStart + filteredWorkers.size - 1
+                    "$pageRangeStart–$rangeEnd/$displayTotalCount"
+                } else {
+                    "${filteredWorkers.size}/$displayTotalCount"
+                }
                 val showCountOnSingleGroupHeader = isServerDirectory &&
                     selectedTypeFilter != WorkerTypeFilter.ALL &&
                     groupedWorkers.size == 1
                 if (!showCountOnSingleGroupHeader) {
                     Text(
-                        text = "Showing ${filteredWorkers.size}/$displayTotalCount",
+                        text = "Showing $countRatioText",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         color = HordeColors.TextSecondary,
@@ -1187,7 +1353,7 @@ fun WorkersBrowserContent(
                 groupedWorkers.forEach { (typeKey, groupWorkers) ->
                     val typeLabel = typeKey.replaceFirstChar { it.uppercase() }
                     val groupHeaderText = if (showCountOnSingleGroupHeader) {
-                        "$typeLabel Workers (${groupWorkers.size}/$displayTotalCount)"
+                        "$typeLabel Workers ($countRatioText)"
                     } else {
                         "$typeLabel Workers (${groupWorkers.size})"
                     }
@@ -1217,24 +1383,37 @@ fun WorkersBrowserContent(
                 }
             }
 
-            if (selectedScope == WorkerDirectoryScope.ALL_WORKERS &&
-                hasMorePages &&
-                userLookupResult == null
-            ) {
-                HordeOutlinedButton(
-                    tooltip = "Load next page of AI Horde workers",
-                    onClick = onLoadMore,
-                    enabled = !loading && !loadingMore,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .testTag("workers_load_more_button"),
-                ) {
-                    Text(
-                        text = if (loadingMore) "Loading more workers..." else "Load more workers",
-                        fontSize = 12.sp,
-                    )
+            if (selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult == null) {
+                if (pagedMode) {
+                    if (hasPreviousPage || hasMorePages || filteredWorkers.isNotEmpty()) {
+                        WorkersPaginationBar(
+                            pageNumber = pageNumber,
+                            rangeStart = pageRangeStart,
+                            pageItemCount = filteredWorkers.size,
+                            totalCount = displayTotalCount,
+                            hasPreviousPage = hasPreviousPage,
+                            hasNextPage = hasMorePages,
+                            loading = loading || loadingMore,
+                            onPreviousPage = onPreviousPage,
+                            onNextPage = onNextPage,
+                        )
+                    }
+                } else if (hasMorePages) {
+                    HordeOutlinedButton(
+                        tooltip = "Load next page of AI Horde workers",
+                        onClick = onLoadMore,
+                        enabled = !loading && !loadingMore,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .testTag("workers_load_more_button"),
+                    ) {
+                        Text(
+                            text = if (loadingMore) "Loading more workers..." else "Load more workers",
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
         }

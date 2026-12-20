@@ -120,6 +120,7 @@ data class StudioUiState(
     val workersDirectoryList: List<HordeWorker> = emptyList(),
     val workersNextCursor: String? = null,
     val workersTotalCount: Int = 0,
+    val workersPager: WorkerDirectoryPagerState = WorkerDirectoryPagerState(),
     val workersLoadingMore: Boolean = false,
     val workersUserLookupResult: UserWorkersLookupResult? = null,
     val selectedInspectionWorker: HordeWorker? = null,
@@ -2706,6 +2707,48 @@ class MainViewModel internal constructor(
         viewModelScope.launch { repo.settingsStore.setGalleryPagedMode(enabled) }
     }
 
+    fun setWorkersPagedMode(enabled: Boolean) {
+        viewModelScope.launch { repo.settingsStore.setWorkersPagedMode(enabled) }
+        _studio.update { state ->
+            if (state.workersScope != WorkerDirectoryScope.ALL_WORKERS ||
+                state.workersUserLookupResult != null ||
+                state.workersPager.cachedPages.isEmpty()
+            ) {
+                return@update state
+            }
+            if (enabled) {
+                val targetIdx = if (state.workersPager.cachedPages.containsKey(state.workersPager.currentPageIndex)) {
+                    state.workersPager.currentPageIndex
+                } else {
+                    0
+                }
+                val page = state.workersPager.cachedPages[targetIdx] ?: return@update state
+                val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                    page.workers.firstOrNull { it.id == sel.id } ?: sel
+                }
+                state.copy(
+                    workersDirectoryList = page.workers,
+                    workersNextCursor = page.nextCursor,
+                    workersTotalCount = if (page.total > 0) page.total else state.workersTotalCount,
+                    workersPager = state.workersPager.copy(currentPageIndex = targetIdx),
+                    selectedInspectionWorker = refreshedSelected,
+                )
+            } else {
+                val combined = state.workersPager.contiguousLoadedWorkers()
+                if (combined.isEmpty()) return@update state
+                val nextCursor = state.workersPager.lastContiguousNextCursor()
+                val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                    combined.firstOrNull { it.id == sel.id } ?: sel
+                }
+                state.copy(
+                    workersDirectoryList = combined,
+                    workersNextCursor = nextCursor,
+                    selectedInspectionWorker = refreshedSelected,
+                )
+            }
+        }
+    }
+
     fun setGalleryNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
         app.container.updateGalleryFilter { it.withNsfwDisplayMode(null) }
         viewModelScope.launch { repo.settingsStore.setGalleryNsfwDisplayMode(mode) }
@@ -3725,6 +3768,11 @@ class MainViewModel internal constructor(
         if (!reset && (snapshot.workersLoading || snapshot.workersLoadingMore || cursorToLoad.isNullOrBlank())) {
             return
         }
+        val targetPageIndex = if (reset) {
+            0
+        } else {
+            (snapshot.workersPager.cachedPages.keys.maxOrNull() ?: 0) + 1
+        }
         if (reset) {
             allWorkersFetchJob?.cancel()
         }
@@ -3744,6 +3792,7 @@ class MainViewModel internal constructor(
                         workersLoading = true,
                         workersLoadingMore = false,
                         workersNextCursor = null,
+                        workersPager = WorkerDirectoryPagerState(),
                         workersUserLookupResult = null,
                     )
                 } else {
@@ -3768,6 +3817,13 @@ class MainViewModel internal constructor(
                     } else {
                         (state.workersDirectoryList + page.workers).distinctBy { it.id }
                     }
+                    val updatedPager = if (reset) {
+                        WorkerDirectoryPagerState().withLoadedPage(0, page)
+                    } else {
+                        state.workersPager
+                            .withLoadedPage(targetPageIndex, page)
+                            .copy(currentPageIndex = state.workersPager.currentPageIndex)
+                    }
                     val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
                         combined.firstOrNull { it.id == sel.id } ?: sel
                     }
@@ -3775,6 +3831,7 @@ class MainViewModel internal constructor(
                         workersDirectoryList = combined,
                         workersNextCursor = page.nextCursor,
                         workersTotalCount = if (reset) page.total else if (page.total > 0) page.total else combined.size,
+                        workersPager = updatedPager,
                         workersLoading = false,
                         workersLoadingMore = false,
                         selectedInspectionWorker = refreshedSelected,
@@ -3795,6 +3852,111 @@ class MainViewModel internal constructor(
 
     fun loadMoreAllWorkers() {
         fetchAllWorkers(reset = false)
+    }
+
+    fun goToNextWorkersPage() {
+        val snapshot = _studio.value
+        if (snapshot.workersScope != WorkerDirectoryScope.ALL_WORKERS ||
+            snapshot.workersUserLookupResult != null ||
+            snapshot.workersLoading ||
+            snapshot.workersLoadingMore
+        ) {
+            return
+        }
+        val nextCursor = snapshot.workersNextCursor?.takeIf { it.isNotBlank() } ?: return
+        navigateToWorkersPage(
+            targetPageIndex = snapshot.workersPager.currentPageIndex + 1,
+            cursor = nextCursor,
+        )
+    }
+
+    fun goToPreviousWorkersPage() {
+        val snapshot = _studio.value
+        if (snapshot.workersScope != WorkerDirectoryScope.ALL_WORKERS ||
+            snapshot.workersUserLookupResult != null ||
+            snapshot.workersLoading ||
+            snapshot.workersLoadingMore ||
+            !snapshot.workersPager.hasPrevious
+        ) {
+            return
+        }
+        val targetIdx = snapshot.workersPager.currentPageIndex - 1
+        navigateToWorkersPage(
+            targetPageIndex = targetIdx,
+            cursor = snapshot.workersPager.cursorForPage(targetIdx),
+        )
+    }
+
+    private fun navigateToWorkersPage(
+        targetPageIndex: Int,
+        cursor: String?,
+    ) {
+        if (targetPageIndex < 0) return
+        val snapshot = _studio.value
+        snapshot.workersPager.cachedPages[targetPageIndex]?.let { cached ->
+            _studio.update { state ->
+                val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                    cached.workers.firstOrNull { it.id == sel.id } ?: sel
+                }
+                state.copy(
+                    workersDirectoryList = cached.workers,
+                    workersNextCursor = cached.nextCursor,
+                    workersTotalCount = if (cached.total > 0) cached.total else state.workersTotalCount,
+                    workersPager = state.workersPager.copy(currentPageIndex = targetPageIndex),
+                    selectedInspectionWorker = refreshedSelected,
+                )
+            }
+            return
+        }
+        allWorkersFetchJob?.cancel()
+        val query = HordeManagementPolicy.buildWorkersDirectoryQuery(
+            statusChip = snapshot.workersFilter,
+            typeFilter = snapshot.workersTypeFilter,
+            searchQuery = snapshot.workersSearchQuery,
+            modelFilter = snapshot.workersModelFilter,
+            teamIdFilter = snapshot.workersTeamIdFilter,
+            ownerIdFilter = snapshot.workersOwnerIdFilter,
+            sortOption = snapshot.workersSort,
+        )
+        allWorkersFetchJob = viewModelScope.launch {
+            _studio.update { it.copy(workersLoading = true, workersLoadingMore = false) }
+            try {
+                val page = repo.fetchAllWorkersPage(
+                    cursor = cursor,
+                    limit = 50,
+                    type = query.type,
+                    nameContains = query.nameContains,
+                    online = query.online,
+                    ownerId = query.ownerId,
+                    teamId = query.teamId,
+                    model = query.model,
+                    sort = query.sort,
+                )
+                _studio.update { state ->
+                    val refreshedSelected = state.selectedInspectionWorker?.let { sel ->
+                        page.workers.firstOrNull { it.id == sel.id } ?: sel
+                    }
+                    state.copy(
+                        workersDirectoryList = page.workers,
+                        workersNextCursor = page.nextCursor,
+                        workersTotalCount = if (page.total > 0) page.total else state.workersTotalCount,
+                        workersPager = state.workersPager.withLoadedPage(targetPageIndex, page),
+                        workersLoading = false,
+                        workersLoadingMore = false,
+                        selectedInspectionWorker = refreshedSelected,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _studio.update {
+                    it.copy(
+                        workersLoading = false,
+                        workersLoadingMore = false,
+                        toastMessage = e.message ?: "Failed to load workers directory",
+                    )
+                }
+            }
+        }
     }
 
     fun refreshWorkerDetail(workerId: String) {

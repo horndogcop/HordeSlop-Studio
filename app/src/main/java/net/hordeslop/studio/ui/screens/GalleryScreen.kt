@@ -114,6 +114,7 @@ import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.PagedScrollToggleChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -553,28 +554,13 @@ fun GalleryScreen(
                     },
                     modifier = Modifier.testTag(GalleryNsfwTags.GALLERY_TOGGLE),
                 )
-                HordeTooltipBox(
-                    tooltip = if (settings.galleryPagedMode) "Switch to scrolling gallery" else "Switch to paged gallery",
-                ) {
-                    Text(
-                        text = if (settings.galleryPagedMode) "Paged" else "Scroll",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (settings.galleryPagedMode) HordeColors.AmberText else HordeColors.TealSoft,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("gallery_paged_toggle")
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(HordeColors.CardSurface)
-                            .border(
-                                1.dp,
-                                if (settings.galleryPagedMode) HordeColors.AmberZone else HordeColors.BorderSubtle,
-                                RoundedCornerShape(6.dp),
-                            )
-                            .clickable { vm.setGalleryPagedMode(!settings.galleryPagedMode) }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
+                PagedScrollToggleChip(
+                    paged = settings.galleryPagedMode,
+                    pagedTooltip = "Switch to scrolling gallery",
+                    scrollTooltip = "Switch to paged gallery",
+                    onToggle = { vm.setGalleryPagedMode(!settings.galleryPagedMode) },
+                    modifier = Modifier.testTag("gallery_paged_toggle"),
+                )
                 Box {
                     Text(
                         text = "${columns} cols",

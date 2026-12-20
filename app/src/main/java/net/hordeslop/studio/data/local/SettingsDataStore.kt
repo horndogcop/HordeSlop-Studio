@@ -104,6 +104,7 @@ data class AppSettings(
     val galleryColumns: Int = 2,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
+    val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: BackgroundCollectorAutoMode = BackgroundCollectorAutoMode.NO,
@@ -154,6 +155,7 @@ class SettingsDataStore(private val context: Context) {
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
+        val WORKERS_PAGED_MODE = booleanPreferencesKey("workers_paged_mode")
         val GALLERY_NSFW_DISPLAY_MODE = stringPreferencesKey("gallery_nsfw_display_mode")
         val LOCK_STYLE_SIZE = booleanPreferencesKey("lock_style_size")
         val BACKGROUND_COLLECTOR_AUTO_MODE = stringPreferencesKey("background_collector_auto_mode")
@@ -304,6 +306,7 @@ class SettingsDataStore(private val context: Context) {
             galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
+            workersPagedMode = prefs[Keys.WORKERS_PAGED_MODE] ?: false,
             galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(prefs[Keys.GALLERY_NSFW_DISPLAY_MODE]),
             lockStyleSize = prefs[Keys.LOCK_STYLE_SIZE] ?: false,
             backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(
@@ -535,6 +538,10 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.GALLERY_PAGED_MODE] = enabled }
     }
 
+    suspend fun setWorkersPagedMode(enabled: Boolean) {
+        editPrefs { it[Keys.WORKERS_PAGED_MODE] = enabled }
+    }
+
     suspend fun setGalleryNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
         editPrefs { it[Keys.GALLERY_NSFW_DISPLAY_MODE] = mode.storageKey }
     }
@@ -640,6 +647,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
                     prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
                     prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
+                    prefs[Keys.WORKERS_PAGED_MODE] = merged.workersPagedMode
                     prefs[Keys.GALLERY_NSFW_DISPLAY_MODE] = merged.galleryNsfwDisplayMode.storageKey
                     prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
                     prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey

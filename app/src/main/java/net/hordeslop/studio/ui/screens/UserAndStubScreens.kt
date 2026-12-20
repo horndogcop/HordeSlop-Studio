@@ -1428,6 +1428,7 @@ fun WorkersScreen(
     vm: MainViewModel,
     studio: StudioUiState,
 ) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         vm.ensureWorkersLoadedForFullscreen()
     }
@@ -1520,6 +1521,15 @@ fun WorkersScreen(
         onApplyOwnerIdFilter = vm::setWorkersOwnerIdFilter,
         onClearAllFilters = vm::clearWorkersDirectoryFilters,
         onLoadMore = vm::loadMoreAllWorkers,
+        pagedMode = settings.workersPagedMode,
+        pageNumber = studio.workersPager.pageNumber,
+        pageRangeStart = studio.workersPager.pageRangeStart(),
+        hasPreviousPage = studio.workersScope == WorkerDirectoryScope.ALL_WORKERS &&
+            studio.workersUserLookupResult == null &&
+            studio.workersPager.hasPrevious,
+        onTogglePagedMode = vm::setWorkersPagedMode,
+        onPreviousPage = vm::goToPreviousWorkersPage,
+        onNextPage = vm::goToNextWorkersPage,
         canManageWorker = { worker ->
             HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
         },

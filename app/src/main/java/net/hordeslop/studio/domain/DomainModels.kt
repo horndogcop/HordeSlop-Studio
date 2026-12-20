@@ -923,6 +923,68 @@ data class WorkerDirectoryPage(
     val total: Int = 0,
 )
 
+data class WorkerDirectoryPagerState(
+    val currentPageIndex: Int = 0,
+    val pageCursors: List<String?> = listOf(null),
+    val cachedPages: Map<Int, WorkerDirectoryPage> = emptyMap(),
+) {
+    val pageNumber: Int get() = currentPageIndex + 1
+    val hasPrevious: Boolean get() = currentPageIndex > 0
+    val currentPage: WorkerDirectoryPage? get() = cachedPages[currentPageIndex]
+    val nextCursor: String? get() = currentPage?.nextCursor
+
+    fun cursorForPage(pageIndex: Int): String? = pageCursors.getOrNull(pageIndex)
+
+    fun withLoadedPage(pageIndex: Int, page: WorkerDirectoryPage): WorkerDirectoryPagerState {
+        val nextCursors = pageCursors.toMutableList()
+        while (nextCursors.size <= pageIndex) nextCursors.add(null)
+        val trimmedNext = page.nextCursor?.takeIf { it.isNotBlank() }
+        if (trimmedNext != null) {
+            if (nextCursors.size == pageIndex + 1) {
+                nextCursors.add(trimmedNext)
+            } else {
+                nextCursors[pageIndex + 1] = trimmedNext
+            }
+        }
+        return copy(
+            currentPageIndex = pageIndex,
+            pageCursors = nextCursors,
+            cachedPages = cachedPages + (pageIndex to page),
+        )
+    }
+
+    fun pageRangeStart(defaultPageSize: Int = 50): Int {
+        if (currentPageIndex <= 0) return 1
+        var offset = 0
+        for (idx in 0 until currentPageIndex) {
+            offset += cachedPages[idx]?.workers?.size ?: defaultPageSize
+        }
+        return offset + 1
+    }
+
+    fun contiguousLoadedWorkers(): List<HordeWorker> {
+        val combined = mutableListOf<HordeWorker>()
+        var idx = 0
+        while (true) {
+            val page = cachedPages[idx] ?: break
+            combined += page.workers
+            idx++
+        }
+        return combined.distinctBy { it.id }
+    }
+
+    fun lastContiguousNextCursor(): String? {
+        var idx = 0
+        var lastPage: WorkerDirectoryPage? = null
+        while (true) {
+            val page = cachedPages[idx] ?: break
+            lastPage = page
+            idx++
+        }
+        return lastPage?.nextCursor
+    }
+}
+
 data class UserWorkersLookupResult(
     val userId: Long,
     val username: String? = null,

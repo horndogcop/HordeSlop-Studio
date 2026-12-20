@@ -1,6 +1,7 @@
 package net.hordeslop.studio.ui.components
 
 import android.view.WindowManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +70,44 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import net.hordeslop.studio.ui.theme.HordeColors
+
+@Composable
+fun PagedScrollToggleChip(
+    paged: Boolean,
+    pagedTooltip: String,
+    scrollTooltip: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    HordeTooltipBox(
+        tooltip = if (paged) pagedTooltip else scrollTooltip,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onToggle),
+        ) {
+            Text(
+                text = if (paged) "Paged" else "Scroll",
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (paged) HordeColors.AmberText else HordeColors.TealSoft,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(HordeColors.CardSurface)
+                    .border(
+                        1.dp,
+                        if (paged) HordeColors.AmberZone else HordeColors.BorderSubtle,
+                        RoundedCornerShape(6.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+    }
+}
 
 data class ModalDialogMetrics(
     val availableWidth: Dp,
