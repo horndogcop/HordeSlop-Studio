@@ -133,7 +133,7 @@ class StylesRepoReorderUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Top repository is primary", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(0), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(0), useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(1), useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(2), useUnmergedTree = true).assertDoesNotExist()
 
@@ -161,12 +161,12 @@ class StylesRepoReorderUiTest {
             }
         }
 
-        // URL sits above action row on narrow 360dp width
+        // URL sits to the left of action controls on the same row on narrow 360dp width
         val urlBounds = composeTestRule.onNodeWithText(repoB, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val actionsBounds = composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveUp(1), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(
-            "Expected URL ($urlBounds) to sit above action controls ($actionsBounds) on 360dp width",
-            urlBounds.bottom <= actionsBounds.top + 4f,
+            "Expected URL ($urlBounds) to sit to the left of action controls ($actionsBounds) on same row",
+            urlBounds.right <= actionsBounds.left + 4f,
         )
 
         // Move repoB up -> promotes repoB to primary (index 0)
@@ -174,7 +174,6 @@ class StylesRepoReorderUiTest {
         composeTestRule.waitForIdle()
         assertEquals(listOf(repoB, repoA, repoC), currentSettings.stylesRepoUrls)
         assertEquals(listOf(repoB, repoA, repoC), savedHistory.last())
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(0), useUnmergedTree = true).assertIsDisplayed()
 
         // Remove primary (repoB) -> promotes repoA back to index 0
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoRemove(0), useUnmergedTree = true).performClick()
