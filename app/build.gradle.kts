@@ -11,6 +11,8 @@ android {
 
     val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.exists() }
+    val debugKeystorePath = System.getenv("ANDROID_DEBUG_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    val debugKeystoreFile = debugKeystorePath?.let(::file)?.takeIf { it.exists() }
     val overrideVersionCode = findProperty("versionCode")?.toString()?.toIntOrNull()
     val overrideVersionName = findProperty("versionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     val overrideVersionCodename = findProperty("versionCodename")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
@@ -87,6 +89,14 @@ android {
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
             }
         }
+        if (debugKeystoreFile != null) {
+            create("ciDebug") {
+                storeFile = debugKeystoreFile
+                storePassword = System.getenv("ANDROID_DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("ANDROID_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("ANDROID_DEBUG_KEY_PASSWORD") ?: "android"
+            }
+        }
     }
 
     buildTypes {
@@ -104,6 +114,9 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            if (debugKeystoreFile != null) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
         }
     }
 

@@ -170,9 +170,48 @@ jobs:
             curl -sSL --retry 3 --user-agent "Mozilla/5.0" "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/17-robolectric-16653203-i7/android-all-instrumented-17-robolectric-16653203-i7.jar" -o "$JAR"
           fi
 
+      - name: Resolve build version metadata
+        if: steps.dedupe.outputs.skip != 'true'
+        id: build_version
+        shell: bash
+        run: |
+          commit_count="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+          base_code=$((commit_count + 10))
+          ci_version_code=$((base_code * 1000 + (${{ github.run_number }} % 1000)))
+          echo "version_code=${ci_version_code}" >> "$GITHUB_OUTPUT"
+          echo "Resolved CI debug versionCode=${ci_version_code}"
+
+      - name: Decode Android debug keystore
+        if: steps.dedupe.outputs.skip != 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 || secrets.DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD || secrets.DEBUG_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS || secrets.DEBUG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD || secrets.DEBUG_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/debug.keystore"
+            echo "ANDROID_DEBUG_KEYSTORE_FILE=${{ runner.temp }}/debug.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-android}" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEY_ALIAS=${KEY_ALIAS:-androiddebugkey}" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEY_PASSWORD=${KEY_PASSWORD:-android}" >> "$GITHUB_ENV"
+            echo "Configured custom CI debug signing key."
+          else
+            echo "No custom debug keystore secret found; falling back to default SDK debug key."
+          fi
+
       - name: Run unit tests & build Debug APK
         if: steps.dedupe.outputs.skip != 'true'
-        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle testDebugUnitTest assembleDebug \
+            --no-daemon --stacktrace \
+            -PversionCode="${{ steps.build_version.outputs.version_code }}"
+
+      - name: Clean up temporary debug keystore
+        if: always()
+        shell: bash
+        run: rm -f "${{ runner.temp }}/debug.keystore"
 
       - name: Run Android Lint
         if: steps.dedupe.outputs.skip != 'true'
