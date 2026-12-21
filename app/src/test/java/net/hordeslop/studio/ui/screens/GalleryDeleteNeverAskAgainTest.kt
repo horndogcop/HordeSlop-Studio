@@ -17,6 +17,8 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.SettingsDataStore
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
+import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
@@ -244,5 +246,138 @@ class GalleryDeleteNeverAskAgainTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON).assertDoesNotExist()
         assertEquals(listOf("img_2" to true, "img_2" to true), deletedCalls)
+    }
+
+    private fun sampleErrorJob(id: String = "job_err_1"): HordeJob = HordeJob(
+        id = id,
+        requestId = "req_$id",
+        prompt = "sample error prompt",
+        negativePrompt = "blurry",
+        models = listOf("Juggernaut XL"),
+        status = JobStatus.FAILED,
+        waitTimeSeconds = 0,
+        queuePosition = 0,
+        finished = 0,
+        processing = 0,
+        total = 1,
+        seed = "42",
+        errorMessage = "Generation failed",
+        submittedPayloadJson = """{"prompt":"sample error prompt"}""",
+    )
+
+    @Test
+    fun settingsDataStorePersistsAndBackupRoundTripsConfirmDeleteError() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsDataStore(context)
+        store.setConfirmDeleteGalleryError(true)
+        assertTrue(store.settings.first().confirmDeleteGalleryError)
+
+        store.setConfirmDeleteGalleryError(false)
+        store.setGalleryDeleteImagePreference(GalleryDeleteImagePreference.ASK)
+        val afterDisable = store.settings.first()
+        assertFalse(afterDisable.confirmDeleteGalleryError)
+        assertEquals(GalleryDeleteImagePreference.ASK, afterDisable.galleryDeleteImagePreference)
+
+        store.applyPortableSettings(
+            AppSettings(
+                galleryDeleteImagePreference = GalleryDeleteImagePreference.REMOVE_ONLY,
+                confirmDeleteGalleryError = true,
+            ),
+        )
+        val afterApply = store.settings.first()
+        assertTrue(afterApply.confirmDeleteGalleryError)
+        assertEquals(GalleryDeleteImagePreference.REMOVE_ONLY, afterApply.galleryDeleteImagePreference)
+
+        val bundle = DatabaseBackupCodec.buildBundle(
+            promptHistory = emptyList(),
+            modelDefaults = emptyList(),
+            savedImages = emptyList(),
+            activeJobs = emptyList(),
+            settings = AppSettings(confirmDeleteGalleryError = false),
+        )
+        val decoded = DatabaseBackupCodec.decodeJson(DatabaseBackupCodec.encodeJson(bundle))
+        val merged = DatabaseBackupCodec.mergeSettings(decoded.appSettings!!, AppSettings(confirmDeleteGalleryError = true))
+        assertFalse(merged.confirmDeleteGalleryError)
+
+        val legacyJson = """{"app":"hordeslop-studio","formatVersion":2,"appSettings":{}}"""
+        val legacyDecoded = DatabaseBackupCodec.decodeJson(legacyJson)
+        val legacyMerged = DatabaseBackupCodec.mergeSettings(
+            legacyDecoded.appSettings!!,
+            AppSettings(confirmDeleteGalleryError = false),
+        )
+        assertTrue(legacyMerged.confirmDeleteGalleryError)
+    }
+
+    @Test
+    fun errorDeleteConfirmWithNeverAskPersistsAndCancelDoesNotPersist() {
+        val job = sampleErrorJob()
+        var confirmDeleteError by mutableStateOf(true)
+        val persistedCalls = mutableListOf<Boolean>()
+        val deletedIds = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                GalleryViewerModal(
+                    items = listOf(GalleryViewerItem.ErrorResult(job)),
+                    initialIndex = 0,
+                    isFullscreen = false,
+                    fullscreenHudVisible = false,
+                    onEnterFullscreen = {},
+                    onExitFullscreen = {},
+                    onToggleHudVisibility = {},
+                    onToggleFavorite = {},
+                    onReroll = {},
+                    onResubmitError = { _, _ -> },
+                    onUseSettings = {},
+                    onUseErrorSettings = {},
+                    onSameRequest = {},
+                    onCopyImage = {},
+                    onCopyText = { _, _ -> },
+                    onCopyCurl = {},
+                    onShare = {},
+                    onOpenIn = {},
+                    onSetWallpaper = { _, _ -> },
+                    onMoveToExternal = {},
+                    onInspectMetadata = {},
+                    onDelete = { _, _ -> },
+                    onDeleteError = { target -> deletedIds += target.id },
+                    onDismiss = {},
+                    deleteImagePreference = GalleryDeleteImagePreference.REMOVE_ONLY,
+                    confirmDeleteError = confirmDeleteError,
+                    onSetConfirmDeleteError = { enabled ->
+                        persistedCalls += enabled
+                        confirmDeleteError = enabled
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Image delete suppression must not suppress error delete confirmation
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_ERROR_NEVER_ASK_CHECKBOX)
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeTestRule.onNodeWithText("Cancel").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(persistedCalls.isEmpty())
+        assertTrue(deletedIds.isEmpty())
+
+        // Re-open, check "Never ask again", and confirm -> persists false and deletes
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_ERROR_NEVER_ASK_CHECKBOX).performClick()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(false), persistedCalls)
+        assertEquals(listOf("job_err_1"), deletedIds)
+
+        // Subsequent tap skips confirmation dialog and deletes immediately
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_PILL, useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON).assertDoesNotExist()
+        assertEquals(listOf("job_err_1", "job_err_1"), deletedIds)
     }
 }

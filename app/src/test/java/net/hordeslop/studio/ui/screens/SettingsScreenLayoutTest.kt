@@ -138,6 +138,9 @@ class SettingsScreenLayoutTest {
             setGalleryDeleteImagePreference = { pref ->
                 currentSettings = currentSettings.copy(galleryDeleteImagePreference = pref)
             },
+            setConfirmDeleteGalleryError = { enabled ->
+                currentSettings = currentSettings.copy(confirmDeleteGalleryError = enabled)
+            },
             moveAllInternalImagesToExternal = { moveExternalCalls++ },
             exportDatabase = { _: Uri, _: Boolean -> },
             importDatabase = { _: Uri, _: Boolean -> },
@@ -553,6 +556,16 @@ class SettingsScreenLayoutTest {
             .performScrollTo()
             .performClick()
         assertEquals(GalleryDeleteImagePreference.ASK, recorder.currentSettings.galleryDeleteImagePreference)
+
+        // Failed-result delete confirmation toggle
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_CONFIRM_DELETE_ERROR_TOGGLE)
+            .performScrollTo()
+            .performClick()
+        assertEquals(false, recorder.currentSettings.confirmDeleteGalleryError)
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_CONFIRM_DELETE_ERROR_TOGGLE)
+            .performScrollTo()
+            .performClick()
+        assertEquals(true, recorder.currentSettings.confirmDeleteGalleryError)
 
         // Save Civitai API key
         composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT).performScrollTo().performTextReplacement("civ-123")

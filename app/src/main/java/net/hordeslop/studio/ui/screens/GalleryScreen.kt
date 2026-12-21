@@ -1033,6 +1033,8 @@ fun GalleryScreen(
                 onRevealNsfwImage = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
                 deleteImagePreference = settings.galleryDeleteImagePreference,
                 onSetDeleteImagePreference = vm::setGalleryDeleteImagePreference,
+                confirmDeleteError = settings.confirmDeleteGalleryError,
+                onSetConfirmDeleteError = vm::setConfirmDeleteGalleryError,
                 isFullscreen = isFullscreen,
                 fullscreenHudVisible = fullscreenHudVisible,
                 onEnterFullscreen = {
@@ -1370,6 +1372,7 @@ internal object GalleryErrorViewerTags {
     const val DELETE_CONFIRM_BUTTON = "gallery_viewer_delete_confirm_button"
     const val DELETE_ALSO_FILE_CHECKBOX = "gallery_viewer_delete_also_file_checkbox"
     const val DELETE_NEVER_ASK_CHECKBOX = "gallery_viewer_delete_never_ask_checkbox"
+    const val DELETE_ERROR_NEVER_ASK_CHECKBOX = "gallery_viewer_delete_error_never_ask_checkbox"
     const val RECOVERY_EXPLANATION_CARD = "gallery_viewer_recovery_explanation_card"
     const val RECOVERY_EXPLANATION_TEXT = "gallery_viewer_recovery_explanation_text"
     const val REROLL_TOGGLED_NSFW_SAME_SEED = "gallery_viewer_reroll_toggled_nsfw_same_seed"
@@ -1845,6 +1848,8 @@ internal fun GalleryViewerModal(
     onSetNsfwOverride: (SavedImage, Boolean?) -> Unit = { _, _ -> },
     deleteImagePreference: GalleryDeleteImagePreference = GalleryDeleteImagePreference.ASK,
     onSetDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
+    confirmDeleteError: Boolean = true,
+    onSetConfirmDeleteError: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -1940,6 +1945,7 @@ internal fun GalleryViewerModal(
     var deleteErrorConfirmTarget by remember { mutableStateOf<HordeJob?>(null) }
     var deleteFileChecked by remember { mutableStateOf(true) }
     var deleteNeverAskAgainChecked by remember { mutableStateOf(false) }
+    var deleteErrorNeverAskAgainChecked by remember { mutableStateOf(false) }
     var jsonToSave by remember { mutableStateOf<String?>(null) }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(
@@ -2287,7 +2293,12 @@ internal fun GalleryViewerModal(
                             deleteConfirmTarget = activeImage
                         }
                     } else if (activeErrorJob != null) {
-                        deleteErrorConfirmTarget = activeErrorJob
+                        if (!confirmDeleteError) {
+                            onDeleteError(activeErrorJob)
+                        } else {
+                            deleteErrorNeverAskAgainChecked = false
+                            deleteErrorConfirmTarget = activeErrorJob
+                        }
                     }
                 },
             )
@@ -2840,11 +2851,23 @@ internal fun GalleryViewerModal(
             message = "Remove this failed generation from the gallery.",
             confirmTooltip = "Delete failed result",
             confirmButtonTestTag = GalleryErrorViewerTags.DELETE_CONFIRM_BUTTON,
+            showNeverAskAgain = true,
+            neverAskAgainChecked = deleteErrorNeverAskAgainChecked,
+            onNeverAskAgainCheckedChange = { deleteErrorNeverAskAgainChecked = it },
+            neverAskAgainTestTag = GalleryErrorViewerTags.DELETE_ERROR_NEVER_ASK_CHECKBOX,
             onConfirm = {
+                val persistNeverAsk = deleteErrorNeverAskAgainChecked
                 deleteErrorConfirmTarget = null
+                deleteErrorNeverAskAgainChecked = false
+                if (persistNeverAsk) {
+                    onSetConfirmDeleteError(false)
+                }
                 onDeleteError(target)
             },
-            onDismiss = { deleteErrorConfirmTarget = null },
+            onDismiss = {
+                deleteErrorConfirmTarget = null
+                deleteErrorNeverAskAgainChecked = false
+            },
         )
     }
 

@@ -137,6 +137,7 @@ object SettingsTestTags {
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
     const val INTERFACE_TOGGLES_GRID = "interface_controls_dual_grid"
     const val INTERFACE_PIN_NON_SD_TOGGLE = "interface_pin_non_sd_toggle"
+    const val INTERFACE_CONFIRM_DELETE_ERROR_TOGGLE = "interface_confirm_delete_error_toggle"
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
     fun galleryNsfwChip(mode: GalleryNsfwDisplayMode): String = "gallery_nsfw_chip_${mode.storageKey}"
@@ -219,6 +220,7 @@ data class SettingsCallbacks(
     val setEmbedMetadataOnSave: (Boolean) -> Unit = {},
     val setShareMetadataPreference: (ShareMetadataPreference) -> Unit = {},
     val setGalleryDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
+    val setConfirmDeleteGalleryError: (Boolean) -> Unit = {},
     val moveAllInternalImagesToExternal: () -> Unit,
     val exportDatabase: (Uri, Boolean) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
@@ -262,6 +264,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setEmbedMetadataOnSave = ::setEmbedMetadataOnSave,
     setShareMetadataPreference = ::setShareMetadataPreference,
     setGalleryDeleteImagePreference = ::setGalleryDeleteImagePreference,
+    setConfirmDeleteGalleryError = ::setConfirmDeleteGalleryError,
     moveAllInternalImagesToExternal = ::moveAllInternalImagesToExternal,
     exportDatabase = { uri, includeApiKeys -> exportDatabase(uri, includeApiKeys) },
     importDatabase = ::importDatabase,

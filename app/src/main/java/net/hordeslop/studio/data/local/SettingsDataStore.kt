@@ -113,6 +113,7 @@ data class AppSettings(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: ShareMetadataPreference = ShareMetadataPreference.ASK,
     val galleryDeleteImagePreference: GalleryDeleteImagePreference = GalleryDeleteImagePreference.ASK,
+    val confirmDeleteGalleryError: Boolean = true,
     val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
     val publicWorkersUserId: Long = 0L,
     val publicWorkersEnabled: Boolean = false,
@@ -165,6 +166,7 @@ class SettingsDataStore(private val context: Context) {
         val EMBED_METADATA_ON_SAVE = booleanPreferencesKey("embed_metadata_on_save")
         val SHARE_METADATA_PREFERENCE = stringPreferencesKey("share_metadata_preference")
         val GALLERY_DELETE_IMAGE_PREFERENCE = stringPreferencesKey("gallery_delete_image_preference")
+        val CONFIRM_DELETE_GALLERY_ERROR = booleanPreferencesKey("confirm_delete_gallery_error")
         val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
         val PUBLIC_WORKERS_USER_ID = longPreferencesKey("public_workers_user_id")
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
@@ -323,6 +325,7 @@ class SettingsDataStore(private val context: Context) {
             galleryDeleteImagePreference = GalleryDeleteImagePreference.fromKey(
                 prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE],
             ),
+            confirmDeleteGalleryError = prefs[Keys.CONFIRM_DELETE_GALLERY_ERROR] ?: true,
             civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(
                 prefs[Keys.CIVITAI_LINK_PREFERENCE],
             ),
@@ -604,6 +607,12 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setConfirmDeleteGalleryError(enabled: Boolean) {
+        editPrefs { prefs ->
+            prefs[Keys.CONFIRM_DELETE_GALLERY_ERROR] = enabled
+        }
+    }
+
     suspend fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
         editPrefs { prefs ->
             prefs[Keys.CIVITAI_LINK_PREFERENCE] = preference.storageKey
@@ -670,6 +679,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
                     prefs[Keys.SHARE_METADATA_PREFERENCE] = merged.shareMetadataPreference.storageKey
                     prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE] = merged.galleryDeleteImagePreference.storageKey
+                    prefs[Keys.CONFIRM_DELETE_GALLERY_ERROR] = merged.confirmDeleteGalleryError
                     prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
                 }
             }

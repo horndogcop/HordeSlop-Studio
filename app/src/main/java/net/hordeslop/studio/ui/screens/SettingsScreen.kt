@@ -775,6 +775,15 @@ fun SettingsScreen(
                     },
                     {
                         SettingsToggleRow(
+                            title = "Confirm deleting failed results",
+                            subtitle = "Ask before removing failed generations from the gallery",
+                            checked = settings.confirmDeleteGalleryError,
+                            onCheckedChange = callbacks.setConfirmDeleteGalleryError,
+                            rowTestTag = SettingsTestTags.INTERFACE_CONFIRM_DELETE_ERROR_TOGGLE,
+                        )
+                    },
+                    {
+                        SettingsToggleRow(
                             title = "Auto-clear completed requests",
                             subtitle = "Automatically clear finished items from Queue",
                             checked = settings.autoClearCompletedQueue,

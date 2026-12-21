@@ -2865,6 +2865,12 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun setConfirmDeleteGalleryError(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.settingsStore.setConfirmDeleteGalleryError(enabled)
+        }
+    }
+
     fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
         viewModelScope.launch {
             repo.settingsStore.setCivitaiLinkPreference(preference)

@@ -67,6 +67,7 @@ data class AppSettingsBackupDto(
     val embedMetadataOnSave: Boolean = true,
     val shareMetadataPreference: String = ShareMetadataPreference.ASK.storageKey,
     val galleryDeleteImagePreference: String = GalleryDeleteImagePreference.ASK.storageKey,
+    val confirmDeleteGalleryError: Boolean = true,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -100,6 +101,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     embedMetadataOnSave = embedMetadataOnSave,
     shareMetadataPreference = shareMetadataPreference.storageKey,
     galleryDeleteImagePreference = galleryDeleteImagePreference.storageKey,
+    confirmDeleteGalleryError = confirmDeleteGalleryError,
     civitaiLinkPreference = civitaiLinkPreference.storageKey,
     hordeApiKey = if (includeApiKeys) {
         hordeApiKey.trim().takeIf { key ->
@@ -209,6 +211,7 @@ object DatabaseBackupCodec {
         embedMetadataOnSave = dto.embedMetadataOnSave,
         shareMetadataPreference = ShareMetadataPreference.fromKey(dto.shareMetadataPreference),
         galleryDeleteImagePreference = GalleryDeleteImagePreference.fromKey(dto.galleryDeleteImagePreference),
+        confirmDeleteGalleryError = dto.confirmDeleteGalleryError,
         civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(dto.civitaiLinkPreference),
     )
 
