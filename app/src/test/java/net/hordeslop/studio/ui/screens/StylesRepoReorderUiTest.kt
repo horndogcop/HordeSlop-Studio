@@ -7,11 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -147,16 +145,20 @@ class StylesRepoReorderUiTest {
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveUp(2), useUnmergedTree = true).assertIsEnabled()
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveDown(2), useUnmergedTree = true).assertIsNotEnabled()
 
-        // Minimum 48dp touch targets on action controls
+        // Minimum 48dp touch targets on action controls (IconButton reserves 48dp layout bounds around a 40dp inner state layer)
         listOf(
             SettingsTestTags.stylesRepoMoveUp(1),
             SettingsTestTags.stylesRepoMoveDown(1),
             SettingsTestTags.stylesRepoEdit(1),
             SettingsTestTags.stylesRepoRemove(1),
         ).forEach { tag ->
-            composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
-                .assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp)
+            val node = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            with(composeTestRule.density) {
+                val width = node.layoutInfo.width.toDp()
+                val height = node.layoutInfo.height.toDp()
+                assertTrue("Expected $tag layout width >= 48.dp (tolerance 0.5.dp), was $width", width >= 47.5.dp)
+                assertTrue("Expected $tag layout height >= 48.dp (tolerance 0.5.dp), was $height", height >= 47.5.dp)
+            }
         }
 
         // URL sits above action row on narrow 360dp width
