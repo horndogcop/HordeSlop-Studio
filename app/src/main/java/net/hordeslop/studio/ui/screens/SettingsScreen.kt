@@ -1002,7 +1002,8 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(SettingsLayoutSpec.FieldButtonGap)) {
                         settings.stylesRepoUrls.forEachIndexed { idx, repoUrl ->
                             val isPrimary = hasMultipleRepos && idx == 0
-                            Column(
+                            val displayRepoUrl = repoUrl.replace(Regex("^https?://raw\\.githubusercontent\\.com/"), "")
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(SettingsLayoutSpec.SubCardShape)
@@ -1014,39 +1015,26 @@ fun SettingsScreen(
                                     )
                                     .padding(
                                         start = SettingsLayoutSpec.SubCardPadding,
-                                        end = 4.dp,
-                                        top = 8.dp,
+                                        end = 2.dp,
+                                        top = 2.dp,
                                         bottom = 2.dp,
                                     )
                                     .testTag(SettingsTestTags.stylesRepoRow(idx)),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (isPrimary) {
-                                    Text(
-                                        text = "Primary",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = HordeColors.TealSoft,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(HordeColors.TealContainer)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            .testTag(SettingsTestTags.stylesRepoPrimaryBadge(idx)),
-                                    )
-                                }
                                 Text(
-                                    text = repoUrl,
+                                    text = displayRepoUrl,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = HordeColors.TextPrimary,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 8.dp),
+                                        .weight(1f)
+                                        .padding(end = 4.dp),
                                 )
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
