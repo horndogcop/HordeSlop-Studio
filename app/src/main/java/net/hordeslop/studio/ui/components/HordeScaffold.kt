@@ -271,7 +271,7 @@ fun HordeModeScaffold(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${BuildConfig.GIT_TAG} · ${BuildConfig.GIT_BRANCH}",
+                                        text = BuildConfig.GIT_BRANCH,
                                         fontSize = 9.sp,
                                         lineHeight = 11.sp,
                                         fontFamily = FontFamily.Monospace,
