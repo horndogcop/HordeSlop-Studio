@@ -407,8 +407,13 @@ internal fun OssLicensesDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val aboutVersionTitle = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODENAME})"
+                } else {
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME}"
+                }
                 Text(
-                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} · Licensed under Apache-2.0 / Unlicense.",
+                    "$aboutVersionTitle · Licensed under Apache-2.0 / Unlicense.",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )

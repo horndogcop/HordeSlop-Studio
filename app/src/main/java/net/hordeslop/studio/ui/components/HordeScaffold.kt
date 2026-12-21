@@ -270,8 +270,13 @@ fun HordeModeScaffold(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    val branchLine = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+                                        "${BuildConfig.VERSION_CODENAME} · ${BuildConfig.GIT_BRANCH}"
+                                    } else {
+                                        BuildConfig.GIT_BRANCH
+                                    }
                                     Text(
-                                        text = BuildConfig.GIT_BRANCH,
+                                        text = branchLine,
                                         fontSize = 9.sp,
                                         lineHeight = 11.sp,
                                         fontFamily = FontFamily.Monospace,
@@ -415,8 +420,13 @@ fun HordeModeScaffold(
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                     ) {
+                        val navTitle = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+                            "HordeSlop Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODENAME})"
+                        } else {
+                            "HordeSlop Studio v${BuildConfig.VERSION_NAME}"
+                        }
                         Text(
-                            text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
+                            text = navTitle,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = HordeColors.TextPrimary,

@@ -63,8 +63,13 @@ class HordeScaffoldHeaderTest {
         composeTestRule
             .onNodeWithText("v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_COMMIT}", useUnmergedTree = true)
             .assertIsDisplayed()
+        val expectedBranchLine = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+            "${BuildConfig.VERSION_CODENAME} · ${BuildConfig.GIT_BRANCH}"
+        } else {
+            BuildConfig.GIT_BRANCH
+        }
         composeTestRule
-            .onNodeWithText(BuildConfig.GIT_BRANCH, useUnmergedTree = true)
+            .onNodeWithText(expectedBranchLine, useUnmergedTree = true)
             .assertIsDisplayed()
 
         val titleBounds = titleNode.fetchSemanticsNode().boundsInRoot

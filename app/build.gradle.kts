@@ -13,6 +13,7 @@ android {
     val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.exists() }
     val overrideVersionCode = findProperty("versionCode")?.toString()?.toIntOrNull()
     val overrideVersionName = findProperty("versionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    val overrideVersionCodename = findProperty("versionCodename")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
     defaultConfig {
         fun gitOutput(vararg args: String): String? = runCatching {
@@ -54,9 +55,27 @@ android {
             ?: gitOutput("git", "describe", "--tags", "--always")
             ?: "untagged"
 
+        val defaultGitCodename = run {
+            val branchDesc = if (gitBranch != "detached" && gitBranch.isNotEmpty()) {
+                gitOutput("git", "config", "branch.$gitBranch.description")
+            } else null
+            if (!branchDesc.isNullOrBlank()) {
+                return@run branchDesc.lines().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            if (gitTag != "untagged" && gitTag.isNotEmpty()) {
+                val tagSubject = gitOutput("git", "tag", "-l", "--format=%(contents:subject)", gitTag)
+                if (!tagSubject.isNullOrBlank()) {
+                    return@run tagSubject.lines().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                }
+            }
+            null
+        }
+        val versionCodename = overrideVersionCodename ?: defaultGitCodename ?: ""
+
         buildConfigField("String", "GIT_BRANCH", "\"${escapeBuildConfigString(gitBranch)}\"")
         buildConfigField("String", "GIT_COMMIT", "\"${escapeBuildConfigString(gitCommit)}\"")
         buildConfigField("String", "GIT_TAG", "\"${escapeBuildConfigString(gitTag)}\"")
+        buildConfigField("String", "VERSION_CODENAME", "\"${escapeBuildConfigString(versionCodename)}\"")
     }
 
     signingConfigs {

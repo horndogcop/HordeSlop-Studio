@@ -186,8 +186,13 @@ fun MainHubScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         StudioCard {
+            val appTitle = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+                "HordeSlop Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODENAME})"
+            } else {
+                "HordeSlop Studio v${BuildConfig.VERSION_NAME}"
+            }
             Text(
-                text = "HordeSlop Studio v${BuildConfig.VERSION_NAME}",
+                text = appTitle,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = HordeColors.TextPrimary,

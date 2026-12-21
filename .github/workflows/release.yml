@@ -13,6 +13,11 @@ on:
         required: false
         default: ""
         type: string
+      codename:
+        description: "Release codename (optional; e.g. 'Aggressively Rendered Turnip')"
+        required: false
+        default: ""
+        type: string
       prerelease:
         description: "Mark GitHub Release as pre-release (auto-enabled for -alpha/-beta/-rc versions)"
         required: false
@@ -79,10 +84,12 @@ jobs:
           if [ "${{ inputs.prerelease }}" = "true" ] || [[ "$version_name" == *-* ]]; then
             is_prerelease="true"
           fi
+          codename="${{ inputs.codename }}"
           echo "version_name=${version_name}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
           echo "version_code=${version_code}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${is_prerelease}" >> "$GITHUB_OUTPUT"
+          echo "codename=${codename}" >> "$GITHUB_OUTPUT"
 
       - name: Decode Android release keystore
         shell: bash
@@ -110,11 +117,13 @@ jobs:
           gradle testDebugUnitTest \
             --no-daemon --stacktrace \
             -PversionName="${{ steps.version.outputs.version_name }}" \
-            -PversionCode="${{ steps.version.outputs.version_code }}"
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PversionCodename="${{ steps.version.outputs.codename }}"
           gradle assembleRelease bundleRelease \
             --no-daemon --stacktrace \
             -PversionName="${{ steps.version.outputs.version_name }}" \
-            -PversionCode="${{ steps.version.outputs.version_code }}"
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PversionCodename="${{ steps.version.outputs.codename }}"
 
       - name: Stage release artifacts & checksums
         shell: bash
@@ -141,7 +150,11 @@ jobs:
         run: |
           tag="${{ steps.version.outputs.release_tag }}"
           is_prerelease="${{ steps.version.outputs.is_prerelease }}"
+          codename="${{ steps.version.outputs.codename }}"
           title="HordeSlop Studio ${tag}"
+          if [ -n "$codename" ]; then
+            title="${title} (${codename})"
+          fi
           if [ "$is_prerelease" = "true" ]; then
             title="${title} (Pre-release)"
           fi
@@ -172,6 +185,9 @@ jobs:
           {
             echo "### Release Published"
             echo "- Tag: \`${tag}\`"
+            if [ -n "$codename" ]; then
+              echo "- Codename: \`${codename}\`"
+            fi
             echo "- Prerelease: \`${is_prerelease}\`"
             echo "- Draft: \`${{ inputs.draft }}\`"
             echo "- URL: ${release_url}"
