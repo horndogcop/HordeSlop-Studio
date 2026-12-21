@@ -3185,16 +3185,8 @@ private fun NsfwModeToggleChip(
         GalleryNsfwDisplayMode.HIDE -> Icons.Outlined.VisibilityOff
         GalleryNsfwDisplayMode.SHOW_ALL -> Icons.Outlined.Visibility
     }
-    val tint = when (mode) {
-        GalleryNsfwDisplayMode.BLUR -> HordeColors.AmberText
-        GalleryNsfwDisplayMode.HIDE -> HordeColors.RoseText
-        GalleryNsfwDisplayMode.SHOW_ALL -> HordeColors.TealSoft
-    }
-    val borderColor = when (mode) {
-        GalleryNsfwDisplayMode.BLUR -> HordeColors.AmberZone
-        GalleryNsfwDisplayMode.HIDE -> HordeColors.RoseZone
-        GalleryNsfwDisplayMode.SHOW_ALL -> if (onDarkOverlay) Color.White.copy(alpha = 0.3f) else HordeColors.BorderSubtle
-    }
+    val tint = if (onDarkOverlay) Color.White.copy(alpha = 0.72f) else HordeColors.TextMuted
+    val borderColor = if (onDarkOverlay) Color.White.copy(alpha = 0.18f) else HordeColors.BorderSubtle
     val bgColor = if (onDarkOverlay) Color.Black.copy(alpha = 0.55f) else HordeColors.CardSurface
 
     HordeTooltipBox(
