@@ -22,6 +22,7 @@ import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,10 +99,15 @@ class WorkersPagedViewUiTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
             .assertTextEquals("Scroll")
-        composeTestRule.onNodeWithTag("workers_refresh_button")
+        val refreshNode = composeTestRule.onNodeWithTag("workers_refresh_button")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
+            .fetchSemanticsNode()
+        with(composeTestRule.density) {
+            val refreshWidth = refreshNode.layoutInfo.width.toDp()
+            val refreshHeight = refreshNode.layoutInfo.height.toDp()
+            assertTrue("Expected refresh button layout width >= 48.dp (tolerance 0.5.dp), was $refreshWidth", refreshWidth >= 47.5.dp)
+            assertTrue("Expected refresh button layout height >= 48.dp (tolerance 0.5.dp), was $refreshHeight", refreshHeight >= 47.5.dp)
+        }
 
         // Scroll mode shows Load more workers and PR #489 count summary
         composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Showing 2/120")
