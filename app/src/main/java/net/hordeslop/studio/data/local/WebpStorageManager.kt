@@ -31,6 +31,7 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
 import net.hordeslop.studio.domain.ImageMetadataStripper
+import net.hordeslop.studio.domain.ImageMetadataTimestamp
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.StyleContractEngine
 
@@ -85,7 +86,10 @@ class WebpStorageManager(private val context: Context) {
         rawPrompt: String? = null,
         rawNegativePrompt: String? = null,
         generatorName: String = "HordeSlop Studio",
+        createdAtMillis: Long = System.currentTimeMillis(),
     ): StoredWebpResult = withContext(Dispatchers.IO) {
+        val effectiveCreatedAtMillis = ImageMetadataTimestamp.normalizeEpochMillis(createdAtMillis)
+            ?: System.currentTimeMillis()
         val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
         try {
             val webpBytes = ensureWebpBytes(rawBytes)
@@ -113,12 +117,13 @@ class WebpStorageManager(private val context: Context) {
                     rawPrompt = rawPrompt,
                     rawNegativePrompt = rawNegativePrompt,
                     generatorName = generatorName,
+                    createdAtMillis = effectiveCreatedAtMillis,
                 )
             } else {
                 tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
             }
 
-            val fileName = "hordeslop_${generationId.take(12)}_${System.currentTimeMillis()}.webp"
+            val fileName = "hordeslop_${generationId.take(12)}_${effectiveCreatedAtMillis}.webp"
             syncNoMediaFiles(settings)
             if (!settings.keepImagesInInternalStorage) {
                 writeFileToExternalStorage(tempWebp, fileName, settings)?.let { externalResult ->
@@ -325,6 +330,7 @@ class WebpStorageManager(private val context: Context) {
         rawPrompt: String? = null,
         rawNegativePrompt: String? = null,
         generatorName: String = "HordeSlop Studio",
+        createdAtMillis: Long? = null,
     ) {
         try {
             val commentJson = buildEmbeddedMetadataJson(
@@ -348,12 +354,18 @@ class WebpStorageManager(private val context: Context) {
                 rawPrompt = rawPrompt,
                 rawNegativePrompt = rawNegativePrompt,
                 generatorName = generatorName,
+                createdAtMillis = createdAtMillis,
             )
             val serializedComment = escapeNonAsciiForJson(commentJson.toString())
             val exif = ExifInterface(file.absolutePath)
             exif.setAttribute(ExifInterface.TAG_SOFTWARE, generatorName)
             exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, prompt)
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, serializedComment)
+            val exifTimestamp = ImageMetadataTimestamp.normalizeEpochMillis(createdAtMillis)
+                ?: ImageMetadataTimestamp.parseFromJsonElement(commentJson[ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS])
+            exifTimestamp?.let(ImageMetadataTimestamp::formatExifDateTime)?.let { formatted ->
+                exif.setAttribute(ExifInterface.TAG_DATETIME, formatted)
+            }
             exif.saveAttributes()
         } catch (_: Throwable) {
             // Non-fatal if ExifInterface cannot rewrite chunks on older WebP variants
@@ -476,6 +488,7 @@ class WebpStorageManager(private val context: Context) {
                         rawPrompt = image.rawPrompt,
                         rawNegativePrompt = image.rawNegativePrompt,
                         generatorName = "HordeSlop Studio",
+                        createdAtMillis = image.createdAtMillis,
                     )
                     MediaFileHelper.getShareUriForFile(context, shareFile) to "image/webp"
                 }
@@ -680,7 +693,9 @@ class WebpStorageManager(private val context: Context) {
             rawPrompt: String? = null,
             rawNegativePrompt: String? = null,
             generatorName: String = "HordeSlop Studio",
+            createdAtMillis: Long? = null,
         ): JsonObject {
+            val validCreatedAtMillis = ImageMetadataTimestamp.normalizeEpochMillis(createdAtMillis)
             val hasStyleProvenance = !styleId.isNullOrBlank() ||
                 !styleName.isNullOrBlank() ||
                 !rawPrompt.isNullOrBlank() ||
@@ -720,9 +735,16 @@ class WebpStorageManager(private val context: Context) {
                         put("seed", seed)
                     }
                 }
+                val existingCreatedAt = ImageMetadataTimestamp.parseFromJsonElement(
+                    normalizedRequest[ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS],
+                )
                 return buildJsonObject {
                     normalizedRequest.forEach { (k, v) ->
-                        if (k != "params") put(k, v)
+                        if (k != "params" &&
+                            !(k == ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS && existingCreatedAt == null)
+                        ) {
+                            put(k, v)
+                        }
                     }
                     if (!normalizedRequest.containsKey("generator")) {
                         put("generator", generatorName.ifBlank { "HordeSlop Studio" })
@@ -732,6 +754,9 @@ class WebpStorageManager(private val context: Context) {
                     }
                     if (generationId.isNotBlank() && !normalizedRequest.containsKey("generation_id")) {
                         put("generation_id", generationId)
+                    }
+                    if (existingCreatedAt == null && validCreatedAtMillis != null) {
+                        put(ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS, validCreatedAtMillis)
                     }
                     if (model.isNotBlank() && !normalizedRequest.containsKey("model")) {
                         put("model", model)
@@ -755,6 +780,9 @@ class WebpStorageManager(private val context: Context) {
                 put("generator", generatorName.ifBlank { "HordeSlop Studio" })
                 if (requestId.isNotBlank()) put("request_id", requestId)
                 if (generationId.isNotBlank()) put("generation_id", generationId)
+                if (validCreatedAtMillis != null) {
+                    put(ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS, validCreatedAtMillis)
+                }
                 put("prompt", combinedPrompt)
                 if (model.isNotBlank()) {
                     put("models", JsonArray(listOf(JsonPrimitive(model))))

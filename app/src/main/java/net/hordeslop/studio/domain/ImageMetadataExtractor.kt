@@ -73,6 +73,7 @@ data class ParsedImageMetadata(
     val imageCount: Int? = null,
     val rawPayloadJson: String? = null,
     val isExternalSource: Boolean = false,
+    val timestampMillis: Long? = null,
 ) {
     val hasMeaningfulMetadata: Boolean
         get() = prompt.isNotBlank() ||
@@ -424,6 +425,9 @@ object ImageMetadataExtractor {
         val makerNote = exif.getAttribute(ExifInterface.TAG_MAKER_NOTE)
         if (!makerNote.isNullOrBlank()) out["MakerNote"] = makerNote
 
+        val dateTimeOriginal = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+        if (!dateTimeOriginal.isNullOrBlank()) out["DateTimeOriginal"] = dateTimeOriginal
+
         val dateTime = exif.getAttribute(ExifInterface.TAG_DATETIME)
         if (!dateTime.isNullOrBlank()) out["DateTime"] = dateTime
     }
@@ -518,6 +522,7 @@ object ImageMetadataExtractor {
             clipSkip = null,
             rawMetadataText = allRawText,
             isExternalSource = true,
+            timestampMillis = ImageMetadataTimestamp.extractFromRawFields(rawFields),
         )
     }
 
@@ -611,6 +616,7 @@ object ImageMetadataExtractor {
             rawMetadataText = allRawText,
             loras = loras,
             isExternalSource = true,
+            timestampMillis = ImageMetadataTimestamp.extractFromRawFields(rawFields),
         )
     }
 
@@ -692,6 +698,7 @@ object ImageMetadataExtractor {
             height = height,
             rawMetadataText = allRawText,
             isExternalSource = true,
+            timestampMillis = ImageMetadataTimestamp.extractFromJson(root, rawFields),
         )
     }
 
@@ -871,6 +878,7 @@ object ImageMetadataExtractor {
             imageCount = imageCount,
             rawPayloadJson = jsonStr,
             isExternalSource = !hasStudioProvenance,
+            timestampMillis = ImageMetadataTimestamp.extractFromJson(root, rawFields),
         )
     }
 
@@ -907,6 +915,7 @@ object ImageMetadataExtractor {
             height = height,
             rawMetadataText = allRawText,
             isExternalSource = true,
+            timestampMillis = ImageMetadataTimestamp.extractFromJson(root, rawFields),
         )
     }
 
@@ -1001,6 +1010,7 @@ object ImageMetadataExtractor {
             imageCount = extracted.imageCount ?: parsedReq?.imageCount,
             rawPayloadJson = if (needsPayloadEnrichment || hasStudioProvenanceInReq) cleanReq else extracted.rawPayloadJson,
             isExternalSource = extracted.isExternalSource && (parsedReq?.isExternalSource ?: true),
+            timestampMillis = extracted.timestampMillis ?: parsedReq?.timestampMillis,
         )
     }
 }

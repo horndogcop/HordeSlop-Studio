@@ -2193,6 +2193,7 @@ class HordecraftRepository(
             }
             if (gen.img.isBlank()) continue
             val statusMeta = json.encodeToString(GeneratedImageDto.serializer(), gen)
+            val createdAtMillis = System.currentTimeMillis()
             val outcome = persistenceCoordinator.persistGenerationIdempotently(
                 generationId = gen.id,
                 existsInDb = { id -> savedImageDao.findByGenerationId(id) != null },
@@ -2220,6 +2221,7 @@ class HordecraftRepository(
                         styleName = job.styleName,
                         rawPrompt = job.rawPrompt,
                         rawNegativePrompt = job.rawNegativePrompt,
+                        createdAtMillis = createdAtMillis,
                     )
                 },
                 insertInDbTransaction = { stored ->
@@ -2248,7 +2250,7 @@ class HordecraftRepository(
                                 partialFromCancel = partialFromCancel,
                                 requestJson = job.submittedPayloadJson,
                                 statusMetadataJson = statusMeta,
-                                createdAtMillis = System.currentTimeMillis(),
+                                createdAtMillis = createdAtMillis,
                                 styleId = job.styleId,
                                 styleName = job.styleName,
                                 rawPrompt = job.rawPrompt,
@@ -2726,6 +2728,8 @@ class HordecraftRepository(
         val modelLabel = meta.model?.ifBlank { null } ?: "Imported (${meta.generatorSource})"
         val cleanRequestJson = meta.rawPayloadJson?.takeIf { it.isNotBlank() } ?: meta.rawMetadataText
         val importStatusJson = buildImportStatusJson(meta)
+        val effectiveCreatedAtMillis = ImageMetadataTimestamp.normalizeEpochMillis(meta.timestampMillis)
+            ?: System.currentTimeMillis()
         val stored = storageManager.saveGeneratedWebp(
             rawBytes = rawBytes,
             generationId = genId,
@@ -2749,6 +2753,7 @@ class HordecraftRepository(
             rawPrompt = meta.rawPrompt,
             rawNegativePrompt = meta.rawNegativePrompt,
             generatorName = meta.generatorSource.ifBlank { "External Image" },
+            createdAtMillis = effectiveCreatedAtMillis,
         )
         val entity = SavedImageEntity(
             id = "img_$genId",
@@ -2771,7 +2776,7 @@ class HordecraftRepository(
             partialFromCancel = false,
             requestJson = cleanRequestJson,
             statusMetadataJson = importStatusJson,
-            createdAtMillis = System.currentTimeMillis(),
+            createdAtMillis = effectiveCreatedAtMillis,
             styleId = meta.styleId,
             styleName = meta.styleName,
             rawPrompt = meta.rawPrompt,

@@ -102,4 +102,48 @@ class ExternalImageImportJsonTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun importExternalImagePreservesEmbeddedTimestampForChronologicalOrdering() = runBlocking {
+        harness.app.container.settingsStore.setKeepImagesInInternalStorage(true)
+        val tempNewer = File.createTempFile("import_ts_newer_", ".webp", harness.context.cacheDir)
+        val tempOlder = File.createTempFile("import_ts_older_", ".webp", harness.context.cacheDir)
+        try {
+            tempNewer.writeBytes(minimalWebpPayload())
+            tempOlder.writeBytes(minimalWebpPayload())
+            val newerMillis = 1_766_400_000_000L
+            val olderMillis = 1_766_000_000_000L
+
+            val savedNewer = harness.repository.importExternalImage(
+                Uri.fromFile(tempNewer),
+                ParsedImageMetadata(
+                    format = "WebP",
+                    generatorSource = "AI Horde",
+                    prompt = "newer image",
+                    timestampMillis = newerMillis,
+                    isExternalSource = true,
+                ),
+            )
+            val savedOlder = harness.repository.importExternalImage(
+                Uri.fromFile(tempOlder),
+                ParsedImageMetadata(
+                    format = "WebP",
+                    generatorSource = "AI Horde",
+                    prompt = "older image",
+                    timestampMillis = olderMillis,
+                    isExternalSource = true,
+                ),
+            )
+
+            assertEquals(newerMillis, savedNewer.createdAtMillis)
+            assertEquals(olderMillis, savedOlder.createdAtMillis)
+
+            val ordered = harness.database.savedImageDao().getAll()
+            assertEquals(listOf(savedNewer.id, savedOlder.id), ordered.map { it.id })
+        } finally {
+            tempNewer.delete()
+            tempOlder.delete()
+        }
+    }
 }
+

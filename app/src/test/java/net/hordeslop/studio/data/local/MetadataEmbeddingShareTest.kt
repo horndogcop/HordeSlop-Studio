@@ -16,8 +16,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import net.hordeslop.studio.domain.ImageMetadataExtractor
 import net.hordeslop.studio.domain.ImageMetadataStripper
+import net.hordeslop.studio.domain.ImageMetadataTimestamp
 import net.hordeslop.studio.domain.SavedImage
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.screens.ShareMetadataDialog
@@ -438,4 +441,88 @@ class MetadataEmbeddingShareTest {
         composeTestRule.onNodeWithTag(ShareMetadataDialogTags.PRIMARY_BUTTON).performClick()
         assertEquals(listOf(ShareMetadataAction.INCLUDE_METADATA to true), choices)
     }
+
+    @Test
+    fun saveGeneratedWebpEmbedsTimestampInJsonAndExifAndRoundTrips() = runBlocking {
+        val rawWebp = createValidWebpBytes()
+        val expectedMillis = 1_766_399_445_789L // 2025-12-22T10:30:45.789Z
+
+        val stored = storageManager.saveGeneratedWebp(
+            rawBytes = rawWebp,
+            generationId = "gen_ts_1",
+            requestId = "req_ts_1",
+            prompt = "frozen lighthouse at twilight",
+            negativePrompt = "",
+            model = "SDXL 1.0 Base",
+            seed = "42",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "karras",
+            width = 512,
+            height = 512,
+            settings = AppSettings(keepImagesInInternalStorage = true, embedMetadataOnSave = true),
+            createdAtMillis = expectedMillis,
+        )
+
+        val savedBytes = File(Uri.parse(stored.uriString).path!!).readBytes()
+        val extracted = ImageMetadataExtractor.extractFromBytes(savedBytes)
+        assertEquals(expectedMillis, extracted.timestampMillis)
+        assertEquals(
+            ImageMetadataTimestamp.formatExifDateTime(expectedMillis),
+            extracted.rawFields["DateTime"],
+        )
+    }
+
+    @Test
+    fun buildEmbeddedMetadataJsonPreservesValidTimestampAndReplacesZero() {
+        val existingMillis = 1_766_300_000_123L
+        val fallbackMillis = 1_766_400_000_456L
+
+        val preserved = WebpStorageManager.buildEmbeddedMetadataJson(
+            generationId = "g1",
+            requestId = "r1",
+            prompt = "forest",
+            negativePrompt = "",
+            model = "SDXL",
+            seed = "1",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "karras",
+            width = 512,
+            height = 512,
+            requestJson = """{"prompt":"forest","created_at_millis":$existingMillis,"params":{"steps":20}}""",
+            createdAtMillis = fallbackMillis,
+        )
+        assertEquals(
+            existingMillis,
+            preserved[ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS]?.jsonPrimitive?.longOrNull,
+        )
+
+        val replaced = WebpStorageManager.buildEmbeddedMetadataJson(
+            generationId = "g2",
+            requestId = "r2",
+            prompt = "forest",
+            negativePrompt = "",
+            model = "SDXL",
+            seed = "1",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "karras",
+            width = 512,
+            height = 512,
+            requestJson = """{"prompt":"forest","created_at_millis":0,"params":{"steps":20}}""",
+            createdAtMillis = fallbackMillis,
+        )
+        assertEquals(
+            fallbackMillis,
+            replaced[ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS]?.jsonPrimitive?.longOrNull,
+        )
+    }
 }
+
