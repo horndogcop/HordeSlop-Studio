@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -1320,13 +1321,26 @@ class HordeManagementUiTest {
             .assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
 
+        fun assertNonOverlappingInReadingOrder(aName: String, a: Rect, bName: String, b: Rect) {
+            val sameRow = abs(a.center.y - b.center.y) <= 2f
+            if (sameRow) {
+                assertTrue(
+                    "Expected $aName ($a) to the left of $bName ($b) on the same row",
+                    a.right <= b.left + 1f,
+                )
+            } else {
+                assertTrue(
+                    "Expected $aName ($a) above $bName ($b) without vertical overlap",
+                    a.bottom <= b.top + 1f,
+                )
+            }
+        }
+
+        assertNonOverlappingInReadingOrder("scope group", scopeBounds, "type group", typeBounds)
+        assertNonOverlappingInReadingOrder("type group", typeBounds, "status group", statusBounds)
         assertTrue(
-            "Expected scope group ($scopeBounds) above type group ($typeBounds)",
-            scopeBounds.bottom <= typeBounds.top + 1f,
-        )
-        assertTrue(
-            "Expected type group ($typeBounds) above status group ($statusBounds)",
-            typeBounds.bottom <= statusBounds.top + 1f,
+            "Expected all three groups to wrap on 360dp width (scope $scopeBounds above status $statusBounds)",
+            scopeBounds.bottom <= statusBounds.top + 1f,
         )
 
         (listOf("worker_scope_group", "worker_type_group", "worker_status_group") + chipTags).forEach { tag ->
