@@ -717,35 +717,15 @@ fun WorkersBrowserContent(
             showDismissButton = true,
         )
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            WorkerDirectoryScope.entries.forEach { scope ->
-                val scopeTag = if (scope == WorkerDirectoryScope.ALL_WORKERS) "worker_scope_all" else "worker_scope_my"
-                FilterChip(
-                    selected = selectedScope == scope,
-                    onClick = { onSelectScope(scope) },
-                    label = {
-                        Text(
-                            text = if (scope == WorkerDirectoryScope.MY_WORKERS && authMode != AuthMode.USER_KEY) {
-                                "${scope.label} (Key)"
-                            } else {
-                                scope.label
-                            },
-                            fontSize = 11.sp,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = HordeColors.TealContainer,
-                        selectedLabelColor = HordeColors.TealSoft,
-                        labelColor = HordeColors.TextSecondary,
-                    ),
-                    modifier = Modifier.testTag(scopeTag),
-                )
-            }
-        }
+        WorkersFilterGroupsBar(
+            authMode = authMode,
+            selectedScope = selectedScope,
+            selectedTypeFilter = selectedTypeFilter,
+            selectedFilter = selectedFilter,
+            onSelectScope = onSelectScope,
+            onSelectTypeFilter = onSelectTypeFilter,
+            onSelectFilter = onSelectFilter,
+        )
 
         OutlinedTextField(
             value = searchQuery,
@@ -851,46 +831,6 @@ fun WorkersBrowserContent(
                         Icon(Icons.Outlined.Close, "Clear lookup", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
                     }
                 }
-            }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            WorkerTypeFilter.entries.forEach { typeChip ->
-                FilterChip(
-                    selected = selectedTypeFilter == typeChip,
-                    onClick = { onSelectTypeFilter(typeChip) },
-                    label = { Text(typeChip.label, fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = HordeColors.TealContainer,
-                        selectedLabelColor = HordeColors.TealSoft,
-                        labelColor = HordeColors.TextSecondary,
-                    ),
-                    modifier = Modifier.testTag("worker_type_${typeChip.name.lowercase()}"),
-                )
-            }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            WorkerFilterChip.entries.forEach { chip ->
-                FilterChip(
-                    selected = selectedFilter == chip,
-                    onClick = { onSelectFilter(chip) },
-                    label = { Text(chip.label, fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = HordeColors.TealContainer,
-                        selectedLabelColor = HordeColors.TealSoft,
-                        labelColor = HordeColors.TextSecondary,
-                    ),
-                    modifier = Modifier.testTag("worker_filter_${chip.name.lowercase()}"),
-                )
             }
         }
 

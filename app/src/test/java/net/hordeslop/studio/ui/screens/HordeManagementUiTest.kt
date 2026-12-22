@@ -1,13 +1,18 @@
 package net.hordeslop.studio.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import java.util.Locale
+import kotlin.math.abs
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeSharedKey
@@ -1145,5 +1151,199 @@ class HordeManagementUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("model_info_view_workers_button").assertIsDisplayed().performClick()
         assertEquals("Juggernaut XL", viewedModelWorkers?.name)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1200dp-h1600dp-mdpi")
+    fun workersBrowserLaysOutFilterGroupsInlineWhenSpacePermits() {
+        val chipTags = listOf(
+            "worker_scope_all",
+            "worker_scope_my",
+            "worker_type_all",
+            "worker_type_image",
+            "worker_type_text",
+            "worker_type_alchemist",
+            "worker_filter_all",
+            "worker_filter_online",
+            "worker_filter_offline",
+            "worker_filter_maintenance",
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(1200.dp)) {
+                    WorkersBrowserContent(
+                        workers = emptyList(),
+                        teams = emptyList(),
+                        loading = false,
+                        selectedFilter = WorkerFilterChip.ALL,
+                        selectedInspectionWorker = null,
+                        toastMessage = null,
+                        onDismissToast = {},
+                        onSelectFilter = {},
+                        onRefresh = {},
+                        onOpenTeams = {},
+                        onBulkMaintenance = {},
+                        onToggleMaintenance = { _, _ -> },
+                        onInspectWorker = {},
+                        onRefreshWorkerDetail = {},
+                        onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                        onDeleteWorker = {},
+                        onPostMessage = { _, _, _ -> },
+                        onDeleteMessage = { _, _ -> },
+                        onCopyText = { _, _ -> },
+                        authMode = AuthMode.USER_KEY,
+                        selectedScope = WorkerDirectoryScope.ALL_WORKERS,
+                        selectedTypeFilter = WorkerTypeFilter.ALL,
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        val scopeBounds = composeTestRule.onNodeWithTag("worker_scope_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val typeBounds = composeTestRule.onNodeWithTag("worker_type_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val statusBounds = composeTestRule.onNodeWithTag("worker_status_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected scope ($scopeBounds) and type ($typeBounds) inline on the same row",
+            abs(scopeBounds.center.y - typeBounds.center.y) <= 2f,
+        )
+        assertTrue(
+            "Expected type ($typeBounds) and status ($statusBounds) inline on the same row",
+            abs(typeBounds.center.y - statusBounds.center.y) <= 2f,
+        )
+        assertTrue(
+            "Expected scope ($scopeBounds) to the left of type ($typeBounds)",
+            scopeBounds.right <= typeBounds.left + 1f,
+        )
+        assertTrue(
+            "Expected type ($typeBounds) to the left of status ($statusBounds)",
+            typeBounds.right <= statusBounds.left + 1f,
+        )
+
+        // Compare group container vertical padding against the sort/model/team filter panel
+        composeTestRule.onNodeWithTag("worker_api_filters_header").performClick()
+        composeTestRule.waitForIdle()
+        val panelBounds = composeTestRule.onNodeWithTag("worker_api_filters_panel", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val sortLabelBounds = composeTestRule.onNodeWithText("Sort by", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val scopeChipBounds = composeTestRule.onNodeWithTag("worker_scope_all", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val panelTopPaddingPx = sortLabelBounds.top - panelBounds.top
+        val groupVerticalPaddingPx = (scopeBounds.height - scopeChipBounds.height) / 2f
+        assertTrue(
+            "Expected group vertical padding ($groupVerticalPaddingPx) <= sort panel top padding ($panelTopPaddingPx)",
+            groupVerticalPaddingPx <= panelTopPaddingPx + 1f,
+        )
+
+        chipTags.forEach { tag ->
+            val node = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            with(composeTestRule.density) {
+                val width = node.layoutInfo.width.toDp()
+                val height = node.layoutInfo.height.toDp()
+                assertTrue("Expected $tag width >= 48.dp (tolerance 0.5.dp), was $width", width >= 47.5.dp)
+                assertTrue("Expected $tag height >= 48.dp (tolerance 0.5.dp), was $height", height >= 47.5.dp)
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1600dp-mdpi")
+    fun workersBrowserWrapsFilterGroupsCleanlyOnNarrowWidth() {
+        val chipTags = listOf(
+            "worker_scope_all",
+            "worker_scope_my",
+            "worker_type_all",
+            "worker_type_image",
+            "worker_type_text",
+            "worker_type_alchemist",
+            "worker_filter_all",
+            "worker_filter_online",
+            "worker_filter_offline",
+            "worker_filter_maintenance",
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(360.dp).padding(12.dp)) {
+                    WorkersBrowserContent(
+                        workers = emptyList(),
+                        teams = emptyList(),
+                        loading = false,
+                        selectedFilter = WorkerFilterChip.ALL,
+                        selectedInspectionWorker = null,
+                        toastMessage = null,
+                        onDismissToast = {},
+                        onSelectFilter = {},
+                        onRefresh = {},
+                        onOpenTeams = {},
+                        onBulkMaintenance = {},
+                        onToggleMaintenance = { _, _ -> },
+                        onInspectWorker = {},
+                        onRefreshWorkerDetail = {},
+                        onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                        onDeleteWorker = {},
+                        onPostMessage = { _, _, _ -> },
+                        onDeleteMessage = { _, _ -> },
+                        onCopyText = { _, _ -> },
+                        authMode = AuthMode.USER_KEY,
+                        selectedScope = WorkerDirectoryScope.ALL_WORKERS,
+                        selectedTypeFilter = WorkerTypeFilter.ALL,
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        val barBounds = composeTestRule.onNodeWithTag("worker_filters_bar", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val scopeBounds = composeTestRule.onNodeWithTag("worker_scope_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val typeBounds = composeTestRule.onNodeWithTag("worker_type_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val statusBounds = composeTestRule.onNodeWithTag("worker_status_group", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected scope group ($scopeBounds) above type group ($typeBounds)",
+            scopeBounds.bottom <= typeBounds.top + 1f,
+        )
+        assertTrue(
+            "Expected type group ($typeBounds) above status group ($statusBounds)",
+            typeBounds.bottom <= statusBounds.top + 1f,
+        )
+
+        (listOf("worker_scope_group", "worker_type_group", "worker_status_group") + chipTags).forEach { tag ->
+            val node = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            val bounds = node.boundsInRoot
+            assertTrue(
+                "Expected $tag ($bounds) within filter bar horizontal bounds ($barBounds)",
+                bounds.left >= barBounds.left - 1f && bounds.right <= barBounds.right + 1f,
+            )
+            if (tag in chipTags) {
+                with(composeTestRule.density) {
+                    val width = node.layoutInfo.width.toDp()
+                    val height = node.layoutInfo.height.toDp()
+                    assertTrue("Expected $tag width >= 48.dp (tolerance 0.5.dp), was $width", width >= 47.5.dp)
+                    assertTrue("Expected $tag height >= 48.dp (tolerance 0.5.dp), was $height", height >= 47.5.dp)
+                }
+            }
+        }
     }
 }
