@@ -566,8 +566,9 @@ object StyleContractEngine {
             )
             val effectiveReplacementFilter = spec.replacementFilter &&
                 expandedPromptLength <= HordeConstants.MAX_REPLACEMENT_FILTER_PROMPT_CHARS
-            put("nsfw", resolveEffectiveNsfw(spec.nsfw, spec.censorNsfw))
-            put("censor_nsfw", spec.censorNsfw)
+            val (normalizedNsfw, normalizedCensorNsfw) = normalizeNsfwFlags(spec.nsfw, spec.censorNsfw)
+            put("nsfw", normalizedNsfw)
+            put("censor_nsfw", normalizedCensorNsfw)
             put("trusted_workers", spec.trustedWorkers)
             put("slow_workers", spec.slowWorkers)
             put("extra_slow_workers", spec.extraSlowWorkers)
@@ -615,25 +616,27 @@ object StyleContractEngine {
     }
 
     fun resolveEffectiveNsfw(nsfw: Boolean, censorNsfw: Boolean): Boolean =
-        nsfw || !censorNsfw
+        nsfw
 
     fun normalizeNsfwFlags(nsfw: Boolean, censorNsfw: Boolean): Pair<Boolean, Boolean> =
-        if (resolveEffectiveNsfw(nsfw, censorNsfw)) {
+        if (nsfw && censorNsfw) {
             true to false
         } else {
-            false to true
+            nsfw to censorNsfw
         }
 
     fun normalizeCensorNsfwPayload(payload: JsonObject): JsonObject {
-        val censorDisabled = payload["censor_nsfw"]?.let { elem ->
-            runCatching { elem.jsonPrimitive.booleanOrNull }.getOrNull()
-        } == false
-        if (!censorDisabled) return payload
         val currentNsfw = payload["nsfw"]?.let { elem ->
             runCatching { elem.jsonPrimitive.booleanOrNull }.getOrNull()
         }
-        if (currentNsfw == true) return payload
-        return JsonObject(payload + ("nsfw" to JsonPrimitive(true)))
+        val currentCensor = payload["censor_nsfw"]?.let { elem ->
+            runCatching { elem.jsonPrimitive.booleanOrNull }.getOrNull()
+        }
+        return if (currentNsfw == true && currentCensor == true) {
+            JsonObject(payload + ("censor_nsfw" to JsonPrimitive(false)))
+        } else {
+            payload
+        }
     }
 
     fun normalizeSubmissionPayload(payload: JsonObject): JsonObject =

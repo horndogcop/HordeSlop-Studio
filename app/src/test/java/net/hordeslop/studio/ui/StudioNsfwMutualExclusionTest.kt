@@ -107,8 +107,17 @@ class StudioNsfwMutualExclusionTest {
         assertFalse(vm.studio.value.nsfw)
         assertTrue(vm.studio.value.censorNsfw)
 
-        // Unchecking active Censor NSFW flips to Allow NSFW (never false/false)
+        // Unchecking active Censor NSFW leaves both OFF (false/false is allowed)
         censorNode.performClick()
+        composeTestRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        allowNode.assertIsOff()
+        censorNode.assertIsOff()
+        assertFalse(vm.studio.value.nsfw)
+        assertFalse(vm.studio.value.censorNsfw)
+
+        // Enabling Allow NSFW from false/false turns Allow ON and keeps Censor OFF
+        allowNode.performClick()
         composeTestRule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         allowNode.assertIsOn()
@@ -116,14 +125,14 @@ class StudioNsfwMutualExclusionTest {
         assertTrue(vm.studio.value.nsfw)
         assertFalse(vm.studio.value.censorNsfw)
 
-        // Unchecking active Allow NSFW flips to Censor NSFW (never false/false)
+        // Unchecking active Allow NSFW leaves both OFF (false/false is allowed)
         allowNode.performClick()
         composeTestRule.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         allowNode.assertIsOff()
-        censorNode.assertIsOn()
+        censorNode.assertIsOff()
         assertFalse(vm.studio.value.nsfw)
-        assertTrue(vm.studio.value.censorNsfw)
+        assertFalse(vm.studio.value.censorNsfw)
     }
 
     @Test
@@ -139,7 +148,7 @@ class StudioNsfwMutualExclusionTest {
         val bothFalse = initial.applyingJobParameters(
             jobWithPayload("""{"prompt":"p","nsfw":false,"censor_nsfw":false,"params":{}}"""),
         )
-        assertEquals(true, bothFalse.nsfw)
+        assertEquals(false, bothFalse.nsfw)
         assertEquals(false, bothFalse.censorNsfw)
 
         val onlyNsfwTrue = initial.applyingJobParameters(
@@ -147,6 +156,12 @@ class StudioNsfwMutualExclusionTest {
         )
         assertEquals(true, onlyNsfwTrue.nsfw)
         assertEquals(false, onlyNsfwTrue.censorNsfw)
+
+        val onlyNsfwFalse = StudioUiState(nsfw = true, censorNsfw = false).applyingJobParameters(
+            jobWithPayload("""{"prompt":"p","nsfw":false,"params":{}}"""),
+        )
+        assertEquals(false, onlyNsfwFalse.nsfw)
+        assertEquals(false, onlyNsfwFalse.censorNsfw)
 
         val onlyCensorTrue = StudioUiState(nsfw = true, censorNsfw = false).applyingJobParameters(
             jobWithPayload("""{"prompt":"p","censor_nsfw":true,"params":{}}"""),
@@ -157,16 +172,19 @@ class StudioNsfwMutualExclusionTest {
         val onlyCensorFalse = initial.applyingJobParameters(
             jobWithPayload("""{"prompt":"p","censor_nsfw":false,"params":{}}"""),
         )
-        assertEquals(true, onlyCensorFalse.nsfw)
+        assertEquals(false, onlyCensorFalse.nsfw)
         assertEquals(false, onlyCensorFalse.censorNsfw)
     }
 
     @Test
     fun censorshipRecoveryToggleMatchesNormalizeNsfwFlags() {
         val sfwJob = jobWithPayload("""{"prompt":"p","nsfw":false,"censor_nsfw":true,"params":{}}""")
+        val uncensoredSfwJob = jobWithPayload("""{"prompt":"p","nsfw":false,"censor_nsfw":false,"params":{}}""")
         val conflictingJob = jobWithPayload("""{"prompt":"p","nsfw":true,"censor_nsfw":true,"params":{}}""")
 
         assertEquals(true to false, CensorshipRecoveryPolicy.targetToggledNsfw(sfwJob))
+        assertEquals(false, CensorshipRecoveryPolicy.resolveOriginalNsfw(uncensoredSfwJob))
+        assertEquals(true to false, CensorshipRecoveryPolicy.targetToggledNsfw(uncensoredSfwJob))
         assertEquals(false to true, CensorshipRecoveryPolicy.targetToggledNsfw(conflictingJob))
         assertEquals(
             StyleContractEngine.normalizeNsfwFlags(nsfw = true, censorNsfw = true),

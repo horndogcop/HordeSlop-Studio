@@ -932,9 +932,9 @@ data class StudioUiState(
             rawNsfw != null && rawCensorNsfw != null ->
                 StyleContractEngine.normalizeNsfwFlags(rawNsfw, rawCensorNsfw)
             rawNsfw != null ->
-                rawNsfw to !rawNsfw
+                rawNsfw to if (rawNsfw) false else censorNsfw
             rawCensorNsfw != null ->
-                !rawCensorNsfw to rawCensorNsfw
+                (if (rawCensorNsfw) false else nsfw) to rawCensorNsfw
             else ->
                 StyleContractEngine.normalizeNsfwFlags(nsfw, censorNsfw)
         }
@@ -1545,10 +1545,10 @@ class MainViewModel internal constructor(
     fun updateScheduler(value: String) = _studio.update { it.copy(scheduler = value) }
     fun toggleAllSamplers() = _studio.update { it.copy(showAllSamplers = !it.showAllSamplers) }
     fun updateNsfw(value: Boolean) = _studio.update {
-        it.copy(nsfw = value, censorNsfw = !value)
+        it.copy(nsfw = value, censorNsfw = if (value) false else it.censorNsfw)
     }
     fun updateCensorNsfw(value: Boolean) = _studio.update {
-        it.copy(nsfw = !value, censorNsfw = value)
+        it.copy(nsfw = if (value) false else it.nsfw, censorNsfw = value)
     }
     fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value) }
     fun updateTransparent(value: Boolean) = _studio.update { it.copy(transparent = value) }

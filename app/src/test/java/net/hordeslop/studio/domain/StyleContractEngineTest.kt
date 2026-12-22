@@ -270,7 +270,7 @@ class StyleContractEngineTest {
     }
 
     @Test
-    fun requestsWithCensorDisabledAlwaysIncludeNsfwTrue() {
+    fun preservesUncensoredSfwAndNormalizesConflictingNsfwFlags() {
         val baseSpec = StudioSubmissionSpec(
             prompt = "sunset portrait",
             negativePrompt = "",
@@ -291,9 +291,9 @@ class StyleContractEngineTest {
             loras = emptyList(),
             tis = emptyList(),
         )
-        val uncensoredPayload = StyleContractEngine.buildSinglePayload(baseSpec, listOf("Deliberate"), 1)
-        assertEquals(true, uncensoredPayload["nsfw"]?.jsonPrimitive?.booleanOrNull)
-        assertEquals(false, uncensoredPayload["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
+        val uncensoredSfwPayload = StyleContractEngine.buildSinglePayload(baseSpec, listOf("Deliberate"), 1)
+        assertEquals(false, uncensoredSfwPayload["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, uncensoredSfwPayload["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
 
         val censoredSfwPayload = StyleContractEngine.buildSinglePayload(
             baseSpec.copy(nsfw = false, censorNsfw = true),
@@ -303,12 +303,21 @@ class StyleContractEngineTest {
         assertEquals(false, censoredSfwPayload["nsfw"]?.jsonPrimitive?.booleanOrNull)
         assertEquals(true, censoredSfwPayload["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
 
+        val conflictingSpecPayload = StyleContractEngine.buildSinglePayload(
+            baseSpec.copy(nsfw = true, censorNsfw = true),
+            listOf("Deliberate"),
+            1,
+        )
+        assertEquals(true, conflictingSpecPayload["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, conflictingSpecPayload["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
+
         val rawOmittedNsfw = buildJsonObject {
             put("prompt", "test")
             put("censor_nsfw", false)
         }
         val normalizedOmitted = StyleContractEngine.normalizeCensorNsfwPayload(rawOmittedNsfw)
-        assertEquals(true, normalizedOmitted["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertNull(normalizedOmitted["nsfw"])
+        assertEquals(false, normalizedOmitted["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
 
         val rawFalseNsfw = buildJsonObject {
             put("prompt", "test")
@@ -316,7 +325,8 @@ class StyleContractEngineTest {
             put("censor_nsfw", false)
         }
         val normalizedFalse = StyleContractEngine.normalizeCensorNsfwPayload(rawFalseNsfw)
-        assertEquals(true, normalizedFalse["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, normalizedFalse["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, normalizedFalse["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
 
         val rawCensored = buildJsonObject {
             put("prompt", "test")
@@ -325,6 +335,16 @@ class StyleContractEngineTest {
         }
         val preservedCensored = StyleContractEngine.normalizeCensorNsfwPayload(rawCensored)
         assertEquals(false, preservedCensored["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(true, preservedCensored["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
+
+        val rawBothTrue = buildJsonObject {
+            put("prompt", "test")
+            put("nsfw", true)
+            put("censor_nsfw", true)
+        }
+        val normalizedBothTrue = StyleContractEngine.normalizeCensorNsfwPayload(rawBothTrue)
+        assertEquals(true, normalizedBothTrue["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, normalizedBothTrue["censor_nsfw"]?.jsonPrimitive?.booleanOrNull)
     }
 
     @Test
@@ -345,7 +365,7 @@ class StyleContractEngineTest {
         assertEquals(null, normalized["negative_prompt"])
         assertEquals(null, normalized["params"]?.jsonObject?.get("negative_prompt"))
         assertEquals("sunlit meadow ### blurry, watermark", normalized["prompt"]?.jsonPrimitive?.contentOrNull)
-        assertEquals(true, normalized["nsfw"]?.jsonPrimitive?.booleanOrNull)
+        assertNull(normalized["nsfw"])
 
         val alreadyDelimited = buildJsonObject {
             put("prompt", "sunlit meadow ### existing negative")
@@ -531,15 +551,15 @@ class StyleContractEngineTest {
     }
 
     @Test
-    fun normalizesNsfwFlagsToMutuallyExclusivePairsMatchingEffectiveNsfw() {
+    fun normalizesNsfwFlagsPreventingBothTrueWhileAllowingBothFalse() {
         assertEquals(false to true, StyleContractEngine.normalizeNsfwFlags(nsfw = false, censorNsfw = true))
         assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = true, censorNsfw = false))
         assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = true, censorNsfw = true))
-        assertEquals(true to false, StyleContractEngine.normalizeNsfwFlags(nsfw = false, censorNsfw = false))
+        assertEquals(false to false, StyleContractEngine.normalizeNsfwFlags(nsfw = false, censorNsfw = false))
 
         listOf(false to true, true to false, true to true, false to false).forEach { (nsfw, censor) ->
             val (normNsfw, normCensor) = StyleContractEngine.normalizeNsfwFlags(nsfw, censor)
-            assertTrue("Normalized flags must be mutually exclusive", normNsfw != normCensor)
+            assertFalse("Normalized flags must not both be enabled", normNsfw && normCensor)
             assertEquals(
                 StyleContractEngine.resolveEffectiveNsfw(nsfw, censor),
                 StyleContractEngine.resolveEffectiveNsfw(normNsfw, normCensor),

@@ -133,7 +133,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 - **Clip Skip omission**: Hide Clip Skip controls and omit `clip_skip` from outbound request JSON whenever all selected models exclude Clip Skip.
 - **Model availability & offline safety**: Cross-check `/v2/status/models` with online workers from `/v2/workers`. Track `availabilityKnown` explicitly so unknown/stale availability is never confused with confirmed `0` active workers. Keep zero-worker models selectable, inspectable, and requestable. Keep `ActiveModelDtoSerializer` tolerant of float counts/ETA, whitespace, and mixed-case `type` values.
 - **Styles contract**: `StyleContractEngine` locks style-governed fields and omits unchanged parameters from request payloads.
-- **NSFW / Censor mutual exclusion**: Keep Studio's `nsfw` and `censorNsfw` flags mutually exclusive (`true to false` or `false to true`) via `StyleContractEngine.normalizeNsfwFlags`, matching `resolveEffectiveNsfw` across UI toggles and parameter imports.
+- **NSFW / Censor exclusivity**: Prevent Studio's `nsfw` and `censorNsfw` flags from both being enabled simultaneously (`true to true` normalizes to `true to false`) via `StyleContractEngine.normalizeNsfwFlags` and `normalizeCensorNsfwPayload`, while allowing both to be unchecked (`false to false`) across UI toggles, parameter imports, and outbound payloads.
 - **Sizing & sliders**:
   - `SizeMathEngine` enforces `64px` multiples and symmetrical locked aspect-ratio / target-MP math (`computeOtherDimensionForLockedRatio`, `computeOtherDimensionForLockedMp`). Persist `lockedAspectRatio` and `lockedTargetMp`.
   - `SliderMath` centers logarithmic Steps and CFG sliders on active suggested ranges while safely clamping edge or inverted bounds.
