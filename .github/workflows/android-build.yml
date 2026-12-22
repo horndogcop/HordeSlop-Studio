@@ -145,11 +145,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Gradle 9.9.2
+      - name: Resolve Gradle version from wrapper
+        id: gradle_version
+        if: steps.dedupe.outputs.skip != 'true'
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < gradle/wrapper/gradle-wrapper.properties | sed -nE 's#^distributionUrl=.*gradle-([0-9][0-9A-Za-z._-]*)-(bin|all)\.zip.*$#\1#p' | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "Failed to parse Gradle version from gradle/wrapper/gradle-wrapper.properties" >&2
+            exit 1
+          fi
+          echo "Using Gradle version from wrapper properties: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Gradle from wrapper
         if: steps.dedupe.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.9.2"
+          gradle-version: "${{ steps.gradle_version.outputs.version }}"
 
       - name: Cache Robolectric jars
         if: steps.dedupe.outputs.skip != 'true'

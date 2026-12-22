@@ -27,7 +27,7 @@ Open the repository root in Android Studio with **JDK 17** and an Android SDK co
 | Android SDK | `minSdk 24`, `compileSdk 35`, `targetSdk 35` |
 | JDK / JVM Target | `17` |
 | AGP / Kotlin / KSP | `9.5.3` / `2.5.0` / `2.3.15` |
-| Gradle (wrapper properties) | `9.9.4` *(no `gradlew` script is checked into the repo root; invoke a compatible `gradle` binary locally)* |
+| Gradle (wrapper properties) | `9.9.4` *(no `gradlew` script is checked into the repo root; invoke a compatible `gradle` binary locally; CI workflows read this version directly from `gradle/wrapper/gradle-wrapper.properties`)* |
 | Jetpack Compose BOM | `2024.10.01` (`material-icons-extended 1.7.8`) |
 | Persistence | Room `2.8.5`, DataStore Preferences `1.3.0` |
 | Networking & JSON | Retrofit `3.0.0`, OkHttp `4.12.0`, `kotlinx-serialization-json 1.13.0` |
