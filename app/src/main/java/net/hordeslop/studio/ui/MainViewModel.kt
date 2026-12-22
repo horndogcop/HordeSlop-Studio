@@ -2270,26 +2270,39 @@ class MainViewModel internal constructor(
     suspend fun resolveCivitaiPreviewMetadata(
         preview: CivitaiPreview,
         modelVersionId: Long,
-    ): CivitaiPreview {
-        if (preview.metadata != null || preview.metaUnavailable) return preview
-        val fetched = repo.fetchCivitaiImageMetadata(
+    ): CivitaiPreview = when (val result = resolveCivitaiPreviewMetadataResult(preview, modelVersionId)) {
+        is CivitaiMetadataFetchResult.Found -> result.preview
+        CivitaiMetadataFetchResult.NotAvailable -> preview.copy(metaUnavailable = true)
+        is CivitaiMetadataFetchResult.Error -> preview
+    }
+
+    suspend fun resolveCivitaiPreviewMetadataResult(
+        preview: CivitaiPreview,
+        modelVersionId: Long,
+    ): CivitaiMetadataFetchResult {
+        if (preview.metadata != null) return CivitaiMetadataFetchResult.Found(preview)
+        if (preview.metaUnavailable) return CivitaiMetadataFetchResult.NotAvailable
+        val fetchResult = repo.fetchCivitaiImageMetadataResult(
             imageId = preview.imageId,
             modelVersionId = modelVersionId,
             imageUrl = preview.url,
         )
-        val resolved = if (fetched != null) {
-            preview.copy(
-                imageId = fetched.imageId ?: preview.imageId,
-                width = fetched.width ?: preview.width,
-                height = fetched.height ?: preview.height,
-                metadata = fetched.metadata,
-                metaUnavailable = fetched.metadata == null,
-            )
-        } else {
-            preview.copy(metaUnavailable = true)
+        val resolved = when (fetchResult) {
+            is CivitaiMetadataFetchResult.Found -> {
+                val fetched = fetchResult.preview
+                preview.copy(
+                    imageId = fetched.imageId ?: preview.imageId,
+                    width = fetched.width ?: preview.width,
+                    height = fetched.height ?: preview.height,
+                    metadata = fetched.metadata,
+                    metaUnavailable = fetched.metadata == null,
+                )
+            }
+            CivitaiMetadataFetchResult.NotAvailable -> preview.copy(metaUnavailable = true)
+            is CivitaiMetadataFetchResult.Error -> return fetchResult
         }
         fun updateList(list: List<CivitaiPreview>): List<CivitaiPreview> =
-            list.map { p -> if (p.url == preview.url) resolved else p }
+            list.map { p -> if (CivitaiModelHelper.previewMatches(p, preview)) resolved else p }
         _studio.update { st ->
             st.copy(
                 civitaiResultsLoras = st.civitaiResultsLoras.map { lora ->
@@ -2318,7 +2331,11 @@ class MainViewModel internal constructor(
                 },
             )
         }
-        return resolved
+        return if (resolved.metadata != null) {
+            CivitaiMetadataFetchResult.Found(resolved)
+        } else {
+            CivitaiMetadataFetchResult.NotAvailable
+        }
     }
 
     fun buildCurrentStudioSpec(st: StudioUiState = _studio.value): StudioSubmissionSpec {

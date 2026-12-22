@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,6 +140,7 @@ import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiImageMetadata
+import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
@@ -4863,6 +4865,7 @@ fun TiDetailDialog(
 fun CivitaiPreviewDetailDialog(
     target: PreviewDetailTarget,
     onResolveMetadata: suspend (CivitaiPreview, Long) -> CivitaiPreview = { preview, _ -> preview },
+    onResolveMetadataResult: (suspend (CivitaiPreview, Long) -> CivitaiMetadataFetchResult)? = null,
     onCopyText: (String, String) -> Unit = { _, _ -> },
     onOpenCivitaiUrl: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -4871,15 +4874,30 @@ fun CivitaiPreviewDetailDialog(
     val useFullScreen = config.screenWidthDp < 600 || config.screenHeightDp < 700
     var resolvedPreview by remember(target.preview.url) { mutableStateOf(target.preview) }
     var isLoadingMeta by remember(target.preview.url) { mutableStateOf(false) }
+    var metaError by remember(target.preview.url) { mutableStateOf<String?>(null) }
+    var retryNonce by remember(target.preview.url) { mutableIntStateOf(0) }
 
     var zoomScale by remember(target.preview.url) { mutableFloatStateOf(1f) }
     var offsetX by remember(target.preview.url) { mutableFloatStateOf(0f) }
     var offsetY by remember(target.preview.url) { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(target.preview.url) {
+    LaunchedEffect(target.preview.url, retryNonce) {
         if (resolvedPreview.metadata == null && !resolvedPreview.metaUnavailable) {
+            metaError = null
             isLoadingMeta = true
-            resolvedPreview = onResolveMetadata(resolvedPreview, target.modelVersionId)
+            if (onResolveMetadataResult != null) {
+                when (val result = onResolveMetadataResult(resolvedPreview, target.modelVersionId)) {
+                    is CivitaiMetadataFetchResult.Found -> resolvedPreview = result.preview
+                    CivitaiMetadataFetchResult.NotAvailable -> {
+                        resolvedPreview = resolvedPreview.copy(metaUnavailable = true)
+                    }
+                    is CivitaiMetadataFetchResult.Error -> {
+                        metaError = result.message
+                    }
+                }
+            } else {
+                resolvedPreview = onResolveMetadata(resolvedPreview, target.modelVersionId)
+            }
             isLoadingMeta = false
         }
     }
@@ -5111,9 +5129,9 @@ fun CivitaiPreviewDetailDialog(
                                             Text("Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
                                             IconButton(
                                                 onClick = { onCopyText("prompt", meta.prompt) },
-                                                modifier = Modifier.size(26.dp),
+                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                             ) {
-                                                Icon(Icons.Outlined.ContentCopy, "Copy prompt", modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Outlined.ContentCopy, "Copy prompt", modifier = Modifier.size(16.dp))
                                             }
                                         }
                                         Text(meta.prompt, fontSize = 12.sp, color = HordeColors.TextPrimary)
@@ -5128,9 +5146,9 @@ fun CivitaiPreviewDetailDialog(
                                             Text("Negative Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
                                             IconButton(
                                                 onClick = { onCopyText("negative prompt", meta.negativePrompt) },
-                                                modifier = Modifier.size(26.dp),
+                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                             ) {
-                                                Icon(Icons.Outlined.ContentCopy, "Copy negative prompt", modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Outlined.ContentCopy, "Copy negative prompt", modifier = Modifier.size(16.dp))
                                             }
                                         }
                                         Text(meta.negativePrompt, fontSize = 12.sp, color = HordeColors.TextSecondary)
@@ -5217,6 +5235,22 @@ fun CivitaiPreviewDetailDialog(
                                         fontSize = 12.sp,
                                         color = HordeColors.TextMuted,
                                     )
+                                }
+                                metaError != null -> {
+                                    Text(
+                                        text = metaError ?: "Failed to load generation metadata from Civitai.",
+                                        fontSize = 12.sp,
+                                        color = HordeColors.RoseText,
+                                        modifier = Modifier.testTag("preview_meta_error"),
+                                    )
+                                    OutlinedButton(
+                                        onClick = { retryNonce += 1 },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("preview_meta_retry"),
+                                    ) {
+                                        Text("Retry", fontSize = 12.sp)
+                                    }
                                 }
                                 else -> {
                                     Text(

@@ -33,5 +33,8 @@ open class FakeCivitaiApiService : CivitaiApiService {
         modelVersionId: Long?,
         limit: Int,
         nsfw: String?,
+        browsingLevel: Int?,
+        withMeta: Boolean?,
+        cursor: String?,
     ): CivitaiImagesResponseDto = CivitaiImagesResponseDto()
 }

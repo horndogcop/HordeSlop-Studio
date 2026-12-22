@@ -68,8 +68,15 @@ data class CivitaiImageDto(
 }
 
 @Serializable
+data class CivitaiImagesMetadataDto(
+    val nextCursor: String? = null,
+    val nextPage: String? = null,
+)
+
+@Serializable
 data class CivitaiImagesResponseDto(
     val items: List<CivitaiImageDto> = emptyList(),
+    val metadata: CivitaiImagesMetadataDto? = null,
 )
 
 interface CivitaiApiService {
@@ -101,7 +108,10 @@ interface CivitaiApiService {
         @Header("Authorization") authHeader: String?,
         @Query("imageId") imageId: Long? = null,
         @Query("modelVersionId") modelVersionId: Long? = null,
-        @Query("limit") limit: Int = 20,
-        @Query("nsfw") nsfw: String? = "X",
+        @Query("limit") limit: Int = 100,
+        @Query("nsfw") nsfw: String? = null,
+        @Query("browsingLevel") browsingLevel: Int? = 31,
+        @Query("withMeta") withMeta: Boolean? = true,
+        @Query("cursor") cursor: String? = null,
     ): CivitaiImagesResponseDto
 }
