@@ -17,14 +17,14 @@ This guide is a working reference for both human contributors and AI coding agen
 
 ## Toolchain & Local Setup
 
-Open the repository root in Android Studio with **JDK 17** and an Android SDK covering API 35.
+Open the repository root in Android Studio with **JDK 17** and an Android SDK covering API 37.2 (`compileSdk`).
 
 <details>
 <summary>Android studio and gradle should take care of this automatically</summary>
 
 | Component | Version / Setting |
 | --- | --- |
-| Android SDK | `minSdk 24`, `compileSdk 35`, `targetSdk 35` |
+| Android SDK | `minSdk 24`, `compileSdk 37.2`, `targetSdk 35` |
 | JDK / JVM Target | `17` |
 | AGP / Kotlin / KSP | `9.5.3` / `2.5.0` / `2.3.15` |
 | Gradle (wrapper properties) | `9.9.4` *(no `gradlew` script is checked into the repo root; invoke a compatible `gradle` binary locally; CI workflows read this version directly from `gradle/wrapper/gradle-wrapper.properties`)* |

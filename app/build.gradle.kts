@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "net.hordeslop.studio"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     val releaseKeystoreFile = releaseKeystorePath?.let(::file)?.takeIf { it.exists() }
