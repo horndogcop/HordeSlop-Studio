@@ -14,6 +14,7 @@ import net.hordeslop.studio.data.local.AssetFavoriteEntity
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.remote.CivitaiImageDto
+import net.hordeslop.studio.data.remote.CivitaiImagesMetadataDto
 import net.hordeslop.studio.data.remote.CivitaiImagesResponseDto
 import net.hordeslop.studio.data.remote.CivitaiModelDto
 import net.hordeslop.studio.data.remote.CivitaiModelFileDto
@@ -28,6 +29,7 @@ import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiImageMetadataParser
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelFilterDefaults
 import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
@@ -79,6 +81,16 @@ class CivitaiBrowserAndMetadataTest {
         suggestedHeight = 512,
     )
 
+    private data class ImageRequest(
+        val imageId: Long?,
+        val modelVersionId: Long?,
+        val limit: Int,
+        val nsfw: String?,
+        val browsingLevel: Int?,
+        val withMeta: Boolean?,
+        val cursor: String?,
+    )
+
     private class RecordingCivitaiApiService : FakeCivitaiApiService() {
         var lastType: String? = null
         var lastNsfwParam: Boolean? = null
@@ -88,6 +100,16 @@ class CivitaiBrowserAndMetadataTest {
         var modelsById: Map<Long, CivitaiModelDto> = emptyMap()
         var versionLookup: CivitaiModelVersionDto = CivitaiModelVersionDto()
         var imagesResponse: CivitaiImagesResponseDto = CivitaiImagesResponseDto()
+        var imagesHandler: (suspend (
+            imageId: Long?,
+            modelVersionId: Long?,
+            limit: Int,
+            nsfw: String?,
+            browsingLevel: Int?,
+            withMeta: Boolean?,
+            cursor: String?,
+        ) -> CivitaiImagesResponseDto)? = null
+        val imageRequests = mutableListOf<ImageRequest>()
 
         override suspend fun searchModels(
             authHeader: String?,
@@ -117,7 +139,29 @@ class CivitaiBrowserAndMetadataTest {
             modelVersionId: Long?,
             limit: Int,
             nsfw: String?,
-        ): CivitaiImagesResponseDto = imagesResponse
+            browsingLevel: Int?,
+            withMeta: Boolean?,
+            cursor: String?,
+        ): CivitaiImagesResponseDto {
+            imageRequests += ImageRequest(
+                imageId = imageId,
+                modelVersionId = modelVersionId,
+                limit = limit,
+                nsfw = nsfw,
+                browsingLevel = browsingLevel,
+                withMeta = withMeta,
+                cursor = cursor,
+            )
+            return imagesHandler?.invoke(
+                imageId,
+                modelVersionId,
+                limit,
+                nsfw,
+                browsingLevel,
+                withMeta,
+                cursor,
+            ) ?: imagesResponse
+        }
     }
 
     @Before
@@ -677,5 +721,192 @@ class CivitaiBrowserAndMetadataTest {
         assertTrue(CivitaiImageDto(nsfw = "Mature").isMature())
         assertTrue(CivitaiImageDto(nsfw = "X").isMature())
         assertTrue(CivitaiImageDto(nsfwLevel = 1, nsfw = "None").isMature(modelNsfw = true))
+    }
+
+    @Test
+    fun civitaiMetadataParserHandlesNestedExtraComfyAndA1111Shapes() {
+        val nestedAndExtra = buildJsonObject {
+            put(
+                "meta",
+                buildJsonObject {
+                    put("positive", "sunlit forest temple")
+                    put("negative", "watermark")
+                    put("checkpoint", "DreamShaperXL")
+                },
+            )
+            put(
+                "extraMetadata",
+                """{"steps":30,"cfgScale":5.5,"sampler":"euler_a","scheduler":"karras","seed":42,"size":"1024 × 1024","resources":[{"title":"ForestLora","modelType":"lora","strength":0.7,"versionId":909}]}""",
+            )
+            put("comfy", """{"1":{}}""")
+        }
+        val parsedNested = CivitaiImageMetadataParser.parse(nestedAndExtra)
+        assertNotNull(parsedNested)
+        assertEquals("sunlit forest temple", parsedNested!!.prompt)
+        assertEquals("watermark", parsedNested.negativePrompt)
+        assertEquals("DreamShaperXL", parsedNested.model)
+        assertEquals(30, parsedNested.steps)
+        assertEquals(5.5f, parsedNested.cfgScale)
+        assertEquals("euler_a", parsedNested.sampler)
+        assertEquals("karras", parsedNested.scheduler)
+        assertEquals("42", parsedNested.seed)
+        assertEquals("1024 × 1024", parsedNested.dimensionsLabel)
+        assertTrue(parsedNested.resources.any { it.name == "ForestLora" && it.type == "lora" && it.weight == 0.7f && it.modelVersionId == 909L })
+        assertFalse(parsedNested.extraFields.containsKey("comfy"))
+
+        val a1111Meta = buildJsonObject {
+            put(
+                "parameters",
+                """golden meadow, <lora:meadow_style:0.65>
+Negative prompt: blurry, low quality
+Steps: 22, Sampler: DPM++ 2M Karras, CFG scale: 7, Seed: 123456, Size: 768x1024, Model: JuggernautXL""",
+            )
+        }
+        val parsedA1111 = CivitaiImageMetadataParser.parse(a1111Meta)
+        assertNotNull(parsedA1111)
+        assertTrue(parsedA1111!!.prompt.contains("golden meadow"))
+        assertEquals("blurry, low quality", parsedA1111.negativePrompt)
+        assertEquals(22, parsedA1111.steps)
+        assertEquals(7f, parsedA1111.cfgScale)
+        assertEquals("123456", parsedA1111.seed)
+        assertEquals("768 × 1024", parsedA1111.dimensionsLabel)
+        assertEquals("JuggernautXL", parsedA1111.model)
+        assertTrue(parsedA1111.resources.any { it.name == "meadow_style" && it.type == "lora" })
+
+        val comfyMeta = buildJsonObject {
+            put(
+                "prompt",
+                """{
+                    "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "flux1-dev.safetensors"}},
+                    "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "misty mountain dawn"}},
+                    "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "oversaturated"}},
+                    "4": {"class_type": "KSampler", "inputs": {"seed": 777, "steps": 20, "cfg": 4.0, "sampler_name": "euler", "scheduler": "simple", "positive": ["2", 0], "negative": ["3", 0]}}
+                }""",
+            )
+        }
+        val parsedComfy = CivitaiImageMetadataParser.parse(comfyMeta)
+        assertNotNull(parsedComfy)
+        assertEquals("misty mountain dawn", parsedComfy!!.prompt)
+        assertEquals("oversaturated", parsedComfy.negativePrompt)
+        assertEquals("flux1-dev.safetensors", parsedComfy.model)
+        assertEquals(20, parsedComfy.steps)
+        assertEquals(4.0f, parsedComfy.cfgScale)
+        assertEquals("euler", parsedComfy.sampler)
+        assertEquals("simple", parsedComfy.scheduler)
+        assertEquals("777", parsedComfy.seed)
+    }
+
+    @Test
+    fun extractImageIdAndUrlsMatchHandleDomainsQueryParamsAndMediaUuids() {
+        assertEquals(12345L, CivitaiModelHelper.extractImageId(null, "https://civitai.com/images/12345"))
+        assertEquals(67890L, CivitaiModelHelper.extractImageId(null, "https://civitai.red/images/67890?modelVersionId=10"))
+        assertEquals(24680L, CivitaiModelHelper.extractImageId(null, "https://www.civitai.green/models/5?imageId=24680"))
+
+        val thumb = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/11111111-2222-3333-4444-555555555555/width=450"
+        val orig = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/11111111-2222-3333-4444-555555555555/original=true/image.png"
+        val other = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/original=true/image.png"
+        assertTrue(CivitaiModelHelper.urlsMatch(thumb, orig))
+        assertFalse(CivitaiModelHelper.urlsMatch(orig, other))
+        assertTrue(
+            CivitaiModelHelper.urlsMatch(
+                "https://cdn.example.com/a/width=450/sample.webp",
+                "https://cdn.example.com/b/original=true/sample.webp",
+            ),
+        )
+        assertFalse(
+            CivitaiModelHelper.urlsMatch(
+                "https://cdn.example.com/a/width=450",
+                "https://cdn.example.com/b/width=450",
+            ),
+        )
+    }
+
+    @Test
+    fun fetchCivitaiImageMetadataResultHandlesErrorsFallbackPaginationAndNoMeta() = runBlocking {
+        // 1. Transient failure returns Error instead of NotAvailable.
+        fakeCivitaiApi.imagesHandler = { _, _, _, _, _, _, _ -> throw RuntimeException("timeout") }
+        val errorResult = repository.fetchCivitaiImageMetadataResult(
+            imageId = 555L,
+            modelVersionId = 101L,
+            imageUrl = "https://image.civitai.com/acct/11111111-2222-3333-4444-555555555555/width=450",
+        )
+        assertTrue(errorResult is CivitaiMetadataFetchResult.Error)
+        assertEquals("timeout", (errorResult as CivitaiMetadataFetchResult.Error).message)
+        assertTrue(fakeCivitaiApi.imageRequests.first().withMeta == true)
+        assertEquals(31, fakeCivitaiApi.imageRequests.first().browsingLevel)
+
+        // 2. Mismatched imageId falls back to paginated modelVersionId lookup and matches by UUID.
+        fakeCivitaiApi.imageRequests.clear()
+        val targetUuid = "99999999-8888-7777-6666-555555555555"
+        fakeCivitaiApi.imagesHandler = { imageId, modelVersionId, _, _, _, _, cursor ->
+            when {
+                imageId == 404L -> CivitaiImagesResponseDto(
+                    items = listOf(
+                        CivitaiImageDto(
+                            id = 999L,
+                            url = "https://image.civitai.com/acct/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/original=true/image.png",
+                            meta = buildJsonObject { put("prompt", "wrong image") },
+                        ),
+                    ),
+                )
+                modelVersionId == 202L && cursor == null -> CivitaiImagesResponseDto(
+                    items = listOf(
+                        CivitaiImageDto(
+                            id = 1L,
+                            url = "https://image.civitai.com/acct/00000000-0000-0000-0000-000000000001/original=true/image.png",
+                        ),
+                    ),
+                    metadata = CivitaiImagesMetadataDto(nextCursor = "page-2"),
+                )
+                modelVersionId == 202L && cursor == "page-2" -> CivitaiImagesResponseDto(
+                    items = listOf(
+                        CivitaiImageDto(
+                            id = 404L,
+                            url = "https://image.civitai.com/acct/$targetUuid/original=true/image.png",
+                            width = 896,
+                            height = 1152,
+                            meta = buildJsonObject {
+                                put("prompt", "found on page 2")
+                                put("steps", 25)
+                            },
+                        ),
+                    ),
+                )
+                else -> CivitaiImagesResponseDto()
+            }
+        }
+        val paginatedResult = repository.fetchCivitaiImageMetadataResult(
+            imageId = 404L,
+            modelVersionId = 202L,
+            imageUrl = "https://image.civitai.com/acct/$targetUuid/width=450",
+        )
+        assertTrue(paginatedResult is CivitaiMetadataFetchResult.Found)
+        val foundPreview = (paginatedResult as CivitaiMetadataFetchResult.Found).preview
+        assertEquals(404L, foundPreview.imageId)
+        assertEquals("found on page 2", foundPreview.metadata?.prompt)
+        assertFalse(foundPreview.metaUnavailable)
+        assertTrue(fakeCivitaiApi.imageRequests.any { it.cursor == "page-2" })
+
+        // 3. Matched item with null meta returns Found with metaUnavailable = true.
+        fakeCivitaiApi.imagesHandler = { _, _, _, _, _, _, _ ->
+            CivitaiImagesResponseDto(
+                items = listOf(
+                    CivitaiImageDto(
+                        id = 777L,
+                        url = "https://image.civitai.com/acct/$targetUuid/original=true/image.png",
+                        meta = null,
+                    ),
+                ),
+            )
+        }
+        val noMetaResult = repository.fetchCivitaiImageMetadataResult(
+            imageId = 777L,
+            modelVersionId = null,
+            imageUrl = null,
+        )
+        assertTrue(noMetaResult is CivitaiMetadataFetchResult.Found)
+        val noMetaPreview = (noMetaResult as CivitaiMetadataFetchResult.Found).preview
+        assertNull(noMetaPreview.metadata)
+        assertTrue(noMetaPreview.metaUnavailable)
     }
 }

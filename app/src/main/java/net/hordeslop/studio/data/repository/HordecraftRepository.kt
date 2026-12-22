@@ -1225,47 +1225,111 @@ class HordecraftRepository(
         imageId: Long?,
         modelVersionId: Long?,
         imageUrl: String?,
-    ): CivitaiPreview? {
+    ): CivitaiPreview? =
+        (fetchCivitaiImageMetadataResult(imageId, modelVersionId, imageUrl) as? CivitaiMetadataFetchResult.Found)?.preview
+
+    suspend fun fetchCivitaiImageMetadataResult(
+        imageId: Long?,
+        modelVersionId: Long?,
+        imageUrl: String?,
+    ): CivitaiMetadataFetchResult {
         val cleanImageId = CivitaiModelHelper.extractImageId(imageId, imageUrl)
         val cleanVersionId = modelVersionId?.takeIf { it > 0L }
-        if (cleanImageId == null && cleanVersionId == null) return null
+        if (cleanImageId == null && cleanVersionId == null) {
+            return CivitaiMetadataFetchResult.NotAvailable
+        }
 
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
-        val items = runCatchingCancellable {
-            civitaiApi.getImages(
-                authHeader = auth,
-                imageId = cleanImageId,
-                modelVersionId = if (cleanImageId == null) cleanVersionId else null,
-                limit = if (cleanImageId != null) 1 else 20,
-                nsfw = "X",
-            ).items
-        }.getOrElse { return null }
+        var lastError: Throwable? = null
+        var matched: CivitaiImageDto? = null
 
-        val matched = when {
-            cleanImageId != null -> items.firstOrNull { it.id == cleanImageId } ?: items.firstOrNull()
-            !imageUrl.isNullOrBlank() -> items.firstOrNull { urlsMatch(it.url, imageUrl) }
-            else -> items.firstOrNull()
-        } ?: return null
+        if (cleanImageId != null) {
+            val response = runCatchingCancellable {
+                civitaiApi.getImages(
+                    authHeader = auth,
+                    imageId = cleanImageId,
+                    modelVersionId = null,
+                    limit = 1,
+                    nsfw = null,
+                    browsingLevel = CIVITAI_ALL_BROWSING_LEVELS,
+                    withMeta = true,
+                    cursor = null,
+                )
+            }.onFailure { lastError = it }.getOrNull()
 
-        val parsed = CivitaiImageMetadataParser.parse(matched.meta, matched.width, matched.height)
-        return CivitaiPreview(
-            url = matched.url.ifBlank { imageUrl.orEmpty() },
-            isMature = matched.isMature(),
-            width = matched.width,
-            height = matched.height,
-            imageId = matched.id?.takeIf { it > 0L } ?: cleanImageId,
-            metadata = parsed,
-            metaUnavailable = parsed == null,
+            if (response != null) {
+                matched = response.items.firstOrNull { it.id == cleanImageId }
+                    ?: if (!imageUrl.isNullOrBlank()) {
+                        response.items.firstOrNull { CivitaiModelHelper.urlsMatch(it.url, imageUrl) }
+                    } else {
+                        null
+                    }
+            }
+        }
+
+        if (matched == null && cleanVersionId != null) {
+            var cursor: String? = null
+            val seenCursors = mutableSetOf<String>()
+            for (page in 0 until MAX_CIVITAI_IMAGE_METADATA_PAGES) {
+                val response = runCatchingCancellable {
+                    civitaiApi.getImages(
+                        authHeader = auth,
+                        imageId = null,
+                        modelVersionId = cleanVersionId,
+                        limit = CIVITAI_IMAGE_METADATA_PAGE_LIMIT,
+                        nsfw = null,
+                        browsingLevel = CIVITAI_ALL_BROWSING_LEVELS,
+                        withMeta = true,
+                        cursor = cursor,
+                    )
+                }.onFailure { lastError = it }.getOrNull() ?: break
+
+                val found = when {
+                    cleanImageId != null -> response.items.firstOrNull { it.id == cleanImageId }
+                        ?: if (!imageUrl.isNullOrBlank()) {
+                            response.items.firstOrNull { CivitaiModelHelper.urlsMatch(it.url, imageUrl) }
+                        } else {
+                            null
+                        }
+                    !imageUrl.isNullOrBlank() -> response.items.firstOrNull {
+                        CivitaiModelHelper.urlsMatch(it.url, imageUrl)
+                    }
+                    else -> response.items.firstOrNull()
+                }
+                if (found != null) {
+                    matched = found
+                    break
+                }
+
+                val nextCursor = response.metadata?.nextCursor?.trim()?.takeIf { it.isNotEmpty() }
+                if (nextCursor == null || !seenCursors.add(nextCursor)) {
+                    break
+                }
+                cursor = nextCursor
+            }
+        }
+
+        val item = matched ?: return lastError?.let { error ->
+            CivitaiMetadataFetchResult.Error(
+                error.message?.takeIf { it.isNotBlank() }
+                    ?: "Failed to load generation metadata from Civitai.",
+            )
+        } ?: CivitaiMetadataFetchResult.NotAvailable
+
+        val parsed = CivitaiImageMetadataParser.parse(item.meta, item.width, item.height)
+        return CivitaiMetadataFetchResult.Found(
+            CivitaiPreview(
+                url = item.url.ifBlank { imageUrl.orEmpty() },
+                isMature = item.isMature(),
+                width = item.width,
+                height = item.height,
+                imageId = item.id?.takeIf { it > 0L } ?: cleanImageId,
+                metadata = parsed,
+                metaUnavailable = parsed == null,
+            ),
         )
-    }
-
-    private fun urlsMatch(a: String, b: String): Boolean {
-        if (a.equals(b, ignoreCase = true)) return true
-        val normA = a.substringBefore('?').substringAfterLast('/')
-        val normB = b.substringBefore('?').substringAfterLast('/')
-        return normA.isNotBlank() && normA.equals(normB, ignoreCase = true)
     }
 
     private fun mapVersionDto(
@@ -3480,6 +3544,9 @@ class HordecraftRepository(
     )
 
     companion object {
+        const val CIVITAI_ALL_BROWSING_LEVELS = 31
+        const val CIVITAI_IMAGE_METADATA_PAGE_LIMIT = 100
+        const val MAX_CIVITAI_IMAGE_METADATA_PAGES = 5
         const val MAX_STYLE_PAGE_CONCURRENCY = 2
         const val MAX_STYLE_API_PAGES = 15
         const val STYLE_API_PAGE_SIZE = 25

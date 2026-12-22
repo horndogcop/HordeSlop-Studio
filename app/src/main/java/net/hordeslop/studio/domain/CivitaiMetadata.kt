@@ -50,6 +50,12 @@ data class CivitaiImageResource(
     val modelVersionId: Long? = null,
 )
 
+sealed interface CivitaiMetadataFetchResult {
+    data class Found(val preview: CivitaiPreview) : CivitaiMetadataFetchResult
+    data object NotAvailable : CivitaiMetadataFetchResult
+    data class Error(val message: String) : CivitaiMetadataFetchResult
+}
+
 @Serializable
 data class CivitaiImageMetadata(
     val prompt: String = "",
@@ -96,15 +102,21 @@ object CivitaiImageMetadataParser {
     private val lenientJson = HordeJson.lenient
 
     private val LORA_TAG_REGEX = Regex("""<lora:([^:>]+)(?::(-?\d+(?:\.\d+)?))?(?::[^>]+)?>""")
+    private val SIZE_SPLIT_REGEX = Regex("[xX×]")
 
     private val MAPPED_KEYS = setOf(
         "prompt",
         "positiveprompt",
         "positive_prompt",
+        "positive",
         "negativeprompt",
         "negative_prompt",
+        "negative",
         "model",
         "ckpt_name",
+        "checkpoint",
+        "basemodel",
+        "base_model",
         "modelhash",
         "model_hash",
         "model hash",
@@ -133,67 +145,128 @@ object CivitaiImageMetadataParser {
         "civitai_resources",
         "hashes",
         "extrametadata",
+        "meta",
+        "parameters",
+        "comfy",
+        "workflow",
+        "workflowid",
+        "workflow_id",
     )
+
+    private fun parseObjectOrNull(element: JsonElement?): JsonObject? = when (element) {
+        null, is JsonNull -> null
+        is JsonObject -> element
+        is JsonPrimitive -> {
+            if (!element.isString) return null
+            val raw = element.content.trim()
+            if (!raw.startsWith("{")) return null
+            runCatching { lenientJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+        }
+        else -> null
+    }
+
+    private fun extractRawText(element: JsonElement?): String? = when (element) {
+        null, is JsonNull -> null
+        is JsonPrimitive -> element.contentOrNull?.trim()?.ifBlank { null }
+        is JsonObject -> element.toString().takeIf { it.isNotBlank() }
+        else -> null
+    }
+
+    private fun buildNormalizedLookup(obj: JsonObject): LinkedHashMap<String, JsonElement> {
+        val lookup = LinkedHashMap<String, JsonElement>(obj.size)
+        obj.forEach { (k, v) ->
+            lookup[k.lowercase(Locale.US)] = v
+        }
+        return lookup
+    }
 
     fun parse(
         metaElement: JsonElement?,
         fallbackWidth: Int? = null,
         fallbackHeight: Int? = null,
     ): CivitaiImageMetadata? {
-        val obj = when (metaElement) {
-            null, is JsonNull -> return null
-            is JsonObject -> metaElement
-            is JsonPrimitive -> {
-                if (!metaElement.isString) return null
-                val raw = metaElement.content.trim()
-                if (!raw.startsWith("{")) return null
-                runCatching { lenientJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+        val rootObj = parseObjectOrNull(metaElement) ?: return null
+        if (rootObj.isEmpty()) return null
+
+        val rootLookup = buildNormalizedLookup(rootObj)
+        val nestedMetaObj = parseObjectOrNull(rootLookup["meta"])
+        val extraMetaObj = parseObjectOrNull(rootLookup["extrametadata"])
+            ?: nestedMetaObj?.let { parseObjectOrNull(buildNormalizedLookup(it)["extrametadata"]) }
+
+        val candidateObjects = listOfNotNull(rootObj, nestedMetaObj, extraMetaObj)
+        val normalizedLookups = candidateObjects.map { buildNormalizedLookup(it) }
+
+        fun findElement(vararg keys: String): JsonElement? {
+            for (lookup in normalizedLookups) {
+                val match = keys.firstNotNullOfOrNull { key ->
+                    lookup[key.lowercase(Locale.US)]?.takeUnless { it is JsonNull }
+                }
+                if (match != null) return match
             }
-            else -> return null
+            return null
         }
 
-        if (obj.isEmpty()) return null
-
-        val normalizedLookup = LinkedHashMap<String, JsonElement>(obj.size)
-        obj.forEach { (k, v) ->
-            normalizedLookup[k.lowercase(Locale.US)] = v
-        }
-
-        fun findElement(vararg keys: String): JsonElement? =
-            keys.firstNotNullOfOrNull { normalizedLookup[it.lowercase(Locale.US)] }
-
-        fun findString(vararg keys: String): String? =
-            findElement(*keys)?.let { elem ->
-                (elem as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+        fun findString(vararg keys: String): String? {
+            for (lookup in normalizedLookups) {
+                for (key in keys) {
+                    val elem = lookup[key.lowercase(Locale.US)] ?: continue
+                    val value = (elem as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+                    if (value != null) return value
+                }
             }
+            return null
+        }
 
         fun findInt(vararg keys: String): Int? {
-            val elem = findElement(*keys) as? JsonPrimitive ?: return null
-            return elem.intOrNull ?: elem.contentOrNull?.trim()?.toIntOrNull()
+            for (lookup in normalizedLookups) {
+                for (key in keys) {
+                    val elem = lookup[key.lowercase(Locale.US)] as? JsonPrimitive ?: continue
+                    val value = elem.intOrNull ?: elem.contentOrNull?.trim()?.toIntOrNull()
+                    if (value != null) return value
+                }
+            }
+            return null
         }
 
         fun findFloat(vararg keys: String): Float? {
-            val elem = findElement(*keys) as? JsonPrimitive ?: return null
-            return elem.floatOrNull ?: elem.contentOrNull?.trim()?.toFloatOrNull()
+            for (lookup in normalizedLookups) {
+                for (key in keys) {
+                    val elem = lookup[key.lowercase(Locale.US)] as? JsonPrimitive ?: continue
+                    val value = elem.floatOrNull ?: elem.contentOrNull?.trim()?.toFloatOrNull()
+                    if (value != null) return value
+                }
+            }
+            return null
         }
 
-        val prompt = findString("prompt", "positivePrompt", "positive_prompt").orEmpty()
-        val negativePrompt = findString("negativePrompt", "negative_prompt").orEmpty()
-        val model = findString("Model", "model", "ckpt_name")
+        val rawPromptElem = findElement("prompt", "positivePrompt", "positive_prompt", "positive")
+        val promptLooksLikeJsonGraph = when (rawPromptElem) {
+            is JsonObject -> true
+            is JsonPrimitive -> rawPromptElem.isString && rawPromptElem.content.trim().startsWith("{")
+            else -> false
+        }
+
+        var prompt = if (promptLooksLikeJsonGraph) {
+            ""
+        } else {
+            findString("prompt", "positivePrompt", "positive_prompt", "positive").orEmpty()
+        }
+        var negativePrompt = findString("negativePrompt", "negative_prompt", "negative").orEmpty()
+        var model = findString("Model", "model", "ckpt_name", "checkpoint", "baseModel", "base_model")
         val modelHash = findString("Model hash", "modelHash", "model_hash")
         val version = findString("Version", "version")
-        val sampler = findString("sampler", "sampler_name", "samplerName")
-        val scheduler = findString("scheduler", "Schedule type", "scheduleType", "schedule_type")
-        val steps = findInt("steps")
-        val cfgScale = findFloat("cfgScale", "CFG scale", "cfg_scale", "cfg")
-        val clipSkip = findInt("clipSkip", "Clip skip", "clip_skip")
-        val seed = findString("seed")
+        var sampler = findString("sampler", "sampler_name", "samplerName")
+        var scheduler = findString("scheduler", "Schedule type", "scheduleType", "schedule_type")
+        var steps = findInt("steps")
+        var cfgScale = findFloat("cfgScale", "CFG scale", "cfg_scale", "cfg")
+        var clipSkip = findInt("clipSkip", "Clip skip", "clip_skip")
+        var seed = findString("seed")
 
         var width = findInt("width") ?: fallbackWidth
         var height = findInt("height") ?: fallbackHeight
         val sizeStr = findString("Size", "size")
-        if (sizeStr != null && sizeStr.contains('x', ignoreCase = true)) {
-            val parts = sizeStr.lowercase(Locale.US).split('x')
+        if (sizeStr != null) {
+            val parts = sizeStr.split(SIZE_SPLIT_REGEX)
             if (parts.size == 2) {
                 val parsedW = parts[0].trim().toIntOrNull()
                 val parsedH = parts[1].trim().toIntOrNull()
@@ -205,6 +278,21 @@ object CivitaiImageMetadataParser {
         val parsedResources = mutableListOf<CivitaiImageResource>()
         val seenResourceKeys = mutableSetOf<String>()
 
+        fun addResource(name: String, type: String, weight: Float?, modelVersionId: Long?) {
+            val cleanName = name.trim()
+            val label = cleanName.ifBlank { modelVersionId?.let { "Version #$it" }.orEmpty() }
+            if (label.isBlank()) return
+            val key = "${label.lowercase(Locale.US)}:${type.trim().lowercase(Locale.US)}:${modelVersionId ?: 0L}"
+            if (seenResourceKeys.add(key)) {
+                parsedResources += CivitaiImageResource(
+                    name = label,
+                    type = type.trim(),
+                    weight = weight,
+                    modelVersionId = modelVersionId,
+                )
+            }
+        }
+
         fun addResourcesArray(element: JsonElement?) {
             val arr = element as? JsonArray ?: return
             for (item in arr) {
@@ -212,30 +300,90 @@ object CivitaiImageMetadataParser {
                 val rName = (rObj["name"] as? JsonPrimitive)?.contentOrNull?.trim()
                     ?: (rObj["modelName"] as? JsonPrimitive)?.contentOrNull?.trim()
                     ?: (rObj["modelVersionName"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?: (rObj["title"] as? JsonPrimitive)?.contentOrNull?.trim()
                     ?: ""
-                val rType = (rObj["type"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val rType = (rObj["type"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?: (rObj["modelType"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?: ""
                 val rWeight = (rObj["weight"] as? JsonPrimitive)?.floatOrNull
                     ?: (rObj["weight"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
+                    ?: (rObj["strength"] as? JsonPrimitive)?.floatOrNull
+                    ?: (rObj["strength"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
                 val rVersionId = (rObj["modelVersionId"] as? JsonPrimitive)?.longOrNull
                     ?: (rObj["modelVersionId"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
-                val label = rName.ifBlank {
-                    rVersionId?.let { "Version #$it" }.orEmpty()
-                }
-                if (label.isBlank()) continue
-                val key = "${label.lowercase(Locale.US)}:${rType.lowercase(Locale.US)}:${rVersionId ?: 0L}"
-                if (seenResourceKeys.add(key)) {
-                    parsedResources += CivitaiImageResource(
-                        name = label,
-                        type = rType,
-                        weight = rWeight,
-                        modelVersionId = rVersionId,
-                    )
-                }
+                    ?: (rObj["versionId"] as? JsonPrimitive)?.longOrNull
+                    ?: (rObj["versionId"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                addResource(
+                    name = rName,
+                    type = rType,
+                    weight = rWeight,
+                    modelVersionId = rVersionId,
+                )
             }
         }
 
-        addResourcesArray(findElement("civitaiResources", "civitai_resources"))
-        addResourcesArray(findElement("resources"))
+        for (lookup in normalizedLookups) {
+            addResourcesArray(lookup["civitairesources"])
+            addResourcesArray(lookup["civitai_resources"])
+            addResourcesArray(lookup["resources"])
+        }
+
+        // Fallback parsing via ImageMetadataExtractor for A1111 `parameters` strings and ComfyUI JSON graphs.
+        val rawParameters = findString("parameters")
+        val rawComfy = extractRawText(findElement("comfy"))
+            ?: extractRawText(findElement("workflow"))
+            ?: if (promptLooksLikeJsonGraph) extractRawText(rawPromptElem) else null
+
+        val fallbackFields = linkedMapOf<String, String>()
+        if (!rawParameters.isNullOrBlank()) {
+            fallbackFields["parameters"] = rawParameters
+        }
+        if (!rawComfy.isNullOrBlank() && rawComfy.trim().startsWith("{")) {
+            fallbackFields["prompt"] = rawComfy
+        }
+        if (fallbackFields.isNotEmpty()) {
+            val extracted = runCatching {
+                ImageMetadataExtractor.interpretFields(
+                    format = "Civitai",
+                    rawFields = fallbackFields,
+                    fallbackWidth = width,
+                    fallbackHeight = height,
+                )
+            }.getOrNull()
+            if (extracted != null && extracted.hasMeaningfulMetadata) {
+                if (prompt.isBlank()) prompt = extracted.prompt
+                if (negativePrompt.isBlank()) negativePrompt = extracted.negativePrompt
+                if (model.isNullOrBlank()) model = extracted.model
+                if (sampler.isNullOrBlank()) sampler = extracted.sampler
+                if (scheduler.isNullOrBlank()) scheduler = extracted.scheduler
+                if (steps == null) steps = extracted.steps
+                if (cfgScale == null) cfgScale = extracted.cfg
+                if (clipSkip == null) clipSkip = extracted.clipSkip
+                if (seed.isNullOrBlank()) seed = extracted.seed
+                if (width == null || width <= 0) width = extracted.width
+                if (height == null || height <= 0) height = extracted.height
+                extracted.loraSpecs.forEach { spec ->
+                    if (parsedResources.none { it.name.equals(spec.name, ignoreCase = true) }) {
+                        addResource(
+                            name = spec.name,
+                            type = "lora",
+                            weight = spec.strengthModel,
+                            modelVersionId = null,
+                        )
+                    }
+                }
+                extracted.tiSpecs.forEach { spec ->
+                    if (parsedResources.none { it.name.equals(spec.name, ignoreCase = true) }) {
+                        addResource(
+                            name = spec.name,
+                            type = "embedding",
+                            weight = spec.strength,
+                            modelVersionId = null,
+                        )
+                    }
+                }
+            }
+        }
 
         LORA_TAG_REGEX.findAll(prompt).forEach { match ->
             val name = match.groupValues[1].trim()
@@ -243,28 +391,31 @@ object CivitaiImageMetadataParser {
                 val weight = match.groupValues.getOrNull(2)?.toFloatOrNull()
                 val alreadyPresent = parsedResources.any { it.name.equals(name, ignoreCase = true) }
                 if (!alreadyPresent) {
-                    parsedResources += CivitaiImageResource(
+                    addResource(
                         name = name,
                         type = "lora",
                         weight = weight,
+                        modelVersionId = null,
                     )
                 }
             }
         }
 
         val extraFields = linkedMapOf<String, String>()
-        obj.forEach { (rawKey, elem) ->
-            val lower = rawKey.lowercase(Locale.US)
-            if (lower in MAPPED_KEYS) return@forEach
-            val displayVal = when (elem) {
-                is JsonPrimitive -> elem.contentOrNull?.trim().orEmpty()
-                is JsonArray -> elem.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(", ")
-                is JsonObject -> ""
-            }
-            if (displayVal.isNotBlank() && displayVal.length <= 240) {
-                extraFields[rawKey] = displayVal
+        for (obj in candidateObjects) {
+            obj.forEach { (rawKey, elem) ->
+                val lower = rawKey.lowercase(Locale.US)
+                if (lower in MAPPED_KEYS || extraFields.containsKey(rawKey)) return@forEach
+                val displayVal = when (elem) {
+                    is JsonPrimitive -> elem.contentOrNull?.trim().orEmpty()
+                    is JsonArray -> elem.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(", ")
+                    is JsonObject -> ""
+                }
+                if (displayVal.isNotBlank() && displayVal.length <= 240) {
+                    extraFields[rawKey] = displayVal
+                }
             }
         }
 
@@ -291,7 +442,9 @@ object CivitaiImageMetadataParser {
 
 object CivitaiModelHelper {
     const val OVERSIZED_THRESHOLD_MB = 400.0
-    private val CIVITAI_IMAGE_ID_REGEX = Regex("""https?://(?:www\.)?civitai\.com/images/(\d+)""", RegexOption.IGNORE_CASE)
+    private val CIVITAI_IMAGE_ID_REGEX = Regex("""https?://(?:(?:www|m)\.)?civitai\.(?:com|red|green)/images/(\d+)""", RegexOption.IGNORE_CASE)
+    private val CIVITAI_IMAGE_ID_QUERY_REGEX = Regex("""https?://(?:[^/]*\.)?civitai\.(?:com|red|green)/[^#]*?[?&]imageId=(\d+)""", RegexOption.IGNORE_CASE)
+    private val CIVITAI_MEDIA_UUID_REGEX = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
     private val SCRIPT_OR_STYLE_REGEX = Regex("""<(script|style)[^>]*>.*?</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val BR_TAG_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
     private val BLOCK_END_TAG_REGEX = Regex("""</(?:p|div|h[1-6]|blockquote|tr)>""", RegexOption.IGNORE_CASE)
@@ -333,7 +486,48 @@ object CivitaiModelHelper {
     fun extractImageId(explicitId: Long?, url: String?): Long? {
         explicitId?.takeIf { it > 0L }?.let { return it }
         if (url.isNullOrBlank()) return null
-        return CIVITAI_IMAGE_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+        val pathId = CIVITAI_IMAGE_ID_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+        if (pathId != null) return pathId
+        return CIVITAI_IMAGE_ID_QUERY_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    fun extractMediaUuid(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return CIVITAI_MEDIA_UUID_REGEX.find(url)?.value?.lowercase(Locale.US)
+    }
+
+    fun urlsMatch(a: String, b: String): Boolean {
+        val cleanA = a.trim().substringBefore('#').substringBefore('?').trimEnd('/')
+        val cleanB = b.trim().substringBefore('#').substringBefore('?').trimEnd('/')
+        if (cleanA.isEmpty() || cleanB.isEmpty()) return false
+        if (cleanA.equals(cleanB, ignoreCase = true)) return true
+
+        val uuidA = extractMediaUuid(cleanA)
+        val uuidB = extractMediaUuid(cleanB)
+        if (uuidA != null || uuidB != null) {
+            return uuidA != null && uuidA == uuidB
+        }
+
+        val segA = meaningfulFilename(cleanA)
+        val segB = meaningfulFilename(cleanB)
+        return segA != null && segB != null && segA.equals(segB, ignoreCase = true)
+    }
+
+    fun previewMatches(a: CivitaiPreview, b: CivitaiPreview): Boolean {
+        val idA = extractImageId(a.imageId, a.url)
+        val idB = extractImageId(b.imageId, b.url)
+        if (idA != null && idB != null) return idA == idB
+        return urlsMatch(a.url, b.url)
+    }
+
+    private fun meaningfulFilename(urlWithoutQuery: String): String? {
+        val segments = urlWithoutQuery.substringAfter("://", urlWithoutQuery)
+            .split('/')
+            .filter { it.isNotBlank() }
+        // Skip scheme/host segment and any CDN transform segments like width=450, original=true, anim=false.
+        return segments.drop(1)
+            .lastOrNull { seg -> !seg.contains('=') }
+            ?.lowercase(Locale.US)
     }
 
     fun modelUrl(modelId: Long, modelVersionId: Long = 0L): String =

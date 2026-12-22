@@ -31,6 +31,7 @@ import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiImageMetadataParser
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeModel
@@ -535,5 +536,56 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithText("Saved:1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Find LoRA").assertIsDisplayed()
         composeTestRule.onNodeWithText("KeepBrowserOpenLora").assertIsDisplayed()
+    }
+
+    @Test
+    fun previewDetailDialogShowsTransientErrorAndRetriesSuccessfully() {
+        var attempts = 0
+        val target = PreviewDetailTarget(
+            preview = CivitaiPreview(
+                url = "https://image.civitai.com/acct/12345678-1234-1234-1234-1234567890ab/width=450",
+                isMature = false,
+                imageId = 612L,
+            ),
+            modelId = 88L,
+            modelVersionId = 881L,
+            assetName = "RetryLora",
+            versionLabel = "v1.0",
+        )
+        val loadedMeta = CivitaiImageMetadataParser.parse(
+            buildJsonObject {
+                put("prompt", "recovered canyon vista")
+                put("steps", 18)
+            },
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                CivitaiPreviewDetailDialog(
+                    target = target,
+                    onResolveMetadataResult = { preview, _ ->
+                        attempts += 1
+                        if (attempts == 1) {
+                            CivitaiMetadataFetchResult.Error("Temporary network failure")
+                        } else {
+                            CivitaiMetadataFetchResult.Found(
+                                preview.copy(metadata = loadedMeta, metaUnavailable = false),
+                            )
+                        }
+                    },
+                    onOpenCivitaiUrl = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("preview_meta_error").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Temporary network failure").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_meta_retry").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("recovered canyon vista").assertIsDisplayed()
+        assertEquals(2, attempts)
     }
 }

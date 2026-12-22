@@ -115,7 +115,10 @@ import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelFilterDefaults
+import net.hordeslop.studio.domain.CivitaiModelHelper
+import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.ClipboardHelper
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationLifecycleClassifier
@@ -1834,6 +1837,38 @@ fun StudioScreen(
         CivitaiPreviewDetailDialog(
             target = target,
             onResolveMetadata = vm::resolveCivitaiPreviewMetadata,
+            onResolveMetadataResult = { preview, versionId ->
+                val result = vm.resolveCivitaiPreviewMetadataResult(preview, versionId)
+                val updatedPreview: CivitaiPreview? = when (result) {
+                    is CivitaiMetadataFetchResult.Found -> result.preview
+                    CivitaiMetadataFetchResult.NotAvailable -> preview.copy(metaUnavailable = true)
+                    is CivitaiMetadataFetchResult.Error -> null
+                }
+                if (updatedPreview != null) {
+                    fun updatePreviews(list: List<CivitaiPreview>): List<CivitaiPreview> =
+                        list.map { p -> if (CivitaiModelHelper.previewMatches(p, preview)) updatedPreview else p }
+                    loraDetailTarget = loraDetailTarget?.let { lora ->
+                        lora.copy(
+                            previews = updatePreviews(lora.previews),
+                            versions = lora.versions.map { v -> v.copy(previews = updatePreviews(v.previews)) },
+                        )
+                    }
+                    tiDetailTarget = tiDetailTarget?.let { ti ->
+                        ti.copy(
+                            previews = updatePreviews(ti.previews),
+                            versions = ti.versions.map { v -> v.copy(previews = updatePreviews(v.previews)) },
+                        )
+                    }
+                    previewDetailTarget = previewDetailTarget?.let { current ->
+                        if (CivitaiModelHelper.previewMatches(current.preview, preview)) {
+                            current.copy(preview = updatedPreview)
+                        } else {
+                            current
+                        }
+                    }
+                }
+                result
+            },
             onCopyText = vm::copyText,
             onOpenCivitaiUrl = ::openCivitaiUrl,
             onDismiss = { previewDetailTarget = null },
