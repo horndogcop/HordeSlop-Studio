@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -610,7 +612,11 @@ internal fun SettingsToggleRow(
             .clip(SettingsLayoutSpec.SubCardShape)
             .background(HordeColors.SubCardSurface)
             .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
             .padding(horizontal = SettingsLayoutSpec.SubCardPadding, vertical = 10.dp)
             .semantics(mergeDescendants = true) {
                 if (rowContentDescription != null) {
@@ -641,7 +647,7 @@ internal fun SettingsToggleRow(
         }
         Checkbox(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
         )
     }
 }
