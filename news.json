@@ -1,5 +1,17 @@
 [
   {
+    "date_published": "2026-12-23",
+    "importance": "Information",
+    "title": "HordeSlop Studio v1.0.0 (Extra Fingers) Released",
+    "newspiece": "A new full release (v1.0.0) is now available! Download the signed APK and view release notes on the [GitHub Releases page](https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.0.0).",
+    "tags": [
+      "release"
+    ],
+    "more_info_urls": [
+      "https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.0.0"
+    ]
+  },
+  {
     "date_published": "2026-12-22",
     "importance": "Information",
     "title": "Support AI Horde",
