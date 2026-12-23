@@ -532,32 +532,6 @@ class AppContainer(
         }
     }
 
-    init {
-        appScope.launch {
-            DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
-        }
-        appScope.launch {
-            awaitInitialSettingsLoaded()
-            runCatchingCancellable {
-                sharedKeyManager.validateActiveKeyOnStartup()
-            }
-        }
-        appScope.launch {
-            settingsSourceFlow.collect { s ->
-                onStoreSettingsEmission(s)
-            }
-        }
-        appScope.launch {
-            database.activeJobDao().observeVisibleSummaries().collect { summaries ->
-                val count = summaries.count { summary ->
-                    val status = JobStatus.fromStorage(summary.status)
-                    !summary.dismissed && status.isRunnable && status != JobStatus.LOCAL_QUEUED
-                }
-                activeImageJobsCount.set(count)
-            }
-        }
-    }
-
     val hordeRateLimiter: HordeRateLimiterInterceptor = HordeRateLimiterInterceptor(
         baseUrlProvider = { currentBaseUrl.get() },
         apiKeyProvider = { currentApiKey.get() },
@@ -669,6 +643,32 @@ class AppContainer(
         modelCacheManager = modelCacheManager,
         sharedKeyManager = sharedKeyManager,
     )
+
+    init {
+        appScope.launch {
+            DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
+        }
+        appScope.launch {
+            awaitInitialSettingsLoaded()
+            runCatchingCancellable {
+                sharedKeyManager.validateActiveKeyOnStartup()
+            }
+        }
+        appScope.launch {
+            settingsSourceFlow.collect { s ->
+                onStoreSettingsEmission(s)
+            }
+        }
+        appScope.launch {
+            database.activeJobDao().observeVisibleSummaries().collect { summaries ->
+                val count = summaries.count { summary ->
+                    val status = JobStatus.fromStorage(summary.status)
+                    !summary.dismissed && status.isRunnable && status != JobStatus.LOCAL_QUEUED
+                }
+                activeImageJobsCount.set(count)
+            }
+        }
+    }
 }
 
 class HordecraftApp : Application(), ImageLoaderFactory {
