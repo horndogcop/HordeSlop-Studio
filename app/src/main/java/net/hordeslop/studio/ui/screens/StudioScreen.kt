@@ -134,6 +134,7 @@ import net.hordeslop.studio.domain.PromptTarget
 import androidx.compose.material.icons.outlined.Warning
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.JobAuthSource
+import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.SharedKeyLimitViolation
 import net.hordeslop.studio.domain.SharedKeyPolicy
 import net.hordeslop.studio.domain.SizeMathEngine
