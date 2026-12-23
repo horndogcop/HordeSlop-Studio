@@ -199,6 +199,7 @@ class AppContainerPreferenceSyncTest {
             container.updateModelsPickerFilter { expectedModels }
             container.updateGalleryFilter { expectedGallery }
 
+            awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
             // Emit delayed initial DataStore snapshot with completely different stored values
             fakeStoreFlow.emit(
                 AppSettings(
@@ -255,6 +256,7 @@ class AppContainerPreferenceSyncTest {
                 assertTrue(container.currentSettings.get().persistCollapsedSections)
                 assertEquals(editedSections, container.collapsibleSections.value)
 
+                awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
                 // Delayed/stale DataStore emission with persistCollapsedSections = false arrives late
                 fakeStoreFlow.emit(
                     AppSettings(
@@ -308,6 +310,7 @@ class AppContainerPreferenceSyncTest {
             )
             persistStarted.await()
 
+            awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
             // Late DataStore emission arrives with stale defaults while mutation is in flight
             fakeStoreFlow.emit(
                 AppSettings(

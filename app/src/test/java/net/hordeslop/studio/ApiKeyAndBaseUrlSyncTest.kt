@@ -74,6 +74,7 @@ class ApiKeyAndBaseUrlSyncTest {
                 appScope = testScope,
             )
             try {
+                awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
                 // Emit initial stale state so settingsStoreInitialized = true
                 fakeStoreFlow.emit(
                     AppSettings(
@@ -136,6 +137,7 @@ class ApiKeyAndBaseUrlSyncTest {
             assertEquals("onboarded-key-123", persisted.hordeApiKey)
             assertTrue(persisted.onboardingCompleted)
 
+            awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
             // Delayed initial emission with anonymous/incomplete onboarding must preserve completion
             fakeStoreFlow.emit(
                 AppSettings(
@@ -166,6 +168,7 @@ class ApiKeyAndBaseUrlSyncTest {
         try {
             container.saveHordeApiKey("key-alpha")
             container.settingsStore.setPublicWorkersStatus(userId = 42L, enabled = true)
+            awaitCondition { fakeStoreFlow.subscriptionCount.value > 0 }
             fakeStoreFlow.emit(
                 AppSettings(
                     hordeApiKey = "key-alpha",
