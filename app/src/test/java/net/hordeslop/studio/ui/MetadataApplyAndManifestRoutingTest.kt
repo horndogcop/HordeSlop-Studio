@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.zip.Deflater
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -468,6 +469,7 @@ class MetadataApplyAndManifestRoutingTest {
             assertTrue(info.exported)
         }
 
+        runBlocking { app.container.awaitInitialSettingsLoaded() }
         val previousSettings = app.container.currentSettings.get()
         try {
             app.container.currentSettings.set(previousSettings.copy(useSeparateActivities = true))
