@@ -47,7 +47,13 @@ class IssueFixesTest {
             assertEquals(choice, LauncherIconChoice.fromKey(choice.storageKey))
             assertTrue(choice.aliasClassSuffix.startsWith(".Launcher"))
         }
-        assertEquals(LauncherIconChoice.ROBOT_PLACEHOLDER, LauncherIconChoice.fromKey("unknown_key"))
+        assertEquals(
+            "net.hordeslop.studio.LauncherSlimePencil",
+            LauncherIconManager.componentClassName(LauncherIconChoice.SLIME_PENCIL),
+        )
+        assertEquals("Slime Pencil (Default)", LauncherIconChoice.SLIME_PENCIL.settingsLabel)
+        assertEquals("Robot", LauncherIconChoice.ROBOT_PLACEHOLDER.settingsLabel)
+        assertEquals(LauncherIconChoice.SLIME_PENCIL, LauncherIconChoice.fromKey("unknown_key"))
     }
 
     @Test

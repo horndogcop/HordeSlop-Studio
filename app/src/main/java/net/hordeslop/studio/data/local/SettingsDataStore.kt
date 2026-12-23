@@ -86,7 +86,7 @@ data class AppSettings(
     val useSeparateActivities: Boolean = false,
     val showRawRequestReview: Boolean = false,
     val stylesRepoUrls: List<String> = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
-    val launcherIcon: LauncherIconChoice = LauncherIconChoice.ROBOT_PLACEHOLDER,
+    val launcherIcon: LauncherIconChoice = LauncherIconChoice.SLIME_PENCIL,
     val storageMode: StorageMode = StorageMode.DOWNLOADS,
     val safTreeUri: String? = null,
     val safFolderLabel: String = "Downloads/HordeSlop Studio",

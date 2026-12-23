@@ -34,9 +34,9 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher_robot"
+        android:icon="@mipmap/ic_launcher_slime_pencil"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_robot"
+        android:roundIcon="@mipmap/ic_launcher_slime_pencil"
         android:supportsRtl="true"
         android:theme="@style/Theme.HordeSlopStudio"
         android:usesCleartextTraffic="false"
@@ -109,7 +109,7 @@
         <!-- Switchable Launcher Icons -->
         <activity-alias
             android:name=".LauncherRobot"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_robot"
             android:label="@string/app_name"
@@ -177,7 +177,7 @@
 
         <activity-alias
             android:name=".LauncherSlimePencil"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_slime_pencil"
             android:label="@string/app_name"
@@ -322,7 +322,7 @@
             android:name=".WallpaperGalleryPicker"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_robot"
+            android:icon="@mipmap/ic_launcher_slime_pencil"
             android:label="@string/title_wallpaper_gallery"
             android:targetActivity=".ui.activities.GalleryActivity">
             <intent-filter>
