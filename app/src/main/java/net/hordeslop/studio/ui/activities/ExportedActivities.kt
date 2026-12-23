@@ -124,6 +124,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
         }
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
+            val settingsReady by vm.initialSettingsReady.collectAsStateWithLifecycle()
             val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
             val studio by vm.studio.collectAsStateWithLifecycle()
             val history by vm.history.collectAsStateWithLifecycle()
@@ -192,6 +193,8 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     onRespondEmbeddedSharedKeyOptIn = vm::respondToEmbeddedSharedKeyOptIn,
                     sharedKeyRoutineNotice = sharedKeyStatus.routineHealthyNotice,
                     onDismissSharedKeyRoutineNotice = vm::dismissSharedKeyRoutineNotice,
+                    sharedKeyStatus = sharedKeyStatus,
+                    settingsLoaded = settingsReady,
                 ) {
                     LaunchedEffect(activeDestination, newsState.hasLoadedOnce) {
                         if (activeDestination == ActivityDestination.MAIN && !newsState.hasLoadedOnce) {

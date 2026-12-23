@@ -214,6 +214,11 @@ jobs:
             echo "No custom debug keystore secret found; falling back to default SDK debug key."
           fi
 
+      - name: Test CI helper scripts
+        if: steps.dedupe.outputs.skip != 'true'
+        shell: bash
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
       - name: Validate optional embedded shared key
         if: steps.dedupe.outputs.skip != 'true'
         shell: bash

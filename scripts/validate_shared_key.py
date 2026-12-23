@@ -73,6 +73,18 @@ def parse_iso_utc(raw: str | None) -> _dt.datetime | None:
     return None
 
 
+def _parse_int_field(raw: object, default: int = 0) -> int:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise ValueError("Boolean is not a valid numeric field")
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str) and raw.strip():
+        return int(raw.strip())
+    raise ValueError("Unrecognized numeric field")
+
+
 def evaluate_shared_key_payload(
     payload: object,
     now_utc: _dt.datetime | None = None,
@@ -90,8 +102,8 @@ def evaluate_shared_key_payload(
     kudos_raw = payload.get("kudos", 0)
     utilized_raw = payload.get("utilized", 0)
     try:
-        kudos = int(kudos_raw)
-        utilized = int(utilized_raw)
+        kudos = _parse_int_field(kudos_raw, default=0)
+        utilized = _parse_int_field(utilized_raw, default=0)
     except (TypeError, ValueError):
         return False, "Invalid kudos fields in shared key metadata; skipping embed."
 
@@ -101,18 +113,27 @@ def evaluate_shared_key_payload(
     return True, "Embedded shared key validated successfully."
 
 
-def fetch_and_validate(key: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> tuple[bool, str]:
+DEFAULT_USER_AGENT = "HordeSlopStudio-CI/1.0 (+https://github.com/horndogcop/HordeSlop-Studio)"
+DEFAULT_CLIENT_AGENT = "HordeSlopStudio-CI:1.0:https://github.com/horndogcop/HordeSlop-Studio"
+
+
+def build_shared_key_request(key: str) -> urllib.request.Request:
     encoded_id = urllib.parse.quote(key, safe="")
     url = f"{OFFICIAL_SHARED_KEY_BASE_URL}{encoded_id}"
-    req = urllib.request.Request(
+    return urllib.request.Request(
         url,
         headers={
             "Accept": "application/json",
             "apikey": key,
-            "Client-Agent": "HordeSlopStudio-CI:1.0:https://github.com/horndogcop/HordeSlop-Studio",
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Client-Agent": DEFAULT_CLIENT_AGENT,
         },
         method="GET",
     )
+
+
+def fetch_and_validate(key: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> tuple[bool, str]:
+    req = build_shared_key_request(key)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if resp.status != 200:
@@ -140,7 +161,7 @@ def _write_kv_file(path: str | None, pairs: dict[str, str]) -> None:
 
 
 def main() -> int:
-    raw_key = (os.environ.get("HORDE_SHARED_API_KEY") or "").strip()
+    raw_key = (os.environ.get("HORDE_SHARED_API_KEY") or "").replace("\r", "").replace("\n", "").strip()
     max_concurrent = clamp_max_concurrent(os.environ.get("HORDE_SHARED_KEY_MAX_CONCURRENT"))
     max_uses = clamp_max_uses(os.environ.get("HORDE_SHARED_KEY_MAX_USES"))
     output_path = os.environ.get("GITHUB_OUTPUT")

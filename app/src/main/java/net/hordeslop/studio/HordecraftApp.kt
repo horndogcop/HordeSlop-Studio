@@ -105,6 +105,8 @@ class AppContainer(
         get() = currentSettings.get().globalRateLimitSeconds
 
     private val initialSettingsLoaded = CompletableDeferred<Unit>()
+    private val _initialSettingsReady = MutableStateFlow(false)
+    val initialSettingsReady: StateFlow<Boolean> = _initialSettingsReady.asStateFlow()
     private val settingsSyncLock = Any()
     private val settingsWriteMutex = Mutex()
     private val _settings = MutableStateFlow(AppSettings())
@@ -530,6 +532,15 @@ class AppContainer(
         }
         appScope.launch {
             sharedKeyManager.onSettingsChanged(merged)
+            _initialSettingsReady.value = true
+        }
+    }
+
+    fun retryStartupSharedKeyCheckIfNeeded() {
+        appScope.launch {
+            runCatchingCancellable {
+                sharedKeyManager.retryPendingEmbeddedPromptIfNeeded()
+            }
         }
     }
 
@@ -698,6 +709,7 @@ class HordecraftApp : Application(), ImageLoaderFactory {
                         if (container.backgroundCollectorEnabled.value && !OutsideCollectorService.isRunning) {
                             OutsideCollectorService.start(activity, requireForeground = true)
                         }
+                        container.retryStartupSharedKeyCheckIfNeeded()
                     }
                 }
 

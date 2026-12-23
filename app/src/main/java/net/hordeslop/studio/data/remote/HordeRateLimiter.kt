@@ -127,8 +127,8 @@ class HordeRateLimiterInterceptor(
             configuredBaseUrl = configuredUrl,
         )
 
-        val bypassCache = original.header(HordeEndpointClassifier.HEADER_BYPASS_CACHE)
-            ?.equals("true", ignoreCase = true) == true
+        val bypassCacheHeader = original.header(HordeEndpointClassifier.HEADER_BYPASS_CACHE)?.trim()
+        val bypassCache = bypassCacheHeader.equals("true", ignoreCase = true) || bypassCacheHeader == "1"
         val isBackgroundRefresh = original.header(HordeEndpointClassifier.HEADER_BACKGROUND_REFRESH)
             ?.equals("true", ignoreCase = true) == true
 

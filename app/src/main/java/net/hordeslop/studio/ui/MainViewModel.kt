@@ -1275,6 +1275,7 @@ class MainViewModel internal constructor(
     val pendingOpenNewsModal: StateFlow<Boolean> = app.container.pendingOpenNewsModal.asStateFlow()
     val newsState: StateFlow<net.hordeslop.studio.domain.NewsUiState> = app.container.newsRepository.uiState
     val sharedKeyStatus: StateFlow<net.hordeslop.studio.domain.ActiveSharedKeyStatus> = app.container.sharedKeyManager.status
+    val initialSettingsReady: StateFlow<Boolean> = app.container.initialSettingsReady
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
@@ -4609,6 +4610,24 @@ class MainViewModel internal constructor(
             app.container.sharedKeyManager.respondToEmbeddedOptIn(accept)
             if (accept) {
                 HordeJobService.startPolling(app)
+            }
+        }
+    }
+
+    fun optInEmbeddedSharedKey() {
+        viewModelScope.launch {
+            when (val res = app.container.sharedKeyManager.enableEmbeddedSharedKey()) {
+                is SharedKeyValidationResult.Valid -> {
+                    HordeJobService.startPolling(app)
+                    showToast("Included shared key enabled: ${res.metadata.displayName}")
+                }
+                is SharedKeyValidationResult.Expired -> showToast(res.reason)
+                is SharedKeyValidationResult.Invalidated -> showToast(res.reason)
+                is SharedKeyValidationResult.TransientError -> {
+                    HordeJobService.startPolling(app)
+                    showToast("Included shared key enabled (metadata will sync when online)")
+                }
+                null -> showToast("No eligible included shared key found in this build")
             }
         }
     }

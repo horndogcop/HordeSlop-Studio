@@ -169,4 +169,88 @@ class EmbeddedSharedKeyUiTest {
         composeTestRule.onNodeWithTag("shared_key_notice_dismiss_button").performClick()
         assertTrue(dismissed)
     }
+
+    @Test
+    fun firstRunWaitsForStartupCheckAndOnboardingDisplaysActiveEmbeddedNotice() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeModeScaffold(
+                    currentDestination = ActivityDestination.MAIN,
+                    settings = AppSettings(onboardingCompleted = false, notificationPromptShown = false),
+                    userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                    activeJobs = emptyList(),
+                    queuePaused = false,
+                    onDismissOnboarding = {},
+                    sharedKeyStatus = net.hordeslop.studio.domain.ActiveSharedKeyStatus(
+                        hasBundledEmbeddedKey = true,
+                        awaitingFirstRunEmbeddedCheck = true,
+                    ),
+                    settingsLoaded = true,
+                ) {
+                    Text("Main")
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("embedded_shared_key_checking_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Welcome to HordeSlop Studio").assertDoesNotExist()
+    }
+
+    @Test
+    fun onboardingDialogSurfacesActiveAndPendingIncludedSharedKeyStatusAndHeaderLabel() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeModeScaffold(
+                    currentDestination = ActivityDestination.MAIN,
+                    settings = AppSettings(onboardingCompleted = false, notificationPromptShown = false),
+                    userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                    activeJobs = emptyList(),
+                    queuePaused = false,
+                    onDismissOnboarding = {},
+                    sharedKeyStatus = net.hordeslop.studio.domain.ActiveSharedKeyStatus(
+                        activeSource = net.hordeslop.studio.domain.JobAuthSource.EMBEDDED_SHARED,
+                        hasBundledEmbeddedKey = true,
+                        embeddedOptedIn = true,
+                        metadata = SharedKeyMetadata(
+                            name = "Starter Key",
+                            username = "studio",
+                            remainingKudos = -1L,
+                            totalKudos = -1L,
+                        ),
+                    ),
+                    settingsLoaded = true,
+                ) {
+                    Text("Main")
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("onboarding_embedded_shared_key_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Included Shared Key Active").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Shared key · Unlimited · aihorde.net", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun onboardingDialogInformsOfflineUserAboutAvailableIncludedSharedKey() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeModeScaffold(
+                    currentDestination = ActivityDestination.MAIN,
+                    settings = AppSettings(onboardingCompleted = false, notificationPromptShown = false),
+                    userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                    activeJobs = emptyList(),
+                    queuePaused = false,
+                    onDismissOnboarding = {},
+                    sharedKeyStatus = net.hordeslop.studio.domain.ActiveSharedKeyStatus(
+                        hasBundledEmbeddedKey = true,
+                        embeddedOptedIn = false,
+                        lastValidationError = "Offline",
+                    ),
+                    settingsLoaded = true,
+                ) {
+                    Text("Main")
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("onboarding_embedded_shared_key_pending_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Included Shared Key Available").assertIsDisplayed()
+    }
 }
