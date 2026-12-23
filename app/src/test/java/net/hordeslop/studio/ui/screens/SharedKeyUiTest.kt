@@ -45,6 +45,7 @@ class SharedKeyUiTest {
         onEnabledChange: (Boolean) -> Unit = {},
         onAutoOverflowChange: (Boolean) -> Unit = {},
         onClear: () -> Unit = {},
+        onEnableEmbedded: () -> Unit = {},
     ): SettingsCallbacks = SettingsCallbacks(
         clearToast = {},
         saveHordeApiKey = {},
@@ -52,6 +53,7 @@ class SharedKeyUiTest {
         setSharedKeyEnabled = onEnabledChange,
         setSharedKeyAutoOverflow = onAutoOverflowChange,
         clearUserSharedKey = onClear,
+        enableEmbeddedSharedKey = onEnableEmbedded,
         setNavLayout = {},
         setGenerateButtonPlacement = {},
         setGalleryColumns = {},
@@ -112,6 +114,8 @@ class SharedKeyUiTest {
             }
         }
 
+        composeTestRule.onNodeWithText("Shared Key", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Manage", useUnmergedTree = true).assertIsDisplayed()
         val btn = composeTestRule.onNodeWithTag(SettingsTestTags.SHARED_KEY_BUTTON)
         btn.assertIsDisplayed()
         val bounds = btn.getUnclippedBoundsInRoot()
@@ -228,5 +232,52 @@ class SharedKeyUiTest {
         }
         composeTestRule.onNodeWithTag("shared_key_notice_dialog").assertDoesNotExist()
         assertFalse(dismissed)
+    }
+
+    @Test
+    fun settingsSharedKeyDialogAllowsEnablingDeclinedIncludedKey() {
+        var enabledEmbedded = false
+        val status = ActiveSharedKeyStatus(
+            hasUserSharedKey = false,
+            activeSource = JobAuthSource.USER,
+            hasBundledEmbeddedKey = true,
+            embeddedOptedIn = false,
+            isOfficialEndpoint = true,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SettingsScreen(
+                    settings = AppSettings(onboardingCompleted = true, notificationPromptShown = true),
+                    callbacks = settingsCallbacks(onEnableEmbedded = { enabledEmbedded = true }),
+                    sharedKeyStatus = status,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Enter", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.SHARED_KEY_BUTTON).performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.SHARED_KEY_USE_EMBEDDED_BUTTON)
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(enabledEmbedded)
+    }
+
+    @Test
+    fun generationSharedKeyEntryCardOpensConfigureDialogAndMeetsTouchTarget() {
+        var clicked = false
+        composeTestRule.setContent {
+            HordecraftTheme {
+                GenerationSharedKeyEntryCard(
+                    status = ActiveSharedKeyStatus(isOfficialEndpoint = true),
+                    onOpenConfigure = { clicked = true },
+                )
+            }
+        }
+        val btn = composeTestRule.onNodeWithTag("user_enter_shared_key_button")
+        btn.assertIsDisplayed()
+        val bounds = btn.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top >= 48.dp)
+        btn.performClick()
+        assertTrue(clicked)
     }
 }

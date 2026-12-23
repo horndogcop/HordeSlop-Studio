@@ -63,6 +63,7 @@ import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.SecretFieldTrailingActions
 import net.hordeslop.studio.ui.theme.HordeColors
 
 @Composable
@@ -564,6 +565,7 @@ internal fun SharedKeySettingsDialog(
     onSetEnabled: (Boolean) -> Unit,
     onSetAutoOverflow: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onEnableEmbeddedKey: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     // Write-only field: never populated with or allowed to reveal an existing shared key.
@@ -701,6 +703,46 @@ internal fun SharedKeySettingsDialog(
                     )
                 }
 
+                if (status.hasBundledEmbeddedKey &&
+                    !status.hasUserSharedKey &&
+                    !status.isEmbeddedActive &&
+                    !status.embeddedRemoved &&
+                    status.isOfficialEndpoint
+                ) {
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HordeColors.TealPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Included Shared Key Available",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.TealSoft,
+                            )
+                            Text(
+                                text = "This build includes a limited-use shared key for trying image generations without spending your own kudos.",
+                                fontSize = 11.sp,
+                                color = HordeColors.TextSecondary,
+                            )
+                            HordeOutlinedButton(
+                                tooltip = "Enable the limited-use shared key included with this build",
+                                onClick = onEnableEmbeddedKey,
+                                enabled = !status.isValidating,
+                                modifier = Modifier.testTag(SettingsTestTags.SHARED_KEY_USE_EMBEDDED_BUTTON),
+                            ) {
+                                Text("Use Included Shared Key", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = draftKey,
                     onValueChange = { draftKey = it },
@@ -713,6 +755,14 @@ internal fun SharedKeySettingsDialog(
                     keyboardOptions = PasswordApiKeyKeyboardOptions,
                     label = { Text(if (status.hasUserSharedKey) "Replace shared key (write-only)" else "Enter shared key") },
                     placeholder = { Text("Paste shared key ID…", fontSize = 12.sp) },
+                    trailingIcon = {
+                        SecretFieldTrailingActions(
+                            secretVisible = false,
+                            onPaste = { draftKey = it },
+                            onToggleVisibility = null,
+                            pasteTestTag = SettingsTestTags.SHARED_KEY_INPUT_PASTE_BUTTON,
+                        )
+                    },
                 )
 
                 HorizontalDivider(color = HordeColors.BorderSubtle)

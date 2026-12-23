@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -374,10 +375,13 @@ fun SettingsScreen(
                 bodyTestTag = SettingsTestTags.BODY_AI_HORDE,
                 trailing = {
                     Text(
-                        text = when (currentAuthMode) {
-                            AuthMode.USER_KEY -> "Personal Key"
-                            AuthMode.SHARED_KEY -> "Shared Key"
-                            AuthMode.ANONYMOUS -> "Anonymous"
+                        text = when {
+                            currentAuthMode == AuthMode.USER_KEY && sharedKeyStatus.isActiveForGeneration ->
+                                "Personal + Shared Key"
+                            sharedKeyStatus.isActiveForGeneration || currentAuthMode == AuthMode.SHARED_KEY ->
+                                "Shared Key Active"
+                            currentAuthMode == AuthMode.USER_KEY -> "Personal Key"
+                            else -> "Anonymous"
                         },
                         fontSize = 12.sp,
                         color = HordeColors.TealSoft,
@@ -397,48 +401,12 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = HordeColors.TextPrimary,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            HordeTextButton(
+                                tooltip = "Open aihorde.net in webview",
+                                onClick = { showHordeWebView = true },
+                                modifier = Modifier.testTag("settings_open_aihorde_button"),
                             ) {
-                                HordeTooltipBox(tooltip = sharedKeyStatus.buttonTooltip) {
-                                    IconButton(
-                                        onClick = { showSharedKeyDialog = true },
-                                        modifier = Modifier
-                                            .size(SettingsLayoutSpec.MinTouchTarget)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (sharedKeyStatus.isActiveForGeneration) {
-                                                    HordeColors.TealPrimary.copy(alpha = 0.22f)
-                                                } else {
-                                                    Color.Transparent
-                                                },
-                                            )
-                                            .testTag(SettingsTestTags.SHARED_KEY_BUTTON),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Key,
-                                            contentDescription = if (sharedKeyStatus.isActiveForGeneration) {
-                                                "Shared Key active"
-                                            } else {
-                                                "Configure Shared Key"
-                                            },
-                                            tint = when {
-                                                sharedKeyStatus.isActiveForGeneration -> HordeColors.TealSoft
-                                                sharedKeyStatus.hasUserSharedKey -> HordeColors.AmberText
-                                                else -> HordeColors.TextMuted
-                                            },
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                                HordeTextButton(
-                                    tooltip = "Open aihorde.net in webview",
-                                    onClick = { showHordeWebView = true },
-                                    modifier = Modifier.testTag("settings_open_aihorde_button"),
-                                ) {
-                                    Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
-                                }
+                                Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
                             }
                         }
                         SettingsFieldActionRow(
@@ -535,6 +503,109 @@ fun SettingsScreen(
                                             Text("Reset to default", fontSize = 11.sp, color = HordeColors.TealSoft)
                                         }
                                     }
+                                }
+                            }
+                        }
+                        HordeTooltipBox(tooltip = sharedKeyStatus.buttonTooltip) {
+                            val sharedKeySummary = when {
+                                !isOfficialEndpoint ->
+                                    "Paused on custom server (aihorde.net only)"
+                                sharedKeyStatus.isEmbeddedActive && sharedKeyStatus.metadata != null ->
+                                    "Included: ${sharedKeyStatus.metadata.displayName} · ${sharedKeyStatus.metadata.remainingKudosDisplay()}"
+                                sharedKeyStatus.isActiveForGeneration && sharedKeyStatus.metadata != null ->
+                                    "Active: ${sharedKeyStatus.metadata.displayName} · ${sharedKeyStatus.metadata.remainingKudosDisplay()}"
+                                sharedKeyStatus.isActiveForGeneration ->
+                                    "Shared key active (write-only)"
+                                sharedKeyStatus.hasUserSharedKey && !sharedKeyStatus.enabled ->
+                                    "Saved shared key disabled"
+                                sharedKeyStatus.hasBundledEmbeddedKey && !sharedKeyStatus.embeddedRemoved ->
+                                    "Included key available — or enter your own"
+                                else ->
+                                    "Tap to enter a shared key ID (write-only)"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                    .widthIn(min = SettingsLayoutSpec.MinTouchTarget)
+                                    .clip(SettingsLayoutSpec.InputShape)
+                                    .background(
+                                        if (sharedKeyStatus.isActiveForGeneration) {
+                                            HordeColors.TealPrimary.copy(alpha = 0.14f)
+                                        } else {
+                                            HordeColors.CardSurface
+                                        },
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (sharedKeyStatus.isActiveForGeneration) {
+                                            HordeColors.TealPrimary.copy(alpha = 0.45f)
+                                        } else {
+                                            HordeColors.BorderSubtle
+                                        },
+                                        SettingsLayoutSpec.InputShape,
+                                    )
+                                    .clickable { showSharedKeyDialog = true }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag(SettingsTestTags.SHARED_KEY_BUTTON),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Key,
+                                        contentDescription = null,
+                                        tint = when {
+                                            sharedKeyStatus.isActiveForGeneration -> HordeColors.TealSoft
+                                            sharedKeyStatus.hasUserSharedKey -> HordeColors.AmberText
+                                            else -> HordeColors.TextSecondary
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Shared Key",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = HordeColors.TextPrimary,
+                                        )
+                                        Text(
+                                            text = sharedKeySummary,
+                                            fontSize = 11.sp,
+                                            color = if (sharedKeyStatus.isActiveForGeneration) {
+                                                HordeColors.TealSoft
+                                            } else {
+                                                HordeColors.TextMuted
+                                            },
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = if (sharedKeyStatus.hasUserSharedKey || sharedKeyStatus.isActiveForGeneration) {
+                                            "Manage"
+                                        } else {
+                                            "Enter"
+                                        },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = HordeColors.TealSoft,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = HordeColors.TextMuted,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }
@@ -1656,6 +1727,7 @@ fun SettingsScreen(
             onSetEnabled = callbacks.setSharedKeyEnabled,
             onSetAutoOverflow = callbacks.setSharedKeyAutoOverflow,
             onRefresh = callbacks.refreshSharedKeyStatus,
+            onEnableEmbeddedKey = callbacks.enableEmbeddedSharedKey,
             onDismiss = { showSharedKeyDialog = false },
         )
     }

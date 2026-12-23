@@ -468,6 +468,7 @@ fun UserScreen(
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var inspectedItem by remember { mutableStateOf<LiveRemoteGeneration?>(null) }
+    var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     val stats = studio.userStats
     val performance = studio.hordePerformance
@@ -555,6 +556,12 @@ fun UserScreen(
                         metadata = sharedKeyStatus.metadata,
                         embeddedLimits = if (sharedKeyStatus.isEmbeddedActive) sharedKeyStatus.embeddedLimits else null,
                         embeddedUsesCount = sharedKeyStatus.embeddedUsesCount,
+                        onManageClick = { showSharedKeyDialog = true },
+                    )
+                } else {
+                    GenerationSharedKeyEntryCard(
+                        status = sharedKeyStatus,
+                        onOpenConfigure = { showSharedKeyDialog = true },
                     )
                 }
 
@@ -843,6 +850,18 @@ fun UserScreen(
     if (studio.showTeamsModal) {
         TeamsManagementModal(studio = studio, vm = vm)
     }
+    if (showSharedKeyDialog) {
+        SharedKeySettingsDialog(
+            status = sharedKeyStatus,
+            onSaveKey = vm::saveUserSharedKey,
+            onClearKey = vm::clearUserSharedKey,
+            onSetEnabled = vm::setSharedKeyEnabled,
+            onSetAutoOverflow = vm::setSharedKeyAutoOverflow,
+            onRefresh = vm::refreshSharedKeyStatus,
+            onEnableEmbeddedKey = vm::optInEmbeddedSharedKey,
+            onDismiss = { showSharedKeyDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -1126,7 +1145,7 @@ fun AccountSectionCard(
                                 text = if (authMode == AuthMode.USER_KEY) {
                                     "${stats.sharedKeyIds.size} configured shared key(s)"
                                 } else {
-                                    "Requires personal API key"
+                                    "Create & manage keys you own (requires personal API key)"
                                 },
                                 fontSize = 11.sp,
                                 color = HordeColors.TextMuted,
@@ -1661,26 +1680,102 @@ fun WorkersScreen(
 
 
 @Composable
+internal fun GenerationSharedKeyEntryCard(
+    status: net.hordeslop.studio.domain.ActiveSharedKeyStatus,
+    onOpenConfigure: () -> Unit,
+) {
+    StudioCard(
+        modifier = Modifier.testTag("user_shared_key_setup_card"),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Outlined.Key, contentDescription = null, tint = HordeColors.TealSoft)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Generation Shared Key",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                    Text(
+                        text = when {
+                            !status.isOfficialEndpoint ->
+                                "Shared keys only run on the official AI Horde server (aihorde.net)."
+                            status.hasUserSharedKey && !status.enabled ->
+                                "A saved shared key is currently disabled."
+                            status.hasBundledEmbeddedKey && !status.embeddedRemoved ->
+                                "Use the included shared key or enter a shared key ID for image generation."
+                            else ->
+                                "Enter a shared key ID to generate images without spending personal kudos."
+                        },
+                        fontSize = 12.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+            }
+            HordeOutlinedButton(
+                tooltip = "Enter or manage a shared key for image generation",
+                onClick = onOpenConfigure,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("user_enter_shared_key_button"),
+            ) {
+                Text(
+                    text = if (status.hasUserSharedKey || status.hasBundledEmbeddedKey) "Manage" else "Enter Key",
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SharedKeyStatusCard(
     metadata: SharedKeyMetadata?,
     nowMillis: Long = System.currentTimeMillis(),
     embeddedLimits: EmbeddedSharedKeyLimits? = null,
     embeddedUsesCount: Int = 0,
+    onManageClick: (() -> Unit)? = null,
 ) {
     StudioCard(
         modifier = Modifier.testTag("user_shared_key_card"),
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Key, contentDescription = null, tint = HordeColors.TealSoft)
-            Text(
-                text = "Shared Key",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HordeColors.TextPrimary,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.Key, contentDescription = null, tint = HordeColors.TealSoft)
+                Text(
+                    text = "Shared Key",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+            }
+            if (onManageClick != null) {
+                HordeTextButton(
+                    tooltip = "Manage or replace shared key",
+                    onClick = onManageClick,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("user_shared_key_manage_button"),
+                ) {
+                    Text("Manage", fontSize = 12.sp, color = HordeColors.TealSoft)
+                }
+            }
         }
 
         // Required order: name, ownership/creator, remaining kudos (or unlimited), limitations.
