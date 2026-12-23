@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w800dp-h1600dp-mdpi")
 class MainHubNewsUiTest {
 
     @get:Rule
@@ -151,8 +154,14 @@ class MainHubNewsUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("main_hub_news_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Urgent update").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Crisis").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Urgent update") and hasAnyAncestor(hasTestTag("main_hub_news_banner")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Crisis") and hasAnyAncestor(hasTestTag("main_hub_news_banner")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     @Test
