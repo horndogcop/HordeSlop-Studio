@@ -1126,10 +1126,10 @@ class HordecraftRepository(
             AssetFavoriteType.TEXTUAL_INVERSION -> HordeConstants.CIVITAI_TI_GROUPS
         }
 
-    private fun civitaiApiTypeFor(assetType: AssetFavoriteType): String =
+    private fun civitaiApiTypesFor(assetType: AssetFavoriteType): List<String> =
         when (assetType) {
-            AssetFavoriteType.LORA -> "LORA"
-            AssetFavoriteType.TEXTUAL_INVERSION -> "TextualInversion"
+            AssetFavoriteType.LORA -> listOf("LORA", "LoCon", "DoRA")
+            AssetFavoriteType.TEXTUAL_INVERSION -> listOf("TextualInversion")
         }
 
     private fun matchesCivitaiAssetType(assetType: AssetFavoriteType, dtoType: String?): Boolean =
@@ -1205,7 +1205,7 @@ class HordecraftRepository(
             civitaiApi.searchModels(
                 authHeader = auth,
                 query = trimmed.ifEmpty { null },
-                type = civitaiApiTypeFor(assetType),
+                types = civitaiApiTypesFor(assetType),
                 baseModels = baseModels,
                 limit = searchLimit,
                 nsfw = apiNsfw,
