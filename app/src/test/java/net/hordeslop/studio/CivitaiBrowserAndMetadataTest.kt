@@ -35,6 +35,7 @@ import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.PseudoModel
 import net.hordeslop.studio.domain.TriStateNsfwFilter
@@ -715,12 +716,73 @@ class CivitaiBrowserAndMetadataTest {
 
     @Test
     fun civitaiImageDtoIsMatureHandlesLevelsStringsAndModelNsfw() {
-        assertFalse(CivitaiImageDto(nsfwLevel = 2, nsfw = "None").isMature())
-        assertTrue(CivitaiImageDto(nsfwLevel = 4).isMature())
-        assertTrue(CivitaiImageDto(nsfw = "Soft").isMature())
+        assertFalse(CivitaiImageDto(nsfwLevel = "None").isMature())
+        assertFalse(CivitaiImageDto(nsfwLevel = "Soft").isMature())
+        assertFalse(CivitaiImageDto(nsfwLevel = "Soft", nsfw = "true").isMature())
+        assertFalse(CivitaiImageDto(nsfwLevel = "2", nsfw = "None").isMature())
+        assertFalse(CivitaiImageDto(nsfw = "Soft").isMature())
+        assertFalse(CivitaiImageDto(nsfw = "None").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "4").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "8").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "16").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "32").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "Mature").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "X").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "Blocked").isMature())
         assertTrue(CivitaiImageDto(nsfw = "Mature").isMature())
         assertTrue(CivitaiImageDto(nsfw = "X").isMature())
-        assertTrue(CivitaiImageDto(nsfwLevel = 1, nsfw = "None").isMature(modelNsfw = true))
+        assertTrue(CivitaiImageDto(nsfw = "Blocked").isMature())
+        assertTrue(CivitaiImageDto(nsfw = "XXX").isMature())
+        assertTrue(CivitaiImageDto(nsfw = "R").isMature())
+        assertTrue(CivitaiImageDto(nsfwLevel = "1", nsfw = "None").isMature(modelNsfw = true))
+    }
+
+    @Test
+    fun civitaiImageAndModelDtoDeserializeTextNumericAndBooleanNsfwLevels() {
+        val json = HordeJson.lenient
+        val textSoft = json.decodeFromString(
+            CivitaiImageDto.serializer(),
+            """{"id":1,"url":"https://img/soft.png","nsfwLevel":"Soft","nsfw":false}""",
+        )
+        assertEquals("Soft", textSoft.nsfwLevel)
+        assertEquals("None", textSoft.nsfw)
+        assertFalse(textSoft.isMature())
+
+        val textMature = json.decodeFromString(
+            CivitaiImageDto.serializer(),
+            """{"id":2,"url":"https://img/mature.png","nsfwLevel":"Mature","nsfw":true}""",
+        )
+        assertEquals("Mature", textMature.nsfwLevel)
+        assertEquals("Mature", textMature.nsfw)
+        assertTrue(textMature.isMature())
+
+        val textBlocked = json.decodeFromString(
+            CivitaiImageDto.serializer(),
+            """{"id":3,"url":"https://img/blocked.png","nsfwLevel":"Blocked"}""",
+        )
+        assertEquals("Blocked", textBlocked.nsfwLevel)
+        assertTrue(textBlocked.isMature())
+
+        val numericPreview = json.decodeFromString(
+            CivitaiImageDto.serializer(),
+            """{"id":4,"url":"https://img/pg13.png","nsfwLevel":2}""",
+        )
+        assertEquals("2", numericPreview.nsfwLevel)
+        assertFalse(numericPreview.isMature())
+
+        val numericMature = json.decodeFromString(
+            CivitaiImageDto.serializer(),
+            """{"id":5,"url":"https://img/r.png","nsfwLevel":4}""",
+        )
+        assertEquals("4", numericMature.nsfwLevel)
+        assertTrue(numericMature.isMature())
+
+        val modelDto = json.decodeFromString(
+            CivitaiModelDto.serializer(),
+            """{"id":99,"name":"MixedPreviews","type":"LoCon","nsfw":false,"nsfwLevel":15}""",
+        )
+        assertEquals(15, modelDto.nsfwLevel)
+        assertFalse(modelDto.nsfw)
     }
 
     @Test
