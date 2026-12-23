@@ -144,6 +144,7 @@ class NewsRepositoryTest {
             },
             rawOkHttpClient = fakeClient { req -> okJson(req, samplePagesJson) },
             json = HordeJson.app,
+            monoClockMs = { 1_000L },
         )
         val hordeFailsResult = hordeFailsRepo.fetchMergedNews()
         assertEquals(listOf("Studio Release"), hordeFailsResult.items.map { it.title })
@@ -157,6 +158,7 @@ class NewsRepositoryTest {
             },
             rawOkHttpClient = fakeClient { req -> errorResponse(req, 404, "Not Found") },
             json = HordeJson.app,
+            monoClockMs = { 1_000L },
         )
         val pagesFailsResult = pagesFailsRepo.fetchMergedNews()
         assertEquals(listOf("Horde Notice"), pagesFailsResult.items.map { it.title })
@@ -171,6 +173,7 @@ class NewsRepositoryTest {
             },
             rawOkHttpClient = fakeClient { _ -> throw IOException("No network") },
             json = HordeJson.app,
+            monoClockMs = { 1_000L },
         )
         val bothFailResult = bothFailRepo.fetchMergedNews()
         assertTrue(bothFailResult.items.isEmpty())
@@ -290,6 +293,7 @@ class NewsRepositoryTest {
                 )
             },
             json = HordeJson.app,
+            monoClockMs = { 1_000L },
         )
 
         repo.refresh(force = false)
