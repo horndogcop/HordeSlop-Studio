@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
 import net.hordeslop.studio.domain.SharedKeyNotice
+import net.hordeslop.studio.domain.EmbeddedSharedKeyOptInPrompt
 import net.hordeslop.studio.domain.SharedKeyNoticeType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -180,6 +181,10 @@ fun HordeModeScaffold(
     onMarkNotificationPromptShown: (() -> Unit)? = null,
     sharedKeyNotice: SharedKeyNotice? = null,
     onDismissSharedKeyNotice: (() -> Unit)? = null,
+    embeddedSharedKeyOptIn: EmbeddedSharedKeyOptInPrompt? = null,
+    onRespondEmbeddedSharedKeyOptIn: ((Boolean) -> Unit)? = null,
+    sharedKeyRoutineNotice: String? = null,
+    onDismissSharedKeyRoutineNotice: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -403,13 +408,35 @@ fun HordeModeScaffold(
                         }
                     }
                 }
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .imePadding(),
                 ) {
-                    content()
+                    if (sharedKeyRoutineNotice != null &&
+                        settings.onboardingCompleted &&
+                        embeddedSharedKeyOptIn == null &&
+                        sharedKeyNotice == null
+                    ) {
+                        HordeToastBanner(
+                            message = sharedKeyRoutineNotice,
+                            onClear = { onDismissSharedKeyRoutineNotice?.invoke() },
+                            autoDismissMillis = null,
+                            showDismissButton = true,
+                            borderColor = HordeColors.TealPrimary.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("shared_key_routine_notice_banner"),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        content()
+                    }
                 }
             }
         }
@@ -466,16 +493,24 @@ fun HordeModeScaffold(
         innerContent()
     }
 
-    if (!settings.onboardingCompleted) {
+    val showingEmbeddedOptIn = embeddedSharedKeyOptIn != null && onRespondEmbeddedSharedKeyOptIn != null
+    if (showingEmbeddedOptIn) {
+        EmbeddedSharedKeyOptInDialog(
+            prompt = embeddedSharedKeyOptIn!!,
+            onAccept = { onRespondEmbeddedSharedKeyOptIn!!(true) },
+            onDecline = { onRespondEmbeddedSharedKeyOptIn!!(false) },
+        )
+    } else if (!settings.onboardingCompleted) {
         FirstRunOnboardingDialog(onComplete = onDismissOnboarding)
     }
-    if (onMarkNotificationPromptShown != null) {
+    if (!showingEmbeddedOptIn && onMarkNotificationPromptShown != null) {
         NotificationPermissionOnboardingHost(
             settings = settings,
             onMarkNotificationPromptShown = onMarkNotificationPromptShown,
         )
     }
-    val canShowSharedKeyNotice = settings.onboardingCompleted &&
+    val canShowSharedKeyNotice = !showingEmbeddedOptIn &&
+        settings.onboardingCompleted &&
         (onMarkNotificationPromptShown == null || settings.notificationPromptShown)
     if (canShowSharedKeyNotice && sharedKeyNotice != null && onDismissSharedKeyNotice != null) {
         SharedKeyNoticeModal(
@@ -483,6 +518,86 @@ fun HordeModeScaffold(
             onDismiss = onDismissSharedKeyNotice,
         )
     }
+}
+
+@Composable
+internal fun EmbeddedSharedKeyOptInDialog(
+    prompt: EmbeddedSharedKeyOptInPrompt,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag("embedded_shared_key_opt_in_dialog"),
+        title = {
+            Text(
+                text = if (prompt.isUpdateForExistingUser) {
+                    "New Shared Key Available"
+                } else {
+                    "Limited-Use Shared Key Available"
+                },
+                color = HordeColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (prompt.isUpdateForExistingUser) {
+                        "This build includes a new limited-use shared key (\"${prompt.metadata.displayName}\"). Your personal API key remains active for account tasks and optional overflow."
+                    } else {
+                        "This build includes a limited-use shared key (\"${prompt.metadata.displayName}\") you can use for image generations before setting up your own account. You can still stay anonymous or enter your own API key afterward."
+                    },
+                    color = HordeColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    text = "Expiry: ${prompt.expiryDaysLabel}",
+                    color = HordeColors.TealSoft,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    text = "Concurrency limit: ${prompt.maxConcurrent} concurrent request${if (prompt.maxConcurrent == 1) "" else "s"}",
+                    color = HordeColors.TextMuted,
+                    fontSize = 12.sp,
+                )
+                if (prompt.maxUses > 0 && prompt.remainingUses != null) {
+                    Text(
+                        text = "Remaining uses: ${prompt.remainingUses} / ${prompt.maxUses}",
+                        color = HordeColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = "Enable the included shared key for image generations",
+                onClick = onAccept,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HordeColors.TealPrimary,
+                    contentColor = HordeColors.BgCanvas,
+                ),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("embedded_shared_key_accept_button"),
+            ) {
+                Text("Use Shared Key", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            HordeTextButton(
+                tooltip = "Continue without the included shared key",
+                onClick = onDecline,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("embedded_shared_key_decline_button"),
+            ) {
+                Text("Don't Use It", color = HordeColors.TextSecondary)
+            }
+        },
+    )
 }
 
 @Composable

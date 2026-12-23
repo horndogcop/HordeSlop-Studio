@@ -672,6 +672,15 @@ internal fun SharedKeySettingsDialog(
                                     color = HordeColors.TextMuted,
                                 )
                             }
+                            if (status.isEmbeddedActive) {
+                                status.embeddedLimits?.summaryLines(status.embeddedUsesCount)?.forEach { line ->
+                                    Text(
+                                        text = line,
+                                        fontSize = 11.sp,
+                                        color = HordeColors.AmberText,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

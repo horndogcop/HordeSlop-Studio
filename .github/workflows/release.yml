@@ -125,11 +125,22 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
           echo "ANDROID_KEYSTORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
 
+      - name: Validate optional embedded shared key
+        shell: bash
+        env:
+          HORDE_SHARED_API_KEY: ${{ secrets.HORDE_SHARED_API_KEY }}
+          HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ secrets.HORDE_SHARED_KEY_MAX_CONCURRENT || vars.HORDE_SHARED_KEY_MAX_CONCURRENT || '5' }}
+          HORDE_SHARED_KEY_MAX_USES: ${{ secrets.HORDE_SHARED_KEY_MAX_USES || vars.HORDE_SHARED_KEY_MAX_USES || '0' }}
+        run: python3 scripts/validate_shared_key.py
+
       - name: Run unit tests, build signed APK & AAB
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          HORDE_SHARED_API_KEY: ${{ env.EMBEDDED_SHARED_API_KEY }}
+          HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ env.EMBEDDED_SHARED_KEY_MAX_CONCURRENT }}
+          HORDE_SHARED_KEY_MAX_USES: ${{ env.EMBEDDED_SHARED_KEY_MAX_USES }}
         run: |
           gradle testDebugUnitTest \
             --no-daemon --stacktrace \

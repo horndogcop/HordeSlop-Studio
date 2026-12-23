@@ -3,6 +3,7 @@ package net.hordeslop.studio.domain
 import kotlinx.serialization.Serializable
 import net.hordeslop.studio.data.remote.SharedKeyDto
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -113,6 +114,7 @@ enum class SharedKeyNoticeType(val storageKey: String) {
     EXPIRED("expired"),
     INVALIDATED("invalidated"),
     EXPIRING_WITHIN_24H("expiring_24h"),
+    USE_LIMIT_REACHED("use_limit_reached"),
 }
 
 data class SharedKeyNotice(
@@ -169,9 +171,19 @@ data class ActiveSharedKeyStatus(
     val isValidating: Boolean = false,
     val lastValidationError: String? = null,
     val pendingNotice: SharedKeyNotice? = null,
+    val embeddedLimits: EmbeddedSharedKeyLimits? = null,
+    val embeddedUsesCount: Int = 0,
+    val pendingEmbeddedOptIn: EmbeddedSharedKeyOptInPrompt? = null,
+    val routineHealthyNotice: String? = null,
 ) {
     val isActiveForGeneration: Boolean
         get() = activeSource.isSharedKey
+
+    val isEmbeddedActive: Boolean
+        get() = activeSource == JobAuthSource.EMBEDDED_SHARED
+
+    val embeddedRemainingUses: Int?
+        get() = embeddedLimits?.remainingUses(embeddedUsesCount)
 
     val buttonTooltip: String
         get() = when {
@@ -187,11 +199,119 @@ data class ActiveSharedKeyStatus(
  * Pure policy helpers for dual-key routing, limit enforcement, expiry evaluation,
  * and endpoint checks. Safe for minSdk 24 (no java.time usage).
  */
+
+/**
+ * Per-device app-enforced limits for a build-time embedded shared key.
+ * Never applies to anonymous, personal-key, or user-entered shared-key generations.
+ */
+data class EmbeddedSharedKeyLimits(
+    val maxConcurrent: Int = SharedKeyPolicy.DEFAULT_EMBEDDED_MAX_CONCURRENT,
+    val maxUses: Int = 0,
+) {
+    val hasUseLimit: Boolean
+        get() = maxUses > 0
+
+    fun remainingUses(usesCount: Int): Int? =
+        if (maxUses > 0) (maxUses - usesCount).coerceAtLeast(0) else null
+
+    fun summaryLines(usesCount: Int): List<String> = buildList {
+        add("App concurrency cap: $maxConcurrent concurrent request${if (maxConcurrent == 1) "" else "s"}")
+        if (maxUses > 0) {
+            val left = (maxUses - usesCount).coerceAtLeast(0)
+            add("Remaining uses: $left / $maxUses")
+        } else {
+            add("Remaining uses: Unlimited")
+        }
+    }
+}
+
+/**
+ * Non-secret lifecycle state persisted strictly by SHA-256 fingerprint of the embedded key.
+ * Rotating the embedded key produces a new fingerprint and resets onboarding/usage state cleanly.
+ */
+@Serializable
+data class EmbeddedSharedKeyFingerprintState(
+    val prompted: Boolean = false,
+    val optedIn: Boolean = false,
+    val everUsed: Boolean = false,
+    val usesCount: Int = 0,
+    val removed: Boolean = false,
+    val removalNotified: Boolean = false,
+)
+
+data class EmbeddedSharedKeyOptInPrompt(
+    val metadata: SharedKeyMetadata,
+    val expiryDaysLabel: String,
+    val maxConcurrent: Int,
+    val maxUses: Int,
+    val remainingUses: Int?,
+    val isUpdateForExistingUser: Boolean,
+)
+
 object SharedKeyPolicy {
     const val MILLIS_PER_MINUTE: Long = 60_000L
     const val MILLIS_PER_HOUR: Long = 60L * MILLIS_PER_MINUTE
     const val MILLIS_PER_DAY: Long = 24L * MILLIS_PER_HOUR
     const val WARNING_WINDOW_MILLIS: Long = MILLIS_PER_DAY
+    const val DEFAULT_EMBEDDED_MAX_CONCURRENT: Int = 5
+    const val MIN_EMBEDDED_MAX_CONCURRENT: Int = 1
+    const val MAX_EMBEDDED_MAX_CONCURRENT: Int = 30
+
+    fun clampEmbeddedMaxConcurrent(raw: Int): Int =
+        raw.coerceIn(MIN_EMBEDDED_MAX_CONCURRENT, MAX_EMBEDDED_MAX_CONCURRENT)
+
+    fun clampEmbeddedMaxUses(raw: Int): Int = raw.coerceAtLeast(0)
+
+    fun sha256Fingerprint(rawKey: String): String {
+        val clean = rawKey.trim()
+        if (clean.isEmpty()) return ""
+        val digest = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(Locale.US, it) }
+    }
+
+    fun isDepleted(metadata: SharedKeyMetadata): Boolean =
+        !metadata.isUnlimitedKudos && metadata.remainingKudos <= 0L
+
+    fun formatDaysRemaining(isoExpiry: String?, nowMillis: Long = System.currentTimeMillis()): String {
+        val raw = isoExpiry?.trim()?.takeIf { it.isNotEmpty() } ?: return "No expiration"
+        val parsed = HordeManagementPolicy.parseIsoDateTimeMillis(raw) ?: return raw
+        val diff = parsed - nowMillis
+        if (diff <= 0L) return "Expired"
+        val days = ((diff + MILLIS_PER_DAY - 1L) / MILLIS_PER_DAY).coerceAtLeast(1L)
+        return if (days == 1L) "1 day remaining" else "$days days remaining"
+    }
+
+    fun buildRoutineHealthyNotice(
+        metadata: SharedKeyMetadata?,
+        limits: EmbeddedSharedKeyLimits,
+        usesCount: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): String {
+        val parts = mutableListOf<String>()
+        parts += formatDaysRemaining(metadata?.expiry, nowMillis)
+        parts += "up to ${limits.maxConcurrent} concurrent"
+        if (limits.hasUseLimit) {
+            val left = (limits.maxUses - usesCount).coerceAtLeast(0)
+            parts += "$left/${limits.maxUses} uses left"
+        }
+        return "Shared key active: ${parts.joinToString(" · ")}"
+    }
+
+    fun checkEmbeddedAppLimits(
+        limits: EmbeddedSharedKeyLimits?,
+        usesCount: Int,
+        inFlightEmbeddedCount: Int,
+    ): SharedKeyLimitViolation? {
+        if (limits == null) return null
+        val reasons = mutableListOf<String>()
+        if (limits.hasUseLimit && usesCount >= limits.maxUses) {
+            reasons += "use limit reached (${limits.maxUses}/${limits.maxUses})"
+        }
+        if (inFlightEmbeddedCount >= limits.maxConcurrent) {
+            reasons += "concurrency cap reached ($inFlightEmbeddedCount/${limits.maxConcurrent} running)"
+        }
+        return if (reasons.isEmpty()) null else SharedKeyLimitViolation(reasons)
+    }
 
     fun isOfficialEndpoint(apiBaseUrl: String): Boolean {
         val normalized = HordeConstants.normalizeBaseUrl(apiBaseUrl)

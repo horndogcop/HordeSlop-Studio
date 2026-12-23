@@ -188,6 +188,7 @@ class SettingsDataStore(private val context: Context) {
         val SHARED_KEY_AUTO_OVERFLOW = booleanPreferencesKey("shared_key_auto_overflow")
         val SHARED_KEY_METADATA_JSON = stringPreferencesKey("shared_key_metadata_json")
         val SHARED_KEY_NOTICE_DISMISSED_KEY = stringPreferencesKey("shared_key_notice_dismissed_key")
+        val EMBEDDED_SHARED_KEY_STATES_JSON = stringPreferencesKey("embedded_shared_key_states_json")
     }
 
     private val sectionsJson = HordeJson.app
@@ -693,6 +694,20 @@ class SettingsDataStore(private val context: Context) {
                 prefs.remove(Keys.SHARED_KEY_METADATA_JSON)
             } else {
                 prefs[Keys.SHARED_KEY_METADATA_JSON] = metadataJson
+            }
+        }
+    }
+
+    suspend fun getEmbeddedSharedKeyStatesJson(): String = withContext(writeDispatcher) {
+        context.dataStore.data.first()[Keys.EMBEDDED_SHARED_KEY_STATES_JSON] ?: ""
+    }
+
+    suspend fun setEmbeddedSharedKeyStatesJson(statesJson: String) {
+        editPrefs { prefs ->
+            if (statesJson.isBlank()) {
+                prefs.remove(Keys.EMBEDDED_SHARED_KEY_STATES_JSON)
+            } else {
+                prefs[Keys.EMBEDDED_SHARED_KEY_STATES_JSON] = statesJson
             }
         }
     }

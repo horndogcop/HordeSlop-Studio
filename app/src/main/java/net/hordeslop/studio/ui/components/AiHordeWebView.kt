@@ -105,6 +105,13 @@ object AiHordeDomainValidator {
 }
 
 object AiHordeScriptInjector {
+    fun shouldInjectApiKey(apiKey: String?, embeddedSharedKey: String = ""): Boolean {
+        val clean = apiKey?.trim().orEmpty()
+        if (clean.isEmpty() || clean == HordeConstants.ANONYMOUS_KEY) return false
+        val embedded = embeddedSharedKey.trim()
+        return embedded.isEmpty() || clean != embedded
+    }
+
     fun buildLocalStorageApiKeyScript(apiKey: String): String {
         val safeKey = JSONObject.quote(apiKey)
         return """
@@ -619,6 +626,9 @@ fun AiHordeWebViewPane(
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
         val host = uri.host?.lowercase() ?: return
         if (host == "aihorde.net" || host.endsWith(".aihorde.net")) {
+            if (!AiHordeScriptInjector.shouldInjectApiKey(key, net.hordeslop.studio.BuildConfig.EMBEDDED_SHARED_API_KEY)) {
+                return
+            }
             val script = AiHordeScriptInjector.buildLocalStorageApiKeyScript(key)
             view?.evaluateJavascript(script, null)
         }

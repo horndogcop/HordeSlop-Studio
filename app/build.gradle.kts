@@ -82,6 +82,45 @@ android {
         buildConfigField("String", "GIT_COMMIT", "\"${escapeBuildConfigString(gitCommit)}\"")
         buildConfigField("String", "GIT_TAG", "\"${escapeBuildConfigString(gitTag)}\"")
         buildConfigField("String", "VERSION_CODENAME", "\"${escapeBuildConfigString(versionCodename)}\"")
+
+        fun loadDotEnv(dotEnvFile: java.io.File): Map<String, String> {
+            if (!dotEnvFile.isFile) return emptyMap()
+            return buildMap {
+                dotEnvFile.readLines(Charsets.UTF_8).forEach { rawLine ->
+                    val line = rawLine.trim()
+                    if (line.isEmpty() || line.startsWith("#")) return@forEach
+                    val eqIdx = line.indexOf('=')
+                    if (eqIdx <= 0) return@forEach
+                    val k = line.substring(0, eqIdx).trim()
+                    var v = line.substring(eqIdx + 1).trim()
+                    if (v.length >= 2 && ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'") && v.endsWith("'")))) {
+                        v = v.substring(1, v.length - 1)
+                    }
+                    if (k.isNotEmpty()) put(k, v)
+                }
+            }
+        }
+
+        val dotEnvValues = loadDotEnv(rootProject.file(".env"))
+        fun resolveSecretConfig(name: String): String =
+            findProperty(name)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: dotEnvValues[name]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: ""
+
+        val embeddedSharedApiKey = resolveSecretConfig("HORDE_SHARED_API_KEY")
+        val embeddedSharedMaxConcurrent = resolveSecretConfig("HORDE_SHARED_KEY_MAX_CONCURRENT")
+            .toIntOrNull()
+            ?.coerceIn(1, 30)
+            ?: 5
+        val embeddedSharedMaxUses = resolveSecretConfig("HORDE_SHARED_KEY_MAX_USES")
+            .toIntOrNull()
+            ?.coerceAtLeast(0)
+            ?: 0
+
+        buildConfigField("String", "EMBEDDED_SHARED_API_KEY", "\"${escapeBuildConfigString(embeddedSharedApiKey)}\"")
+        buildConfigField("int", "EMBEDDED_SHARED_KEY_MAX_CONCURRENT", "$embeddedSharedMaxConcurrent")
+        buildConfigField("int", "EMBEDDED_SHARED_KEY_MAX_USES", "$embeddedSharedMaxUses")
     }
 
     signingConfigs {

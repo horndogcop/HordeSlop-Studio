@@ -2387,7 +2387,7 @@ class MainViewModel internal constructor(
         val chunks = StyleContractEngine.buildSubmissionChunks(buildCurrentStudioSpec(st))
         val firstPayload = chunks.firstOrNull()?.payload ?: return
         val s = settings.value
-        val curl = StyleContractEngine.buildCurlCommand(s.apiBaseUrl, s.hordeApiKey, firstPayload)
+        val curl = StyleContractEngine.buildCurlCommand(s.apiBaseUrl, s.hordeApiKey, firstPayload, redactedKeys = setOf(net.hordeslop.studio.BuildConfig.EMBEDDED_SHARED_API_KEY))
         repo.storageManager.copyText("curl command", curl)
         showToast("Copied curl command")
     }
@@ -2399,7 +2399,7 @@ class MainViewModel internal constructor(
             return
         }
         val s = settings.value
-        val curl = StyleContractEngine.buildCurlCommand(s.apiBaseUrl, s.hordeApiKey, parsed)
+        val curl = StyleContractEngine.buildCurlCommand(s.apiBaseUrl, s.hordeApiKey, parsed, redactedKeys = setOf(net.hordeslop.studio.BuildConfig.EMBEDDED_SHARED_API_KEY))
         repo.storageManager.copyText("curl command", curl)
         showToast("Copied curl command")
     }
@@ -4602,5 +4602,18 @@ class MainViewModel internal constructor(
         viewModelScope.launch {
             app.container.sharedKeyManager.dismissPendingNotice()
         }
+    }
+
+    fun respondToEmbeddedSharedKeyOptIn(accept: Boolean) {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.respondToEmbeddedOptIn(accept)
+            if (accept) {
+                HordeJobService.startPolling(app)
+            }
+        }
+    }
+
+    fun dismissSharedKeyRoutineNotice() {
+        app.container.sharedKeyManager.dismissRoutineHealthyNotice()
     }
 }

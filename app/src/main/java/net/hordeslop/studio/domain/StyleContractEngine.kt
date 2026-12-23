@@ -910,13 +910,18 @@ object StyleContractEngine {
         apiKey: String,
         payload: JsonObject,
         maskApiKey: Boolean = true,
+        redactedKeys: Set<String> = emptySet(),
     ): String {
         val cleanPayload = sanitizePayloadForCurl(payload)
         val endpoint = "${HordeConstants.normalizeBaseUrl(apiBaseUrl)}generate/async"
+        val trimmedKey = apiKey.trim()
+        val isRedactedSecret = trimmedKey.isNotEmpty() &&
+            redactedKeys.any { it.isNotBlank() && it.trim() == trimmedKey }
         val resolvedKey = when {
-            apiKey.isBlank() -> HordeConstants.ANONYMOUS_KEY
-            maskApiKey && apiKey != HordeConstants.ANONYMOUS_KEY -> "YOUR_HORDE_API_KEY"
-            else -> apiKey.trim()
+            trimmedKey.isBlank() -> HordeConstants.ANONYMOUS_KEY
+            isRedactedSecret -> "YOUR_HORDE_API_KEY"
+            maskApiKey && trimmedKey != HordeConstants.ANONYMOUS_KEY -> "YOUR_HORDE_API_KEY"
+            else -> trimmedKey
         }
         val bodyJson = prettyJson.encodeToString(JsonObject.serializer(), cleanPayload)
         fun escapeSingleQuotes(s: String): String = s.replace("'", "'\"'\"'")

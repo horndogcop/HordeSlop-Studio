@@ -214,8 +214,21 @@ jobs:
             echo "No custom debug keystore secret found; falling back to default SDK debug key."
           fi
 
+      - name: Validate optional embedded shared key
+        if: steps.dedupe.outputs.skip != 'true'
+        shell: bash
+        env:
+          HORDE_SHARED_API_KEY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.HORDE_SHARED_API_KEY || '' }}
+          HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ secrets.HORDE_SHARED_KEY_MAX_CONCURRENT || vars.HORDE_SHARED_KEY_MAX_CONCURRENT || '5' }}
+          HORDE_SHARED_KEY_MAX_USES: ${{ secrets.HORDE_SHARED_KEY_MAX_USES || vars.HORDE_SHARED_KEY_MAX_USES || '0' }}
+        run: python3 scripts/validate_shared_key.py
+
       - name: Run unit tests & build Debug APK
         if: steps.dedupe.outputs.skip != 'true'
+        env:
+          HORDE_SHARED_API_KEY: ${{ env.EMBEDDED_SHARED_API_KEY }}
+          HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ env.EMBEDDED_SHARED_KEY_MAX_CONCURRENT }}
+          HORDE_SHARED_KEY_MAX_USES: ${{ env.EMBEDDED_SHARED_KEY_MAX_USES }}
         run: |
           gradle testDebugUnitTest assembleDebug \
             --no-daemon --stacktrace \

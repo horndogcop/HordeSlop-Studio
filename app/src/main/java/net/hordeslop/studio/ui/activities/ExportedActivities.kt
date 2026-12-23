@@ -188,6 +188,10 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     onMarkNotificationPromptShown = { vm.setNotificationPromptShown(true) },
                     sharedKeyNotice = sharedKeyStatus.pendingNotice,
                     onDismissSharedKeyNotice = vm::dismissSharedKeyNotice,
+                    embeddedSharedKeyOptIn = sharedKeyStatus.pendingEmbeddedOptIn,
+                    onRespondEmbeddedSharedKeyOptIn = vm::respondToEmbeddedSharedKeyOptIn,
+                    sharedKeyRoutineNotice = sharedKeyStatus.routineHealthyNotice,
+                    onDismissSharedKeyRoutineNotice = vm::dismissSharedKeyRoutineNotice,
                 ) {
                     LaunchedEffect(activeDestination, newsState.hasLoadedOnce) {
                         if (activeDestination == ActivityDestination.MAIN && !newsState.hasLoadedOnce) {

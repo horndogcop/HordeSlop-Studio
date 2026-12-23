@@ -40,6 +40,7 @@ import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
+import net.hordeslop.studio.domain.EmbeddedSharedKeyLimits
 import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJson
@@ -575,6 +576,13 @@ class AppContainer(
         settingsStore = settingsStore,
         hordeApi = hordeApi,
         json = json,
+        embeddedKeyProvider = {
+            BuildConfig.EMBEDDED_SHARED_API_KEY.trim().takeIf { it.isNotEmpty() }
+        },
+        embeddedLimits = EmbeddedSharedKeyLimits(
+            maxConcurrent = BuildConfig.EMBEDDED_SHARED_KEY_MAX_CONCURRENT,
+            maxUses = BuildConfig.EMBEDDED_SHARED_KEY_MAX_USES,
+        ),
         onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
     )
         val newsRepository = NewsRepository(

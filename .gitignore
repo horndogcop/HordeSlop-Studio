@@ -9,3 +9,4 @@ captures/
 *.jks
 *.keystore
 !gradle/wrapper/gradle-wrapper.jar
+.env

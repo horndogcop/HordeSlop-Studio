@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Key
+import net.hordeslop.studio.domain.EmbeddedSharedKeyLimits
 import net.hordeslop.studio.domain.SharedKeyMetadata
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
@@ -552,6 +553,8 @@ fun UserScreen(
                 if (sharedKeyStatus.isActiveForGeneration) {
                     SharedKeyStatusCard(
                         metadata = sharedKeyStatus.metadata,
+                        embeddedLimits = if (sharedKeyStatus.isEmbeddedActive) sharedKeyStatus.embeddedLimits else null,
+                        embeddedUsesCount = sharedKeyStatus.embeddedUsesCount,
                     )
                 }
 
@@ -1661,6 +1664,8 @@ fun WorkersScreen(
 internal fun SharedKeyStatusCard(
     metadata: SharedKeyMetadata?,
     nowMillis: Long = System.currentTimeMillis(),
+    embeddedLimits: EmbeddedSharedKeyLimits? = null,
+    embeddedUsesCount: Int = 0,
 ) {
     StudioCard(
         modifier = Modifier.testTag("user_shared_key_card"),
@@ -1706,8 +1711,9 @@ internal fun SharedKeyStatusCard(
                 color = HordeColors.TealSoft,
                 modifier = Modifier.testTag("user_shared_key_kudos"),
             )
-            val lines = metadata?.limitationSummaryLines(nowMillis)
+            val serverLines = metadata?.limitationSummaryLines(nowMillis)
                 ?: listOf("Limitations: Pending validation")
+            val lines = serverLines + (embeddedLimits?.summaryLines(embeddedUsesCount).orEmpty())
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.testTag("user_shared_key_limits"),

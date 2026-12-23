@@ -132,6 +132,8 @@ import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
 import androidx.compose.material.icons.outlined.Warning
+import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.JobAuthSource
 import net.hordeslop.studio.domain.SharedKeyLimitViolation
 import net.hordeslop.studio.domain.SharedKeyPolicy
 import net.hordeslop.studio.domain.SizeMathEngine
@@ -271,23 +273,42 @@ fun StudioScreen(
     val enabledParamAlpha = if (isMultiStyle) 0.90f else 1.0f
     val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
     val sizeLocked = sizeResolution.isWidthLocked && sizeResolution.isHeightLocked
+    val inFlightEmbeddedCount = remember(jobs) {
+        jobs.count { job ->
+            job.authSource == JobAuthSource.EMBEDDED_SHARED &&
+                job.status.isRunnable &&
+                job.status != JobStatus.LOCAL_QUEUED
+        }
+    }
     val sharedKeyLimitViolation = remember(
         sharedKeyStatus,
         sizeResolution.width,
         sizeResolution.height,
         studio.steps,
         studio.imageCount,
+        inFlightEmbeddedCount,
     ) {
         if (!sharedKeyStatus.isActiveForGeneration) {
             null
         } else {
-            SharedKeyPolicy.checkImageRequestLimits(
+            val serverViolation = SharedKeyPolicy.checkImageRequestLimits(
                 metadata = sharedKeyStatus.metadata,
                 width = sizeResolution.width,
                 height = sizeResolution.height,
                 steps = studio.steps,
                 imageCount = studio.imageCount,
             )
+            val appViolation = if (sharedKeyStatus.isEmbeddedActive) {
+                SharedKeyPolicy.checkEmbeddedAppLimits(
+                    limits = sharedKeyStatus.embeddedLimits,
+                    usesCount = sharedKeyStatus.embeddedUsesCount,
+                    inFlightEmbeddedCount = inFlightEmbeddedCount,
+                )
+            } else {
+                null
+            }
+            val reasons = (serverViolation?.reasons.orEmpty() + appViolation?.reasons.orEmpty()).distinct()
+            if (reasons.isEmpty()) null else SharedKeyLimitViolation(reasons)
         }
     }
 
@@ -335,6 +356,11 @@ fun StudioScreen(
             SharedKeyLimitWarningBanner(
                 violation = sharedKeyLimitViolation,
                 autoOverflowEnabled = sharedKeyStatus.autoOverflow,
+                switchActionLabel = if (AuthMode.inferFromKey(settings.hordeApiKey) == AuthMode.USER_KEY) {
+                    "Use Personal Key"
+                } else {
+                    "Use Anonymous"
+                },
                 onSwitchToPersonalKey = { vm.setSharedKeyEnabled(false) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3081,6 +3107,7 @@ internal fun SharedKeyLimitWarningBanner(
     autoOverflowEnabled: Boolean,
     onSwitchToPersonalKey: () -> Unit,
     modifier: Modifier = Modifier,
+    switchActionLabel: String = "Use personal/anonymous key",
 ) {
     Surface(
         color = HordeColors.CardSurface,
@@ -3126,7 +3153,7 @@ internal fun SharedKeyLimitWarningBanner(
                     .testTag("studio_shared_key_switch_button"),
             ) {
                 Text(
-                    text = "Use personal/anonymous key",
+                    text = switchActionLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = HordeColors.TealSoft,

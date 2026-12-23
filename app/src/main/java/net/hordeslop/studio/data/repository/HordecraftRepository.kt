@@ -1585,12 +1585,20 @@ class HordecraftRepository(
         val reqSteps = paramsObj?.get("steps")?.jsonPrimitive?.intOrNull ?: currentJob.steps
         val reqCount = paramsObj?.get("n")?.jsonPrimitive?.intOrNull ?: currentJob.total.coerceAtLeast(1)
 
+        val inFlightEmbeddedCount = activeJobDao.getTrackedForPollingSummaries().count { summary ->
+            val st = JobStatus.fromStorage(summary.status)
+            !summary.dismissed &&
+                st.isRunnable &&
+                st != JobStatus.LOCAL_QUEUED &&
+                JobAuthSource.fromStorage(summary.authSource) == JobAuthSource.EMBEDDED_SHARED
+        }
         val (dispatchAuthSource, explicitApiKey, limitViolation) = sharedKeyManager
             ?.resolveDispatchAuthSource(
                 width = reqWidth,
                 height = reqHeight,
                 steps = reqSteps,
                 imageCount = reqCount,
+                inFlightEmbeddedCount = inFlightEmbeddedCount,
             ) ?: Triple(JobAuthSource.USER, null, null)
 
         // Default behavior holds excess shared-key requests locally queued rather than silently spending personal kudos.
@@ -1642,6 +1650,9 @@ class HordecraftRepository(
                         authSource = dispatchAuthSource.storageKey,
                     ),
                 )
+            }
+            if (dispatchAuthSource == JobAuthSource.EMBEDDED_SHARED && !shouldCancelRemote) {
+                sharedKeyManager?.recordEmbeddedKeyDispatched()
             }
             if (shouldCancelRemote) {
                 runCatchingCancellable { cancelGenerationForAuth(resp.id, dispatchAuthSource, explicitApiKey) }
