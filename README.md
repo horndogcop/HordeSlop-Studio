@@ -30,11 +30,11 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 
 ### 🎨 The Creation Studio
 - **Prompts & Negative Prompts**: Describe what you want to see, and specify what you want to avoid (like `"blurry"` or `"deformed"`).
-    - *no shit. thanks for describing the most basic functionality, Gemini*
+    - *no shit. but please don't neg deformed, models that actually know what that means won't give it to you anyways...*
 - **Template Starter Prompts**: Tap the prompt chips to load creative starting prompts or randomize ideas when you need inspiration.
     - *I do believe I've got hundreds by now.*
 - **Prompt History & Favorites**: Easily look back at your past prompt ideas, search your history, and star your favorites for quick reuse.
-    - *This needs work, currently it restores all your settings, not just the prompt. if you wanted to do that, you'd do it from the gallery. I'm also not sure it's not using a second database of generations for this...*
+    - *This needs work, currently it ~~restores all your settings, not just the prompt. if you wanted to do that, you'd do it from the gallery. I'm also not sure it's not using a second database of generations for this...~~ stores duplicate entries. a multi-level deduplication is planned to group similar prompts together (using jaccard for tags and NLP or something for natural language)*
 - **Fullscreen Prompt Editor**: Expand the text box into an uncluttered fullscreen view to write detailed descriptions comfortably.
 - **Import from Web & Apps**: Paste generation links from **aihorde.net**, **ArtBot**, or **StableUI** (or tap shared links from other apps) to instantly load all generation settings into Studio.
 
@@ -44,17 +44,15 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Multi-Model Generations**: Send your prompt to multiple models at the same time to compare how different AI models interpret your idea, or let the app randomly pick one.
 - **Saved Model Defaults**: Save custom settings (resolution, steps, CFG, samplers) tailored to each specific model.
 - **Community Styles**: Browse community art styles. Filter by category, search by name, view style preview thumbnails, star your favorites, or apply styles to your prompt.
-    - *hundreds? lol. multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.*
+    - *multiple styles sends multiple requests, not a single request. Only styles with overridable settings allow them to be overridden.*
 - **Automatic Style Sizing**: Styles can automatically set the recommended aspect ratio and resolution, with the option to lock or override dimensions manually.
 
 ### ⚡ Fine-Tuned Controls
-- **Aspect Ratios & Megapixels**: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP). The app automatically snaps dimensions to 64-pixel boundaries for optimal generation.
-    - *I intend to add aspect ratio locking and size changing like ArtBot has*
+- **Aspect Ratios & Megapixels**: Pick standard ratios (Square 1:1, Portrait 9:16 or 4:3, Landscape 16:9 or 3:4, Ultrawide 21:9) and image quality presets (0.25 MP up to 1.5 MP).
 - **Sampling & Guidance**: Fine-tune your generation steps, CFG scale (prompt adherence), Clip Skip, and choose from recommended and advanced samplers and schedulers (including Karras, SGM Uniform, and more).
 - **Batch Generations**: Generate batches of 1 to 20 images in a single tap.
 - **High-Resolution Fix (Hires Fix)**: Enhance fine details and prevent common composition artifacts when creating higher resolution images.
-- ~~**Face Fixers & Post-Processing**: Apply face restoration (GFPGAN) and upscalers (RealESRGAN) to polish final portraits and artwork.~~
-    - *I don't think this is exposed yet.*
+- **Face Fixers & Post-Processing**: Apply face restoration and upscalers to polish final portraits and artwork.
 - ~~**Tiling**: Create seamless, repeating patterns and textures.~~
     - *This is definitely not exposed yet*
 - **Seed Control**: Re-use an exact seed to recreate a previous composition or randomize it for fresh variations every time.
@@ -103,10 +101,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 - **Flexible Navigation**: Choose between a Bottom Navigation Bar, a Navigation Rail (optimized for tablets, foldables, and landscape screens), or ~~Top Tabs~~ *menu*.
 - **Floating or Docked Generate Button**: Position the Generate button right inside the queue, in the bottom bar, or as a floating action button.
 - **Custom App Icons**: Personalize your home screen with a selection of app icons, including the Slime Pencil (default), Haidra logo, and Classic Robot.
-    - *There are no classic themes. there are no **themes** at all, there are icons. Slime Pencil is the default icon, while the original Robot remains available as an optional launcher icon.*
-- **Memory for Sections**: The app remembers which cards and toolbars you prefer expanded or collapsed across app restarts.
-- **Private Gallery Mode**: Enable `.nomedia` indexing prevention to keep your generated images private from third-party photo gallery apps.
-- **Custom Storage Folders**: Use Android's Storage Access Framework (SAF) to save images directly to your preferred folder or SD card. *Defaults to __Download/HordeSlop Studio__. Also allows using internal app storage, which is **not** recommended, as it gets wiped when you uninstall*
+    - *There are no classic themes. there are no **themes** at all, there are icons. I added the Haidra icon because I like it, and to have something better than the default android robot. There is now a default icon and multiple alternatives.
 - **Custom Style Lists & Endpoints**: Add custom style repository URLs or connect to alternate AI Horde server endpoints.
     - *I don't expect anyone to care about this. I do.*
 - **Backup & Restore**: Export your full history, favorites, model defaults, and settings to a JSON file and restore them whenever you change devices.
