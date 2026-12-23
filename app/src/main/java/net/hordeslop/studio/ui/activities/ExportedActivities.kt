@@ -18,6 +18,7 @@ import net.hordeslop.studio.ui.components.buildIntentForDestination
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import net.hordeslop.studio.ui.screens.EXTRA_OPEN_NEWS_MODAL
 import net.hordeslop.studio.ui.screens.FutureStubScreen
 import net.hordeslop.studio.ui.screens.GalleryScreen
 import net.hordeslop.studio.ui.screens.MainHubScreen
@@ -42,6 +43,12 @@ abstract class BaseHordeActivity : ComponentActivity() {
 
     protected fun applySingleActivityIntent(incoming: Intent?) {
         if (this !is MainActivity) return
+        if (incoming?.getBooleanExtra(EXTRA_OPEN_NEWS_MODAL, false) == true) {
+            incoming.removeExtra(EXTRA_OPEN_NEWS_MODAL)
+            vm.setSingleActivityDestination(ActivityDestination.MAIN)
+            vm.requestOpenNewsModal()
+            return
+        }
         val routeKey = incoming?.getStringExtra(EXTRA_SINGLE_ACTIVITY_DEST) ?: return
         val target = ActivityDestination.entries.firstOrNull { it.routeKey == routeKey } ?: return
         vm.setSingleActivityDestination(target)
@@ -123,6 +130,8 @@ abstract class BaseHordeActivity : ComponentActivity() {
             val activeJobs by vm.activeJobs.collectAsStateWithLifecycle()
             val studioJobs by vm.studioJobs.collectAsStateWithLifecycle()
             val pendingGalleryQuery by vm.pendingGallerySearchQuery.collectAsStateWithLifecycle()
+            val pendingOpenNewsModal by vm.pendingOpenNewsModal.collectAsStateWithLifecycle()
+            val newsState by vm.newsState.collectAsStateWithLifecycle()
             val singleActivityDest by vm.singleActivityDestination.collectAsStateWithLifecycle()
 
             LaunchedEffect(settings.useSeparateActivities) {
@@ -177,6 +186,11 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     onDismissOnboarding = vm::completeOnboarding,
                     onMarkNotificationPromptShown = { vm.setNotificationPromptShown(true) },
                 ) {
+                    LaunchedEffect(activeDestination, newsState.hasLoadedOnce) {
+                        if (activeDestination == ActivityDestination.MAIN && !newsState.hasLoadedOnce) {
+                            vm.refreshNews(force = false)
+                        }
+                    }
                     when (activeDestination) {
                         ActivityDestination.MAIN -> MainHubScreen(
                             userStats = studio.userStats,
@@ -186,6 +200,13 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             onOpenDestination = { dest ->
                                 launchActivityForDestination(this@BaseHordeActivity, dest)
                             },
+                            newsState = newsState,
+                            dismissedNewsItemId = settings.dismissedNewsItemId,
+                            openNewsModalOnLaunch = pendingOpenNewsModal,
+                            onNewsModalHandled = vm::clearPendingOpenNewsModal,
+                            onRefreshNews = vm::refreshNews,
+                            onDismissNewsItem = vm::dismissNewsItem,
+                            onShowToast = vm::showToast,
                         )
 
                         ActivityDestination.IMAGE_GEN -> StudioScreen(

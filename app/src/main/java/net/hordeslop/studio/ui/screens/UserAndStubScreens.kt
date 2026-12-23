@@ -2,6 +2,11 @@ package net.hordeslop.studio.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +72,7 @@ import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +86,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -100,6 +110,7 @@ import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
+import net.hordeslop.studio.domain.NewsUiState
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
@@ -122,6 +133,13 @@ fun MainHubScreen(
     savedImageCount: Int,
     apiBaseUrl: String,
     onOpenDestination: (ActivityDestination) -> Unit,
+    newsState: NewsUiState = NewsUiState(),
+    dismissedNewsItemId: String = "",
+    openNewsModalOnLaunch: Boolean = false,
+    onNewsModalHandled: () -> Unit = {},
+    onRefreshNews: (force: Boolean) -> Unit = {},
+    onDismissNewsItem: (itemId: String) -> Unit = {},
+    onShowToast: (String) -> Unit = {},
 ) {
     val pendingJobs = activeJobs.count { it.status.isActiveInQueue }
     val authSubtitle = when (userStats.authMode) {
@@ -177,93 +195,166 @@ fun MainHubScreen(
         ),
     )
     var plannedCollapsed by rememberSaveable { mutableStateOf(true) }
+    var showNewsModal by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        StudioCard {
-            val appTitle = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
-                "HordeSlop Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODENAME})"
-            } else {
-                "HordeSlop Studio v${BuildConfig.VERSION_NAME}"
-            }
-            Text(
-                text = appTitle,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HordeColors.TextPrimary,
-            )
-            Text(
-                "Choose a workspace to open. Each screen can run in its own window or inside Home.",
-                fontSize = 12.sp,
-                color = HordeColors.TextMuted,
-            )
-            ResponsiveTwoColumnGrid(
-                items = primaryCards.map { (dest, icon, subtitle) ->
-                    {
-                        HubDestinationButton(
-                            title = dest.label,
-                            subtitle = subtitle,
-                            icon = icon,
-                            accent = dest == ActivityDestination.IMAGE_GEN,
-                            onClick = { onOpenDestination(dest) },
-                        )
-                    }
-                },
-            )
+    LaunchedEffect(openNewsModalOnLaunch) {
+        if (openNewsModalOnLaunch) {
+            showNewsModal = true
+            onNewsModalHandled()
         }
+    }
 
-        StudioCard {
-            Text("More Tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-            ResponsiveTwoColumnGrid(
-                items = moreToolsCards.map { (dest, icon, subtitle) ->
-                    {
-                        HubDestinationButton(
-                            title = dest.label,
-                            subtitle = subtitle,
-                            icon = icon,
-                            accent = false,
-                            onClick = { onOpenDestination(dest) },
-                        )
-                    }
-                },
-            )
+    val scrollState = rememberScrollState()
+    val scrollContentPadding = 12.dp
+    val scrollTopPaddingPx = with(LocalDensity.current) { scrollContentPadding.toPx() }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var newsCardTopPx by remember { mutableStateOf<Float?>(null) }
+    var newsCardBottomPx by remember { mutableStateOf<Float?>(null) }
+    val isNewsCardVisible by remember(scrollTopPaddingPx) {
+        derivedStateOf {
+            val top = newsCardTopPx ?: return@derivedStateOf true
+            val bottom = newsCardBottomPx ?: return@derivedStateOf true
+            if (viewportHeightPx <= 0) return@derivedStateOf true
+            val visibleTop = scrollState.value.toFloat()
+            val visibleBottom = visibleTop + viewportHeightPx.toFloat()
+            bottom > visibleTop && top < visibleBottom
         }
+    }
+    val latestNews = newsState.latestItem
+    val showTopBanner = latestNews != null &&
+        !isNewsCardVisible &&
+        latestNews.id != dismissedNewsItemId
 
-        StudioCard(modifier = Modifier.testTag("main_hub_planned_section")) {
-            CollapsibleSectionHeader(
-                title = "Planned",
-                collapsed = plannedCollapsed,
-                onToggle = { plannedCollapsed = !plannedCollapsed },
-                headerTestTag = "main_hub_planned_header",
-                iconAtEnd = true,
-                fontSize = 13.sp,
-            )
-            if (!plannedCollapsed) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = showTopBanner,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            if (latestNews != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("main_hub_planned_body"),
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp),
                 ) {
-                    ResponsiveTwoColumnGrid(
-                        items = plannedTools.map { item ->
-                            {
-                                PlannedToolCard(
-                                    title = item.title,
-                                    subtitle = item.subtitle,
-                                    icon = item.icon,
-                                    modifier = Modifier.testTag(item.testTag),
-                                )
-                            }
-                        },
+                    NewsNotificationBanner(
+                        item = latestNews,
+                        onOpenNews = { showNewsModal = true },
+                        onDismiss = { onDismissNewsItem(latestNews.id) },
                     )
                 }
             }
         }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { viewportHeightPx = it.height }
+                .verticalScroll(scrollState)
+                .padding(scrollContentPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StudioCard {
+                val appTitle = if (BuildConfig.VERSION_CODENAME.isNotBlank()) {
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODENAME})"
+                } else {
+                    "HordeSlop Studio v${BuildConfig.VERSION_NAME}"
+                }
+                Text(
+                    text = appTitle,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                Text(
+                    "Choose a workspace to open. Each screen can run in its own window or inside Home.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextMuted,
+                )
+                ResponsiveTwoColumnGrid(
+                    items = primaryCards.map { (dest, icon, subtitle) ->
+                        {
+                            HubDestinationButton(
+                                title = dest.label,
+                                subtitle = subtitle,
+                                icon = icon,
+                                accent = dest == ActivityDestination.IMAGE_GEN,
+                                onClick = { onOpenDestination(dest) },
+                            )
+                        }
+                    },
+                )
+            }
+
+            StudioCard {
+                Text("More Tools", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                ResponsiveTwoColumnGrid(
+                    items = moreToolsCards.map { (dest, icon, subtitle) ->
+                        {
+                            HubDestinationButton(
+                                title = dest.label,
+                                subtitle = subtitle,
+                                icon = icon,
+                                accent = false,
+                                onClick = { onOpenDestination(dest) },
+                            )
+                        }
+                    },
+                )
+            }
+
+            MainHubNewsCard(
+                newsState = newsState,
+                onOpenModal = { showNewsModal = true },
+                onRetry = { onRefreshNews(true) },
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInParent()
+                    newsCardTopPx = bounds.top + scrollTopPaddingPx
+                    newsCardBottomPx = bounds.bottom + scrollTopPaddingPx
+                },
+            )
+
+            StudioCard(modifier = Modifier.testTag("main_hub_planned_section")) {
+                CollapsibleSectionHeader(
+                    title = "Planned",
+                    collapsed = plannedCollapsed,
+                    onToggle = { plannedCollapsed = !plannedCollapsed },
+                    headerTestTag = "main_hub_planned_header",
+                    iconAtEnd = true,
+                    fontSize = 13.sp,
+                )
+                if (!plannedCollapsed) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("main_hub_planned_body"),
+                    ) {
+                        ResponsiveTwoColumnGrid(
+                            items = plannedTools.map { item ->
+                                {
+                                    PlannedToolCard(
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        icon = item.icon,
+                                        modifier = Modifier.testTag(item.testTag),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewsModal) {
+        NewsFeedModalSheet(
+            newsState = newsState,
+            onRefresh = onRefreshNews,
+            onDismiss = { showNewsModal = false },
+            onShowToast = onShowToast,
+        )
     }
 }
 

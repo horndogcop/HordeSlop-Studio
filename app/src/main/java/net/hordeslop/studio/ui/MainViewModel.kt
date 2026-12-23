@@ -1272,6 +1272,8 @@ class MainViewModel internal constructor(
     val studio: StateFlow<StudioUiState> = _studio.asStateFlow()
 
     val pendingGallerySearchQuery: StateFlow<String?> = app.container.pendingGallerySearchQuery.asStateFlow()
+    val pendingOpenNewsModal: StateFlow<Boolean> = app.container.pendingOpenNewsModal.asStateFlow()
+    val newsState: StateFlow<net.hordeslop.studio.domain.NewsUiState> = app.container.newsRepository.uiState
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
@@ -3010,6 +3012,24 @@ class MainViewModel internal constructor(
 
     fun setNotificationPromptShown(shown: Boolean) {
         app.container.setNotificationPromptShown(shown)
+    }
+
+    fun refreshNews(force: Boolean = false) {
+        viewModelScope.launch {
+            runCatchingCancellable { app.container.newsRepository.refresh(force = force) }
+        }
+    }
+
+    fun dismissNewsItem(itemId: String) {
+        app.container.setDismissedNewsItemId(itemId)
+    }
+
+    fun requestOpenNewsModal() {
+        app.container.pendingOpenNewsModal.value = true
+    }
+
+    fun clearPendingOpenNewsModal() {
+        app.container.pendingOpenNewsModal.value = false
     }
 
     fun saveLoraFavorite(lora: AttachedLora, customName: String? = null) {

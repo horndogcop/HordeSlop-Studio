@@ -326,6 +326,14 @@ class AppContainer(
         )
     }
 
+    fun setDismissedNewsItemId(itemId: String) {
+        val clean = itemId.trim()
+        mutateSettingsAndPersist(
+            transform = { it.copy(dismissedNewsItemId = clean) },
+            persist = { settingsStore.setDismissedNewsItemId(clean) },
+        )
+    }
+
     suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
         val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return mutateSettingsAndPersistAndAwait(
@@ -516,6 +524,7 @@ class AppContainer(
     val modelCacheManager = net.hordeslop.studio.data.local.ModelCacheManager(context, json)
     val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
+    val pendingOpenNewsModal = MutableStateFlow(false)
     val singleActivityDestination = MutableStateFlow(ActivityDestination.MAIN)
     val singleActivityHistory = MutableStateFlow(listOf(ActivityDestination.MAIN))
 
