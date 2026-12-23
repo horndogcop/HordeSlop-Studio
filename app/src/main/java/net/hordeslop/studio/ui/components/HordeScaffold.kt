@@ -40,6 +40,9 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Warning
+import net.hordeslop.studio.domain.SharedKeyNotice
+import net.hordeslop.studio.domain.SharedKeyNoticeType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -175,6 +178,8 @@ fun HordeModeScaffold(
     queuePaused: Boolean,
     onDismissOnboarding: (String) -> Unit,
     onMarkNotificationPromptShown: (() -> Unit)? = null,
+    sharedKeyNotice: SharedKeyNotice? = null,
+    onDismissSharedKeyNotice: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -470,6 +475,62 @@ fun HordeModeScaffold(
             onMarkNotificationPromptShown = onMarkNotificationPromptShown,
         )
     }
+    val canShowSharedKeyNotice = settings.onboardingCompleted &&
+        (onMarkNotificationPromptShown == null || settings.notificationPromptShown)
+    if (canShowSharedKeyNotice && sharedKeyNotice != null && onDismissSharedKeyNotice != null) {
+        SharedKeyNoticeModal(
+            notice = sharedKeyNotice,
+            onDismiss = onDismissSharedKeyNotice,
+        )
+    }
+}
+
+@Composable
+internal fun SharedKeyNoticeModal(
+    notice: SharedKeyNotice,
+    onDismiss: () -> Unit,
+) {
+    val isUrgent = notice.type == SharedKeyNoticeType.EXPIRED ||
+        notice.type == SharedKeyNoticeType.INVALIDATED
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag("shared_key_notice_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Warning,
+                contentDescription = null,
+                tint = if (isUrgent) HordeColors.RoseText else HordeColors.AmberText,
+            )
+        },
+        title = {
+            Text(
+                text = notice.title,
+                color = HordeColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Text(
+                text = notice.message,
+                color = HordeColors.TextSecondary,
+                fontSize = 13.sp,
+            )
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = "Acknowledge shared key notice",
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HordeColors.TealPrimary,
+                    contentColor = HordeColors.BgCanvas,
+                ),
+                modifier = Modifier.testTag("shared_key_notice_dismiss_button"),
+            ) {
+                Text("OK", fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }
 
 @Composable

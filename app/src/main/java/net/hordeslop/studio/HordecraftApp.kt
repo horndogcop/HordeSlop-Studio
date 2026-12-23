@@ -34,6 +34,7 @@ import net.hordeslop.studio.data.remote.HordeModelStatusService
 import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.data.remote.NewsRepository
+import net.hordeslop.studio.data.remote.SharedKeyManager
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
@@ -526,11 +527,20 @@ class AppContainer(
         if (newsScheduleToSync != null) {
             NewsCheckWorker.syncSchedule(context, newsScheduleToSync)
         }
+        appScope.launch {
+            sharedKeyManager.onSettingsChanged(merged)
+        }
     }
 
     init {
         appScope.launch {
             DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
+        }
+        appScope.launch {
+            awaitInitialSettingsLoaded()
+            runCatchingCancellable {
+                sharedKeyManager.validateActiveKeyOnStartup()
+            }
         }
         appScope.launch {
             settingsSourceFlow.collect { s ->
@@ -587,7 +597,13 @@ class AppContainer(
         hordeRetrofit.create(HordeModelStatusService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
-    val newsRepository = NewsRepository(
+    val sharedKeyManager = SharedKeyManager(
+        settingsStore = settingsStore,
+        hordeApi = hordeApi,
+        json = json,
+        onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
+    )
+        val newsRepository = NewsRepository(
         hordeApi = hordeApi,
         rawOkHttpClient = rawOkHttp,
         json = json,
@@ -651,6 +667,7 @@ class AppContainer(
         onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
         modelStatusService = modelStatusService,
         modelCacheManager = modelCacheManager,
+        sharedKeyManager = sharedKeyManager,
     )
 }
 

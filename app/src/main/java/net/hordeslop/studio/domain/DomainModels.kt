@@ -734,6 +734,7 @@ data class HordeJob(
     val styleName: String? = null,
     val rawPrompt: String? = null,
     val rawNegativePrompt: String? = null,
+    val authSource: JobAuthSource = JobAuthSource.USER,
 ) {
     val hasNoAvailableWorkerWarning: Boolean
         get() = warnings.any { it.code.equals("NoAvailableWorker", ignoreCase = true) }

@@ -43,6 +43,18 @@ open class FakeHordeApiService : HordeApiService {
     override suspend fun cancelGeneration(id: String): GenerationStatusDto =
         error("Unexpected call to cancelGeneration")
 
+    override suspend fun submitAsyncWithKey(payload: JsonObject, apiKey: String): AsyncRequestResponseDto =
+        submitAsync(payload)
+
+    override suspend fun checkGenerationWithKey(id: String, apiKey: String): GenerationCheckDto =
+        checkGeneration(id)
+
+    override suspend fun getGenerationStatusWithKey(id: String, apiKey: String): GenerationStatusDto =
+        getGenerationStatus(id)
+
+    override suspend fun cancelGenerationWithKey(id: String, apiKey: String): GenerationStatusDto =
+        cancelGeneration(id)
+
     override suspend fun getModels(type: String): List<ActiveModelDto> = emptyList()
 
     override suspend fun getImageStyles(page: Int): List<HordeStyleDto> = emptyList()
@@ -68,6 +80,9 @@ open class FakeHordeApiService : HordeApiService {
     override suspend fun createSharedKey(body: JsonObject): SharedKeyDto = SharedKeyDto()
 
     override suspend fun getSharedKey(id: String): SharedKeyDto = SharedKeyDto(id = id)
+
+    override suspend fun getSharedKeyWithKey(id: String, apiKey: String, bypassCache: String?): SharedKeyDto =
+        getSharedKey(id)
 
     override suspend fun updateSharedKey(id: String, body: JsonObject): SharedKeyDto = SharedKeyDto(id = id)
 

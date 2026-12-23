@@ -120,6 +120,11 @@ data class AppSettings(
     val civitaiLinkPreference: CivitaiLinkOpenPreference = CivitaiLinkOpenPreference.ASK,
     val publicWorkersUserId: Long = 0L,
     val publicWorkersEnabled: Boolean = false,
+    // Device-bound non-secret shared-key state (never contains the shared key secret itself)
+    val sharedKeyEnabled: Boolean = true,
+    val sharedKeyAutoOverflow: Boolean = false,
+    val sharedKeyMetadataJson: String = "",
+    val sharedKeyNoticeDismissedKey: String = "",
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -176,6 +181,13 @@ class SettingsDataStore(private val context: Context) {
         val CIVITAI_LINK_PREFERENCE = stringPreferencesKey("civitai_link_preference")
         val PUBLIC_WORKERS_USER_ID = longPreferencesKey("public_workers_user_id")
         val PUBLIC_WORKERS_ENABLED = booleanPreferencesKey("public_workers_enabled")
+        // Stored strictly in cloud-backup-excluded credentialsDataStore (write-only; never in AppSettings)
+        val USER_SHARED_KEY = stringPreferencesKey("user_shared_key")
+        // Device-bound non-secret shared-key preferences & metadata cache
+        val SHARED_KEY_ENABLED = booleanPreferencesKey("shared_key_enabled")
+        val SHARED_KEY_AUTO_OVERFLOW = booleanPreferencesKey("shared_key_auto_overflow")
+        val SHARED_KEY_METADATA_JSON = stringPreferencesKey("shared_key_metadata_json")
+        val SHARED_KEY_NOTICE_DISMISSED_KEY = stringPreferencesKey("shared_key_notice_dismissed_key")
     }
 
     private val sectionsJson = HordeJson.app
@@ -340,6 +352,10 @@ class SettingsDataStore(private val context: Context) {
             ),
             publicWorkersUserId = prefs[Keys.PUBLIC_WORKERS_USER_ID] ?: 0L,
             publicWorkersEnabled = prefs[Keys.PUBLIC_WORKERS_ENABLED] ?: false,
+            sharedKeyEnabled = prefs[Keys.SHARED_KEY_ENABLED] ?: true,
+            sharedKeyAutoOverflow = prefs[Keys.SHARED_KEY_AUTO_OVERFLOW] ?: false,
+            sharedKeyMetadataJson = prefs[Keys.SHARED_KEY_METADATA_JSON] ?: "",
+            sharedKeyNoticeDismissedKey = prefs[Keys.SHARED_KEY_NOTICE_DISMISSED_KEY] ?: "",
         )
     }
 
@@ -637,6 +653,57 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setCivitaiLinkPreference(preference: CivitaiLinkOpenPreference) {
         editPrefs { prefs ->
             prefs[Keys.CIVITAI_LINK_PREFERENCE] = preference.storageKey
+        }
+    }
+
+    suspend fun getUserSharedKey(): String? = withContext(writeDispatcher) {
+        context.credentialsDataStore.data.first()[Keys.USER_SHARED_KEY]?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun setUserSharedKey(key: String) {
+        val clean = key.trim()
+        withContext(writeDispatcher) {
+            writeMutex.withLock {
+                context.credentialsDataStore.edit { creds ->
+                    if (clean.isEmpty()) {
+                        creds.remove(Keys.USER_SHARED_KEY)
+                    } else {
+                        creds[Keys.USER_SHARED_KEY] = clean
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun clearUserSharedKey() {
+        setUserSharedKey("")
+    }
+
+    suspend fun setSharedKeyEnabled(enabled: Boolean) {
+        editPrefs { prefs -> prefs[Keys.SHARED_KEY_ENABLED] = enabled }
+    }
+
+    suspend fun setSharedKeyAutoOverflow(enabled: Boolean) {
+        editPrefs { prefs -> prefs[Keys.SHARED_KEY_AUTO_OVERFLOW] = enabled }
+    }
+
+    suspend fun setSharedKeyMetadataJson(metadataJson: String) {
+        editPrefs { prefs ->
+            if (metadataJson.isBlank()) {
+                prefs.remove(Keys.SHARED_KEY_METADATA_JSON)
+            } else {
+                prefs[Keys.SHARED_KEY_METADATA_JSON] = metadataJson
+            }
+        }
+    }
+
+    suspend fun setSharedKeyNoticeDismissedKey(key: String) {
+        editPrefs { prefs ->
+            if (key.isBlank()) {
+                prefs.remove(Keys.SHARED_KEY_NOTICE_DISMISSED_KEY)
+            } else {
+                prefs[Keys.SHARED_KEY_NOTICE_DISMISSED_KEY] = key
+            }
         }
     }
 

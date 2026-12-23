@@ -47,7 +47,17 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.R
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import net.hordeslop.studio.domain.ActiveSharedKeyStatus
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.ui.components.PasswordApiKeyKeyboardOptions
+import net.hordeslop.studio.ui.components.passwordAutofill
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
@@ -541,6 +551,214 @@ internal fun PrivacyLegalDialog(
         },
         confirmButton = {
             HordeTextButton(tooltip = "Close privacy & legal info", onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+
+@Composable
+internal fun SharedKeySettingsDialog(
+    status: ActiveSharedKeyStatus,
+    onSaveKey: (String, () -> Unit) -> Unit,
+    onClearKey: () -> Unit,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetAutoOverflow: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Write-only field: never populated with or allowed to reveal an existing shared key.
+    var draftKey by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        modifier = Modifier.testTag(SettingsTestTags.SHARED_KEY_DIALOG),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Key,
+                    contentDescription = null,
+                    tint = if (status.isActiveForGeneration) HordeColors.TealSoft else HordeColors.TextMuted,
+                )
+                Text(
+                    text = "Shared Key",
+                    color = HordeColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (status.hasUserSharedKey || status.isActiveForGeneration) {
+                    HordeTooltipBox(tooltip = "Refresh shared key metadata") {
+                        androidx.compose.material3.IconButton(
+                            onClick = onRefresh,
+                            enabled = !status.isValidating,
+                            modifier = Modifier.size(SettingsLayoutSpec.MinTouchTarget),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Refresh shared key metadata",
+                                tint = HordeColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Use a shared key for image generations alongside your personal API key or anonymous access. Account, worker, and kudos actions always stay on your personal key. Entered keys are write-only and cannot be viewed again.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextMuted,
+                )
+
+                if (!status.isOfficialEndpoint) {
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HordeColors.AmberText.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                    ) {
+                        Text(
+                            text = "Shared key checks and routing only apply on the official AI Horde server (aihorde.net).",
+                            fontSize = 12.sp,
+                            color = HordeColors.AmberText,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                status.metadata?.let { meta ->
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = meta.displayName,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.TextPrimary,
+                            )
+                            Text(
+                                text = "Owner: ${meta.displayOwner}",
+                                fontSize = 12.sp,
+                                color = HordeColors.TextSecondary,
+                            )
+                            Text(
+                                text = "Remaining kudos: ${meta.remainingKudosDisplay()}",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = HordeColors.TealSoft,
+                            )
+                            meta.limitationSummaryLines().forEach { line ->
+                                Text(
+                                    text = line,
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (status.isValidating) {
+                    Text(
+                        text = "Validating shared key…",
+                        fontSize = 12.sp,
+                        color = HordeColors.TealSoft,
+                    )
+                }
+
+                status.lastValidationError?.let { err ->
+                    Text(
+                        text = err,
+                        fontSize = 11.sp,
+                        color = HordeColors.AmberText,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = draftKey,
+                    onValueChange = { draftKey = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .passwordAutofill()
+                        .testTag(SettingsTestTags.SHARED_KEY_INPUT),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = PasswordApiKeyKeyboardOptions,
+                    label = { Text(if (status.hasUserSharedKey) "Replace shared key (write-only)" else "Enter shared key") },
+                    placeholder = { Text("Paste shared key ID…", fontSize = 12.sp) },
+                )
+
+                HorizontalDivider(color = HordeColors.BorderSubtle)
+
+                SettingsToggleRow(
+                    title = "Use shared key for generation",
+                    subtitle = "When disabled, generations use your personal or anonymous key.",
+                    checked = status.enabled,
+                    onCheckedChange = onSetEnabled,
+                    rowTestTag = SettingsTestTags.SHARED_KEY_ENABLED_TOGGLE,
+                )
+
+                SettingsToggleRow(
+                    title = "Auto-overflow to personal/anonymous",
+                    subtitle = "Off by default. Holds requests that exceed shared key limits locally instead of spending personal kudos.",
+                    checked = status.autoOverflow,
+                    onCheckedChange = onSetAutoOverflow,
+                    rowTestTag = SettingsTestTags.SHARED_KEY_AUTO_OVERFLOW_TOGGLE,
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (status.hasUserSharedKey) {
+                    HordeOutlinedButton(
+                        tooltip = "Remove the stored shared key",
+                        onClick = onClearKey,
+                        modifier = Modifier.testTag(SettingsTestTags.SHARED_KEY_CLEAR_BUTTON),
+                    ) {
+                        Text("Clear", color = HordeColors.RoseText)
+                    }
+                }
+                HordeButton(
+                    tooltip = "Validate and save shared key",
+                    onClick = {
+                        val toSave = draftKey.trim()
+                        if (toSave.isNotEmpty()) {
+                            onSaveKey(toSave) { draftKey = "" }
+                        }
+                    },
+                    enabled = draftKey.trim().isNotEmpty() && !status.isValidating,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HordeColors.TealPrimary,
+                        contentColor = HordeColors.BgCanvas,
+                    ),
+                    modifier = Modifier.testTag(SettingsTestTags.SHARED_KEY_SAVE_BUTTON),
+                ) {
+                    Text("Save", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        dismissButton = {
+            HordeTextButton(tooltip = "Close dialog", onClick = onDismiss) {
+                Text("Close", color = HordeColors.TextSecondary)
+            }
         },
     )
 }

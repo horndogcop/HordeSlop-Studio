@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -82,6 +83,7 @@ class HordecraftRepository(
     private val modelStatusService: HordeModelStatusService? = null,
     val modelCacheManager: net.hordeslop.studio.data.local.ModelCacheManager =
         net.hordeslop.studio.data.local.ModelCacheManager(context, json),
+    private val sharedKeyManager: SharedKeyManager? = null,
 ) {
     private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
@@ -1577,8 +1579,33 @@ class HordecraftRepository(
             return@withLock JobPollNotification(title = "Generation request failed", body = msg)
         }
 
+        val paramsObj = apiPayload["params"]?.let { runCatching { it.jsonObject }.getOrNull() }
+        val reqWidth = paramsObj?.get("width")?.jsonPrimitive?.intOrNull ?: currentJob.width
+        val reqHeight = paramsObj?.get("height")?.jsonPrimitive?.intOrNull ?: currentJob.height
+        val reqSteps = paramsObj?.get("steps")?.jsonPrimitive?.intOrNull ?: currentJob.steps
+        val reqCount = paramsObj?.get("n")?.jsonPrimitive?.intOrNull ?: currentJob.total.coerceAtLeast(1)
+
+        val (dispatchAuthSource, explicitApiKey, limitViolation) = sharedKeyManager
+            ?.resolveDispatchAuthSource(
+                width = reqWidth,
+                height = reqHeight,
+                steps = reqSteps,
+                imageCount = reqCount,
+            ) ?: Triple(JobAuthSource.USER, null, null)
+
+        // Default behavior holds excess shared-key requests locally queued rather than silently spending personal kudos.
+        if (dispatchAuthSource.isSharedKey && limitViolation != null && explicitApiKey == null) {
+            val holdMessage = limitViolation.message
+            if (currentJob.errorMessage != holdMessage) {
+                activeJobDao.upsert(currentJob.copy(errorMessage = holdMessage))
+            }
+            return@withLock null
+        }
+
         val storedPayloadJson = prettyJson.encodeToString(JsonObject.serializer(), storedPayload)
-        val submitResult = runCatchingCancellable { hordeApi.submitAsync(apiPayload) }
+        val submitResult = runCatchingCancellable {
+            submitAsyncForAuth(apiPayload, dispatchAuthSource, explicitApiKey)
+        }
         val resp = submitResult.getOrNull()
         if (resp != null && resp.id.isNotBlank()) {
             pollingScheduler.clearSubmitRetries(currentJob.id)
@@ -1612,11 +1639,12 @@ class HordecraftRepository(
                         submittedPayloadJson = storedPayloadJson,
                         errorMessage = warningNotice,
                         warningsJson = warningsJson,
+                        authSource = dispatchAuthSource.storageKey,
                     ),
                 )
             }
             if (shouldCancelRemote) {
-                runCatchingCancellable { hordeApi.cancelGeneration(resp.id) }
+                runCatchingCancellable { cancelGenerationForAuth(resp.id, dispatchAuthSource, explicitApiKey) }
             }
             return@withLock null
         }
@@ -1673,12 +1701,17 @@ class HordecraftRepository(
         }
     }
 
-    suspend fun checkJobProgress(jobId: String): GenerationCheckDto = hordeApi.checkGeneration(jobId)
+    suspend fun checkJobProgress(jobId: String): GenerationCheckDto {
+        val authSource = activeJobDao.findById(jobId)?.authSource
+            ?.let { JobAuthSource.fromStorage(it) }
+            ?: JobAuthSource.USER
+        return checkGenerationForAuth(jobId, authSource)
+    }
 
     suspend fun fetchFullStatusAndSave(job: ActiveJobEntity, partialFromCancel: Boolean = false): Int {
         val lockKey = job.requestId.ifBlank { job.id }
         return persistenceCoordinator.withRequestLock(lockKey) {
-            val statusDto: GenerationStatusDto = hordeApi.getGenerationStatus(job.id)
+            val statusDto: GenerationStatusDto = getGenerationStatusForAuth(job.id, JobAuthSource.fromStorage(job.authSource))
             persistGenerationsFromStatus(job, statusDto, partialFromCancel).savedCount
         }
     }
@@ -1707,8 +1740,9 @@ class HordecraftRepository(
                 )
                 return@withRequestLock 0
             }
+            val jobAuthSource = JobAuthSource.fromStorage(job.authSource)
             val statusDto = try {
-                hordeApi.cancelGeneration(jobId)
+                cancelGenerationForAuth(jobId, jobAuthSource)
             } catch (firstErr: Throwable) {
                 if (firstErr is CancellationException) throw firstErr
                 if (httpStatusCode(firstErr) == 429) {
@@ -1717,7 +1751,7 @@ class HordecraftRepository(
                         ?: 5_000L
                     delay(retryAfterMs.coerceIn(1_000L, 15_000L))
                     try {
-                        hordeApi.cancelGeneration(jobId)
+                        cancelGenerationForAuth(jobId, jobAuthSource)
                     } catch (retryErr: Throwable) {
                         if (retryErr is CancellationException) throw retryErr
                         return@withRequestLock handleCancelFailure(job, retryErr)
@@ -1826,7 +1860,7 @@ class HordecraftRepository(
                 return@withRequestLock null
             }
             val isDismissedSync = currentJob.dismissed
-            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id })) {
+            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id }, JobAuthSource.fromStorage(currentJob.authSource))) {
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync && currentStatus.isTerminal) {
                         activeJobDao.deleteById(currentJob.id)
@@ -1932,7 +1966,7 @@ class HordecraftRepository(
                 return@withRequestLock null
             }
 
-            val checkOutcome = fetchCheckOutcome(currentJob.requestId.ifBlank { currentJob.id })
+            val checkOutcome = fetchCheckOutcome(currentJob.requestId.ifBlank { currentJob.id }, JobAuthSource.fromStorage(currentJob.authSource))
             if (checkOutcome is PollApiOutcome.TransientFailure && checkOutcome.httpCode == 429) {
                 pollingScheduler.deferJob(currentJob.id, monoClockMs() + 15_000L)
                 return@withRequestLock null
@@ -1982,7 +2016,7 @@ class HordecraftRepository(
                 }
             }
 
-            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id })) {
+            when (val statusResult = fetchStatusOutcome(currentJob.requestId.ifBlank { currentJob.id }, JobAuthSource.fromStorage(currentJob.authSource))) {
                 is GenerationFetchResult.NotFound -> {
                     if (isDismissedSync) return@withRequestLock null
                         val expired = GenerationLifecycleClassifier.classify(currentJob.toProgressState(), PollApiOutcome.NotFound)
@@ -2665,6 +2699,10 @@ class HordecraftRepository(
                     dismissedNewsItemId = current.dismissedNewsItemId,
                     lastNotifiedNewsItemId = current.lastNotifiedNewsItemId,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,
+                    sharedKeyEnabled = current.sharedKeyEnabled,
+                    sharedKeyAutoOverflow = current.sharedKeyAutoOverflow,
+                    sharedKeyMetadataJson = current.sharedKeyMetadataJson,
+                    sharedKeyNoticeDismissedKey = current.sharedKeyNoticeDismissedKey,
                 ) else current
                 DatabaseBackupCodec.mergeSettings(settingsDto, base)
             }
@@ -2872,15 +2910,71 @@ class HordecraftRepository(
             }
         }
 
-    private suspend fun fetchCheckOutcome(jobId: String): PollApiOutcome =
-        when (val result = callGenerationApi { hordeApi.checkGeneration(jobId) }) {
+    private suspend fun resolveKeyForAuthSource(authSource: JobAuthSource): String? =
+        if (authSource.isSharedKey) sharedKeyManager?.resolveApiKeyForJob(authSource) else null
+
+    private suspend fun submitAsyncForAuth(
+        payload: JsonObject,
+        authSource: JobAuthSource,
+        explicitKey: String?,
+    ): AsyncRequestResponseDto = if (authSource.isSharedKey && !explicitKey.isNullOrBlank()) {
+        hordeApi.submitAsyncWithKey(payload, explicitKey)
+    } else {
+        hordeApi.submitAsync(payload)
+    }
+
+    private suspend fun checkGenerationForAuth(
+        jobId: String,
+        authSource: JobAuthSource,
+    ): GenerationCheckDto {
+        val explicitKey = resolveKeyForAuthSource(authSource)
+        return if (!explicitKey.isNullOrBlank()) {
+            hordeApi.checkGenerationWithKey(jobId, explicitKey)
+        } else {
+            hordeApi.checkGeneration(jobId)
+        }
+    }
+
+    private suspend fun getGenerationStatusForAuth(
+        jobId: String,
+        authSource: JobAuthSource,
+    ): GenerationStatusDto {
+        val explicitKey = resolveKeyForAuthSource(authSource)
+        return if (!explicitKey.isNullOrBlank()) {
+            hordeApi.getGenerationStatusWithKey(jobId, explicitKey)
+        } else {
+            hordeApi.getGenerationStatus(jobId)
+        }
+    }
+
+    private suspend fun cancelGenerationForAuth(
+        jobId: String,
+        authSource: JobAuthSource,
+        preResolvedKey: String? = null,
+    ): GenerationStatusDto {
+        val explicitKey = preResolvedKey ?: resolveKeyForAuthSource(authSource)
+        return if (!explicitKey.isNullOrBlank()) {
+            hordeApi.cancelGenerationWithKey(jobId, explicitKey)
+        } else {
+            hordeApi.cancelGeneration(jobId)
+        }
+    }
+
+    private suspend fun fetchCheckOutcome(
+        jobId: String,
+        authSource: JobAuthSource = JobAuthSource.USER,
+    ): PollApiOutcome =
+        when (val result = callGenerationApi { checkGenerationForAuth(jobId, authSource) }) {
             is GenerationFetchResult.Success -> PollApiOutcome.Success(result.data.toSnapshot())
             GenerationFetchResult.NotFound -> PollApiOutcome.NotFound
             is GenerationFetchResult.TransientFailure -> PollApiOutcome.TransientFailure(result.message, result.httpCode)
         }
 
-    private suspend fun fetchStatusOutcome(jobId: String): GenerationFetchResult<GenerationStatusDto> =
-        callGenerationApi { hordeApi.getGenerationStatus(jobId) }
+    private suspend fun fetchStatusOutcome(
+        jobId: String,
+        authSource: JobAuthSource = JobAuthSource.USER,
+    ): GenerationFetchResult<GenerationStatusDto> =
+        callGenerationApi { getGenerationStatusForAuth(jobId, authSource) }
 
     private fun decodeWarnings(warningsJson: String): List<RequestWarning> =
         if (warningsJson.isBlank() || warningsJson == "[]") {

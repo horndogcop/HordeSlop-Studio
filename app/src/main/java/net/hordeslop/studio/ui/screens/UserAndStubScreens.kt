@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Key
+import net.hordeslop.studio.domain.SharedKeyMetadata
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
@@ -471,6 +472,7 @@ fun UserScreen(
     val performance = studio.hordePerformance
     val authMode = AuthMode.inferFromKey(settings.hordeApiKey)
     val collectorEnabled by vm.backgroundCollectorEnabled.collectAsState()
+    val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
 
     LaunchedEffect(settings.hordeApiKey) {
         vm.refreshLiveRemoteGenerations()
@@ -547,6 +549,12 @@ fun UserScreen(
                     },
                 )
 
+                if (sharedKeyStatus.isActiveForGeneration) {
+                    SharedKeyStatusCard(
+                        metadata = sharedKeyStatus.metadata,
+                    )
+                }
+
                 AccountSectionCard(
                     stats = stats,
                     authMode = authMode,
@@ -608,6 +616,12 @@ fun UserScreen(
                         "Inspect ongoing image requests submitted under your personal API key across any AI Horde client.",
                         fontSize = 12.sp,
                         color = HordeColors.TextMuted,
+                    )
+                    Text(
+                        "Note: Generations made on a shared key will not show up in this list.",
+                        fontSize = 11.sp,
+                        color = HordeColors.AmberText,
+                        modifier = Modifier.testTag("live_generations_shared_key_notice"),
                     )
 
                     Surface(
@@ -1639,5 +1653,73 @@ fun WorkersScreen(
 
     if (studio.showTeamsModal) {
         TeamsManagementModal(studio = studio, vm = vm)
+    }
+}
+
+
+@Composable
+internal fun SharedKeyStatusCard(
+    metadata: SharedKeyMetadata?,
+    nowMillis: Long = System.currentTimeMillis(),
+) {
+    StudioCard(
+        modifier = Modifier.testTag("user_shared_key_card"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.Key, contentDescription = null, tint = HordeColors.TealSoft)
+            Text(
+                text = "Shared Key",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+        }
+
+        // Required order: name, ownership/creator, remaining kudos (or unlimited), limitations.
+        // Never display the shared key secret itself.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("user_shared_key_details"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = metadata?.displayName ?: "Active Shared Key",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+                modifier = Modifier.testTag("user_shared_key_name"),
+            )
+            Text(
+                text = "Owner: ${metadata?.displayOwner ?: "Unknown owner"}",
+                fontSize = 12.sp,
+                color = HordeColors.TextSecondary,
+                modifier = Modifier.testTag("user_shared_key_owner"),
+            )
+            Text(
+                text = "Remaining kudos: ${metadata?.remainingKudosDisplay() ?: "Checking…"}",
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TealSoft,
+                modifier = Modifier.testTag("user_shared_key_kudos"),
+            )
+            val lines = metadata?.limitationSummaryLines(nowMillis)
+                ?: listOf("Limitations: Pending validation")
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.testTag("user_shared_key_limits"),
+            ) {
+                lines.forEach { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+            }
+        }
     }
 }

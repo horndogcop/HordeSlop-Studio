@@ -150,6 +150,13 @@ object SettingsTestTags {
     const val HORDE_KEY_INPUT = "horde_api_key_input"
     const val HORDE_KEY_PASTE_BUTTON = "horde_api_key_input_paste_button"
     const val HORDE_KEY_VISIBILITY_TOGGLE = "horde_api_key_input_visibility_toggle"
+    const val SHARED_KEY_BUTTON = "settings_shared_key_button"
+    const val SHARED_KEY_DIALOG = "settings_shared_key_dialog"
+    const val SHARED_KEY_INPUT = "settings_shared_key_input"
+    const val SHARED_KEY_SAVE_BUTTON = "settings_shared_key_save_button"
+    const val SHARED_KEY_CLEAR_BUTTON = "settings_shared_key_clear_button"
+    const val SHARED_KEY_ENABLED_TOGGLE = "settings_shared_key_enabled_toggle"
+    const val SHARED_KEY_AUTO_OVERFLOW_TOGGLE = "settings_shared_key_auto_overflow_toggle"
     const val CIVITAI_KEY_INPUT = "civitai_api_key_input"
     const val CIVITAI_KEY_PASTE_BUTTON = "civitai_api_key_input_paste_button"
     const val CIVITAI_KEY_VISIBILITY_TOGGLE = "civitai_api_key_input_visibility_toggle"
@@ -194,6 +201,11 @@ data class SettingsCallbacks(
     val clearToast: () -> Unit,
     val saveHordeApiKey: (String) -> Unit,
     val saveApiBaseUrl: (String) -> Unit,
+    val saveUserSharedKey: (String, () -> Unit) -> Unit = { _, _ -> },
+    val clearUserSharedKey: () -> Unit = {},
+    val setSharedKeyEnabled: (Boolean) -> Unit = {},
+    val setSharedKeyAutoOverflow: (Boolean) -> Unit = {},
+    val refreshSharedKeyStatus: () -> Unit = {},
     val setGlobalRateLimitSeconds: (Int) -> Unit = {},
     val setMaxConcurrentRequests: (Int) -> Unit = {},
     val setBackgroundCollectorAutoMode: (BackgroundCollectorAutoMode) -> Unit = {},
@@ -239,6 +251,11 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     showToast = ::showToast,
     saveHordeApiKey = ::saveHordeApiKey,
     saveApiBaseUrl = ::saveApiBaseUrl,
+    saveUserSharedKey = ::saveUserSharedKey,
+    clearUserSharedKey = ::clearUserSharedKey,
+    setSharedKeyEnabled = ::setSharedKeyEnabled,
+    setSharedKeyAutoOverflow = ::setSharedKeyAutoOverflow,
+    refreshSharedKeyStatus = ::refreshSharedKeyStatus,
     setGlobalRateLimitSeconds = ::setGlobalRateLimitSeconds,
     setMaxConcurrentRequests = ::setMaxConcurrentRequests,
     setBackgroundCollectorAutoMode = ::setBackgroundCollectorAutoMode,

@@ -22,6 +22,7 @@ import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.domain.JobAuthSource
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.RequestWarning
@@ -137,6 +138,7 @@ data class ActiveJobEntity(
     val styleName: String? = null,
     val rawPrompt: String? = null,
     val rawNegativePrompt: String? = null,
+    val authSource: String = JobAuthSource.USER.storageKey,
 )
 
 @Serializable
@@ -238,6 +240,7 @@ fun ActiveJobEntity.toDomain(json: Json = HordeJson.lenient): HordeJob {
         styleName = styleName,
         rawPrompt = rawPrompt,
         rawNegativePrompt = rawNegativePrompt,
+        authSource = JobAuthSource.fromStorage(authSource),
     )
 }
 
@@ -336,6 +339,7 @@ data class ActiveJobSummary(
     val createdAtMillis: Long,
     val finished: Int,
     val total: Int,
+    val authSource: String = JobAuthSource.USER.storageKey,
 )
 
 @Dao
@@ -471,16 +475,16 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs WHERE dismissed = 0 AND studioDismissed = 0 ORDER BY createdAtMillis DESC")
     fun observeStudioVisible(): Flow<List<ActiveJobEntity>>
 
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total, authSource FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     suspend fun getVisibleSummaries(): List<ActiveJobSummary>
 
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total, authSource FROM active_jobs WHERE dismissed = 0 ORDER BY createdAtMillis DESC")
     fun observeVisibleSummaries(): Flow<List<ActiveJobSummary>>
 
     @Query("SELECT * FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
     suspend fun getTrackedForPolling(): List<ActiveJobEntity>
 
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total, authSource FROM active_jobs WHERE (dismissed = 0 AND status NOT IN ('COMPLETED', 'CANCELLED_PARTIAL', 'FAILED', 'EXPIRED')) OR dismissed = 1 ORDER BY createdAtMillis ASC")
     suspend fun getTrackedForPollingSummaries(): List<ActiveJobSummary>
 
     @Query("SELECT * FROM active_jobs WHERE dismissed = 1")
@@ -495,7 +499,7 @@ interface ActiveJobDao {
     @Query("SELECT * FROM active_jobs ORDER BY createdAtMillis DESC")
     suspend fun getAll(): List<ActiveJobEntity>
 
-    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total FROM active_jobs")
+    @Query("SELECT id, requestId, status, dismissed, createdAtMillis, finished, total, authSource FROM active_jobs")
     suspend fun getAllSummaries(): List<ActiveJobSummary>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -549,7 +553,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -650,6 +654,12 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE active_jobs ADD COLUMN authSource TEXT NOT NULL DEFAULT 'user'")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -665,6 +675,7 @@ abstract class HordecraftDatabase : RoomDatabase() {
                 MIGRATION_7_8,
                 MIGRATION_8_9,
                 MIGRATION_9_10,
+                MIGRATION_10_11,
             )
                 .fallbackToDestructiveMigration()
                 .build()

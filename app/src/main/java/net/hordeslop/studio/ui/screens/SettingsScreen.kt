@@ -42,6 +42,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import net.hordeslop.studio.domain.ActiveSharedKeyStatus
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -123,11 +125,13 @@ fun SettingsScreen(
 ) {
     val callbacks = remember(vm) { vm.toSettingsCallbacks() }
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
+    val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         callbacks = callbacks,
         sections = sections,
         toastMessage = toastMessage,
+        sharedKeyStatus = sharedKeyStatus,
     )
 }
 
@@ -138,6 +142,7 @@ fun SettingsScreen(
     callbacks: SettingsCallbacks,
     sections: CollapsibleSectionsState = CollapsibleSectionsState(),
     toastMessage: String? = null,
+    sharedKeyStatus: ActiveSharedKeyStatus = ActiveSharedKeyStatus(),
     onOpenSupportedLinks: (() -> Unit)? = null,
     onPickStorageFolder: (() -> Unit)? = null,
     onExportDatabase: (() -> Unit)? = null,
@@ -220,6 +225,7 @@ fun SettingsScreen(
     var showOssCreditsModal by remember { mutableStateOf(false) }
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
+    var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
     var draftRepoUrl by remember { mutableStateOf("") }
@@ -391,12 +397,48 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = HordeColors.TextPrimary,
                             )
-                            HordeTextButton(
-                                tooltip = "Open aihorde.net in webview",
-                                onClick = { showHordeWebView = true },
-                                modifier = Modifier.testTag("settings_open_aihorde_button"),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
+                                HordeTooltipBox(tooltip = sharedKeyStatus.buttonTooltip) {
+                                    IconButton(
+                                        onClick = { showSharedKeyDialog = true },
+                                        modifier = Modifier
+                                            .size(SettingsLayoutSpec.MinTouchTarget)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (sharedKeyStatus.isActiveForGeneration) {
+                                                    HordeColors.TealPrimary.copy(alpha = 0.22f)
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                            )
+                                            .testTag(SettingsTestTags.SHARED_KEY_BUTTON),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Key,
+                                            contentDescription = if (sharedKeyStatus.isActiveForGeneration) {
+                                                "Shared Key active"
+                                            } else {
+                                                "Configure Shared Key"
+                                            },
+                                            tint = when {
+                                                sharedKeyStatus.isActiveForGeneration -> HordeColors.TealSoft
+                                                sharedKeyStatus.hasUserSharedKey -> HordeColors.AmberText
+                                                else -> HordeColors.TextMuted
+                                            },
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                HordeTextButton(
+                                    tooltip = "Open aihorde.net in webview",
+                                    onClick = { showHordeWebView = true },
+                                    modifier = Modifier.testTag("settings_open_aihorde_button"),
+                                ) {
+                                    Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
+                                }
                             }
                         }
                         SettingsFieldActionRow(
@@ -1603,6 +1645,18 @@ fun SettingsScreen(
         PrivacyLegalDialog(
             onOpenUrl = ::openExternalUrl,
             onDismiss = { showPrivacyLegalModal = false },
+        )
+    }
+
+    if (showSharedKeyDialog) {
+        SharedKeySettingsDialog(
+            status = sharedKeyStatus,
+            onSaveKey = callbacks.saveUserSharedKey,
+            onClearKey = callbacks.clearUserSharedKey,
+            onSetEnabled = callbacks.setSharedKeyEnabled,
+            onSetAutoOverflow = callbacks.setSharedKeyAutoOverflow,
+            onRefresh = callbacks.refreshSharedKeyStatus,
+            onDismiss = { showSharedKeyDialog = false },
         )
     }
 

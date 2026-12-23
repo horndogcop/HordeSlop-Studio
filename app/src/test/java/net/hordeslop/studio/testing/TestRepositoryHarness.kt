@@ -13,6 +13,7 @@ import net.hordeslop.studio.data.remote.ConditionalHordeStylesService
 import net.hordeslop.studio.data.remote.HordeApiService
 import net.hordeslop.studio.data.remote.HordeModelStatusService
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
+import net.hordeslop.studio.data.remote.SharedKeyManager
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import okhttp3.OkHttpClient
 
@@ -55,6 +56,7 @@ class TestRepositoryHarness(
         styleCacheManager: StyleCacheManager = this.styleCacheManager,
         conditionalStylesApi: ConditionalHordeStylesService? = this.conditionalStylesApi,
         modelStatusService: HordeModelStatusService? = this.modelStatusService,
+        sharedKeyManager: SharedKeyManager? = null,
     ): HordecraftRepository = HordecraftRepository(
         context = context,
         database = database,
@@ -73,6 +75,7 @@ class TestRepositoryHarness(
         assetFavoriteDao = database.assetFavoriteDao(),
         conditionalStylesApi = conditionalStylesApi,
         modelStatusService = modelStatusService,
+        sharedKeyManager = sharedKeyManager,
     )
 
     fun close() {

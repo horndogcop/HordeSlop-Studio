@@ -389,6 +389,7 @@ object DatabaseBackupCodec {
                     styleName = c.nullableStr("styleName"),
                     rawPrompt = c.nullableStr("rawPrompt"),
                     rawNegativePrompt = c.nullableStr("rawNegativePrompt"),
+                    authSource = c.str("authSource", "user"),
                 )
             }
 

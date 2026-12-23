@@ -1274,6 +1274,7 @@ class MainViewModel internal constructor(
     val pendingGallerySearchQuery: StateFlow<String?> = app.container.pendingGallerySearchQuery.asStateFlow()
     val pendingOpenNewsModal: StateFlow<Boolean> = app.container.pendingOpenNewsModal.asStateFlow()
     val newsState: StateFlow<net.hordeslop.studio.domain.NewsUiState> = app.container.newsRepository.uiState
+    val sharedKeyStatus: StateFlow<net.hordeslop.studio.domain.ActiveSharedKeyStatus> = app.container.sharedKeyManager.status
     val singleActivityDestination: StateFlow<ActivityDestination> = app.container.singleActivityDestination.asStateFlow()
     val singleActivityHistory: StateFlow<List<ActivityDestination>> = app.container.singleActivityHistory.asStateFlow()
     val backgroundCollectorEnabled: StateFlow<Boolean> = app.container.backgroundCollectorEnabled.asStateFlow()
@@ -4528,6 +4529,78 @@ class MainViewModel internal constructor(
                     )
                 }
             }
+        }
+    }
+
+    fun saveUserSharedKey(rawKey: String, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            when (val res = app.container.sharedKeyManager.saveUserSharedKey(rawKey)) {
+                is SharedKeyValidationResult.Valid -> {
+                    onSaved()
+                    val label = res.metadata.displayName
+                    showToast(
+                        if (res.expiringWithin24h) {
+                            "Shared key '$label' saved (expires within 24 hours)"
+                        } else {
+                            "Shared key '$label' saved"
+                        },
+                    )
+                    HordeJobService.startPolling(app)
+                }
+                is SharedKeyValidationResult.Expired -> showToast(res.reason)
+                is SharedKeyValidationResult.Invalidated -> showToast(res.reason)
+                is SharedKeyValidationResult.TransientError -> showToast(res.message)
+            }
+        }
+    }
+
+    fun clearUserSharedKey() {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.clearUserSharedKey()
+            showToast("Shared key cleared")
+            HordeJobService.startPolling(app)
+        }
+    }
+
+    fun setSharedKeyEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.setEnabled(enabled)
+            showToast(
+                if (enabled) {
+                    "Shared key enabled for generation"
+                } else {
+                    "Switched generation to personal/anonymous key"
+                },
+            )
+            HordeJobService.startPolling(app)
+        }
+    }
+
+    fun setSharedKeyAutoOverflow(enabled: Boolean) {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.setAutoOverflow(enabled)
+            showToast(
+                if (enabled) {
+                    "Auto-overflow to personal/anonymous enabled"
+                } else {
+                    "Auto-overflow disabled (excess requests stay queued)"
+                },
+            )
+            if (enabled) {
+                HordeJobService.startPolling(app)
+            }
+        }
+    }
+
+    fun refreshSharedKeyStatus() {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.validateActiveKeyOnStartup()
+        }
+    }
+
+    fun dismissSharedKeyNotice() {
+        viewModelScope.launch {
+            app.container.sharedKeyManager.dismissPendingNotice()
         }
     }
 }

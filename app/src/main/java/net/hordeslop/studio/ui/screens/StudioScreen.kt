@@ -131,6 +131,9 @@ import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
+import androidx.compose.material.icons.outlined.Warning
+import net.hordeslop.studio.domain.SharedKeyLimitViolation
+import net.hordeslop.studio.domain.SharedKeyPolicy
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.SliderZone
@@ -185,6 +188,7 @@ fun StudioScreen(
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
     val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
     val modelsPickerFilter by vm.modelsPickerFilter.collectAsStateWithLifecycle()
+    val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
 
     var showHistoryModalMode by remember { mutableStateOf<String?>(null) } // "history" | "favorites" | null
     var showFullscreenPrompt by remember { mutableStateOf(false) }
@@ -267,6 +271,25 @@ fun StudioScreen(
     val enabledParamAlpha = if (isMultiStyle) 0.90f else 1.0f
     val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
     val sizeLocked = sizeResolution.isWidthLocked && sizeResolution.isHeightLocked
+    val sharedKeyLimitViolation = remember(
+        sharedKeyStatus,
+        sizeResolution.width,
+        sizeResolution.height,
+        studio.steps,
+        studio.imageCount,
+    ) {
+        if (!sharedKeyStatus.isActiveForGeneration) {
+            null
+        } else {
+            SharedKeyPolicy.checkImageRequestLimits(
+                metadata = sharedKeyStatus.metadata,
+                width = sizeResolution.width,
+                height = sizeResolution.height,
+                steps = studio.steps,
+                imageCount = studio.imageCount,
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         vm.refreshQueueTracking()
@@ -306,6 +329,17 @@ fun StudioScreen(
             ) {
                 renderGenerateBlock(true)
             }
+        }
+
+        if (sharedKeyLimitViolation != null) {
+            SharedKeyLimitWarningBanner(
+                violation = sharedKeyLimitViolation,
+                autoOverflowEnabled = sharedKeyStatus.autoOverflow,
+                onSwitchToPersonalKey = { vm.setSharedKeyEnabled(false) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
 
         Column(
@@ -3039,3 +3073,65 @@ internal fun SeedInputField(
     )
 }
 
+
+
+@Composable
+internal fun SharedKeyLimitWarningBanner(
+    violation: SharedKeyLimitViolation,
+    autoOverflowEnabled: Boolean,
+    onSwitchToPersonalKey: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = HordeColors.CardSurface,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+            .border(1.dp, HordeColors.AmberText.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+            .testTag("studio_shared_key_limit_banner"),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Warning,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                )
+                Text(
+                    text = violation.message,
+                    fontSize = 12.sp,
+                    color = HordeColors.AmberText,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = if (autoOverflowEnabled) {
+                    "Auto-overflow is enabled: this request will submit using your personal/anonymous key."
+                } else {
+                    "This request will stay queued locally instead of spending personal kudos."
+                },
+                fontSize = 11.sp,
+                color = HordeColors.TextSecondary,
+            )
+            HordeTextButton(
+                tooltip = "Switch generation to your personal or anonymous key",
+                onClick = onSwitchToPersonalKey,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("studio_shared_key_switch_button"),
+            ) {
+                Text(
+                    text = "Use personal/anonymous key",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TealSoft,
+                )
+            }
+        }
+    }
+}

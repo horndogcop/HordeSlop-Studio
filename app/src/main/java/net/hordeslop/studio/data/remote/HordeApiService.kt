@@ -773,6 +773,30 @@ interface HordeApiService {
     @DELETE("generate/status/{id}")
     suspend fun cancelGeneration(@Path("id") id: String): GenerationStatusDto
 
+    @POST("generate/async")
+    suspend fun submitAsyncWithKey(
+        @Body payload: JsonObject,
+        @Header("apikey") apiKey: String,
+    ): AsyncRequestResponseDto
+
+    @GET("generate/check/{id}")
+    suspend fun checkGenerationWithKey(
+        @Path("id") id: String,
+        @Header("apikey") apiKey: String,
+    ): GenerationCheckDto
+
+    @GET("generate/status/{id}")
+    suspend fun getGenerationStatusWithKey(
+        @Path("id") id: String,
+        @Header("apikey") apiKey: String,
+    ): GenerationStatusDto
+
+    @DELETE("generate/status/{id}")
+    suspend fun cancelGenerationWithKey(
+        @Path("id") id: String,
+        @Header("apikey") apiKey: String,
+    ): GenerationStatusDto
+
     @GET("status/models")
     suspend fun getModels(@Query("type") type: String = "image"): List<ActiveModelDto>
 
@@ -816,6 +840,13 @@ interface HordeApiService {
 
     @GET("sharedkeys/{id}")
     suspend fun getSharedKey(@Path("id") id: String): SharedKeyDto
+
+    @GET("sharedkeys/{id}")
+    suspend fun getSharedKeyWithKey(
+        @Path("id") id: String,
+        @Header("apikey") apiKey: String,
+        @Header(HordeEndpointClassifier.HEADER_BYPASS_CACHE) bypassCache: String? = null,
+    ): SharedKeyDto
 
     @PATCH("sharedkeys/{id}")
     suspend fun updateSharedKey(@Path("id") id: String, @Body body: JsonObject): SharedKeyDto

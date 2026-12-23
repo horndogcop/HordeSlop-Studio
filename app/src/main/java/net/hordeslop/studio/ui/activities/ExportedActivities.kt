@@ -124,6 +124,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
         }
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
+            val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
             val studio by vm.studio.collectAsStateWithLifecycle()
             val history by vm.history.collectAsStateWithLifecycle()
             val savedImages by vm.savedImages.collectAsStateWithLifecycle()
@@ -185,6 +186,8 @@ abstract class BaseHordeActivity : ComponentActivity() {
                     queuePaused = studio.queuePaused,
                     onDismissOnboarding = vm::completeOnboarding,
                     onMarkNotificationPromptShown = { vm.setNotificationPromptShown(true) },
+                    sharedKeyNotice = sharedKeyStatus.pendingNotice,
+                    onDismissSharedKeyNotice = vm::dismissSharedKeyNotice,
                 ) {
                     LaunchedEffect(activeDestination, newsState.hasLoadedOnce) {
                         if (activeDestination == ActivityDestination.MAIN && !newsState.hasLoadedOnce) {
