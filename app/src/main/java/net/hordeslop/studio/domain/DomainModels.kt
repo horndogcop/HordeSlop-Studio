@@ -1522,7 +1522,10 @@ object HordeConstants {
         "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/styles.json"
     const val DEFAULT_STYLES_PREVIEWS_URL =
         "https://raw.githubusercontent.com/amiantos/AI-Horde-Styles-Previews/main/previews.json"
+    const val PAGES_NEWS_URL =
+        "https://horndogcop.github.io/HordeSlop-Studio/news.json"
     const val STYLE_CACHE_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000L
+    const val NEWS_CACHE_TTL_MS = 30 * 60 * 1000L
     const val IMAGE_MEMORY_CACHE_MAX_PERCENT = 0.25
     const val IMAGE_DISK_CACHE_DIR_NAME = "image_cache"
     const val IMAGE_DISK_CACHE_MAX_BYTES = 100L * 1024L * 1024L

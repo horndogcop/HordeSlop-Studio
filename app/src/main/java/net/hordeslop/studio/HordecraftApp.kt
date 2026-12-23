@@ -33,6 +33,7 @@ import net.hordeslop.studio.data.remote.HordeApiService
 import net.hordeslop.studio.data.remote.HordeModelStatusService
 import net.hordeslop.studio.data.remote.HordeRateLimiterInterceptor
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
+import net.hordeslop.studio.data.remote.NewsRepository
 import net.hordeslop.studio.data.repository.HordecraftRepository
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
@@ -506,6 +507,11 @@ class AppContainer(
         hordeRetrofit.create(HordeModelStatusService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
     val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
+    val newsRepository = NewsRepository(
+        hordeApi = hordeApi,
+        rawOkHttpClient = rawOkHttp,
+        json = json,
+    )
     val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
     val modelCacheManager = net.hordeslop.studio.data.local.ModelCacheManager(context, json)
     val sharedStudioState = MutableStateFlow(StudioUiState())

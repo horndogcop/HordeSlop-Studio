@@ -8,6 +8,7 @@ import net.hordeslop.studio.data.remote.DeletedWorkerDto
 import net.hordeslop.studio.data.remote.GenerationCheckDto
 import net.hordeslop.studio.data.remote.GenerationStatusDto
 import net.hordeslop.studio.data.remote.HordeApiService
+import net.hordeslop.studio.data.remote.HordeNewsItemDto
 import net.hordeslop.studio.data.remote.HordePerformanceDto
 import net.hordeslop.studio.data.remote.HordeStyleDto
 import net.hordeslop.studio.data.remote.HordeUserDto
@@ -49,6 +50,8 @@ open class FakeHordeApiService : HordeApiService {
     override suspend fun getSamplerConstraints(): JsonObject = JsonObject(emptyMap())
 
     override suspend fun getPerformance(): HordePerformanceDto = HordePerformanceDto()
+
+    override suspend fun getNews(bypassCache: String?): List<HordeNewsItemDto> = emptyList()
 
     override suspend fun findUser(): HordeUserDto = HordeUserDto()
 

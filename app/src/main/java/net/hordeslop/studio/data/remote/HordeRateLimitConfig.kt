@@ -465,6 +465,18 @@ object HordeEndpointClassifier {
                         maxRetries = 2,
                     )
                 }
+                "news" -> EndpointRule(
+                    method = upperMethod,
+                    pathKey = "/status/news",
+                    bucket = EndpointBucketId.METADATA_READ,
+                    cacheEnabled = upperMethod == "GET",
+                    cacheTtlMs = HordeConstants.NEWS_CACHE_TTL_MS,
+                    keyByUrl = true,
+                    deduplicateInFlight = true,
+                    category = "news",
+                    autoRetryGetHead = upperMethod == "GET" || upperMethod == "HEAD",
+                    maxRetries = 2,
+                )
                 else -> EndpointRule(
                     method = upperMethod,
                     pathKey = "/status/${seg1 ?: ""}",

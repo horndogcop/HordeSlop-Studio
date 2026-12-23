@@ -335,6 +335,16 @@ data class HordePerformanceDto(
 )
 
 @Serializable
+data class HordeNewsItemDto(
+    @SerialName("date_published") val datePublished: String = "",
+    val title: String = "",
+    val newspiece: String = "",
+    val importance: String = "",
+    val tags: List<String?>? = null,
+    @SerialName("more_info_urls") val moreInfoUrls: List<String?>? = null,
+)
+
+@Serializable
 data class UserActiveGenerationsDto(
     val image: List<String> = emptyList(),
     val text: List<String> = emptyList(),
@@ -774,6 +784,11 @@ interface HordeApiService {
 
     @GET("status/performance")
     suspend fun getPerformance(): HordePerformanceDto
+
+    @GET("status/news")
+    suspend fun getNews(
+        @Header(HordeEndpointClassifier.HEADER_BYPASS_CACHE) bypassCache: String? = null,
+    ): List<HordeNewsItemDto>
 
     @GET("find_user")
     suspend fun findUser(): HordeUserDto
