@@ -738,3 +738,108 @@ textarea.field-control {
   gap: 0.45rem;
   margin-top: auto;
 }
+
+/* News Feed */
+.news-card {
+  margin-bottom: 1.25rem;
+}
+
+.news-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.news-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.news-feed-link {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.news-feed-link:hover {
+  color: var(--teal);
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.news-item {
+  padding: 0.85rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.news-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.news-date {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.news-item-title {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.news-item-body {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.news-item-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.news-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.news-tag {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.news-empty {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.pill-studio {
+  background: var(--surface);
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.42);
+}
+
+.pill-rose {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.45);
+}

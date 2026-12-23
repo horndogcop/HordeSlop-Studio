@@ -6,6 +6,7 @@
   <title>HordeSlop Studio — Native Android Client for AI Horde</title>
   <meta name="description" content="HordeSlop Studio is a native Android app for creating AI images through AI Horde, plus a browser-based Prompt Inspector and Shared Link Converter.">
   <link rel="stylesheet" href="./styles.css">
+  <script src="./news.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +25,33 @@
   </header>
 
   <main class="container">
+    <!-- NEWS_SECTION_START -->
+    <section id="news-section" class="card news-card" aria-labelledby="news-heading">
+      <div class="news-header">
+        <h2 id="news-heading">News &amp; Announcements</h2>
+        <a class="news-feed-link" href="./news.json" target="_blank" rel="noopener noreferrer">JSON feed</a>
+      </div>
+      <div id="news-items" class="news-list" aria-live="polite">
+        <article class="news-item">
+          <div class="news-item-meta">
+            <span class="pill-badge pill-studio">HordeSlop Studio</span>
+            <span class="pill-badge pill-teal">Information</span>
+            <time class="news-date" datetime="2026-12-22">2026-12-22</time>
+          </div>
+          <h3 class="news-item-title">Support AI Horde</h3>
+          <p class="news-item-body">HordeSlop Studio runs on the free, crowd-sourced AI Horde network operated by Haidra. If you enjoy generating images, please consider supporting AI Horde directly on the <a href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">Haidra donation page</a>.</p>
+          <div class="news-item-links">
+            <a class="btn btn-sm" href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">More info</a>
+          </div>
+          <div class="news-item-tags">
+            <span class="news-tag">#ai-horde</span>
+            <span class="news-tag">#support</span>
+          </div>
+        </article>
+      </div>
+    </section>
+    <!-- NEWS_SECTION_END -->
+
     <section class="hero">
       <h1>HordeSlop Studio</h1>
       <p>
