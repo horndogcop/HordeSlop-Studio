@@ -175,6 +175,10 @@ data class ActiveSharedKeyStatus(
     val embeddedUsesCount: Int = 0,
     val pendingEmbeddedOptIn: EmbeddedSharedKeyOptInPrompt? = null,
     val routineHealthyNotice: String? = null,
+    val hasBundledEmbeddedKey: Boolean = false,
+    val embeddedOptedIn: Boolean = false,
+    val embeddedRemoved: Boolean = false,
+    val awaitingFirstRunEmbeddedCheck: Boolean = false,
 ) {
     val isActiveForGeneration: Boolean
         get() = activeSource.isSharedKey
@@ -191,6 +195,7 @@ data class ActiveSharedKeyStatus(
             isActiveForGeneration -> "Shared Key active"
             hasUserSharedKey && !isOfficialEndpoint -> "Shared Key paused (custom server)"
             hasUserSharedKey && !enabled -> "Shared Key disabled — tap to manage"
+            hasBundledEmbeddedKey && !embeddedOptedIn && !embeddedRemoved -> "Included shared key available — tap to configure"
             else -> "Configure Shared Key"
         }
 }

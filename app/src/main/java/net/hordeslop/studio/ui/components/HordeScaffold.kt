@@ -50,6 +50,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
@@ -58,6 +59,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -89,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.domain.ActiveSharedKeyStatus
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeConstants
@@ -185,6 +188,8 @@ fun HordeModeScaffold(
     onRespondEmbeddedSharedKeyOptIn: ((Boolean) -> Unit)? = null,
     sharedKeyRoutineNotice: String? = null,
     onDismissSharedKeyRoutineNotice: (() -> Unit)? = null,
+    sharedKeyStatus: ActiveSharedKeyStatus = ActiveSharedKeyStatus(),
+    settingsLoaded: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -205,10 +210,17 @@ fun HordeModeScaffold(
             it.status == JobStatus.PAUSED
     }
 
-    val authLabel = when (userStats.authMode) {
-        AuthMode.USER_KEY -> "${userStats.kudos.toInt()} kudos"
-        AuthMode.SHARED_KEY -> "Shared key · ${userStats.sharedKeyRemainingKudos ?: 0} kudos"
-        AuthMode.ANONYMOUS -> "Anonymous"
+    val authLabel = when {
+        userStats.authMode == AuthMode.USER_KEY && sharedKeyStatus.isActiveForGeneration ->
+            "${userStats.kudos.toInt()} kudos · Shared key"
+        sharedKeyStatus.isActiveForGeneration -> {
+            val metaKudos = sharedKeyStatus.metadata?.remainingKudosDisplay()
+                ?: "${userStats.sharedKeyRemainingKudos ?: 0} kudos"
+            "Shared key · $metaKudos"
+        }
+        userStats.authMode == AuthMode.USER_KEY -> "${userStats.kudos.toInt()} kudos"
+        userStats.authMode == AuthMode.SHARED_KEY -> "Shared key · ${userStats.sharedKeyRemainingKudos ?: 0} kudos"
+        else -> "Anonymous"
     }
     val cleanHost = settings.apiBaseUrl
         .removePrefix("https://")
@@ -493,23 +505,70 @@ fun HordeModeScaffold(
         innerContent()
     }
 
-    val showingEmbeddedOptIn = embeddedSharedKeyOptIn != null && onRespondEmbeddedSharedKeyOptIn != null
-    if (showingEmbeddedOptIn) {
-        EmbeddedSharedKeyOptInDialog(
-            prompt = embeddedSharedKeyOptIn!!,
-            onAccept = { onRespondEmbeddedSharedKeyOptIn!!(true) },
-            onDecline = { onRespondEmbeddedSharedKeyOptIn!!(false) },
-        )
-    } else if (!settings.onboardingCompleted) {
-        FirstRunOnboardingDialog(onComplete = onDismissOnboarding)
+    val waitingForInitialSetup = !settingsLoaded
+    val showingEmbeddedOptIn = settingsLoaded &&
+        embeddedSharedKeyOptIn != null &&
+        onRespondEmbeddedSharedKeyOptIn != null
+    val waitingForFirstRunEmbeddedCheck = settingsLoaded &&
+        !settings.onboardingCompleted &&
+        !showingEmbeddedOptIn &&
+        sharedKeyStatus.awaitingFirstRunEmbeddedCheck
+
+    when {
+        waitingForInitialSetup -> Unit
+        showingEmbeddedOptIn -> {
+            EmbeddedSharedKeyOptInDialog(
+                prompt = embeddedSharedKeyOptIn!!,
+                onAccept = { onRespondEmbeddedSharedKeyOptIn!!(true) },
+                onDecline = { onRespondEmbeddedSharedKeyOptIn!!(false) },
+            )
+        }
+        waitingForFirstRunEmbeddedCheck -> {
+            AlertDialog(
+                onDismissRequest = {},
+                containerColor = HordeColors.CardSurface,
+                modifier = Modifier.testTag("embedded_shared_key_checking_dialog"),
+                title = {
+                    Text(
+                        text = "Checking Included Shared Key",
+                        color = HordeColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Verifying the limited-use shared key bundled with this build…",
+                            fontSize = 13.sp,
+                            color = HordeColors.TextSecondary,
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = HordeColors.TealPrimary,
+                            trackColor = HordeColors.SubCardSurface,
+                        )
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+        !settings.onboardingCompleted -> {
+            FirstRunOnboardingDialog(
+                onComplete = onDismissOnboarding,
+                sharedKeyStatus = sharedKeyStatus,
+            )
+        }
     }
-    if (!showingEmbeddedOptIn && onMarkNotificationPromptShown != null) {
+    if (settingsLoaded && !waitingForFirstRunEmbeddedCheck && !showingEmbeddedOptIn && onMarkNotificationPromptShown != null) {
         NotificationPermissionOnboardingHost(
             settings = settings,
             onMarkNotificationPromptShown = onMarkNotificationPromptShown,
         )
     }
-    val canShowSharedKeyNotice = !showingEmbeddedOptIn &&
+    val canShowSharedKeyNotice = settingsLoaded &&
+        !waitingForFirstRunEmbeddedCheck &&
+        !showingEmbeddedOptIn &&
         settings.onboardingCompleted &&
         (onMarkNotificationPromptShown == null || settings.notificationPromptShown)
     if (canShowSharedKeyNotice && sharedKeyNotice != null && onDismissSharedKeyNotice != null) {
@@ -751,7 +810,10 @@ internal fun NotificationPermissionOnboardingDialog(
 }
 
 @Composable
-internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
+internal fun FirstRunOnboardingDialog(
+    onComplete: (String) -> Unit,
+    sharedKeyStatus: ActiveSharedKeyStatus = ActiveSharedKeyStatus(),
+) {
     var keyDraft by remember { mutableStateOf("") }
     var showHordeWebView by remember { mutableStateOf(false) }
     val mode = AuthMode.inferFromKey(keyDraft)
@@ -785,6 +847,64 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
                     )
                 }
 
+                if (sharedKeyStatus.isEmbeddedActive) {
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HordeColors.TealPrimary.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .testTag("onboarding_embedded_shared_key_badge"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Included Shared Key Active",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.TealSoft,
+                            )
+                            Text(
+                                text = "${sharedKeyStatus.metadata?.displayName ?: "Starter Key"} is ready for image generation. Tap Continue to start with it, or enter your own personal or shared key below.",
+                                fontSize = 11.sp,
+                                color = HordeColors.TextSecondary,
+                            )
+                        }
+                    }
+                } else if (sharedKeyStatus.hasBundledEmbeddedKey &&
+                    !sharedKeyStatus.embeddedRemoved &&
+                    !sharedKeyStatus.embeddedOptedIn &&
+                    sharedKeyStatus.lastValidationError != null
+                ) {
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .testTag("onboarding_embedded_shared_key_pending_badge"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Included Shared Key Available",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.AmberText,
+                            )
+                            Text(
+                                text = "This build includes a limited-use shared key. We couldn't verify it yet (${sharedKeyStatus.lastValidationError}) — we'll prompt once AI Horde is reachable, or you can activate it in Settings.",
+                                fontSize = 11.sp,
+                                color = HordeColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -813,7 +933,10 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
 
                 Text(
                     text = when {
-                        keyDraft.isBlank() -> "Optional. Leave blank to start anonymously."
+                        keyDraft.isBlank() && sharedKeyStatus.isEmbeddedActive ->
+                            "Leave blank to use the active included shared key, or enter your own."
+                        keyDraft.isBlank() ->
+                            "Optional. Leave blank to start anonymously, or paste a personal or shared key."
                         mode == AuthMode.SHARED_KEY -> "Shared key detected."
                         else -> "Personal API key."
                     },
@@ -824,7 +947,11 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
         },
         dismissButton = {
             HordeOutlinedButton(
-                tooltip = "Start anonymously without an API key",
+                tooltip = if (sharedKeyStatus.isEmbeddedActive) {
+                    "Continue without entering a separate personal API key"
+                } else {
+                    "Start anonymously without an API key"
+                },
                 onClick = { onComplete(HordeConstants.ANONYMOUS_KEY) },
             ) {
                 Text("Skip")
@@ -832,7 +959,11 @@ internal fun FirstRunOnboardingDialog(onComplete: (String) -> Unit) {
         },
         confirmButton = {
             HordeButton(
-                tooltip = if (keyDraft.isNotBlank()) "Save API key and continue" else "Continue anonymously",
+                tooltip = when {
+                    keyDraft.isNotBlank() -> "Save API key and continue"
+                    sharedKeyStatus.isEmbeddedActive -> "Continue with the active included shared key"
+                    else -> "Continue anonymously"
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = { onComplete(keyDraft.trim().ifBlank { HordeConstants.ANONYMOUS_KEY }) },
             ) {

@@ -1,6 +1,7 @@
 package net.hordeslop.studio.data.remote
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -8,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import java.net.SocketTimeoutException
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -54,6 +57,12 @@ class SharedKeyManager(
 
     @Volatile
     private var userSharedKeyLoaded: Boolean = false
+
+    @Volatile
+    private var startupCheckSettled: Boolean = false
+
+    @Volatile
+    private var retryEmbeddedStartupOnForeground: Boolean = false
 
     private val _status = MutableStateFlow(ActiveSharedKeyStatus())
     val status: StateFlow<ActiveSharedKeyStatus> = _status.asStateFlow()
@@ -127,11 +136,33 @@ class SharedKeyManager(
     private fun encodeMetadata(metadata: SharedKeyMetadata?): String =
         if (metadata == null) "" else json.encodeToString(SharedKeyMetadata.serializer(), metadata)
 
+    private fun isEmbeddedPermanentlyRemoved(fpState: EmbeddedSharedKeyFingerprintState?): Boolean {
+        if (fpState == null) return false
+        if (fpState.removed) return true
+        val limits = embeddedLimits
+        return limits != null && limits.hasUseLimit && fpState.usesCount >= limits.maxUses
+    }
+
+    private fun shouldAwaitFirstRunEmbeddedCheck(
+        userKey: String?,
+        embeddedPair: Pair<String, String>?,
+        fpState: EmbeddedSharedKeyFingerprintState?,
+        isOfficial: Boolean,
+    ): Boolean = !startupCheckSettled &&
+        embeddedOptedInProvider == null &&
+        userKey == null &&
+        embeddedPair != null &&
+        fpState != null &&
+        !isEmbeddedPermanentlyRemoved(fpState) &&
+        !fpState.prompted &&
+        isOfficial
+
     suspend fun onSettingsChanged(settings: AppSettings) {
         val userKey = readUserSharedKey()
         val embeddedPair = readEmbeddedKeyAndFingerprint()
         val embeddedOptedIn = isEmbeddedEligibleAndOptedIn(embeddedPair)
         val fpState = embeddedPair?.let { getFingerprintState(it.second) }
+        val isOfficial = SharedKeyPolicy.isOfficialEndpoint(settings.apiBaseUrl)
         val activeSource = SharedKeyPolicy.resolveActiveSource(
             userSharedKey = userKey,
             embeddedSharedKey = embeddedPair?.first,
@@ -140,13 +171,19 @@ class SharedKeyManager(
             apiBaseUrl = settings.apiBaseUrl,
         )
         val cachedMeta = decodeMetadata(settings.sharedKeyMetadataJson)
+        val awaitingCheck = shouldAwaitFirstRunEmbeddedCheck(
+            userKey = userKey,
+            embeddedPair = embeddedPair,
+            fpState = fpState,
+            isOfficial = isOfficial,
+        )
         _status.update { prev ->
             prev.copy(
                 hasUserSharedKey = userKey != null,
                 activeSource = activeSource,
                 enabled = settings.sharedKeyEnabled,
                 autoOverflow = settings.sharedKeyAutoOverflow,
-                isOfficialEndpoint = SharedKeyPolicy.isOfficialEndpoint(settings.apiBaseUrl),
+                isOfficialEndpoint = isOfficial,
                 metadata = if (userKey != null || (embeddedOptedIn && embeddedPair != null)) {
                     cachedMeta ?: prev.metadata
                 } else {
@@ -154,6 +191,10 @@ class SharedKeyManager(
                 },
                 embeddedLimits = if (activeSource == JobAuthSource.EMBEDDED_SHARED) embeddedLimits else null,
                 embeddedUsesCount = fpState?.usesCount ?: 0,
+                hasBundledEmbeddedKey = embeddedPair != null,
+                embeddedOptedIn = embeddedOptedIn,
+                embeddedRemoved = isEmbeddedPermanentlyRemoved(fpState),
+                awaitingFirstRunEmbeddedCheck = awaitingCheck,
             )
         }
     }
@@ -324,32 +365,90 @@ class SharedKeyManager(
     }
 
     suspend fun validateActiveKeyOnStartup(): SharedKeyValidationResult? = mutex.withLock {
-        val settings = settingsStore.settings.first()
-        val userKey = readUserSharedKey()
-        val embeddedPair = readEmbeddedKeyAndFingerprint()
-        val isOfficial = SharedKeyPolicy.isOfficialEndpoint(settings.apiBaseUrl)
+        try {
+            val settings = settingsStore.settings.first()
+            val userKey = readUserSharedKey()
+            val embeddedPair = readEmbeddedKeyAndFingerprint()
+            val isOfficial = SharedKeyPolicy.isOfficialEndpoint(settings.apiBaseUrl)
 
-        if (!isOfficial) {
+            if (!isOfficial) {
+                retryEmbeddedStartupOnForeground = false
+                onSettingsChanged(settings)
+                return@withLock null
+            }
+
+            // User-entered shared key always takes priority over the embedded shared key.
+            if (userKey != null) {
+                retryEmbeddedStartupOnForeground = false
+                return@withLock validateKeyInternal(
+                    source = JobAuthSource.SHARED_KEY,
+                    rawKey = userKey,
+                    settings = settings,
+                    persistUserKeyOnValid = false,
+                )
+            }
+
+            if (embeddedPair != null) {
+                return@withLock validateEmbeddedKeyOnStartupInternal(embeddedPair, settings)
+            }
+
+            retryEmbeddedStartupOnForeground = false
             onSettingsChanged(settings)
+            null
+        } finally {
+            startupCheckSettled = true
+            _status.update { it.copy(awaitingFirstRunEmbeddedCheck = false) }
+        }
+    }
+
+    suspend fun retryPendingEmbeddedPromptIfNeeded(): SharedKeyValidationResult? {
+        if (!retryEmbeddedStartupOnForeground) return null
+        return validateActiveKeyOnStartup()
+    }
+
+    suspend fun enableEmbeddedSharedKey(): SharedKeyValidationResult? = mutex.withLock {
+        val embeddedPair = readEmbeddedKeyAndFingerprint() ?: return@withLock null
+        val (rawKey, fingerprint) = embeddedPair
+        val current = getFingerprintState(fingerprint)
+        if (isEmbeddedPermanentlyRemoved(current)) {
+            onSettingsChanged(settingsStore.settings.first())
             return@withLock null
         }
-
-        // User-entered shared key always takes priority over the embedded shared key.
-        if (userKey != null) {
-            return@withLock validateKeyInternal(
-                source = JobAuthSource.SHARED_KEY,
-                rawKey = userKey,
-                settings = settings,
-                persistUserKeyOnValid = false,
+        val next = current.copy(prompted = true, optedIn = true)
+        saveFingerprintState(fingerprint, next)
+        retryEmbeddedStartupOnForeground = false
+        val settings = settingsStore.settings.first()
+        if (!SharedKeyPolicy.isOfficialEndpoint(settings.apiBaseUrl)) {
+            onSettingsChanged(settings)
+            return@withLock SharedKeyValidationResult.TransientError(
+                message = "Shared keys are only active on the official AI Horde server (aihorde.net).",
             )
         }
-
-        if (embeddedPair != null) {
-            return@withLock validateEmbeddedKeyOnStartupInternal(embeddedPair, settings)
+        return@withLock validateEmbeddedKeyOnStartupInternal(embeddedPair, settings).also {
+            startupCheckSettled = true
+            _status.update { st -> st.copy(awaitingFirstRunEmbeddedCheck = false, pendingEmbeddedOptIn = null) }
+            if (it is SharedKeyValidationResult.TransientError) {
+                val activeSource = SharedKeyPolicy.resolveActiveSource(
+                    userSharedKey = readUserSharedKey(),
+                    embeddedSharedKey = rawKey,
+                    embeddedOptedIn = true,
+                    enabled = settings.sharedKeyEnabled,
+                    apiBaseUrl = settings.apiBaseUrl,
+                )
+                _status.update { st ->
+                    st.copy(
+                        activeSource = activeSource,
+                        hasBundledEmbeddedKey = true,
+                        embeddedOptedIn = true,
+                        embeddedLimits = if (activeSource == JobAuthSource.EMBEDDED_SHARED) {
+                            embeddedLimits ?: EmbeddedSharedKeyLimits()
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
         }
-
-        onSettingsChanged(settings)
-        null
     }
 
     private suspend fun validateEmbeddedKeyOnStartupInternal(
@@ -362,24 +461,46 @@ class SharedKeyManager(
 
         // Already known dead and handled.
         if (!useExternalOptIn && fpState.removed) {
+            retryEmbeddedStartupOnForeground = false
             onSettingsChanged(settings)
             return null
         }
         // User explicitly declined this fingerprint -> stay quiet.
         if (!useExternalOptIn && fpState.prompted && !fpState.optedIn) {
+            retryEmbeddedStartupOnForeground = false
             onSettingsChanged(settings)
             return null
         }
         // External opt-in hook (used when caller manages opt-in state outside DataStore).
         if (useExternalOptIn && !embeddedOptedInProvider.invoke()) {
+            retryEmbeddedStartupOnForeground = false
             onSettingsChanged(settings)
             return null
         }
 
         val now = clockMillis()
-        _status.update { it.copy(isValidating = true, lastValidationError = null) }
-        val apiResult = runCatchingCancellable {
-            hordeApi.getSharedKeyWithKey(id = rawKey, apiKey = rawKey, bypassCache = "1")
+        _status.update {
+            it.copy(
+                isValidating = true,
+                lastValidationError = null,
+                hasBundledEmbeddedKey = true,
+            )
+        }
+        val fetchTimeoutMs = if (!useExternalOptIn && !fpState.prompted) FIRST_RUN_FETCH_TIMEOUT_MS else 0L
+        val apiResult = if (fetchTimeoutMs > 0L) {
+            try {
+                withTimeout(fetchTimeoutMs) {
+                    runCatchingCancellable {
+                        hordeApi.getSharedKeyWithKey(id = rawKey, apiKey = rawKey, bypassCache = "1")
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                Result.failure(SocketTimeoutException("Timed out checking included shared key."))
+            }
+        } else {
+            runCatchingCancellable {
+                hordeApi.getSharedKeyWithKey(id = rawKey, apiKey = rawKey, bypassCache = "1")
+            }
         }
 
         val dto = apiResult.getOrNull()
@@ -429,8 +550,13 @@ class SharedKeyManager(
                         embeddedLimits = limits,
                         embeddedUsesCount = fpState.usesCount,
                         pendingEmbeddedOptIn = prompt,
+                        hasBundledEmbeddedKey = true,
+                        embeddedOptedIn = false,
+                        embeddedRemoved = false,
+                        awaitingFirstRunEmbeddedCheck = false,
                     )
                 }
+                retryEmbeddedStartupOnForeground = false
                 return SharedKeyValidationResult.Valid(
                     metadata = metadata,
                     expiringWithin24h = SharedKeyPolicy.isExpiringWithin24Hours(metadata.expiry, now),
@@ -496,8 +622,13 @@ class SharedKeyManager(
                     embeddedUsesCount = fpState.usesCount,
                     pendingNotice = urgentNotice ?: it.pendingNotice,
                     routineHealthyNotice = routineNotice,
+                    hasBundledEmbeddedKey = true,
+                    embeddedOptedIn = true,
+                    embeddedRemoved = false,
+                    awaitingFirstRunEmbeddedCheck = false,
                 )
             }
+            retryEmbeddedStartupOnForeground = false
             return SharedKeyValidationResult.Valid(metadata = metadata, expiringWithin24h = expiringSoon)
         }
 
@@ -505,6 +636,7 @@ class SharedKeyManager(
         if (err is CancellationException) throw err
         val code = (err as? HttpException)?.code()
         if (code == 401 || code == 403 || code == 404) {
+            retryEmbeddedStartupOnForeground = false
             val reason = "The embedded shared key is no longer available on AI Horde (HTTP $code)."
             handleEmbeddedKeyDead(
                 fingerprint = fingerprint,
@@ -517,8 +649,16 @@ class SharedKeyManager(
         }
 
         // Preserve existing state on transient errors (offline/timeout/429/5xx).
+        retryEmbeddedStartupOnForeground = !useExternalOptIn && !fpState.prompted && !fpState.removed
         val message = err?.message?.takeIf { it.isNotBlank() } ?: "Unable to reach AI Horde to validate shared key."
-        _status.update { it.copy(isValidating = false, lastValidationError = message) }
+        _status.update {
+            it.copy(
+                isValidating = false,
+                lastValidationError = message,
+                hasBundledEmbeddedKey = true,
+                awaitingFirstRunEmbeddedCheck = false,
+            )
+        }
         return SharedKeyValidationResult.TransientError(message = message, httpCode = code)
     }
 
@@ -624,6 +764,10 @@ class SharedKeyManager(
                 embeddedUsesCount = next.usesCount,
                 pendingNotice = urgentNotice ?: it.pendingNotice,
                 routineHealthyNotice = routineNotice,
+                hasBundledEmbeddedKey = true,
+                embeddedOptedIn = accept,
+                embeddedRemoved = isEmbeddedPermanentlyRemoved(next),
+                awaitingFirstRunEmbeddedCheck = false,
             )
         }
     }
@@ -868,5 +1012,6 @@ class SharedKeyManager(
 
     companion object {
         private const val MAX_TRACKED_FINGERPRINTS = 16
+        private const val FIRST_RUN_FETCH_TIMEOUT_MS = 5_000L
     }
 }

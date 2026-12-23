@@ -1,5 +1,6 @@
 package net.hordeslop.studio.data.remote
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -292,5 +293,51 @@ class EmbeddedSharedKeyTest {
         val res = manager.validateActiveKeyOnStartup()
         assertTrue(res is SharedKeyValidationResult.TransientError)
         assertEquals(JobAuthSource.EMBEDDED_SHARED, manager.status.value.activeSource)
+    }
+
+    @Test
+    fun awaitingFirstRunCheckClearsOnTransientFailureRetriesAndAllowsLaterEnable() = runBlocking {
+        val api = RecordingApi()
+        api.sharedKeyHandler = { _, _, _ -> throw IOException("offline") }
+        val manager = SharedKeyManager(
+            settingsStore = settingsStore,
+            hordeApi = api,
+            embeddedKeyProvider = { "emb-offline-retry" },
+            embeddedLimits = EmbeddedSharedKeyLimits(maxConcurrent = 4, maxUses = 8),
+        )
+
+        manager.onSettingsChanged(settingsStore.settings.first())
+        assertTrue(manager.status.value.hasBundledEmbeddedKey)
+        assertTrue(manager.status.value.awaitingFirstRunEmbeddedCheck)
+
+        val offlineRes = manager.validateActiveKeyOnStartup()
+        assertTrue(offlineRes is SharedKeyValidationResult.TransientError)
+        assertFalse(manager.status.value.awaitingFirstRunEmbeddedCheck)
+        assertNull(manager.status.value.pendingEmbeddedOptIn)
+
+        // Foreground retry once network returns surfaces the one-time opt-in prompt.
+        api.sharedKeyHandler = { id, _, _ ->
+            SharedKeyDto(
+                id = id,
+                name = "Recovered Starter",
+                username = "studio",
+                kudos = 5000,
+                maxImageSteps = 40,
+            )
+        }
+        val recoveredRes = manager.retryPendingEmbeddedPromptIfNeeded()
+        assertTrue(recoveredRes is SharedKeyValidationResult.Valid)
+        assertNotNull(manager.status.value.pendingEmbeddedOptIn)
+        assertEquals("Recovered Starter", manager.status.value.pendingEmbeddedOptIn?.metadata?.name)
+
+        // User declines initially, then later enables it from SharedKeySettingsDialog.
+        manager.respondToEmbeddedOptIn(accept = false)
+        assertEquals(JobAuthSource.USER, manager.status.value.activeSource)
+        assertFalse(manager.status.value.embeddedOptedIn)
+
+        val reEnabled = manager.enableEmbeddedSharedKey()
+        assertTrue(reEnabled is SharedKeyValidationResult.Valid)
+        assertEquals(JobAuthSource.EMBEDDED_SHARED, manager.status.value.activeSource)
+        assertTrue(manager.status.value.embeddedOptedIn)
     }
 }
