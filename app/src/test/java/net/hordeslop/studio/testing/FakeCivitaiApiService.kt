@@ -14,7 +14,7 @@ open class FakeCivitaiApiService : CivitaiApiService {
     override suspend fun searchModels(
         authHeader: String?,
         query: String?,
-        type: String,
+        types: List<String>,
         baseModels: List<String>?,
         limit: Int,
         sort: String,

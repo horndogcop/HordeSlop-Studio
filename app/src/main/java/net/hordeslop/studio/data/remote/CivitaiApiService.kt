@@ -149,7 +149,7 @@ interface CivitaiApiService {
     suspend fun searchModels(
         @Header("Authorization") authHeader: String?,
         @Query("query") query: String?,
-        @Query("types") type: String,
+        @Query("types") types: List<String>,
         @Query("baseModels") baseModels: List<String>?,
         @Query("limit") limit: Int = 20,
         @Query("sort") sort: String = "Most Downloaded",

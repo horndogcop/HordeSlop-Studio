@@ -93,7 +93,7 @@ class CivitaiBrowserAndMetadataTest {
     )
 
     private class RecordingCivitaiApiService : FakeCivitaiApiService() {
-        var lastType: String? = null
+        var lastTypes: List<String>? = null
         var lastNsfwParam: Boolean? = null
         var lastBaseModels: List<String>? = null
         var lastLimit: Int? = null
@@ -115,13 +115,13 @@ class CivitaiBrowserAndMetadataTest {
         override suspend fun searchModels(
             authHeader: String?,
             query: String?,
-            type: String,
+            types: List<String>,
             baseModels: List<String>?,
             limit: Int,
             sort: String,
             nsfw: Boolean,
         ): CivitaiSearchResponseDto {
-            lastType = type
+            lastTypes = types
             lastNsfwParam = nsfw
             lastBaseModels = baseModels
             lastLimit = limit
@@ -699,7 +699,7 @@ class CivitaiBrowserAndMetadataTest {
             selectedGroupIds = setOf("sdxl"),
             nsfwFilter = TriStateNsfwFilter.BOTH,
         )
-        assertEquals("TextualInversion", fakeCivitaiApi.lastType)
+        assertEquals("TextualInversion", fakeCivitaiApi.lastTypes?.singleOrNull())
         assertEquals(listOf(700L, 800L), byVersion.map { it.modelId })
         assertEquals(7002L, byVersion.first().modelVersionId)
         assertEquals("XL (SDXL 1.0)", byVersion.first().versionLabel)
@@ -970,5 +970,57 @@ Steps: 22, Sampler: DPM++ 2M Karras, CFG scale: 7, Seed: 123456, Size: 768x1024,
         val noMetaPreview = (noMetaResult as CivitaiMetadataFetchResult.Found).preview
         assertNull(noMetaPreview.metadata)
         assertTrue(noMetaPreview.metaUnavailable)
+    }
+
+    @Test
+    fun searchCivitaiLorasQueriesLoraLoconAndDoraTypesAndMapsResults() = runBlocking {
+        fakeCivitaiApi.searchItems = listOf(
+            CivitaiModelDto(
+                id = 101L,
+                name = "StandardLora",
+                type = "LORA",
+                nsfw = false,
+                modelVersions = listOf(CivitaiModelVersionDto(id = 1011L, name = "v1")),
+            ),
+            CivitaiModelDto(
+                id = 102L,
+                name = "ConvLocon",
+                type = "LoCon",
+                nsfw = false,
+                modelVersions = listOf(CivitaiModelVersionDto(id = 1021L, name = "v1")),
+            ),
+            CivitaiModelDto(
+                id = 103L,
+                name = "WeightDora",
+                type = "DoRA",
+                nsfw = true,
+                modelVersions = listOf(CivitaiModelVersionDto(id = 1031L, name = "v1")),
+            ),
+        )
+
+        val all = repository.searchCivitaiLoras(
+            query = "detail",
+            allModels = true,
+            selectedGroupIds = emptySet(),
+            nsfwFilter = TriStateNsfwFilter.BOTH,
+        )
+        assertEquals(listOf("LORA", "LoCon", "DoRA"), fakeCivitaiApi.lastTypes)
+        assertEquals(listOf(101L, 102L, 103L), all.map { it.modelId })
+
+        val sfw = repository.searchCivitaiLoras(
+            query = "detail",
+            allModels = true,
+            selectedGroupIds = emptySet(),
+            nsfwFilter = TriStateNsfwFilter.SFW,
+        )
+        assertEquals(listOf(101L, 102L), sfw.map { it.modelId })
+
+        repository.searchCivitaiTis(
+            query = "hands",
+            allModels = true,
+            selectedGroupIds = emptySet(),
+            nsfwFilter = TriStateNsfwFilter.BOTH,
+        )
+        assertEquals(listOf("TextualInversion"), fakeCivitaiApi.lastTypes)
     }
 }
