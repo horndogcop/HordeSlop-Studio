@@ -33,7 +33,7 @@ typealias AssetFavoriteBackupDto = AssetFavoriteEntity
  * - OPTIONAL SECRETS (explicit opt-in only): hordeApiKey, civitaiApiKey — excluded by default
  *   unless the user explicitly confirms including API keys during backup creation.
  * - EXCLUDED (device-bound): safTreeUri, launcherIcon, useSeparateActivities, onboardingCompleted,
- *   aiNoticeDismissed, notificationPromptShown, dismissedNewsItemId, collapsibleSections — omitted; safe defaults are used on restore.
+ *   aiNoticeDismissed, notificationPromptShown, dismissedNewsItemId, lastNotifiedNewsItemId, collapsibleSections — omitted; safe defaults are used on restore.
  * - EXCLUDED (device-bound storage): storageMode, safFolderLabel, keepImagesInInternalStorage —
  *   device-specific, omitted.
  * - apiBaseUrl: included because it may point to a private/self-hosted instance the user intentionally
@@ -69,6 +69,7 @@ data class AppSettingsBackupDto(
     val galleryDeleteImagePreference: String = GalleryDeleteImagePreference.ASK.storageKey,
     val confirmDeleteGalleryError: Boolean = true,
     val civitaiLinkPreference: String = CivitaiLinkOpenPreference.ASK.storageKey,
+    val newsNotificationsEnabled: Boolean = false,
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val hordeApiKey: String? = null,
@@ -103,6 +104,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     galleryDeleteImagePreference = galleryDeleteImagePreference.storageKey,
     confirmDeleteGalleryError = confirmDeleteGalleryError,
     civitaiLinkPreference = civitaiLinkPreference.storageKey,
+    newsNotificationsEnabled = newsNotificationsEnabled,
     hordeApiKey = if (includeApiKeys) {
         hordeApiKey.trim().takeIf { key ->
             key.isNotEmpty() && key != HordeConstants.ANONYMOUS_KEY
@@ -213,6 +215,7 @@ object DatabaseBackupCodec {
         galleryDeleteImagePreference = GalleryDeleteImagePreference.fromKey(dto.galleryDeleteImagePreference),
         confirmDeleteGalleryError = dto.confirmDeleteGalleryError,
         civitaiLinkPreference = CivitaiLinkOpenPreference.fromKey(dto.civitaiLinkPreference),
+        newsNotificationsEnabled = dto.newsNotificationsEnabled,
     )
 
     /**

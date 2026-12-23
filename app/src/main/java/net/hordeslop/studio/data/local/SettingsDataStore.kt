@@ -101,6 +101,8 @@ data class AppSettings(
     val aiNoticeDismissed: Boolean = false,
     val notificationPromptShown: Boolean = false,
     val dismissedNewsItemId: String = "",
+    val newsNotificationsEnabled: Boolean = false,
+    val lastNotifiedNewsItemId: String = "",
     val globalRateLimitSeconds: Int = 3,
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = 2,
@@ -155,6 +157,8 @@ class SettingsDataStore(private val context: Context) {
         val AI_NOTICE_DISMISSED = booleanPreferencesKey("ai_notice_dismissed")
         val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
         val DISMISSED_NEWS_ITEM_ID = stringPreferencesKey("dismissed_news_item_id")
+        val NEWS_NOTIFICATIONS_ENABLED = booleanPreferencesKey("news_notifications_enabled")
+        val LAST_NOTIFIED_NEWS_ITEM_ID = stringPreferencesKey("last_notified_news_item_id")
         val GLOBAL_RATE_LIMIT_SECONDS = intPreferencesKey("global_rate_limit_seconds")
         val MAX_CONCURRENT_REQUESTS = intPreferencesKey("max_concurrent_requests")
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
@@ -307,6 +311,8 @@ class SettingsDataStore(private val context: Context) {
             aiNoticeDismissed = prefs[Keys.AI_NOTICE_DISMISSED] ?: false,
             notificationPromptShown = prefs[Keys.NOTIFICATION_PROMPT_SHOWN] ?: false,
             dismissedNewsItemId = prefs[Keys.DISMISSED_NEWS_ITEM_ID] ?: "",
+            newsNotificationsEnabled = prefs[Keys.NEWS_NOTIFICATIONS_ENABLED] ?: false,
+            lastNotifiedNewsItemId = prefs[Keys.LAST_NOTIFIED_NEWS_ITEM_ID] ?: "",
             globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
             maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(
                 prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.DEFAULT_LIMIT,
@@ -542,6 +548,14 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.DISMISSED_NEWS_ITEM_ID] = itemId.trim() }
     }
 
+    suspend fun setNewsNotificationsEnabled(enabled: Boolean) {
+        editPrefs { it[Keys.NEWS_NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setLastNotifiedNewsItemId(itemId: String) {
+        editPrefs { it[Keys.LAST_NOTIFIED_NEWS_ITEM_ID] = itemId.trim() }
+    }
+
     suspend fun setShowGalleryPromptOverlay(enabled: Boolean) {
         editPrefs { it[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = enabled }
     }
@@ -688,6 +702,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.GALLERY_DELETE_IMAGE_PREFERENCE] = merged.galleryDeleteImagePreference.storageKey
                     prefs[Keys.CONFIRM_DELETE_GALLERY_ERROR] = merged.confirmDeleteGalleryError
                     prefs[Keys.CIVITAI_LINK_PREFERENCE] = merged.civitaiLinkPreference.storageKey
+                    prefs[Keys.NEWS_NOTIFICATIONS_ENABLED] = merged.newsNotificationsEnabled
                 }
             }
         }

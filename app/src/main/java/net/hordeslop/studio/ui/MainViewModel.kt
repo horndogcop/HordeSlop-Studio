@@ -3024,6 +3024,10 @@ class MainViewModel internal constructor(
         app.container.setDismissedNewsItemId(itemId)
     }
 
+    fun setNewsNotificationsEnabled(enabled: Boolean) {
+        app.container.setNewsNotificationsEnabled(enabled)
+    }
+
     fun requestOpenNewsModal() {
         app.container.pendingOpenNewsModal.value = true
     }

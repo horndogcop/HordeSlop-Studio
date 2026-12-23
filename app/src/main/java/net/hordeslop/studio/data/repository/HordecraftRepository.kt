@@ -2663,6 +2663,7 @@ class HordecraftRepository(
                     aiNoticeDismissed = current.aiNoticeDismissed,
                     notificationPromptShown = current.notificationPromptShown,
                     dismissedNewsItemId = current.dismissedNewsItemId,
+                    lastNotifiedNewsItemId = current.lastNotifiedNewsItemId,
                     backgroundCollectorLastEnabled = current.backgroundCollectorLastEnabled,
                 ) else current
                 DatabaseBackupCodec.mergeSettings(settingsDto, base)

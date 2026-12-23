@@ -46,6 +46,8 @@ import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.service.ForegroundServiceStarter
+import net.hordeslop.studio.domain.runCatchingCancellable
+import net.hordeslop.studio.service.NewsCheckWorker
 import net.hordeslop.studio.service.NotificationChannels
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.ui.StudioUiState
@@ -117,6 +119,7 @@ class AppContainer(
     private var collectorStartupResolved: Boolean = false
     @Volatile
     private var collectorMutatedBeforeInit: Boolean = false
+    private var lastSyncedNewsNotificationsEnabled: Boolean? = null
 
     private val sectionsCoordinator = StartupPreferenceSyncCoordinator(
         initialValue = CollapsibleSectionsState(),
@@ -334,6 +337,65 @@ class AppContainer(
         )
     }
 
+    suspend fun setLastNotifiedNewsItemIdAwait(itemId: String): AppSettings {
+        val clean = itemId.trim()
+        return mutateSettingsAndPersistAndAwait(
+            transform = { it.copy(lastNotifiedNewsItemId = clean) },
+            persist = { settingsStore.setLastNotifiedNewsItemId(clean) },
+        )
+    }
+
+    fun setNewsNotificationsEnabled(enabled: Boolean) {
+        if (!enabled) {
+            synchronized(settingsSyncLock) {
+                lastSyncedNewsNotificationsEnabled = false
+            }
+            mutateSettingsAndPersist(
+                transform = { it.copy(newsNotificationsEnabled = false) },
+                persist = { settingsStore.setNewsNotificationsEnabled(false) },
+            )
+            NewsCheckWorker.cancel(context)
+            return
+        }
+
+        val cachedLatestId = newsRepository.uiState.value.latestItem?.id?.trim()?.takeIf { it.isNotEmpty() }
+        synchronized(settingsSyncLock) {
+            lastSyncedNewsNotificationsEnabled = true
+        }
+        if (cachedLatestId != null) {
+            mutateSettingsAndPersist(
+                transform = {
+                    it.copy(
+                        newsNotificationsEnabled = true,
+                        lastNotifiedNewsItemId = cachedLatestId,
+                    )
+                },
+                persist = {
+                    settingsStore.setLastNotifiedNewsItemId(cachedLatestId)
+                    settingsStore.setNewsNotificationsEnabled(true)
+                },
+            )
+            NewsCheckWorker.schedule(context)
+        } else {
+            mutateSettingsAndPersist(
+                transform = { it.copy(newsNotificationsEnabled = true) },
+                persist = { settingsStore.setNewsNotificationsEnabled(true) },
+            )
+            appScope.launch {
+                val fetchedLatestId = runCatchingCancellable {
+                    newsRepository.fetchMergedNews(force = false).items.firstOrNull()?.id?.trim()
+                }.getOrNull()?.takeIf { it.isNotEmpty() }
+                if (!_settings.value.newsNotificationsEnabled) return@launch
+                if (fetchedLatestId != null && _settings.value.lastNotifiedNewsItemId.isBlank()) {
+                    setLastNotifiedNewsItemIdAwait(fetchedLatestId)
+                }
+                if (_settings.value.newsNotificationsEnabled) {
+                    NewsCheckWorker.schedule(context)
+                }
+            }
+        }
+    }
+
     suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
         val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return mutateSettingsAndPersistAndAwait(
@@ -412,6 +474,7 @@ class AppContainer(
     private fun onStoreSettingsEmission(storeSettings: AppSettings) {
         val merged: AppSettings
         val shouldStartCollector: Boolean
+        val newsScheduleToSync: Boolean?
         synchronized(settingsSyncLock) {
             settingsStoreInitialized = true
             var acc = storeSettings
@@ -445,6 +508,12 @@ class AppContainer(
             } else {
                 shouldStartCollector = false
             }
+            newsScheduleToSync = if (lastSyncedNewsNotificationsEnabled != merged.newsNotificationsEnabled) {
+                lastSyncedNewsNotificationsEnabled = merged.newsNotificationsEnabled
+                merged.newsNotificationsEnabled
+            } else {
+                null
+            }
         }
         initialSettingsLoaded.complete(Unit)
         sectionsCoordinator.onStoreSettings(merged)
@@ -453,6 +522,9 @@ class AppContainer(
         galleryFilterCoordinator.onStoreSettings(merged)
         if (shouldStartCollector) {
             OutsideCollectorService.start(context, requireForeground = true)
+        }
+        if (newsScheduleToSync != null) {
+            NewsCheckWorker.syncSchedule(context, newsScheduleToSync)
         }
     }
 

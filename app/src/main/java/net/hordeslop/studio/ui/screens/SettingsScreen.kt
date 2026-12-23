@@ -151,16 +151,45 @@ fun SettingsScreen(
     var hasNotificationPermission by remember {
         mutableStateOf(NotificationPermissionHelper.canPostNotifications(context))
     }
+    var pendingEnableNewsNotifications by remember { mutableStateOf(false) }
+    var newsPermissionStatusMessage by remember { mutableStateOf<String?>(null) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
         hasNotificationPermission = NotificationPermissionHelper.canPostNotifications(context)
+        if (hasNotificationPermission) {
+            newsPermissionStatusMessage = null
+        }
+    }
+    val newsNotificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val canPost = NotificationPermissionHelper.canPostNotifications(context)
+        hasNotificationPermission = canPost
+        if (pendingEnableNewsNotifications) {
+            pendingEnableNewsNotifications = false
+            if (granted && canPost) {
+                newsPermissionStatusMessage = null
+                callbacks.setNewsNotificationsEnabled(true)
+            } else {
+                newsPermissionStatusMessage = if (!granted) {
+                    "Notification permission denied. News updates remain off."
+                } else {
+                    "Notifications are blocked in system settings. News updates remain off."
+                }
+                callbacks.setNewsNotificationsEnabled(false)
+            }
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotificationPermission = NotificationPermissionHelper.canPostNotifications(context)
+                if (hasNotificationPermission) {
+                    newsPermissionStatusMessage = null
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1371,6 +1400,50 @@ fun SettingsScreen(
                         }
                     },
                 )
+
+                SettingsToggleRow(
+                    title = "News Updates",
+                    subtitle = "Check every 6 hours for AI Horde and HordeSlop Studio announcements",
+                    checked = settings.newsNotificationsEnabled,
+                    rowTestTag = SettingsTestTags.NOTIFICATIONS_NEWS_TOGGLE,
+                    rowContentDescription = "News Updates. Check every 6 hours for AI Horde and HordeSlop Studio announcements.",
+                    onCheckedChange = { enable ->
+                        if (!enable) {
+                            pendingEnableNewsNotifications = false
+                            newsPermissionStatusMessage = null
+                            callbacks.setNewsNotificationsEnabled(false)
+                        } else if (isPermissionRequired && !NotificationPermissionHelper.hasRuntimePermission(context)) {
+                            pendingEnableNewsNotifications = true
+                            newsPermissionStatusMessage = null
+                            newsNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else if (!NotificationPermissionHelper.areNotificationsEnabled(context)) {
+                            pendingEnableNewsNotifications = false
+                            newsPermissionStatusMessage =
+                                "Notifications are blocked in system settings. News updates remain off."
+                            callbacks.setNewsNotificationsEnabled(false)
+                        } else {
+                            pendingEnableNewsNotifications = false
+                            newsPermissionStatusMessage = null
+                            callbacks.setNewsNotificationsEnabled(true)
+                        }
+                    },
+                )
+                val newsStatusNote = newsPermissionStatusMessage
+                    ?: if (settings.newsNotificationsEnabled && !allEnabled) {
+                        "Notifications are currently blocked in system settings."
+                    } else {
+                        null
+                    }
+                if (newsStatusNote != null) {
+                    Text(
+                        text = newsStatusNote,
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .testTag(SettingsTestTags.NOTIFICATIONS_NEWS_STATUS),
+                    )
+                }
 
                 val channelItems: List<@Composable () -> Unit> = HordeConstants.NOTIFICATION_CHANNELS.map { ch ->
                     {

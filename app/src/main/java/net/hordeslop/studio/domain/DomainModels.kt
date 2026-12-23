@@ -1698,6 +1698,7 @@ object HordeConstants {
         NotificationChannelSpec("hordeslop_results", "Finished & Failed Images", "Default", true),
         NotificationChannelSpec("hordeslop_outside", "Other App Checks", "Low (30s Collector)", true),
         NotificationChannelSpec("hordeslop_queue", "Queue & Rate Alerts", "Default", true),
+        NotificationChannelSpec("hordeslop_news", "News & Announcements", "Default", true),
     )
 
     fun normalizeBaseUrl(rawUrl: String): String {

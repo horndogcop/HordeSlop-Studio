@@ -10,6 +10,7 @@ object NotificationChannels {
     const val CHANNEL_RESULTS = "hordeslop_results"
     const val CHANNEL_OUTSIDE = "hordeslop_outside"
     const val CHANNEL_QUEUE = "hordeslop_queue"
+    const val CHANNEL_NEWS = "hordeslop_news"
 
     fun createAll(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -43,6 +44,13 @@ object NotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Pausable queue updates and worker wait warnings."
+            },
+            NotificationChannel(
+                CHANNEL_NEWS,
+                "News & Announcements",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Alerts when new AI Horde or HordeSlop Studio announcements are published."
             },
         )
         nm.createNotificationChannels(channels)

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -180,6 +181,8 @@ object SettingsTestTags {
 
     const val NOTIFICATIONS_SYSTEM_PERMISSION_ROW = "notifications_system_permission_row"
     const val NOTIFICATIONS_GRID = "notifications_channels_grid"
+    const val NOTIFICATIONS_NEWS_TOGGLE = "notifications_news_updates_toggle"
+    const val NOTIFICATIONS_NEWS_STATUS = "notifications_news_updates_status"
     const val LEGAL_GRID = "legal_actions_grid"
     const val OPEN_OSS_LICENSES_ROW = "open_oss_licenses_row"
     const val OPEN_PRIVACY_LEGAL_ROW = "open_privacy_legal_row"
@@ -225,6 +228,7 @@ data class SettingsCallbacks(
     val exportDatabase: (Uri, Boolean) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
     val setAiNoticeDismissed: (Boolean) -> Unit,
+    val setNewsNotificationsEnabled: (Boolean) -> Unit = {},
     val showToast: (String) -> Unit = {},
 )
 
@@ -269,6 +273,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     exportDatabase = { uri, includeApiKeys -> exportDatabase(uri, includeApiKeys) },
     importDatabase = ::importDatabase,
     setAiNoticeDismissed = ::setAiNoticeDismissed,
+    setNewsNotificationsEnabled = ::setNewsNotificationsEnabled,
 )
 
 @Composable
@@ -596,6 +601,7 @@ internal fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     rowTestTag: String? = null,
+    rowContentDescription: String? = null,
 ) {
     Row(
         modifier = modifier
@@ -606,7 +612,11 @@ internal fun SettingsToggleRow(
             .border(1.dp, HordeColors.BorderSubtle, SettingsLayoutSpec.SubCardShape)
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = SettingsLayoutSpec.SubCardPadding, vertical = 10.dp)
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) {
+                if (rowContentDescription != null) {
+                    contentDescription = rowContentDescription
+                }
+            }
             .let { if (rowTestTag != null) it.testTag(rowTestTag) else it },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
