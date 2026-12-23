@@ -235,7 +235,7 @@ class SharedKeyManager(
         if (dto != null) {
             val metadata = SharedKeyMetadata.fromDto(dto, validatedAtMillis = now)
             if (SharedKeyPolicy.isExpired(metadata.expiry, now)) {
-                val reason = "Shared key "${metadata.displayName}" has expired."
+                val reason = "Shared key \"${metadata.displayName}\" has expired."
                 handleKeyRemoved(source, reason, SharedKeyNoticeType.EXPIRED, metadata)
                 return SharedKeyValidationResult.Expired(metadata = metadata, reason = reason)
             }
@@ -257,7 +257,7 @@ class SharedKeyManager(
                 SharedKeyNotice(
                     type = SharedKeyNoticeType.EXPIRING_WITHIN_24H,
                     title = "Shared key expiring soon",
-                    message = "Your shared key "${metadata.displayName}" expires soon (${SharedKeyPolicy.formatExpiryCountdown(metadata.expiry, now)}).",
+                    message = "Your shared key \"${metadata.displayName}\" expires soon (${SharedKeyPolicy.formatExpiryCountdown(metadata.expiry, now)}).",
                     dismissalKey = dismissalKey,
                     source = source,
                 )

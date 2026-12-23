@@ -697,7 +697,7 @@ internal fun SharedKeySettingsDialog(
                     onValueChange = { draftKey = it },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .passwordAutofill()
+                        .passwordAutofill(onFill = { draftKey = it })
                         .testTag(SettingsTestTags.SHARED_KEY_INPUT),
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
