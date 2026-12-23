@@ -1,0 +1,94 @@
+name: Update News Feed
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check for Empty [news] Commit
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.inspect.outputs.should_publish }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Verify empty commit with [news] prefix
+        id: inspect
+        shell: bash
+        run: |
+          subject="$(git log -1 --format=%s HEAD | sed 's/^[[:space:]]*//')"
+          changed_files="$(git diff-tree --no-commit-id --name-only -r HEAD)"
+          shopt -s nocasematch
+          if [[ "$subject" == \[news\]* ]] && [[ -z "$changed_files" ]]; then
+            echo "Detected empty [news] commit: $subject"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping news update (subject='$subject', has_changes=$([[ -n "$changed_files" ]] && echo true || echo false))."
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    name: Update github_pages News Feed
+    needs: check
+    if: needs.check.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: github-pages-publish
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main (updater script)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: repo-main
+          fetch-depth: 2
+
+      - name: Checkout github_pages
+        uses: actions/checkout@v4
+        with:
+          ref: github_pages
+          path: repo-pages
+          fetch-depth: 0
+
+      - name: Update news.json and bake index.html
+        shell: bash
+        run: |
+          commit_msg="$(git -C repo-main log -1 --format=%B HEAD)"
+          python3 repo-main/scripts/update_pages_news.py \
+            --pages-dir repo-pages \
+            --mode commit \
+            --commit-message "$commit_msg"
+
+      - name: Commit and push to github_pages
+        shell: bash
+        run: |
+          cd repo-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- news.json index.html && [ -z "$(git ls-files --others --exclude-standard -- news.json)" ]; then
+            echo "No news changes to commit."
+            exit 0
+          fi
+          git add -- news.json index.html
+          git commit -m "chore(news): publish announcement from main [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:github_pages; then
+              echo "Pushed updated news feed to github_pages."
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; rebasing onto latest github_pages..."
+            git fetch origin github_pages
+            git rebase origin/github_pages
+          done
+          echo "Failed to push to github_pages after 3 attempts." >&2
+          exit 1

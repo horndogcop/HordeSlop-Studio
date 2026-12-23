@@ -171,6 +171,13 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 - **Chooser & domain safety**: Build external choosers through `IntentChooserHelper` (excluding the app's own package on API 24+).
 - **Launcher icons**: All adaptive icon foreground drawables managed by `LauncherIconManager` must stay within the `66dp` safe-zone circle on the `108dp x 108dp` canvas.
 
+### GitHub Pages News Feed & Automation
+
+- **Single shared updater (`scripts/update_pages_news.py`)**: All updates to `github_pages/news.json` and the delimited News block at the top of `github_pages/index.html` (`<!-- NEWS_SECTION_START -->` / `<!-- NEWS_SECTION_END -->`) go through `scripts/update_pages_news.py` (schema matches AI Horde `GET /v2/status/news`: `date_published`, `importance`, `title`, `newspiece`, nullable `tags`, nullable `more_info_urls`). Text is HTML-escaped and links are restricted to `http://`/`https://`.
+- **Empty-commit `[news]` workflow (`.github/workflows/update-news.yml`)**: Pushing an **empty** commit to `main` whose subject starts with `[news]` (case-insensitive) appends a new entry (title from subject without `[news]`, body as `newspiece`, optional trailing `importance:`, `tags:`, `url:`, `date:` lines) to `github_pages/news.json` and re-bakes `index.html`.
+- **Release news replacement (`.github/workflows/release.yml`)**: The `update_release_news` job runs strictly for **non-draft full releases** (`draft != true` and `is_prerelease != 'true'`), removes all prior `"release"`-tagged entries from `news.json`, inserts the current release announcement linking to the GitHub release page, and re-bakes `index.html`.
+- **Preservation & concurrency invariant**: All workflows that push to `github_pages` must share the `github-pages-publish` concurrency group (`cancel-in-progress: false`) with fetch/rebase retry handling, scope `contents: write` strictly to the publishing job, and preserve `.nojekyll`, `.well-known/assetlinks.json`, `inspector/`, `styles.css`, `news.json`, `news.js`, and the `<!-- NEWS_SECTION_START -->` / `<!-- NEWS_SECTION_END -->` block in `index.html`.
+
 ## UI, Code, Documentation & Concurrency Conventions
 
 ### UI & Accessibility
