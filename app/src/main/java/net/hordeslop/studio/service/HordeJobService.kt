@@ -226,7 +226,7 @@ class HordeJobService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, NotificationChannels.CHANNEL_ONGOING)
-            .setSmallIcon(R.drawable.ic_launcher_robot)
+            .setSmallIcon(R.drawable.ic_notif_slime_pencil)
             .setContentTitle("HordeSlop Studio")
             .setContentText(text)
             .setContentIntent(pendingOpen)
@@ -254,7 +254,7 @@ class HordeJobService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
-                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setContentIntent(pendingGallery)

@@ -206,7 +206,7 @@ class OutsideCollectorService : Service() {
             )
         }
         return NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
-            .setSmallIcon(R.drawable.ic_launcher_robot)
+            .setSmallIcon(R.drawable.ic_notif_slime_pencil)
             .setContentTitle("Background Collector (30s)")
             .setContentText(text)
             .setContentIntent(pendingOpen)
@@ -235,7 +235,7 @@ class OutsideCollectorService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
-                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
                 .setContentTitle("Collected outside request(s)")
                 .setContentText("Picked up $adoptedCount outside-client generation(s) into Queue")
                 .setContentIntent(pendingOpen)
@@ -257,7 +257,7 @@ class OutsideCollectorService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
-                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setContentIntent(pendingGallery)

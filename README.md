@@ -102,8 +102,8 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 ### ⚙️ Personalization & Settings
 - **Flexible Navigation**: Choose between a Bottom Navigation Bar, a Navigation Rail (optimized for tablets, foldables, and landscape screens), or ~~Top Tabs~~ *menu*.
 - **Floating or Docked Generate Button**: Position the Generate button right inside the queue, in the bottom bar, or as a floating action button.
-- **Custom App Icons**: Personalize your home screen with a selection of app icons, including the Haidra logo, Retro Robot, and classic themes.
-    - *There are no classic themes. there are no **themes** at all, there's are icons. The robot is default. I added the Haidra logo because it's less generic and the original idea for this app was just a webview wrapper for aihorde.net. A real icon is planned.*
+- **Custom App Icons**: Personalize your home screen with a selection of app icons, including the Slime Pencil (default), Haidra logo, and Classic Robot.
+    - *There are no classic themes. there are no **themes** at all, there are icons. Slime Pencil is the default icon, while the original Robot remains available as an optional launcher icon.*
 - **Memory for Sections**: The app remembers which cards and toolbars you prefer expanded or collapsed across app restarts.
 - **Private Gallery Mode**: Enable `.nomedia` indexing prevention to keep your generated images private from third-party photo gallery apps.
 - **Custom Storage Folders**: Use Android's Storage Access Framework (SAF) to save images directly to your preferred folder or SD card. *Defaults to __Download/HordeSlop Studio__. Also allows using internal app storage, which is **not** recommended, as it gets wiped when you uninstall*

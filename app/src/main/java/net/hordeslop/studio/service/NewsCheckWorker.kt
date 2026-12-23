@@ -153,7 +153,7 @@ class NewsCheckWorker(
                 NotificationCompat.PRIORITY_DEFAULT
             }
             val notification = NotificationCompat.Builder(context, NotificationChannels.CHANNEL_NEWS)
-                .setSmallIcon(R.drawable.ic_launcher_robot)
+                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
                 .setContentTitle(decision.title)
                 .setContentText(decision.body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(decision.body))
