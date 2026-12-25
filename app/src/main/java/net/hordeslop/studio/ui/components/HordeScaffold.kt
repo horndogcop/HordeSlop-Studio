@@ -16,14 +16,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -197,6 +204,7 @@ fun HordeModeScaffold(
     onDismissSharedKeyRoutineNotice: (() -> Unit)? = null,
     sharedKeyStatus: ActiveSharedKeyStatus = ActiveSharedKeyStatus(),
     settingsLoaded: Boolean = true,
+    systemBarInsetsOverride: WindowInsets? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -235,11 +243,16 @@ fun HordeModeScaffold(
         .removeSuffix("/")
         .removeSuffix("/api/v2")
 
+    val safeSystemInsets = systemBarInsetsOverride
+        ?: WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
     val innerContent: @Composable () -> Unit = {
         Scaffold(
             containerColor = HordeColors.BgCanvas,
+            contentWindowInsets = safeSystemInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = safeSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = HordeColors.BarSurface,
                         titleContentColor = HordeColors.TextPrimary,
@@ -345,7 +358,11 @@ fun HordeModeScaffold(
             },
             bottomBar = {
                 if (useBottomBar) {
-                    NavigationBar(containerColor = HordeColors.BarSurface) {
+                    NavigationBar(
+                        containerColor = HordeColors.BarSurface,
+                        windowInsets = safeSystemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        modifier = Modifier.testTag("horde_bottom_navigation_bar"),
+                    ) {
                         mvpEntries.forEach { entry ->
                             val selected = entry.dest == currentDestination
                             HordeTooltipBox(
@@ -452,7 +469,9 @@ fun HordeModeScaffold(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .testTag("horde_scaffold_content"),
                     ) {
                         content()
                     }

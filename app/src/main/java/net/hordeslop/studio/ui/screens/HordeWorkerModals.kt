@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1234,6 +1235,8 @@ fun WorkersBrowserContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = fillListHeight)
+                .navigationBarsPadding()
+                .testTag("workers_list_scroll_column")
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1341,6 +1344,7 @@ fun WorkersBrowserContent(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .padding(vertical = 4.dp)
                             .testTag("workers_load_more_button"),
                     ) {
