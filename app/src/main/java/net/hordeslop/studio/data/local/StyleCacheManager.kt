@@ -13,8 +13,8 @@ import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.domain.sha256Hex
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
@@ -154,10 +154,7 @@ class StyleCacheManager(
 
         fun repoCacheKey(repoUrl: String): String {
             val normalized = ModelReferenceRepository.normalizeStylesRepoUrl(repoUrl)
-            val md = MessageDigest.getInstance("SHA-256")
-            val digest = md.digest(normalized.toByteArray(Charsets.UTF_8))
-            val hex = digest.joinToString("") { "%02x".format(it) }
-            return "repo_$hex.json"
+            return "repo_${sha256Hex(normalized)}.json"
         }
     }
 

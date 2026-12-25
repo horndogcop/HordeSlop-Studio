@@ -17,7 +17,6 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import java.security.MessageDigest
 import kotlin.math.roundToInt
 import net.hordeslop.studio.data.local.ModelDefaultsEntity
 import net.hordeslop.studio.domain.HordeConstants
@@ -26,6 +25,7 @@ import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.ModelBaselines
+import net.hordeslop.studio.domain.sha256Hex
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.jsonPrimitiveOrNull
 import net.hordeslop.studio.domain.runCatchingCancellable
@@ -476,15 +476,7 @@ class ModelReferenceRepository(
             val modelName = obj["model"]?.jsonPrimitiveOrNull()?.contentOrNull
                 ?: (obj["models"] as? JsonArray)?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
 
-            val steps = obj["steps"]?.jsonPrimitiveOrNull()?.intOrNull
-            val cfg = obj["cfg_scale"]?.jsonPrimitiveOrNull()?.floatOrNull
-            val sampler = obj["sampler_name"]?.jsonPrimitiveOrNull()?.contentOrNull
-            val karras = obj["karras"]?.jsonPrimitiveOrNull()?.booleanOrNull
-            val scheduler = obj["scheduler"]?.jsonPrimitiveOrNull()?.contentOrNull
-                ?: karras?.let { if (it) "karras" else "normal" }
-            val clipSkip = obj["clip_skip"]?.jsonPrimitiveOrNull()?.intOrNull
-            val w = obj["width"]?.jsonPrimitiveOrNull()?.intOrNull
-            val h = obj["height"]?.jsonPrimitiveOrNull()?.intOrNull
+            val styleParams = extractStyleParams(obj)
 
             val stylePreviews = if (isOfficialRepo) previewsMap[key].orEmpty().distinct() else emptyList()
             val cats = categoriesByStyleKey[key].orEmpty()
@@ -497,13 +489,13 @@ class ModelReferenceRepository(
                 model = modelName,
                 promptTemplate = promptTemplate,
                 negativeTemplate = negativeTemplate,
-                steps = steps,
-                cfg = cfg,
-                sampler = sampler,
-                scheduler = scheduler,
-                clipSkip = clipSkip,
-                width = w,
-                height = h,
+                steps = styleParams.steps,
+                cfg = styleParams.cfg,
+                sampler = styleParams.sampler,
+                scheduler = styleParams.scheduler,
+                clipSkip = styleParams.clipSkip,
+                width = styleParams.width,
+                height = styleParams.height,
                 lockedFields = emptySet(),
                 previewImageUrl = stylePreviews.firstOrNull(),
                 previewImageUrls = stylePreviews,
@@ -523,7 +515,7 @@ class ModelReferenceRepository(
         forceRefresh: Boolean = false,
     ): Pair<List<HordeStyle>, Map<String, List<String>>> = withContext(Dispatchers.IO) {
         val allStyles = mutableListOf<HordeStyle>()
-        val categoriesByStyleKey = mutableMapOf<String, MutableList<String>>()
+        var categoriesByStyleKey: Map<String, List<String>> = emptyMap()
 
         val normalizedRepos = repoUrls
             .map { normalizeStylesRepoUrl(it) }
@@ -562,10 +554,7 @@ class ModelReferenceRepository(
 
             if (isCacheValid) {
                 val cached = cachedBundle
-                cached.categories.forEach { (styleKey, cats) ->
-                    val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                    cats.forEach { c -> if (c !in target) target += c }
-                }
+                categoriesByStyleKey = mergeCategories(categoriesByStyleKey, cached.categories)
                 for (dto in cached.styles) {
                     allStyles += sanitizeRepoStyle(dto.toHordeStyle())
                 }
@@ -609,10 +598,7 @@ class ModelReferenceRepository(
                             styleIdPrefix = idPrefix,
                         )
                         val liveStyles = parsedStyles.map(::sanitizeRepoStyle)
-                        resolvedCategories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
-                        }
+                        categoriesByStyleKey = mergeCategories(categoriesByStyleKey, resolvedCategories)
 
                         val cachedStyles = cachedBundle?.styles?.map { sanitizeRepoStyle(it.toHordeStyle()) }.orEmpty()
                         val mergedStyles = mergeLiveAndCachedStyles(liveStyles, cachedStyles)
@@ -635,10 +621,7 @@ class ModelReferenceRepository(
                         } else {
                             cachedBundle.categories
                         }
-                        refreshedCategories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
-                        }
+                        categoriesByStyleKey = mergeCategories(categoriesByStyleKey, refreshedCategories)
                         val reusedStyles = cachedBundle.styles.map { dto ->
                             val sanitized = sanitizeRepoStyle(dto.toHordeStyle())
                             if (categoriesFetch is ConditionalFetch.Success) {
@@ -661,10 +644,7 @@ class ModelReferenceRepository(
 
                     cachedBundle != null -> {
                         val cached = cachedBundle
-                        cached.categories.forEach { (styleKey, cats) ->
-                            val target = categoriesByStyleKey.getOrPut(styleKey) { mutableListOf() }
-                            cats.forEach { c -> if (c !in target) target += c }
-                        }
+                        categoriesByStyleKey = mergeCategories(categoriesByStyleKey, cached.categories)
                         for (dto in cached.styles) {
                             allStyles += sanitizeRepoStyle(dto.toHordeStyle())
                         }
@@ -672,7 +652,7 @@ class ModelReferenceRepository(
                 }
             }
         }
-        allStyles to categoriesByStyleKey.mapValues { it.value.toList() }
+        allStyles to categoriesByStyleKey
     }
 
     fun mapApiStyle(
@@ -683,20 +663,12 @@ class ModelReferenceRepository(
         val params = dto.params
         val modelName = dto.models.firstOrNull()
 
-        val steps = params?.get("steps")?.jsonPrimitiveOrNull()?.intOrNull
-        val cfg = params?.get("cfg_scale")?.jsonPrimitiveOrNull()?.floatOrNull
-        val sampler = params?.get("sampler_name")?.jsonPrimitiveOrNull()?.contentOrNull
-        val karras = params?.get("karras")?.jsonPrimitiveOrNull()?.booleanOrNull
-        val scheduler = params?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
-            ?: karras?.let { if (it) "karras" else "normal" }
-        val clipSkip = params?.get("clip_skip")?.jsonPrimitiveOrNull()?.intOrNull
-        val w = params?.get("width")?.jsonPrimitiveOrNull()?.intOrNull
-        val h = params?.get("height")?.jsonPrimitiveOrNull()?.intOrNull
+        val styleParams = extractStyleParams(params)
         val locks = resolveLockedFields(
             parameterPolicy = dto.parameterPolicy,
             hasModels = dto.models.isNotEmpty(),
-            hasWidth = w != null && w > 0,
-            hasHeight = h != null && h > 0,
+            hasWidth = styleParams.width != null && styleParams.width > 0,
+            hasHeight = styleParams.height != null && styleParams.height > 0,
         )
 
         // API styles use only their own primary preview from allowlisted hosts (never repo previews)
@@ -717,13 +689,13 @@ class ModelReferenceRepository(
             model = modelName,
             promptTemplate = promptTemplate,
             negativeTemplate = negativeTemplate,
-            steps = steps,
-            cfg = cfg,
-            sampler = sampler,
-            scheduler = scheduler,
-            clipSkip = clipSkip,
-            width = w,
-            height = h,
+            steps = styleParams.steps,
+            cfg = styleParams.cfg,
+            sampler = styleParams.sampler,
+            scheduler = styleParams.scheduler,
+            clipSkip = styleParams.clipSkip,
+            width = styleParams.width,
+            height = styleParams.height,
             lockedFields = locks,
             previewImageUrl = primaryPreviewUrls.firstOrNull(),
             previewImageUrls = primaryPreviewUrls,
@@ -754,10 +726,33 @@ class ModelReferenceRepository(
             }
         }
 
+        private data class StyleParams(
+            val steps: Int? = null,
+            val cfg: Float? = null,
+            val sampler: String? = null,
+            val scheduler: String? = null,
+            val clipSkip: Int? = null,
+            val width: Int? = null,
+            val height: Int? = null,
+        )
+
+        private fun extractStyleParams(params: JsonObject?): StyleParams {
+            val karras = params?.get("karras")?.jsonPrimitiveOrNull()?.booleanOrNull
+            val scheduler = params?.get("scheduler")?.jsonPrimitiveOrNull()?.contentOrNull
+                ?: karras?.let { if (it) "karras" else "normal" }
+            return StyleParams(
+                steps = params?.get("steps")?.jsonPrimitiveOrNull()?.intOrNull,
+                cfg = params?.get("cfg_scale")?.jsonPrimitiveOrNull()?.floatOrNull,
+                sampler = params?.get("sampler_name")?.jsonPrimitiveOrNull()?.contentOrNull,
+                scheduler = scheduler,
+                clipSkip = params?.get("clip_skip")?.jsonPrimitiveOrNull()?.intOrNull,
+                width = params?.get("width")?.jsonPrimitiveOrNull()?.intOrNull,
+                height = params?.get("height")?.jsonPrimitiveOrNull()?.intOrNull,
+            )
+        }
+
         fun secondaryRepoStyleIdPrefix(normalizedRepoUrl: String): String {
-            val md = MessageDigest.getInstance("SHA-256")
-            val digest = md.digest(normalizedRepoUrl.toByteArray(Charsets.UTF_8))
-            val shortHex = digest.take(4).joinToString("") { "%02x".format(it) }
+            val shortHex = sha256Hex(normalizedRepoUrl).take(8)
             return "repo_$shortHex::"
         }
         fun resolveLockedFields(

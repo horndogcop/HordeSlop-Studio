@@ -3,7 +3,6 @@ package net.hordeslop.studio.domain
 import kotlinx.serialization.Serializable
 import net.hordeslop.studio.data.remote.SharedKeyDto
 import java.net.URI
-import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -270,8 +269,7 @@ object SharedKeyPolicy {
     fun sha256Fingerprint(rawKey: String): String {
         val clean = rawKey.trim()
         if (clean.isEmpty()) return ""
-        val digest = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(Locale.US, it) }
+        return sha256Hex(clean)
     }
 
     fun isDepleted(metadata: SharedKeyMetadata): Boolean =

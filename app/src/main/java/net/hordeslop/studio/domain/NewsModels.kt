@@ -1,6 +1,5 @@
 package net.hordeslop.studio.domain
 
-import java.security.MessageDigest
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -207,18 +206,8 @@ object NewsIdGenerator {
             append(FIELD_SEPARATOR)
             append(body.trim())
         }
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
-        return buildString(digest.size * 2) {
-            for (byte in digest) {
-                val value = byte.toInt() and 0xFF
-                append(HEX_DIGITS[value ushr 4])
-                append(HEX_DIGITS[value and 0x0F])
-            }
-        }
+        return sha256Hex(canonical)
     }
-
-    private const val HEX_DIGITS = "0123456789abcdef"
 }
 
 object NewsFeedMerger {
