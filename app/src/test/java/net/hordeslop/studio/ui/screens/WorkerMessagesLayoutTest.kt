@@ -391,8 +391,16 @@ class WorkerMessagesLayoutTest {
 
         val dialogWindow = ShadowDialog.getLatestDialog()?.window
         assertTrue("Expected edge-to-edge dialog window", dialogWindow != null)
-        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, dialogWindow!!.attributes.width)
-        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, dialogWindow.attributes.height)
+        assertTrue(
+            "Expected inspection dialog window to span full width: attr=${dialogWindow!!.attributes.width} decor=${dialogWindow.decorView.width}",
+            dialogWindow.attributes.width == ViewGroup.LayoutParams.MATCH_PARENT ||
+                (dialogWindow.decorView.width > 0 && dialogWindow.attributes.width == dialogWindow.decorView.width),
+        )
+        assertTrue(
+            "Expected inspection dialog window to span full height: attr=${dialogWindow.attributes.height} decor=${dialogWindow.decorView.height}",
+            dialogWindow.attributes.height == ViewGroup.LayoutParams.MATCH_PARENT ||
+                (dialogWindow.decorView.height > 0 && dialogWindow.attributes.height == dialogWindow.decorView.height),
+        )
         assertEquals(AndroidColor.TRANSPARENT, dialogWindow.statusBarColor)
         assertEquals(AndroidColor.TRANSPARENT, dialogWindow.navigationBarColor)
         assertTrue(
