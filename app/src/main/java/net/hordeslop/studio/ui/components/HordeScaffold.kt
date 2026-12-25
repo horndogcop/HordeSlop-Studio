@@ -132,14 +132,21 @@ private val NAV_ENTRIES = listOf(
 
 const val EXTRA_SINGLE_ACTIVITY_DEST = "single_activity_dest"
 
+fun buildSingleActivityIntent(context: Context, destination: ActivityDestination): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        putExtra(EXTRA_SINGLE_ACTIVITY_DEST, destination.routeKey)
+        addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
+    }
+
 fun buildIntentForDestination(context: Context, destination: ActivityDestination): Intent {
     val container = (context.applicationContext as? HordecraftApp)?.container
     val useSeparate = container?.currentSettings?.get()?.useSeparateActivities ?: false
     if (!useSeparate) {
-        return Intent(context, MainActivity::class.java).apply {
-            putExtra(EXTRA_SINGLE_ACTIVITY_DEST, destination.routeKey)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
+        return buildSingleActivityIntent(context, destination)
     }
     val cls = when (destination) {
         ActivityDestination.MAIN -> MainActivity::class.java

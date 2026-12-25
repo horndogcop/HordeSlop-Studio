@@ -15,6 +15,7 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.components.EXTRA_SINGLE_ACTIVITY_DEST
 import net.hordeslop.studio.ui.components.HordeModeScaffold
 import net.hordeslop.studio.ui.components.buildIntentForDestination
+import net.hordeslop.studio.ui.components.buildSingleActivityIntent
 import net.hordeslop.studio.ui.components.launchActivityForDestination
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -103,16 +104,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
         if (!useSeparate && this !is MainActivity && !isFinishing && !isDestroyed) {
             val targetDest = if (handledMetadataLink) ActivityDestination.IMAGE_GEN else destination
             vm.setSingleActivityDestination(targetDest)
-            startActivity(
-                Intent(this, MainActivity::class.java).apply {
-                    putExtra(EXTRA_SINGLE_ACTIVITY_DEST, targetDest.routeKey)
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                    )
-                },
-            )
+            startActivity(buildSingleActivityIntent(this, targetDest))
             finishAndRemoveTask()
         }
     }
@@ -140,16 +132,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@LaunchedEffect
                 if (this@BaseHordeActivity !is MainActivity && !settings.useSeparateActivities) {
                     vm.setSingleActivityDestination(destination)
-                    startActivity(
-                        Intent(this@BaseHordeActivity, MainActivity::class.java).apply {
-                            putExtra(EXTRA_SINGLE_ACTIVITY_DEST, destination.routeKey)
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                            )
-                        },
-                    )
+                    startActivity(buildSingleActivityIntent(this@BaseHordeActivity, destination))
                     finishAndRemoveTask()
                 } else if (
                     this@BaseHordeActivity is MainActivity &&
