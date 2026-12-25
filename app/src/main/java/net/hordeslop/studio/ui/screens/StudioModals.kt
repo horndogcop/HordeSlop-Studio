@@ -1587,6 +1587,10 @@ fun ModelBrowserContent(
                 } else {
                     "Models (${filteredPseudoModels.size + filtered.size})"
                 },
+                availabilitySummary = HordeModelAvailability.formatBrowserSummary(
+                    models = filtered,
+                    isStale = modelsAvailabilityStale,
+                ),
                 selectable = selectable,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
@@ -1645,6 +1649,7 @@ fun ModelBrowserContent(
 @Composable
 private fun ModelBrowserHeader(
     title: String,
+    availabilitySummary: String? = null,
     selectable: Boolean,
     multiModelEnabled: Boolean,
     showModelPreviews: Boolean,
@@ -1663,6 +1668,15 @@ private fun ModelBrowserHeader(
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
         )
+        if (!availabilitySummary.isNullOrBlank()) {
+            Text(
+                text = availabilitySummary,
+                color = HordeColors.TealSoft,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.testTag("model_browser_worker_summary"),
+            )
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -1904,15 +1918,18 @@ private fun ModelBrowserBody(
     ) {
         gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
             val selected = selectable && pseudo.displayName in selectedModels
+            val matchedForBadge = when (pseudo) {
+                PseudoModel.LET_HORDE_DECIDE -> models
+                else -> PseudoModels.matchingModels(pseudo, models)
+            }
             val groupInfo = when (pseudo) {
                 PseudoModel.LET_HORDE_DECIDE -> pseudo.subtitle
                 else -> {
-                    val matched = PseudoModels.matchingModels(pseudo, models)
-                    if (pseudo == PseudoModel.RANDOM_MODEL && matched.isEmpty()) {
+                    if (pseudo == PseudoModel.RANDOM_MODEL && matchedForBadge.isEmpty()) {
                         pseudo.subtitle
                     } else {
                         HordeModelAvailability.formatPseudoCardSubtitle(
-                            matched = matched,
+                            matched = matchedForBadge,
                             subtitle = pseudo.subtitle,
                             isStale = modelsAvailabilityStale,
                         )
@@ -1974,6 +1991,30 @@ private fun ModelBrowserBody(
                             maxLines = if (twoColumnsActive) 2 else 3,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (matchedForBadge.isNotEmpty()) {
+                            val totalPseudoWorkers = matchedForBadge.sumOf { it.workers.coerceAtLeast(0) }
+                            val activePseudoModels = matchedForBadge.count { it.workers > 0 }
+                            val staleTag = if (modelsAvailabilityStale && totalPseudoWorkers > 0) " (cached)" else ""
+                            val badgeText = "${HordeModelAvailability.formatWorkerCount(totalPseudoWorkers)}$staleTag · $activePseudoModels/${matchedForBadge.size} active"
+                            Surface(
+                                color = if (totalPseudoWorkers > 0) HordeColors.TealContainer else HordeColors.CardSurface,
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.padding(top = 2.dp),
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (totalPseudoWorkers > 0) HordeColors.TealSoft else HordeColors.AmberText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("pseudo_model_worker_badge_${pseudo.styleId}"),
+                                )
+                            }
+                        }
                     }
                     if (selectable) {
                         RadioButton(
@@ -2101,6 +2142,44 @@ private fun ModelBrowserBody(
                                     maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val isUnknownAvailability = !model.availabilityKnown && model.workers <= 0
+                                val isOfflineModel = model.availabilityKnown && model.workers <= 0
+                                val workerBadgeLabel = when {
+                                    isUnknownAvailability -> "Availability unknown"
+                                    isOfflineModel -> "0 workers · Offline"
+                                    modelsAvailabilityStale || !model.availabilityKnown ->
+                                        "${HordeModelAvailability.formatWorkerCount(model.workers)} (cached)"
+                                    else -> HordeModelAvailability.formatWorkerCount(model.workers)
+                                }
+                                Surface(
+                                    color = when {
+                                        hasPreview -> Color.Black.copy(alpha = 0.65f)
+                                        isOfflineModel -> HordeColors.CardSurface
+                                        isUnknownAvailability -> HordeColors.CardSurface
+                                        else -> HordeColors.TealContainer
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.padding(top = 3.dp),
+                                ) {
+                                    Text(
+                                        text = workerBadgeLabel,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when {
+                                            isOfflineModel -> HordeColors.AmberText
+                                            isUnknownAvailability -> HordeColors.TextMuted
+                                            hasPreview -> Color.White
+                                            else -> HordeColors.TealSoft
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag("model_worker_badge_${model.name}"),
+                                    )
+                                }
                             }
                             if (selectable) {
                                 if (multiModelEnabled) {

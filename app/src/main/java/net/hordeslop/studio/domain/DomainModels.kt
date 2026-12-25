@@ -2335,6 +2335,21 @@ object HordeModelAvailability {
         isStale: Boolean = false,
     ): String = "${formatPseudoCountsSummary(matched, isStale)} · $subtitle"
 
+    fun formatBrowserSummary(
+        models: List<HordeModel>,
+        isStale: Boolean = false,
+    ): String {
+        if (models.isEmpty()) return "0 workers · 0/0 models active"
+        val activeModels = models.count { it.workers > 0 }
+        val totalWorkers = models.sumOf { it.workers.coerceAtLeast(0) }
+        val anyKnown = models.any { it.availabilityKnown }
+        return when {
+            !anyKnown && totalWorkers == 0 -> "${if (models.size == 1) "1 model" else "${models.size} models"} · availability unknown"
+            isStale && totalWorkers > 0 -> "${formatWorkerCount(totalWorkers)} (cached) · $activeModels/${models.size} models active"
+            else -> "${formatWorkerCount(totalWorkers)} · $activeModels/${models.size} models active"
+        }
+    }
+
     fun summarizeSelectedModels(
         selectedModels: List<String>,
         availableModels: List<HordeModel>,
