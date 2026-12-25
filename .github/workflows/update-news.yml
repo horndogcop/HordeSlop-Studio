@@ -1,0 +1,178 @@
+name: Update News Feed
+
+on:
+  push:
+    branches:
+      - github_pages
+  workflow_dispatch:
+    inputs:
+      title:
+        description: 'News item title (without [news] prefix)'
+        required: true
+        type: string
+      body:
+        description: 'News item body (supports [label](url) links)'
+        required: true
+        type: string
+      importance:
+        description: 'Importance badge'
+        required: false
+        default: 'Information'
+        type: choice
+        options:
+          - Information
+          - Crisis
+          - Integration
+          - Upcoming
+          - Workers
+      tags:
+        description: 'Comma- or space-separated tags'
+        required: false
+        default: 'announcement'
+        type: string
+      urls:
+        description: 'Optional comma- or space-separated http(s) URLs'
+        required: false
+        default: ''
+        type: string
+      date:
+        description: 'Optional ISO date override (YYYY-MM-DD)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check News Trigger
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.inspect.outputs.should_publish }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'push'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine whether to publish
+        id: inspect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Manual dispatch triggered; proceeding to publish news item."
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          subject="$(git log -1 --format=%s HEAD | sed 's/^[[:space:]]*//')"
+          changed_files="$(git diff-tree --no-commit-id --name-only -r HEAD)"
+          shopt -s nocasematch
+          if [[ "$subject" == \[news\]* ]] && [[ -z "$changed_files" ]]; then
+            echo "Detected empty [news] commit: $subject"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping news update (subject='$subject', has_changes=$([[ -n "$changed_files" ]] && echo true || echo false))."
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    name: Update github_pages News Feed
+    needs: check
+    if: needs.check.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: github-pages-publish
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main (updater script)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: repo-main
+          fetch-depth: 1
+
+      - name: Checkout github_pages
+        uses: actions/checkout@v4
+        with:
+          ref: github_pages
+          path: repo-pages
+          fetch-depth: 0
+
+      - name: Update news.json and bake index.html
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SHA: ${{ github.sha }}
+          NEWS_TITLE: ${{ inputs.title }}
+          NEWS_BODY: ${{ inputs.body }}
+          NEWS_IMPORTANCE: ${{ inputs.importance }}
+          NEWS_TAGS: ${{ inputs.tags }}
+          NEWS_URLS: ${{ inputs.urls }}
+          NEWS_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          date_args=()
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ -n "$NEWS_DATE" ]]; then
+              date_args=(--date "$NEWS_DATE")
+            fi
+            python3 - << 'PY' | python3 repo-main/scripts/update_pages_news.py --pages-dir repo-pages --mode commit "${date_args[@]}"
+          import os, sys
+
+          title = os.environ.get("NEWS_TITLE", "").strip()
+          body = os.environ.get("NEWS_BODY", "").strip()
+          importance = os.environ.get("NEWS_IMPORTANCE", "").strip()
+          tags = os.environ.get("NEWS_TAGS", "").strip()
+          urls = os.environ.get("NEWS_URLS", "").strip()
+
+          if not title:
+              raise SystemExit("Input 'title' must be non-empty.")
+
+          lines = [f"[news] {title}", ""]
+          if body:
+              lines.append(body)
+              lines.append("")
+          if importance:
+              lines.append(f"importance: {importance}")
+          if tags:
+              lines.append(f"tags: {tags}")
+          if urls:
+              lines.append(f"urls: {urls}")
+          sys.stdout.write("\n".join(lines) + "\n")
+          PY
+          else
+            git -C repo-pages log -1 --format=%B "$TRIGGER_SHA" | \
+              python3 repo-main/scripts/update_pages_news.py \
+                --pages-dir repo-pages \
+                --mode commit
+          fi
+
+      - name: Commit and push to github_pages
+        shell: bash
+        run: |
+          cd repo-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- news.json index.html && [ -z "$(git ls-files --others --exclude-standard -- news.json)" ]; then
+            echo "No news changes to commit."
+            exit 0
+          fi
+          git add -- news.json index.html
+          git commit -m "chore(news): publish announcement to github_pages [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:github_pages; then
+              echo "Pushed updated news feed to github_pages."
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; rebasing onto latest github_pages..."
+            git fetch origin github_pages
+            git rebase origin/github_pages
+          done
+          echo "Failed to push to github_pages after 3 attempts." >&2
+          exit 1
