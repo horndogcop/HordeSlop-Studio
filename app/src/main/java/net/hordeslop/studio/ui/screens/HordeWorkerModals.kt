@@ -1,7 +1,5 @@
 package net.hordeslop.studio.ui.screens
 
-import android.os.Build
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,13 +67,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -90,8 +88,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeFormatters
@@ -108,7 +104,9 @@ import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
+import net.hordeslop.studio.ui.components.ConfigureEdgeToEdgeDialogWindow
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
+import net.hordeslop.studio.ui.components.rememberActivitySystemBarInsets
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -1540,6 +1538,7 @@ fun WorkerInspectionSubView(
 ) {
     var newMessageText by remember(worker.id) { mutableStateOf("") }
     var messageExpiryInput by remember(worker.id) { mutableStateOf("12") }
+    val activitySystemBarInsets = rememberActivitySystemBarInsets()
 
     Dialog(
         onDismissRequest = onBack,
@@ -1550,25 +1549,16 @@ fun WorkerInspectionSubView(
     ) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow, view) {
-            if (dialogWindow != null) {
-                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = dialogWindow.attributes
-                    if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
-                        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        dialogWindow.attributes = lp
-                    }
-                }
-                val controller = WindowInsetsControllerCompat(dialogWindow, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
-            }
-            onDispose {}
-        }
+        ConfigureEdgeToEdgeDialogWindow(
+            dialogWindow = dialogWindow,
+            view = view,
+            fillWindowBounds = true,
+        )
 
         val safeSystemInsets = systemBarInsetsOverride
-            ?: WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            ?: WindowInsets.systemBars
+                .union(WindowInsets.displayCutout)
+                .union(activitySystemBarInsets)
 
         BackHandler(onBack = onBack)
         Surface(
@@ -1670,6 +1660,7 @@ fun WorkerInspectionSubView(
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
                         .imePadding()
+                        .clipToBounds()
                         .testTag("worker_inspection_scroll_column")
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
