@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,6 +128,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordeModelAvailability
+import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LoraTriggerMode
 import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.PromptRecord
@@ -151,6 +153,7 @@ import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.PasteGenerationUrlDialog
@@ -1549,85 +1552,17 @@ fun StudioScreen(
                     )
                     if (!sections.studioQueueCollapsed) {
                         jobs.take(12).forEach { job ->
-                            val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
-                            val isActive = lifecycle.isActive
-                            val statusText = lifecycle.shortStatusText
-                            Surface(
-                                color = HordeColors.SubCardSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .testTag("studio_queue_card_${job.id}")
-                                    .fillMaxWidth()
-                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${job.models.joinToString(", ")} · ${job.finished}/${job.total}",
-                                                fontSize = 12.sp,
-                                                color = HordeColors.TextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = statusText,
-                                                fontSize = 11.sp,
-                                                color = HordeColors.TextMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (job.finished > 0) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(HordeColors.TealContainer)
-                                                        .clickable {
-                                                            vm.openRequestInGallery(job.requestId)
-                                                            launchActivityForDestination(context, ActivityDestination.GALLERY)
-                                                        }
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    Icon(
-                                                        Icons.Outlined.Collections,
-                                                        contentDescription = "View in gallery",
-                                                        tint = HordeColors.TealSoft,
-                                                        modifier = Modifier.size(14.dp),
-                                                    )
-                                                    Text("View", fontSize = 11.sp, color = HordeColors.TealSoft)
-                                                }
-                                            }
-                                            if (isActive) {
-                                                IconButton(onClick = { vm.cancelJob(job.id) }) {
-                                                    Icon(Icons.Outlined.Stop, "Cancel", tint = HordeColors.RoseText, modifier = Modifier.size(18.dp))
-                                                }
-                                            } else {
-                                                IconButton(
-                                                    onClick = { vm.dismissJobFromStudio(job.id) },
-                                                    modifier = Modifier.testTag("studio_queue_clear_${job.id}"),
-                                                ) {
-                                                    Icon(Icons.Outlined.DeleteOutline, "Clear", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (lifecycle.isRunnable) {
-                                        val progress = if (job.total > 0) job.finished.toFloat() / job.total else 0f
-                                        LinearProgressIndicator(
-                                            progress = { progress.coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            }
+                            StudioQueueJobCard(
+                                job = job,
+                                onViewInGallery = {
+                                    vm.openRequestInGallery(job.requestId)
+                                    launchActivityForDestination(context, ActivityDestination.GALLERY)
+                                },
+                                onCancel = { vm.cancelJob(job.id) },
+                                onClear = { vm.dismissJobFromStudio(job.id) },
+                                onRetry = { vm.resubmitJob(job, keepSameSeed = false) },
+                                onLoadSettings = { vm.applyJobParametersToStudio(job) },
+                            )
                         }
                     }
                 }
@@ -3158,6 +3093,154 @@ internal fun SharedKeyLimitWarningBanner(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = HordeColors.TealSoft,
+                )
+            }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StudioQueueJobCard(
+    job: HordeJob,
+    onViewInGallery: () -> Unit,
+    onCancel: () -> Unit,
+    onClear: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadSettings: () -> Unit,
+) {
+    val lifecycle = GenerationLifecycleClassifier.classifyUi(job)
+    val isActive = lifecycle.isActive
+    val statusText = lifecycle.shortStatusText
+    val canRestoreOrRetry = LiveGenerationParser.hasResubmittableMetadata(job)
+
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .testTag("studio_queue_card_${job.id}")
+            .fillMaxWidth()
+            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${job.models.joinToString(", ")} · ${job.finished}/${job.total}",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = statusText,
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (job.finished > 0) {
+                        Row(
+                            modifier = Modifier
+                                .testTag("studio_queue_view_${job.id}")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(HordeColors.TealContainer)
+                                .clickable(onClick = onViewInGallery)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Collections,
+                                contentDescription = "View in gallery",
+                                tint = HordeColors.TealSoft,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text("View", fontSize = 11.sp, color = HordeColors.TealSoft)
+                        }
+                    }
+                    if (isActive) {
+                        HordeIconButton(
+                            tooltip = "Cancel job",
+                            onClick = onCancel,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("studio_queue_cancel_${job.id}"),
+                        ) {
+                            Icon(Icons.Outlined.Stop, "Cancel", tint = HordeColors.RoseText, modifier = Modifier.size(18.dp))
+                        }
+                    } else {
+                        HordeIconButton(
+                            tooltip = "Clear job from Studio list",
+                            onClick = onClear,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("studio_queue_clear_${job.id}"),
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, "Clear", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            if (!isActive) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    HordeOutlinedButton(
+                        tooltip = if (canRestoreOrRetry) "Retry job with a new seed" else "Saved metadata unavailable to retry",
+                        onClick = onRetry,
+                        enabled = canRestoreOrRetry,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("studio_queue_retry_${job.id}"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = "Retry",
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Retry", fontSize = 11.sp)
+                    }
+                    HordeOutlinedButton(
+                        tooltip = if (canRestoreOrRetry) "Load job settings into Studio" else "Saved metadata unavailable to load settings",
+                        onClick = onLoadSettings,
+                        enabled = canRestoreOrRetry,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("studio_queue_load_settings_${job.id}"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Tune,
+                            contentDescription = "Load Settings",
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Load Settings", fontSize = 11.sp)
+                    }
+                }
+            }
+            if (lifecycle.isRunnable) {
+                val progress = if (job.total > 0) job.finished.toFloat() / job.total else 0f
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
