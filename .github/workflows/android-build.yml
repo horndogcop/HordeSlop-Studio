@@ -194,16 +194,27 @@ jobs:
           echo "version_code=${ci_version_code}" >> "$GITHUB_OUTPUT"
           echo "Resolved CI debug versionCode=${ci_version_code}"
 
-      - name: Decode Android debug keystore
+      - name: Decode Android CI signing keystore
         if: steps.dedupe.outputs.skip != 'true'
         shell: bash
         env:
+          RELEASE_KEYSTORE_BASE64: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          RELEASE_KEY_ALIAS: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.ANDROID_KEY_ALIAS || '' }}
+          RELEASE_KEY_PASSWORD: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.ANDROID_KEY_PASSWORD || '' }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 || secrets.DEBUG_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD || secrets.DEBUG_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS || secrets.DEBUG_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD || secrets.DEBUG_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/debug.keystore"
+            echo "ANDROID_DEBUG_KEYSTORE_FILE=${{ runner.temp }}/debug.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEYSTORE_PASSWORD=${RELEASE_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEY_ALIAS=${RELEASE_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "ANDROID_DEBUG_KEY_PASSWORD=${RELEASE_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Configured CI debug signing with release keystore."
+          elif [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/debug.keystore"
             echo "ANDROID_DEBUG_KEYSTORE_FILE=${{ runner.temp }}/debug.keystore" >> "$GITHUB_ENV"
             echo "ANDROID_DEBUG_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-android}" >> "$GITHUB_ENV"
@@ -211,7 +222,7 @@ jobs:
             echo "ANDROID_DEBUG_KEY_PASSWORD=${KEY_PASSWORD:-android}" >> "$GITHUB_ENV"
             echo "Configured custom CI debug signing key."
           else
-            echo "No custom debug keystore secret found; falling back to default SDK debug key."
+            echo "No CI signing keystore secret available; falling back to default SDK debug key."
           fi
 
       - name: Test CI helper scripts
