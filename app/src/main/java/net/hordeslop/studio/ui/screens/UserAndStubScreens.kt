@@ -101,12 +101,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeJob
+import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.PseudoModels
@@ -919,12 +919,12 @@ fun HordeStatusCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(
                     "Queued Work",
-                    "${String.format(Locale.getDefault(), "%,.0f", performance.queuedMegapixelsteps)} MPsteps",
+                    "${HordeFormatters.formatWhole(performance.queuedMegapixelsteps)} MPsteps",
                     Modifier.weight(1f),
                 )
                 StatTile(
                     "Speed (1m)",
-                    "${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteMegapixelsteps)} MPsteps",
+                    "${HordeFormatters.formatWhole(performance.pastMinuteMegapixelsteps)} MPsteps",
                     Modifier.weight(1f),
                 )
             }
@@ -939,7 +939,7 @@ fun HordeStatusCard(
                 )
                 StatTile(
                     "Text Queue",
-                    "${performance.queuedTextRequests} reqs · ${String.format(Locale.getDefault(), "%,.0f", performance.pastMinuteTokens)} tok/m",
+                    "${performance.queuedTextRequests} reqs · ${HordeFormatters.formatWhole(performance.pastMinuteTokens)} tok/m",
                     Modifier.weight(1f),
                 )
             }
@@ -1029,7 +1029,7 @@ fun AccountSectionCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "${String.format(Locale.getDefault(), "%,.0f", stats.kudos)} Kudos",
+                                    "${HordeFormatters.formatWhole(stats.kudos)} Kudos",
                                     fontSize = 15.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = HordeColors.TealSoft,
@@ -1047,7 +1047,7 @@ fun AccountSectionCard(
                     StatTile("Requests", "${stats.recordsRequests}", Modifier.weight(1f))
                     StatTile(
                         "Usage MPsteps",
-                        String.format(Locale.getDefault(), "%,.1f", stats.recordsMegapixelsteps),
+                        HordeFormatters.formatDecimal1(stats.recordsMegapixelsteps),
                         Modifier.weight(1f),
                     )
                 }
@@ -1062,7 +1062,7 @@ fun AccountSectionCard(
                     )
                     StatTile(
                         "Contributed MPsteps",
-                        String.format(Locale.getDefault(), "%,.1f", stats.contributedMegapixelsteps),
+                        HordeFormatters.formatDecimal1(stats.contributedMegapixelsteps),
                         Modifier.weight(1f),
                     )
                 }

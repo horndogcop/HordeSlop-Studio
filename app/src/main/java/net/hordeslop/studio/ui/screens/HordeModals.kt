@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -61,9 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
-import java.util.Locale
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.GalleryTimestampFormatter
+import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.UserStatsSummary
@@ -77,6 +76,9 @@ import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
+import net.hordeslop.studio.ui.components.ManagementLoadingBar
+import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
+import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
@@ -145,7 +147,7 @@ fun KudosTransferModalContent(
                     )
                 }
                 Text(
-                    text = "${String.format(Locale.getDefault(), "%,.0f", currentKudos)} avail",
+                    text = "${HordeFormatters.formatWhole(currentKudos)} avail",
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = HordeColors.TealSoft,
@@ -252,7 +254,7 @@ fun KudosTransferModalContent(
             },
             text = {
                 Text(
-                    "Send ${String.format(Locale.getDefault(), "%,d", amount)} kudos to user ID $recipientId? This exceeds 1,000 kudos or 5% of your balance and cannot be undone.",
+                    "Send ${HordeFormatters.formatWhole(amount)} kudos to user ID $recipientId? This exceeds 1,000 kudos or 5% of your balance and cannot be undone.",
                     fontSize = 13.sp,
                     color = HordeColors.TextSecondary,
                 )
@@ -358,24 +360,10 @@ fun UserProfileModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("user_profile_modal"),
         header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            ManagementModalHeaderRow(
+                icon = Icons.Outlined.Person,
+                title = "Profile & Settings",
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Person, null, tint = HordeColors.TealSoft)
-                    Text(
-                        text = "Profile & Settings",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     HordeIconButton(
                         tooltip = "Refresh profile details",
                         onClick = onRefresh,
@@ -395,7 +383,6 @@ fun UserProfileModalContent(
                         Text("App Settings", fontSize = 11.sp)
                     }
                 }
-            }
         },
         footer = {
             HordeTextButton(
@@ -414,13 +401,7 @@ fun UserProfileModalContent(
             showDismissButton = true,
         )
 
-        if (saving) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = HordeColors.TealPrimary,
-                trackColor = HordeColors.SubCardSurface,
-            )
-        }
+        ManagementLoadingBar(visible = saving)
 
         Column(
             modifier = Modifier
@@ -531,11 +512,8 @@ fun UserProfileModalContent(
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Account Overview", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
+                        StatusFlagPillRow(
+                            flags = listOf(
                                 "Trusted" to stats.trusted,
                                 "Moderator" to stats.moderator,
                                 "Service" to stats.service,
@@ -543,29 +521,13 @@ fun UserProfileModalContent(
                                 "Customizer" to stats.customizer,
                                 "Pseudonymous" to stats.pseudonymous,
                                 "Deleted" to stats.deleted,
-                            ).forEach { (label, active) ->
-                                Surface(
-                                    color = if (active) HordeColors.TealContainer else HordeColors.CardSurface,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.border(
-                                        1.dp,
-                                        if (active) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                        RoundedCornerShape(6.dp),
-                                    ),
-                                ) {
-                                    Text(
-                                        text = if (active) "$label: Yes" else "$label: No",
-                                        fontSize = 11.sp,
-                                        color = if (active) HordeColors.TealSoft else HordeColors.TextMuted,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
+                            ),
+                            inactiveContainerColor = HordeColors.CardSurface,
+                        )
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("User ID", "#${stats.userId}", Modifier.weight(1f))
-                            StatTile("Kudos", String.format(Locale.getDefault(), "%,.0f", stats.kudos), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
+                            StatTile("Kudos", HordeFormatters.formatWhole(stats.kudos), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Concurrency", "${stats.concurrency}", Modifier.weight(1f))
@@ -618,20 +580,20 @@ fun UserProfileModalContent(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Kudos Breakdown", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Accumulated", String.format(Locale.getDefault(), "%,.0f", kd.accumulated), Modifier.weight(1f))
-                                StatTile("Gifted", String.format(Locale.getDefault(), "%,.0f", kd.gifted), Modifier.weight(1f))
+                                StatTile("Accumulated", HordeFormatters.formatWhole(kd.accumulated), Modifier.weight(1f))
+                                StatTile("Gifted", HordeFormatters.formatWhole(kd.gifted), Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Received", String.format(Locale.getDefault(), "%,.0f", kd.received), Modifier.weight(1f))
-                                StatTile("Donated", String.format(Locale.getDefault(), "%,.0f", kd.donated), Modifier.weight(1f))
+                                StatTile("Received", HordeFormatters.formatWhole(kd.received), Modifier.weight(1f))
+                                StatTile("Donated", HordeFormatters.formatWhole(kd.donated), Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Recurring", String.format(Locale.getDefault(), "%,.0f", kd.recurring), Modifier.weight(1f))
-                                StatTile("Awarded", String.format(Locale.getDefault(), "%,.0f", kd.awarded), Modifier.weight(1f))
+                                StatTile("Recurring", HordeFormatters.formatWhole(kd.recurring), Modifier.weight(1f))
+                                StatTile("Awarded", HordeFormatters.formatWhole(kd.awarded), Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Styled", String.format(Locale.getDefault(), "%,.0f", kd.styled), Modifier.weight(1f))
-                                StatTile("Admin", String.format(Locale.getDefault(), "%,.0f", kd.admin), Modifier.weight(1f))
+                                StatTile("Styled", HordeFormatters.formatWhole(kd.styled), Modifier.weight(1f))
+                                StatTile("Admin", HordeFormatters.formatWhole(kd.admin), Modifier.weight(1f))
                             }
                         }
                     }
@@ -648,21 +610,21 @@ fun UserProfileModalContent(
                         Text("Usage, Contributions & Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Usage Reqs", "${stats.usageRequests}", Modifier.weight(1f))
-                            StatTile("Usage MPsteps", String.format(Locale.getDefault(), "%,.1f", stats.usageMegapixelsteps), Modifier.weight(1f))
+                            StatTile("Usage MPsteps", HordeFormatters.formatDecimal1(stats.usageMegapixelsteps), Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Worker Fulfillments", "${stats.contributionsFulfillments}", Modifier.weight(1f))
-                            StatTile("Worker MPsteps", String.format(Locale.getDefault(), "%,.1f", stats.contributionsMegapixelsteps), Modifier.weight(1f))
+                            StatTile("Worker MPsteps", HordeFormatters.formatDecimal1(stats.contributionsMegapixelsteps), Modifier.weight(1f))
                         }
                         stats.records?.let { r ->
                             DetailRow(
                                 label = "Records Usage",
-                                value = "Reqs: ${r.usage.requests} · MPsteps: ${String.format(Locale.getDefault(), "%,.1f", r.usage.megapixelsteps)} · Tokens: ${r.usage.tokens}",
+                                value = "Reqs: ${r.usage.requests} · MPsteps: ${HordeFormatters.formatDecimal1(r.usage.megapixelsteps)} · Tokens: ${r.usage.tokens}",
                                 monospace = true,
                             )
                             DetailRow(
                                 label = "Records Contribution",
-                                value = "Reqs: ${r.contribution.requests} · MPsteps: ${String.format(Locale.getDefault(), "%,.1f", r.contribution.megapixelsteps)} · Tokens: ${r.contribution.tokens}",
+                                value = "Reqs: ${r.contribution.requests} · MPsteps: ${HordeFormatters.formatDecimal1(r.contribution.megapixelsteps)} · Tokens: ${r.contribution.tokens}",
                                 monospace = true,
                             )
                             DetailRow(
@@ -799,24 +761,10 @@ fun SharedKeysModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("shared_keys_modal"),
         header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            ManagementModalHeaderRow(
+                icon = Icons.Outlined.Key,
+                title = "Shared Keys (${keys.size})",
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Outlined.Key, null, tint = HordeColors.TealSoft)
-                    Text(
-                        text = "Shared Keys (${keys.size})",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     HordeIconButton(
                         tooltip = "Refresh shared keys",
                         onClick = onRefresh,
@@ -837,7 +785,6 @@ fun SharedKeysModalContent(
                         Text("Create Key", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
                     }
                 }
-            }
         },
         footer = {
             HordeTextButton(
@@ -917,13 +864,7 @@ fun SharedKeysModalContent(
             }
         }
 
-        if (loading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = HordeColors.TealPrimary,
-                trackColor = HordeColors.SubCardSurface,
-            )
-        }
+        ManagementLoadingBar(visible = loading)
 
         Column(
             modifier = Modifier

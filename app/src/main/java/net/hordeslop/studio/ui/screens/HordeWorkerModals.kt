@@ -62,7 +62,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -94,9 +93,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import java.util.Locale
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
@@ -115,6 +114,9 @@ import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
+import net.hordeslop.studio.ui.components.ManagementLoadingBar
+import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
+import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
@@ -1227,13 +1229,7 @@ fun WorkersBrowserContent(
             }
         }
 
-        if (loading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = HordeColors.TealPrimary,
-                trackColor = HordeColors.SubCardSurface,
-            )
-        }
+        ManagementLoadingBar(visible = loading)
 
         Column(
             modifier = Modifier
@@ -1515,7 +1511,7 @@ private fun WorkerListCard(
                     )
                 }
                 Text(
-                    text = "Kudos: ${String.format(Locale.getDefault(), "%,.0f", worker.kudosRewards)}",
+                    text = "Kudos: ${HordeFormatters.formatWhole(worker.kudosRewards)}",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     color = HordeColors.TextMuted,
@@ -1716,35 +1712,16 @@ fun WorkerInspectionSubView(
                         )
                         DetailRow("Info", worker.info?.ifBlank { "None" } ?: "None")
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
+                        StatusFlagPillRow(
+                            flags = listOf(
                                 "Online" to worker.online,
                                 "Maintenance" to worker.maintenanceMode,
                                 "Paused" to worker.paused,
                                 "NSFW" to worker.nsfw,
                                 "Trusted" to worker.trusted,
-                            ).forEach { (label, value) ->
-                                Surface(
-                                    color = if (value) HordeColors.TealContainer else HordeColors.SubCardSurface,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.border(
-                                        1.dp,
-                                        if (value) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                                        RoundedCornerShape(6.dp),
-                                    ),
-                                ) {
-                                    Text(
-                                        text = "$label: ${if (value) "Yes" else "No"}",
-                                        fontSize = 11.sp,
-                                        color = if (value) HordeColors.TealSoft else HordeColors.TextMuted,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
+                            ),
+                            inactiveContainerColor = HordeColors.SubCardSurface,
+                        )
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Performance", worker.performance.ifBlank { "-" }, Modifier.weight(1f))
@@ -1755,8 +1732,8 @@ fun WorkerInspectionSubView(
                             StatTile("Fulfilled", "${worker.requestsFulfilled}", Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Kudos Rewards", String.format(Locale.getDefault(), "%,.0f", worker.kudosRewards), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
-                            StatTile("Generated Kudos", String.format(Locale.getDefault(), "%,.0f", worker.kudosGenerated), Modifier.weight(1f))
+                            StatTile("Kudos Rewards", HordeFormatters.formatWhole(worker.kudosRewards), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
+                            StatTile("Generated Kudos", HordeFormatters.formatWhole(worker.kudosGenerated), Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Uptime Kudos", "${worker.kudosUptime}", Modifier.weight(1f))
@@ -1764,12 +1741,12 @@ fun WorkerInspectionSubView(
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Max Pixels", worker.maxPixels?.toString() ?: "-", Modifier.weight(1f))
-                            StatTile("MPsteps Gen", worker.megapixelstepsGenerated?.let { String.format(Locale.getDefault(), "%,.1f", it) } ?: "-", Modifier.weight(1f))
+                            StatTile("MPsteps Gen", worker.megapixelstepsGenerated?.let { HordeFormatters.formatDecimal1(it) } ?: "-", Modifier.weight(1f))
                         }
                         if (worker.maxLength != null || worker.maxContextLength != null || worker.tokensGenerated != null) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 StatTile("Max Len / Context", "${worker.maxLength ?: "-"} / ${worker.maxContextLength ?: "-"}", Modifier.weight(1f))
-                                StatTile("Tokens Gen", worker.tokensGenerated?.let { String.format(Locale.getDefault(), "%,.0f", it) } ?: "-", Modifier.weight(1f))
+                                StatTile("Tokens Gen", worker.tokensGenerated?.let { HordeFormatters.formatWhole(it) } ?: "-", Modifier.weight(1f))
                             }
                         }
 
@@ -2310,21 +2287,10 @@ fun TeamsManagementModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("teams_management_modal"),
         header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            ManagementModalHeaderRow(
+                icon = Icons.Outlined.Groups,
+                title = if (selectedTeam != null) selectedTeam.name else "Teams (${teams.size})",
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Groups, null, tint = HordeColors.TealSoft)
-                    Text(
-                        text = if (selectedTeam != null) selectedTeam.name else "Teams (${teams.size})",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TextPrimary,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (selectedTeam != null) {
                         HordeOutlinedButton(
                             tooltip = "Back to all teams",
@@ -2356,7 +2322,6 @@ fun TeamsManagementModalContent(
                         Icon(Icons.Outlined.Refresh, "Refresh teams", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
                     }
                 }
-            }
         },
         footer = {
             HordeTextButton(
@@ -2375,13 +2340,7 @@ fun TeamsManagementModalContent(
             showDismissButton = true,
         )
 
-        if (loading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = HordeColors.TealPrimary,
-                trackColor = HordeColors.SubCardSurface,
-            )
-        }
+        ManagementLoadingBar(visible = loading)
 
         Column(
             modifier = Modifier
@@ -2406,7 +2365,7 @@ fun TeamsManagementModalContent(
                             StatTile("Fulfilled", "${selectedTeam.requestsFulfilled}", Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Kudos", String.format(Locale.getDefault(), "%,.0f", selectedTeam.kudos), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
+                            StatTile("Kudos", HordeFormatters.formatWhole(selectedTeam.kudos), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
                             StatTile("Uptime", HordeManagementPolicy.formatDurationSeconds(selectedTeam.uptimeSeconds), Modifier.weight(1f))
                         }
 
@@ -2594,7 +2553,7 @@ private fun TeamListCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(team.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
                 Text(
-                    text = "${team.workerCount} workers · ${String.format(Locale.getDefault(), "%,.0f", team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
+                    text = "${team.workerCount} workers · ${HordeFormatters.formatWhole(team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
                         if (isOwned) " · Owned" else "",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
