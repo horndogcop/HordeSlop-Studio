@@ -111,12 +111,75 @@ fun PagedScrollToggleChip(
     }
 }
 
+val ModalTabletMinWidth: Dp = 600.dp
+val ModalCompactFullScreenHeight: Dp = 700.dp
+
 data class ModalDialogMetrics(
     val availableWidth: Dp,
     val availableHeight: Dp,
     val supportsTwoColumns: Boolean,
     val twoColumnsActive: Boolean,
 )
+
+data class ModalDialogLayout(
+    val isTablet: Boolean,
+    val targetDialogWidth: Dp,
+    val maxDialogHeight: Dp,
+    val effectiveHorizontalPadding: Dp,
+    val metrics: ModalDialogMetrics,
+)
+
+fun shouldUseFullScreenModal(screenWidthDp: Int, screenHeightDp: Int): Boolean =
+    screenWidthDp.dp < ModalTabletMinWidth || screenHeightDp.dp < ModalCompactFullScreenHeight
+
+fun computeModalDialogLayout(
+    availableWidth: Dp,
+    availableHeight: Dp,
+    minWidth: Dp = 0.dp,
+    maxWidth: Dp = 640.dp,
+    widthFraction: Float = 0.94f,
+    horizontalPadding: Dp = 16.dp,
+    maxHeightFraction: Float = 0.90f,
+    minVerticalMargin: Dp = 32.dp,
+    twoColumnsRequested: Boolean = false,
+    twoColumnMinWidth: Dp = 520.dp,
+): ModalDialogLayout {
+    val supportsTwoColumns = availableWidth >= twoColumnMinWidth
+    val twoColumnsActive = twoColumnsRequested && supportsTwoColumns
+    val isTablet = availableWidth >= ModalTabletMinWidth
+
+    val effectiveWidthFraction = if (twoColumnsActive) 0.98f else widthFraction
+    val effectiveMaxWidth = minOf(
+        if (twoColumnsActive) maxOf(maxWidth, 980.dp) else maxWidth,
+        availableWidth,
+    )
+    val maxSafeMinWidth = (availableWidth * 0.94f).coerceAtLeast(minOf(availableWidth, 180.dp))
+    val effectiveMinWidth = minOf(minWidth.coerceAtLeast(0.dp), effectiveMaxWidth, maxSafeMinWidth)
+    val targetDialogWidth = (availableWidth * effectiveWidthFraction)
+        .coerceIn(effectiveMinWidth, effectiveMaxWidth)
+    val effectiveHorizontalPadding = if (twoColumnsActive) 8.dp else horizontalPadding
+    val effectiveVerticalMargin = if (isTablet) maxOf(minVerticalMargin, 56.dp) else minVerticalMargin
+    val effectiveMaxHeightFraction = if (isTablet) minOf(maxHeightFraction, 0.80f) else maxHeightFraction
+
+    val minDialogHeight = minOf(availableHeight, 180.dp)
+    val maxDialogHeight = minOf(
+        availableHeight * effectiveMaxHeightFraction,
+        (availableHeight - effectiveVerticalMargin * 2).coerceAtLeast(minDialogHeight),
+    )
+
+    return ModalDialogLayout(
+        isTablet = isTablet,
+        targetDialogWidth = targetDialogWidth,
+        maxDialogHeight = maxDialogHeight,
+        effectiveHorizontalPadding = effectiveHorizontalPadding,
+        metrics = ModalDialogMetrics(
+            availableWidth = availableWidth,
+            availableHeight = availableHeight,
+            supportsTwoColumns = supportsTwoColumns,
+            twoColumnsActive = twoColumnsActive,
+        ),
+    )
+}
 
 /**
  * Dynamic-height modal wrapper: shrinks tightly to content height and only scrolls
@@ -230,34 +293,22 @@ fun HordeAdaptiveModalDialog(
         ) {
             val availableWidth = if (this.maxWidth != Dp.Infinity) this.maxWidth else config.screenWidthDp.dp
             val availableHeight = if (this.maxHeight != Dp.Infinity) this.maxHeight else config.screenHeightDp.dp
-            val supportsTwoColumns = availableWidth >= twoColumnMinWidth
-            val twoColumnsActive = twoColumnsRequested && supportsTwoColumns
-            val isTablet = availableWidth >= 600.dp
-
-            val effectiveWidthFraction = if (twoColumnsActive) 0.98f else widthFraction
-            val effectiveMaxWidth = minOf(
-                if (twoColumnsActive) maxOf(maxWidth, 980.dp) else maxWidth,
-                availableWidth,
-            )
-            val maxSafeMinWidth = (availableWidth * 0.94f).coerceAtLeast(minOf(availableWidth, 180.dp))
-            val effectiveMinWidth = minOf(minWidth.coerceAtLeast(0.dp), effectiveMaxWidth, maxSafeMinWidth)
-            val targetDialogWidth = (availableWidth * effectiveWidthFraction)
-                .coerceIn(effectiveMinWidth, effectiveMaxWidth)
-            val effectiveHorizontalPadding = if (twoColumnsActive) 8.dp else horizontalPadding
-            val effectiveVerticalMargin = if (isTablet) maxOf(minVerticalMargin, 56.dp) else minVerticalMargin
-            val effectiveMaxHeightFraction = if (isTablet) minOf(maxHeightFraction, 0.80f) else maxHeightFraction
-
-            val minDialogHeight = minOf(availableHeight, 180.dp)
-            val maxDialogHeight = minOf(
-                availableHeight * effectiveMaxHeightFraction,
-                (availableHeight - effectiveVerticalMargin * 2).coerceAtLeast(minDialogHeight),
-            )
-            val metrics = ModalDialogMetrics(
+            val layout = computeModalDialogLayout(
                 availableWidth = availableWidth,
                 availableHeight = availableHeight,
-                supportsTwoColumns = supportsTwoColumns,
-                twoColumnsActive = twoColumnsActive,
+                minWidth = minWidth,
+                maxWidth = maxWidth,
+                widthFraction = widthFraction,
+                horizontalPadding = horizontalPadding,
+                maxHeightFraction = maxHeightFraction,
+                minVerticalMargin = minVerticalMargin,
+                twoColumnsRequested = twoColumnsRequested,
+                twoColumnMinWidth = twoColumnMinWidth,
             )
+            val targetDialogWidth = layout.targetDialogWidth
+            val maxDialogHeight = layout.maxDialogHeight
+            val effectiveHorizontalPadding = layout.effectiveHorizontalPadding
+            val metrics = layout.metrics
 
             Surface(
                 shape = RoundedCornerShape(20.dp),

@@ -115,6 +115,7 @@ import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.components.PagedScrollToggleChip
+import net.hordeslop.studio.ui.components.computeModalDialogLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -2424,8 +2425,17 @@ internal fun GalleryViewerModal(
                     }
                 }
             } else {
-                val maxModalHeight = (config.screenHeightDp * 0.88f).dp
-                val maxPagerHeight = (config.screenHeightDp * 0.56f).coerceAtLeast(180f).dp
+                val modalLayout = computeModalDialogLayout(
+                    availableWidth = config.screenWidthDp.dp,
+                    availableHeight = config.screenHeightDp.dp,
+                    maxWidth = 620.dp,
+                    maxHeightFraction = 0.88f,
+                )
+                val maxModalHeight = modalLayout.maxDialogHeight
+                val maxPagerHeight = minOf(
+                    maxModalHeight,
+                    (modalLayout.metrics.availableHeight * 0.56f).coerceAtLeast(180.dp),
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2440,7 +2450,7 @@ internal fun GalleryViewerModal(
                         color = HordeColors.CardSurface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 620.dp)
+                            .widthIn(max = modalLayout.targetDialogWidth)
                             .heightIn(max = maxModalHeight)
                             .wrapContentHeight()
                             .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))

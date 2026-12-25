@@ -86,6 +86,7 @@ import net.hordeslop.studio.ui.components.HordeAdaptiveModalDialog
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
+import net.hordeslop.studio.ui.components.shouldUseFullScreenModal
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -4871,7 +4872,7 @@ fun CivitaiPreviewDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val config = LocalConfiguration.current
-    val useFullScreen = config.screenWidthDp < 600 || config.screenHeightDp < 700
+    val useFullScreen = shouldUseFullScreenModal(config.screenWidthDp, config.screenHeightDp)
     var resolvedPreview by remember(target.preview.url) { mutableStateOf(target.preview) }
     var isLoadingMeta by remember(target.preview.url) { mutableStateOf(false) }
     var metaError by remember(target.preview.url) { mutableStateOf<String?>(null) }
