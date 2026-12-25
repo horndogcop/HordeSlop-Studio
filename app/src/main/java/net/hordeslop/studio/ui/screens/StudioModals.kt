@@ -496,7 +496,7 @@ fun FullscreenPromptDialog(
                     },
                     modifier = Modifier.testTag("fullscreen_prompt_ok_button"),
                 ) {
-                    Text("OK", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("OK", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -734,7 +734,7 @@ fun SizePickerDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = { onApply(parsedW, parsedH) },
             ) {
-                Text("Apply", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Apply", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -3263,7 +3263,7 @@ fun CivitaiSearchDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                     modifier = Modifier.testTag("civitai_search_go_button"),
                 ) {
-                    Text("Go", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Go", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -3566,7 +3566,7 @@ fun CivitaiSearchDialog(
                                             ) {
                                                 Text(
                                                     text = if (available) "Apply favorite" else "Unavailable",
-                                                    color = Color(0xFF020617),
+                                                    color = HordeColors.OnPrimaryInk,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
@@ -3943,7 +3943,7 @@ fun EditAssetFavoriteDialog(
                     onSave(updated)
                 },
             ) {
-                Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Save", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -4288,7 +4288,7 @@ fun LoraDetailDialog(
                     }
                 },
             ) {
-                Text(confirmLabel, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -4541,7 +4541,7 @@ fun LoraDetailDialog(
                         pendingOversizedVersion = null
                     },
                 ) {
-                    Text("Select anyway", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Select anyway", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             },
         )
@@ -4574,7 +4574,7 @@ fun LoraDetailDialog(
                         onAttachOrSave(draft)
                     },
                 ) {
-                    Text("Select anyway", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Select anyway", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             },
         )
@@ -4687,7 +4687,7 @@ fun TiDetailDialog(
                 modifier = Modifier.testTag("ti_detail_confirm_button"),
                 onClick = { onAttachOrSave(draft) },
             ) {
-                Text(confirmLabel, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -5353,7 +5353,7 @@ fun CivitaiLinkChooserDialog(
                 onClick = onChooseWebView,
                 modifier = Modifier.testTag("civitai_choose_webview"),
             ) {
-                Text("In-app WebView", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("In-app WebView", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     )

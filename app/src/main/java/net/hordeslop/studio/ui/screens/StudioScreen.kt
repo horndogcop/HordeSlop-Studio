@@ -2113,7 +2113,7 @@ private fun RawRequestReviewDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                     onClick = onDismiss,
                 ) {
-                    Text("Close", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Close", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Button(
@@ -2132,7 +2132,7 @@ private fun RawRequestReviewDialog(
                         }
                     },
                 ) {
-                    Text("Send", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Send", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -2384,7 +2384,7 @@ private fun GenerateActionBar(
             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
             modifier = mod.height(44.dp),
         ) {
-            Text(genLabel, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(genLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
     }
 

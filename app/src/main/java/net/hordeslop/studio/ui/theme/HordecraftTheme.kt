@@ -28,6 +28,7 @@ object HordeColors {
     val TextPrimary = Color(0xFFF1F5F9)
     val TextSecondary = Color(0xFFCBD5E1)
     val TextMuted = Color(0xFF94A3B8)
+    val OnPrimaryInk = Color(0xFF020617)
 }
 
 fun sliderZoneColor(zone: SliderZone): Color = when (zone) {
@@ -38,11 +39,11 @@ fun sliderZoneColor(zone: SliderZone): Color = when (zone) {
 
 private val DarkScheme = darkColorScheme(
     primary = HordeColors.TealPrimary,
-    onPrimary = Color(0xFF020617),
+    onPrimary = HordeColors.OnPrimaryInk,
     primaryContainer = HordeColors.TealContainer,
     onPrimaryContainer = HordeColors.TealSoft,
     secondary = HordeColors.TealSoft,
-    onSecondary = Color(0xFF020617),
+    onSecondary = HordeColors.OnPrimaryInk,
     background = HordeColors.BgCanvas,
     onBackground = HordeColors.TextPrimary,
     surface = HordeColors.CardSurface,

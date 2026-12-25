@@ -1079,11 +1079,11 @@ fun SettingsScreen(
                             Icon(
                                 Icons.Outlined.Add,
                                 contentDescription = null,
-                                tint = Color(0xFF020617),
+                                tint = HordeColors.OnPrimaryInk,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.size(6.dp))
-                            Text("Add Repo", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                            Text("Add Repo", fontSize = 12.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
                     },
                 )
@@ -1332,7 +1332,7 @@ fun SettingsScreen(
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (settings.keepImagesInInternalStorage) Color(0xFF020617) else HordeColors.TextPrimary,
+                                color = if (settings.keepImagesInInternalStorage) HordeColors.OnPrimaryInk else HordeColors.TextPrimary,
                             )
                         }
                     },

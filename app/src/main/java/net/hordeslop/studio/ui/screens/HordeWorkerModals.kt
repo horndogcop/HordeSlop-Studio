@@ -66,7 +66,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -76,7 +75,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -118,6 +116,7 @@ import net.hordeslop.studio.ui.components.ManagementLoadingBar
 import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
 import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeSwitch
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -1464,14 +1463,11 @@ private fun WorkerListCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (canManage) {
                         HordeTooltipBox(tooltip = "Toggle maintenance mode for ${worker.name}") {
-                            Switch(
+                            HordeSwitch(
                                 checked = worker.maintenanceMode,
                                 onCheckedChange = onToggleMaintenance,
                                 modifier = Modifier.testTag("worker_maintenance_switch_${worker.id}"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF020617),
-                                    checkedTrackColor = HordeColors.AmberZone,
-                                ),
+                                checkedTrackColor = HordeColors.AmberZone,
                             )
                         }
                         HordeIconButton(
@@ -1909,7 +1905,7 @@ fun WorkerInspectionSubView(
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = HordeColors.TealPrimary,
-                                                contentColor = Color(0xFF020617),
+                                                contentColor = HordeColors.OnPrimaryInk,
                                             ),
                                             modifier = Modifier.testTag("worker_message_send_button"),
                                         ) {
@@ -2061,7 +2057,7 @@ internal fun WorkerEditDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 modifier = Modifier.testTag("worker_edit_save_button"),
             ) {
-                Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Save", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -2309,9 +2305,9 @@ fun TeamsManagementModalContent(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("teams_create_button"),
                         ) {
-                            Icon(Icons.Outlined.Add, null, tint = Color(0xFF020617), modifier = Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Add, null, tint = HordeColors.OnPrimaryInk, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("New Team", fontSize = 11.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                            Text("New Team", fontSize = 11.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     HordeIconButton(
@@ -2598,7 +2594,7 @@ internal fun TeamFormDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 modifier = Modifier.testTag("team_form_save_button"),
             ) {
-                Text(if (existingTeam == null) "Create" else "Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text(if (existingTeam == null) "Create" else "Save", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {

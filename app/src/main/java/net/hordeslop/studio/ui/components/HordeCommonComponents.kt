@@ -39,6 +39,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -680,4 +682,27 @@ fun ResponsiveTwoColumnGrid(
             }
         }
     }
+}
+
+/**
+ * Standard Material 3 toggle switch using semantic Horde ink contrast tokens.
+ */
+@Composable
+fun HordeSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    checkedTrackColor: Color = HordeColors.TealPrimary,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = HordeColors.OnPrimaryInk,
+            checkedTrackColor = checkedTrackColor,
+        ),
+    )
 }

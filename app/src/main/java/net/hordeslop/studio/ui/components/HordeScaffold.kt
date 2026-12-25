@@ -801,7 +801,7 @@ internal fun NotificationPermissionOnboardingDialog(
             ) {
                 Text(
                     text = "Allow",
-                    color = Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -969,7 +969,7 @@ internal fun FirstRunOnboardingDialog(
             ) {
                 Text(
                     text = if (keyDraft.isNotBlank()) "Save Key" else "Continue",
-                    color = androidx.compose.ui.graphics.Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

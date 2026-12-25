@@ -1597,7 +1597,7 @@ private fun ShareParametersFormatDialogContent(
             ) {
                 Text(
                     text = "Share link",
-                    color = Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -1690,7 +1690,7 @@ internal fun ShareMetadataDialog(
                     ) {
                         Text(
                             text = primaryLabel,
-                            color = Color(0xFF020617),
+                            color = HordeColors.OnPrimaryInk,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -2911,7 +2911,7 @@ internal fun GalleryViewerModal(
                             wrapperModifier = Modifier.fillMaxWidth(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Home & lock screens", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                            Text("Home & lock screens", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -4328,7 +4328,7 @@ fun ImageMetadataViewerModal(
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                     onClick = { onUseInStudio(metadata) },
                 ) {
-                    Text("Use in Studio", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                    Text("Use in Studio", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                 }
             } else {
                 HordeTextButton(tooltip = "Close", onClick = onDismiss) { Text("Close") }

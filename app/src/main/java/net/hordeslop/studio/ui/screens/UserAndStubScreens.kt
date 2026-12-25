@@ -58,8 +58,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -69,6 +67,7 @@ import androidx.compose.material3.TextButton
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeSwitch
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
@@ -86,7 +85,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -679,13 +677,9 @@ fun UserScreen(
                                     color = if (collectorEnabled) HordeColors.TealSoft else HordeColors.TextMuted,
                                 )
                             }
-                            Switch(
+                            HordeSwitch(
                                 checked = collectorEnabled,
                                 onCheckedChange = toggleCollector,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF020617),
-                                    checkedTrackColor = HordeColors.TealPrimary,
-                                ),
                             )
                         }
                     }
@@ -1162,9 +1156,9 @@ fun AccountSectionCard(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.testTag("shared_keys_quick_create_button"),
                             ) {
-                                Icon(Icons.Outlined.Add, null, tint = Color(0xFF020617), modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.Add, null, tint = HordeColors.OnPrimaryInk, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.size(4.dp))
-                                Text("Create", fontSize = 11.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                                Text("Create", fontSize = 11.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Icon(Icons.Outlined.ChevronRight, "Open shared keys", tint = HordeColors.TextMuted)
@@ -1298,7 +1292,7 @@ private fun LiveRemoteGenerationCard(
                             "Track in Queue",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF020617),
+                            color = HordeColors.OnPrimaryInk,
                         )
                     }
                 }
@@ -1454,7 +1448,7 @@ private fun LiveGenerationInspectDialog(
                             colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                             shape = RoundedCornerShape(8.dp),
                         ) {
-                            Text("Track in Queue", fontSize = 11.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                            Text("Track in Queue", fontSize = 11.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (!item.done && !item.faulted) {
@@ -1505,7 +1499,7 @@ fun FutureStubScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = { launchActivityForDestination(context, ActivityDestination.IMAGE_GEN) },
             ) {
-                Text("Back to Image", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Back to Image", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         }
     }

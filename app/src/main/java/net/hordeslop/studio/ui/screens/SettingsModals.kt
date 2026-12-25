@@ -32,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -103,7 +102,7 @@ internal fun AddEditStylesRepoDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = onSave,
             ) {
-                Text("Save", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Save", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     )
@@ -185,7 +184,7 @@ internal fun ExportDatabaseDialog(
                 onClick = onConfirmExport,
                 modifier = Modifier.testTag(SettingsTestTags.DB_EXPORT_CONFIRM_BUTTON),
             ) {
-                Text("Export", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Export", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     )
@@ -239,7 +238,7 @@ internal fun ImportDatabaseDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
                 onClick = onConfirmImport,
             ) {
-                Text("Import", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                Text("Import", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
     )

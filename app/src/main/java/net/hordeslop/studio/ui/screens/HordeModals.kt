@@ -39,8 +39,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -80,6 +77,7 @@ import net.hordeslop.studio.ui.components.ManagementLoadingBar
 import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
 import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.HordeSwitch
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -174,7 +172,7 @@ fun KudosTransferModalContent(
             ) {
                 Text(
                     text = if (busy) "Transferring..." else "Transfer",
-                    color = Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -266,7 +264,7 @@ fun KudosTransferModalContent(
                     colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
                     modifier = Modifier.testTag("kudos_confirm_large_button"),
                 ) {
-                    Text("Confirm Send", color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                    Text("Confirm Send", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -462,16 +460,12 @@ fun UserProfileModalContent(
                                 Text("Display your workers publicly on your profile", fontSize = 11.sp, color = HordeColors.TextMuted)
                             }
                             HordeTooltipBox(tooltip = "Toggle whether your workers appear publicly on AI Horde") {
-                                Switch(
+                                HordeSwitch(
                                     checked = stats.publicWorkers,
                                     onCheckedChange = { checked ->
                                         onUpdateFields(null, null, checked)
                                     },
                                     modifier = Modifier.testTag("profile_public_workers_switch"),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF020617),
-                                        checkedTrackColor = HordeColors.TealPrimary,
-                                    ),
                                 )
                             }
                         }
@@ -780,9 +774,9 @@ fun SharedKeysModalContent(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("shared_keys_create_button"),
                     ) {
-                        Icon(Icons.Outlined.Add, null, tint = Color(0xFF020617), modifier = Modifier.size(15.dp))
+                        Icon(Icons.Outlined.Add, null, tint = HordeColors.OnPrimaryInk, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text("Create Key", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.SemiBold)
+                        Text("Create Key", fontSize = 12.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                     }
                 }
         },
@@ -1154,7 +1148,7 @@ private fun SharedKeyFormDialog(
             ) {
                 Text(
                     text = if (existingKey == null) "Create" else "Save",
-                    color = Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

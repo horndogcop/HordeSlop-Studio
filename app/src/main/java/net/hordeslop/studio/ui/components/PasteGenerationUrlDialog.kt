@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -252,7 +251,7 @@ fun PasteGenerationUrlDialog(
             ) {
                 Text(
                     text = "Apply to Studio",
-                    color = Color(0xFF020617),
+                    color = HordeColors.OnPrimaryInk,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
                 )

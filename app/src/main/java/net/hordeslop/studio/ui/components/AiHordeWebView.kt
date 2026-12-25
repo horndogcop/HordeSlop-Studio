@@ -777,14 +777,14 @@ fun AiHordeWebViewPane(
                     Icon(
                         Icons.AutoMirrored.Outlined.Send,
                         contentDescription = null,
-                        tint = Color(0xFF020617),
+                        tint = HordeColors.OnPrimaryInk,
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
                         text = " Apply",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF020617),
+                        color = HordeColors.OnPrimaryInk,
                     )
                 }
             }
