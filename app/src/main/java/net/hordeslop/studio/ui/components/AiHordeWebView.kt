@@ -581,6 +581,72 @@ internal fun configureHordeJsBridge(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
+private fun dispatchWebViewDownload(
+    webView: WebView,
+    context: Context,
+    url: String,
+    restrictToHordeDomains: Boolean,
+    onShowMessage: (String) -> Unit,
+    userAgent: String? = null,
+    contentDisposition: String? = null,
+    mimeType: String? = null,
+    defaultBlobMimeType: String? = null,
+    guessBlobFileName: Boolean = false,
+) {
+    if (url.startsWith("blob:", ignoreCase = true)) {
+        if (AiHordeDomainValidator.isTrustedJsBridgeUrl(webView.url, restrictToHordeDomains)) {
+            val guessed = if (guessBlobFileName) {
+                URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    .takeUnless { it.isBlank() || it == "downloadfile" }
+            } else {
+                null
+            }
+            webView.evaluateJavascript(
+                AiHordeScriptInjector.buildBlobDownloadScript(url, guessed, defaultBlobMimeType ?: mimeType),
+                null,
+            )
+        } else {
+            onShowMessage("Blob download requires opening in external browser")
+        }
+    } else {
+        AiHordeDownloadHelper.downloadUrl(
+            context = context,
+            url = url,
+            userAgent = userAgent,
+            contentDisposition = contentDisposition,
+            mimeType = mimeType,
+            onShowMessage = onShowMessage,
+        )
+    }
+}
+
+@Composable
+private fun OpenInExternalBrowserButton(
+    context: Context,
+    currentUrl: String,
+    testTag: String,
+    onShowMessage: ((String) -> Unit)?,
+) {
+    HordeIconButton(
+        tooltip = "Open current page in default browser",
+        onClick = {
+            if (!GenerationUrlParser.forwardToBrowser(context, currentUrl)) {
+                onShowMessage?.invoke("No external browser available")
+            }
+        },
+        modifier = Modifier
+            .size(32.dp)
+            .testTag(testTag),
+    ) {
+        Icon(
+            Icons.AutoMirrored.Outlined.OpenInNew,
+            contentDescription = "Open in browser",
+            tint = HordeColors.TextSecondary,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
 @Composable
 fun AiHordeWebViewPane(
     onApplyParsedMetadata: (ParsedImageMetadata, String) -> Unit,
@@ -637,6 +703,18 @@ fun AiHordeWebViewPane(
     LaunchedEffect(apiKey, currentUrl) {
         webViewRef?.let { view ->
             injectApiKeyIfNeeded(view)
+        }
+    }
+
+    fun syncWebViewState(view: WebView?, url: String?, nextIsLoading: Boolean? = null) {
+        if (!url.isNullOrBlank()) {
+            currentUrl = url
+            onUrlChange?.invoke(url)
+        }
+        canGoBack = view?.canGoBack() == true
+        canGoForward = view?.canGoForward() == true
+        if (nextIsLoading != null) {
+            isLoading = nextIsLoading
         }
     }
 
@@ -789,24 +867,12 @@ fun AiHordeWebViewPane(
                 }
             }
 
-            HordeIconButton(
-                tooltip = "Open current page in default browser",
-                onClick = {
-                    if (!GenerationUrlParser.forwardToBrowser(context, currentUrl)) {
-                        onShowMessage("No external browser available")
-                    }
-                },
-                modifier = Modifier
-                    .size(32.dp)
-                    .testTag("open_in_browser_button"),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = "Open in browser",
-                    tint = HordeColors.TextSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            OpenInExternalBrowserButton(
+                context = context,
+                currentUrl = currentUrl,
+                testTag = "open_in_browser_button",
+                onShowMessage = onShowMessage,
+            )
         }
 
         if (isLoading && loadProgress in 1..99) {
@@ -856,27 +922,17 @@ fun AiHordeWebViewPane(
                     )
 
                     setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
-                        if (url.startsWith("blob:", ignoreCase = true)) {
-                            if (AiHordeDomainValidator.isTrustedJsBridgeUrl(this.url, restrictToHordeDomains)) {
-                                val guessed = URLUtil.guessFileName(url, contentDisposition, mimetype)
-                                    .takeUnless { it.isBlank() || it == "downloadfile" }
-                                evaluateJavascript(
-                                    AiHordeScriptInjector.buildBlobDownloadScript(url, guessed, mimetype),
-                                    null,
-                                )
-                            } else {
-                                onShowMessage("Blob download requires opening in external browser")
-                            }
-                        } else {
-                            AiHordeDownloadHelper.downloadUrl(
-                                context = ctx,
-                                url = url,
-                                userAgent = userAgent,
-                                contentDisposition = contentDisposition,
-                                mimeType = mimetype,
-                                onShowMessage = onShowMessage,
-                            )
-                        }
+                        dispatchWebViewDownload(
+                            webView = this,
+                            context = ctx,
+                            url = url,
+                            restrictToHordeDomains = restrictToHordeDomains,
+                            onShowMessage = onShowMessage,
+                            userAgent = userAgent,
+                            contentDisposition = contentDisposition,
+                            mimeType = mimetype,
+                            guessBlobFileName = true,
+                        )
                     }
 
                     setOnCreateContextMenuListener { menu, _, _ ->
@@ -886,22 +942,14 @@ fun AiHordeWebViewPane(
                             if (!imageUrl.isNullOrBlank()) {
                                 menu.setHeaderTitle("Image Options")
                                 menu.add(0, 1, 0, "Download Image").setOnMenuItemClickListener {
-                                    if (imageUrl.startsWith("blob:", ignoreCase = true)) {
-                                        if (AiHordeDomainValidator.isTrustedJsBridgeUrl(this.url, restrictToHordeDomains)) {
-                                            evaluateJavascript(
-                                                AiHordeScriptInjector.buildBlobDownloadScript(imageUrl, null, "image/png"),
-                                                null,
-                                            )
-                                        } else {
-                                            onShowMessage("Blob download requires opening in external browser")
-                                        }
-                                    } else {
-                                        AiHordeDownloadHelper.downloadUrl(
-                                            context = ctx,
-                                            url = imageUrl,
-                                            onShowMessage = onShowMessage,
-                                        )
-                                    }
+                                    dispatchWebViewDownload(
+                                        webView = this,
+                                        context = ctx,
+                                        url = imageUrl,
+                                        restrictToHordeDomains = restrictToHordeDomains,
+                                        onShowMessage = onShowMessage,
+                                        defaultBlobMimeType = "image/png",
+                                    )
                                     true
                                 }
                                 menu.add(0, 2, 0, "Share Image").setOnMenuItemClickListener {
@@ -965,13 +1013,7 @@ fun AiHordeWebViewPane(
                                 }
                                 return
                             }
-                            if (!url.isNullOrBlank()) {
-                                currentUrl = url
-                                onUrlChange?.invoke(url)
-                            }
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
-                            isLoading = true
+                            syncWebViewState(view, url, nextIsLoading = true)
 
                             if (AiHordeDomainValidator.isTrustedJsBridgeUrl(url, restrictToHordeDomains)) {
                                 view?.evaluateJavascript(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT, null)
@@ -980,13 +1022,7 @@ fun AiHordeWebViewPane(
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            if (!url.isNullOrBlank()) {
-                                currentUrl = url
-                                onUrlChange?.invoke(url)
-                            }
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
-                            isLoading = false
+                            syncWebViewState(view, url, nextIsLoading = false)
 
                             val activeUrl = url ?: view?.url
                             if (AiHordeDomainValidator.isTrustedJsBridgeUrl(activeUrl, restrictToHordeDomains)) {
@@ -996,12 +1032,7 @@ fun AiHordeWebViewPane(
                         }
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                            if (!url.isNullOrBlank()) {
-                                currentUrl = url
-                                onUrlChange?.invoke(url)
-                            }
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
+                            syncWebViewState(view, url)
                         }
                     }
 
@@ -1066,24 +1097,12 @@ fun AiHordeWebViewDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        HordeIconButton(
-                            tooltip = "Open current page in default browser",
-                            onClick = {
-                                if (!GenerationUrlParser.forwardToBrowser(context, currentUrl)) {
-                                    onShowMessage?.invoke("No external browser available")
-                                }
-                            },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("dialog_open_in_browser_button"),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = "Open in browser",
-                                tint = HordeColors.TextSecondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                        OpenInExternalBrowserButton(
+                            context = context,
+                            currentUrl = currentUrl,
+                            testTag = "dialog_open_in_browser_button",
+                            onShowMessage = onShowMessage,
+                        )
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier

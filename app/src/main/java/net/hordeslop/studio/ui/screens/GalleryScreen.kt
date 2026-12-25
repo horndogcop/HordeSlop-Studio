@@ -132,6 +132,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -248,9 +249,7 @@ fun GalleryScreen(
     var sharePromptHasMetadata by remember { mutableStateOf(false) }
     var parameterShareTarget by remember { mutableStateOf<GalleryViewerItem?>(null) }
 
-    val inspectPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
+    val inspectImageUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             scope.launch {
                 isExtractingMetadata = true
@@ -262,19 +261,15 @@ fun GalleryScreen(
         }
     }
 
+    val inspectPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = inspectImageUri,
+    )
+
     val inspectDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isExtractingMetadata = true
-                inspectedImageUri = uri
-                val extracted = ImageMetadataExtractor.extractFromUri(context, uri)
-                inspectedMetadata = vm.resolveMetadataLoraNames(extracted)
-                isExtractingMetadata = false
-            }
-        }
-    }
+        onResult = inspectImageUri,
+    )
 
     val favoritesEnabled = filterState.includesCompleteGenerations
 
@@ -358,6 +353,48 @@ fun GalleryScreen(
     ) {
         if (settings.galleryPagedMode && pageAnchor == null && gridEntries.isNotEmpty()) {
             pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, 0)
+        }
+    }
+
+    val onRevealGalleryNsfw: (SavedImage) -> Unit = { img ->
+        revealedNsfwIds = revealedNsfwIds + img.id
+    }
+    val onGalleryImageClick: (SavedImage) -> Unit = { img ->
+        if (img.id in unreadableImageIds) {
+            vm.showToast("Image file is missing or unreadable")
+        } else {
+            val imgIdx = modalViewerEntries.indexOfFirst {
+                it is GalleryViewerItem.ImageResult && it.image.id == img.id
+            }.coerceAtLeast(0)
+            viewerStartIndex = imgIdx
+            viewerItemsSnapshot = modalViewerEntries
+            isFullscreen = settings.skipGalleryModalToFullscreen
+            fullscreenHudVisible = false
+        }
+    }
+    val onGalleryToggleFavorite: (SavedImage) -> Unit = { img ->
+        vm.toggleImageFavorite(img.id, img.isFavorite)
+    }
+    val onGalleryJobClick: (HordeJob) -> Unit = { job ->
+        if (job.status.isError) {
+            val jobIdx = modalViewerEntries.indexOfFirst {
+                it is GalleryViewerItem.ErrorResult && it.job.id == job.id
+            }.coerceAtLeast(0)
+            viewerStartIndex = jobIdx
+            viewerItemsSnapshot = modalViewerEntries
+            isFullscreen = settings.skipGalleryModalToFullscreen
+            fullscreenHudVisible = false
+        } else {
+            inspectedJobId = job.id
+        }
+    }
+    suspend fun launchImageShare(image: SavedImage, action: ShareMetadataAction) {
+        val intent = vm.buildShareIntent(image, action)
+        if (intent != null) {
+            runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
+                .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
+        } else {
+            vm.reportShareFeedback("Image file is missing or unavailable.")
         }
     }
 
@@ -737,34 +774,10 @@ fun GalleryScreen(
                         nsfwDisplayMode = nsfwDisplayMode,
                         isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
                         isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
-                        onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
-                        onImageClick = { img ->
-                            if (img.id in unreadableImageIds) {
-                                vm.showToast("Image file is missing or unreadable")
-                            } else {
-                                val imgIdx = modalViewerEntries.indexOfFirst {
-                                    it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                                }.coerceAtLeast(0)
-                                viewerStartIndex = imgIdx
-                                viewerItemsSnapshot = modalViewerEntries
-                                isFullscreen = settings.skipGalleryModalToFullscreen
-                                fullscreenHudVisible = false
-                            }
-                        },
-                        onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
-                        onJobClick = { job ->
-                            if (job.status.isError) {
-                                val jobIdx = modalViewerEntries.indexOfFirst {
-                                    it is GalleryViewerItem.ErrorResult && it.job.id == job.id
-                                }.coerceAtLeast(0)
-                                viewerStartIndex = jobIdx
-                                viewerItemsSnapshot = modalViewerEntries
-                                isFullscreen = settings.skipGalleryModalToFullscreen
-                                fullscreenHudVisible = false
-                            } else {
-                                inspectedJobId = job.id
-                            }
-                        },
+                        onRevealNsfw = onRevealGalleryNsfw,
+                        onImageClick = onGalleryImageClick,
+                        onToggleFavorite = onGalleryToggleFavorite,
+                        onJobClick = onGalleryJobClick,
                     )
                 }
             }
@@ -813,34 +826,10 @@ fun GalleryScreen(
                                 nsfwDisplayMode = nsfwDisplayMode,
                                 isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
                                 isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
-                                onRevealNsfw = { img -> revealedNsfwIds = revealedNsfwIds + img.id },
-                                onImageClick = { img ->
-                                    if (img.id in unreadableImageIds) {
-                                        vm.showToast("Image file is missing or unreadable")
-                                    } else {
-                                        val imgIdx = modalViewerEntries.indexOfFirst {
-                                            it is GalleryViewerItem.ImageResult && it.image.id == img.id
-                                        }.coerceAtLeast(0)
-                                        viewerStartIndex = imgIdx
-                                        viewerItemsSnapshot = modalViewerEntries
-                                        isFullscreen = settings.skipGalleryModalToFullscreen
-                                        fullscreenHudVisible = false
-                                    }
-                                },
-                                onToggleFavorite = { img -> vm.toggleImageFavorite(img.id, img.isFavorite) },
-                                onJobClick = { job ->
-                                    if (job.status.isError) {
-                                        val jobIdx = modalViewerEntries.indexOfFirst {
-                                            it is GalleryViewerItem.ErrorResult && it.job.id == job.id
-                                        }.coerceAtLeast(0)
-                                        viewerStartIndex = jobIdx
-                                        viewerItemsSnapshot = modalViewerEntries
-                                        isFullscreen = settings.skipGalleryModalToFullscreen
-                                        fullscreenHudVisible = false
-                                    } else {
-                                        inspectedJobId = job.id
-                                    }
-                                },
+                                onRevealNsfw = onRevealGalleryNsfw,
+                                onImageClick = onGalleryImageClick,
+                                onToggleFavorite = onGalleryToggleFavorite,
+                                onJobClick = onGalleryJobClick,
                             )
                         }
                     }
@@ -861,42 +850,28 @@ fun GalleryScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HordeIconButton(
+                            PaginationNavButton(
                                 tooltip = "First page",
+                                contentDescription = "First Page",
+                                icon = Icons.Outlined.FirstPage,
+                                enabled = pageResult.hasPrevious,
+                                testTag = "gallery_page_first",
                                 onClick = {
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, 0)
                                 },
-                                enabled = pageResult.hasPrevious,
-                                modifier = Modifier
-                                    .testTag("gallery_page_first")
-                                    .size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.FirstPage,
-                                    contentDescription = "First Page",
-                                    tint = if (pageResult.hasPrevious) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            )
 
-                            HordeIconButton(
+                            PaginationNavButton(
                                 tooltip = "Previous page",
+                                contentDescription = "Previous Page",
+                                icon = Icons.Outlined.ChevronLeft,
+                                enabled = pageResult.hasPrevious,
+                                testTag = "gallery_page_prev",
                                 onClick = {
                                     val prevIndex = (pageResult.startIndex - itemsPerPage).coerceAtLeast(0)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, prevIndex)
                                 },
-                                enabled = pageResult.hasPrevious,
-                                modifier = Modifier
-                                    .testTag("gallery_page_prev")
-                                    .size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.ChevronLeft,
-                                    contentDescription = "Previous Page",
-                                    tint = if (pageResult.hasPrevious) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            )
                         }
 
                         Column(
@@ -923,43 +898,29 @@ fun GalleryScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HordeIconButton(
+                            PaginationNavButton(
                                 tooltip = "Next page",
+                                contentDescription = "Next Page",
+                                icon = Icons.Outlined.ChevronRight,
+                                enabled = pageResult.hasNext,
+                                testTag = "gallery_page_next",
                                 onClick = {
                                     val nextIndex = pageResult.endIndex.coerceIn(0, gridEntries.lastIndex)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, nextIndex)
                                 },
-                                enabled = pageResult.hasNext,
-                                modifier = Modifier
-                                    .testTag("gallery_page_next")
-                                    .size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.ChevronRight,
-                                    contentDescription = "Next Page",
-                                    tint = if (pageResult.hasNext) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            )
 
-                            HordeIconButton(
+                            PaginationNavButton(
                                 tooltip = "Last page",
+                                contentDescription = "Last Page",
+                                icon = Icons.AutoMirrored.Outlined.LastPage,
+                                enabled = pageResult.hasNext,
+                                testTag = "gallery_page_last",
                                 onClick = {
                                     val lastPageStartIndex = ((pageResult.totalPages - 1) * itemsPerPage).coerceIn(0, gridEntries.lastIndex)
                                     pageAnchor = GalleryPaginationEngine.anchorAt(gridEntries, lastPageStartIndex)
                                 },
-                                enabled = pageResult.hasNext,
-                                modifier = Modifier
-                                    .testTag("gallery_page_last")
-                                    .size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.LastPage,
-                                    contentDescription = "Last Page",
-                                    tint = if (pageResult.hasNext) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -1111,24 +1072,10 @@ fun GalleryScreen(
                 onShare = { img ->
                     scope.launch {
                         when (settings.shareMetadataPreference) {
-                            ShareMetadataPreference.ALWAYS_INCLUDE -> {
-                                val intent = vm.buildShareIntent(img, ShareMetadataAction.INCLUDE_METADATA)
-                                if (intent != null) {
-                                    runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
-                                        .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
-                                } else {
-                                    vm.reportShareFeedback("Image file is missing or unavailable.")
-                                }
-                            }
-                            ShareMetadataPreference.ALWAYS_STRIP -> {
-                                val intent = vm.buildShareIntent(img, ShareMetadataAction.STRIP_METADATA)
-                                if (intent != null) {
-                                    runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
-                                        .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
-                                } else {
-                                    vm.reportShareFeedback("Image file is missing or unavailable.")
-                                }
-                            }
+                            ShareMetadataPreference.ALWAYS_INCLUDE ->
+                                launchImageShare(img, ShareMetadataAction.INCLUDE_METADATA)
+                            ShareMetadataPreference.ALWAYS_STRIP ->
+                                launchImageShare(img, ShareMetadataAction.STRIP_METADATA)
                             ShareMetadataPreference.ASK -> {
                                 sharePromptHasMetadata = vm.hasEmbeddedMetadata(img.fileUri)
                                 sharePromptImage = img
@@ -1294,13 +1241,7 @@ fun GalleryScreen(
                     vm.setShareMetadataPreference(persistedPref)
                 }
                 scope.launch {
-                    val intent = vm.buildShareIntent(targetImage, action)
-                    if (intent != null) {
-                        runCatching { context.startActivity(Intent.createChooser(intent, "Share image")) }
-                            .onFailure { vm.reportShareFeedback("Unable to open image share sheet.") }
-                    } else {
-                        vm.reportShareFeedback("Image file is missing or unavailable.")
-                    }
+                    launchImageShare(targetImage, action)
                 }
             },
             onDismiss = { sharePromptImage = null },
@@ -3381,6 +3322,32 @@ private fun NsfwBlurOverlay(
                 color = Color.White.copy(alpha = 0.85f),
             )
         }
+    }
+}
+
+@Composable
+private fun PaginationNavButton(
+    tooltip: String,
+    contentDescription: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    HordeIconButton(
+        tooltip = tooltip,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .testTag(testTag)
+            .size(36.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
