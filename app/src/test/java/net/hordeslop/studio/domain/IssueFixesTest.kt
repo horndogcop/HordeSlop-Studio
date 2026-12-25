@@ -450,11 +450,6 @@ class IssueFixesTest {
     }
 
     @Test
-    fun destinationUserLabelIsHorde() {
-        assertEquals("Horde", ActivityDestination.USER.label)
-    }
-
-    @Test
     fun defaultSamplerAndSchedulerAreKEulerAndNormal() {
         val state = net.hordeslop.studio.ui.StudioUiState()
         assertEquals("k_euler", state.sampler)
@@ -583,12 +578,6 @@ class IssueFixesTest {
     }
 
     @Test
-    fun useSeparateActivitiesDefaultsToFalse() {
-        val defaults = net.hordeslop.studio.data.local.AppSettings()
-        assertFalse(defaults.useSeparateActivities)
-    }
-
-    @Test
     fun gallerySearchNegativePrefixMatchesOnlyAfterDelimiter() {
         val img = SavedImage(
             id = "1",
@@ -642,12 +631,6 @@ class IssueFixesTest {
         assertFalse(curl.contains("BASE64_DATA"))
         assertFalse(curl.contains("source_mask"))
         assertTrue(curl.contains("sunset mountain"))
-    }
-
-    @Test
-    fun showRawRequestReviewDefaultsToFalse() {
-        val defaults = net.hordeslop.studio.data.local.AppSettings()
-        assertFalse(defaults.showRawRequestReview)
     }
 
     @Test

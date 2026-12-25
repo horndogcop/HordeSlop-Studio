@@ -356,8 +356,8 @@ class PickerFiltersPersistenceTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithTag("models_category_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_two_columns_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("models_reset_filters_button").assertIsNotEnabled()
 

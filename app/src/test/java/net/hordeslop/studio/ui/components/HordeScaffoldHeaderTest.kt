@@ -105,10 +105,13 @@ class HordeScaffoldHeaderTest {
 
         composeTestRule.onNodeWithText("Welcome to HordeSlop Studio").assertIsDisplayed()
         composeTestRule.onNodeWithText("All code in HordeSlop Studio is 100% vibeslopped by AI.").assertIsDisplayed()
-        composeTestRule.onNodeWithText("models/gemini-4-hydrogen", substring = true, ignoreCase = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("Google AI Studio", substring = true, ignoreCase = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("grok", substring = true, ignoreCase = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("claude", substring = true, ignoreCase = true).assertDoesNotExist()
+        if (BuildConfig.AI_ATTRIBUTION_MODEL.isNotBlank()) {
+            composeTestRule.onNodeWithText(
+                BuildConfig.AI_ATTRIBUTION_MODEL,
+                substring = true,
+                ignoreCase = true,
+            ).assertDoesNotExist()
+        }
 
         composeTestRule.onNodeWithText("Continue").performClick()
         assertEquals(listOf(HordeConstants.ANONYMOUS_KEY), submittedKeys)

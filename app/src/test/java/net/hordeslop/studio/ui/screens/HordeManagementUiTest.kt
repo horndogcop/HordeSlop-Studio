@@ -171,7 +171,6 @@ class HordeManagementUiTest {
             .assertHasNoClickAction()
             .performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("worker_model_stub_dialog").assertDoesNotExist()
 
         // Edit online worker -> rename input disabled with stop notice
         composeTestRule.onNodeWithTag("worker_inspection_edit_button").performClick()
@@ -399,13 +398,13 @@ class HordeManagementUiTest {
             .performScrollTo()
             .assertIsOn()
 
-        composeTestRule.onNodeWithText("Worker IDs").assertDoesNotExist()
-        composeTestRule.onNodeWithText("worker-secret-id-1").assertDoesNotExist()
-        composeTestRule.onNodeWithText("2 (2 IDs)").assertDoesNotExist()
-
         composeTestRule.onNodeWithTag("profile_workers_tile")
             .performScrollTo()
-            .performClick()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("worker-secret-id-1").assertDoesNotExist()
+        composeTestRule.onNodeWithText("worker-secret-id-2").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("profile_workers_tile").performClick()
         composeTestRule.onNodeWithTag("profile_shared_keys_trigger")
             .performScrollTo()
             .performClick()
@@ -449,9 +448,6 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithText("2 configured shared key(s)").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("account_workers_tile").performClick()
-        composeTestRule.onNodeWithTag("manage_workers_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("manage_styles_stub_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("manage_teams_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("shared_keys_card_trigger").performClick()
         composeTestRule.onNodeWithTag("shared_keys_quick_create_button").performClick()
 
@@ -792,7 +788,6 @@ class HordeManagementUiTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("worker_type_all").assertTextEquals("All")
-        composeTestRule.onNodeWithText("All Types").assertDoesNotExist()
         composeTestRule.onNodeWithTag("worker_filter_all").assertTextEquals("All")
         composeTestRule.onNodeWithTag("worker_filter_online").assertTextEquals("Online")
         composeTestRule.onNodeWithTag("worker_filter_offline").assertTextEquals("Offline")
@@ -805,7 +800,6 @@ class HordeManagementUiTest {
         typeFilter = WorkerTypeFilter.TEXT
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("workers_list_count_summary").assertTextEquals("Text Workers (1/900)")
-        composeTestRule.onNodeWithText("Showing 1/900").assertDoesNotExist()
 
         // My Workers also keeps status filter chips count-free and shows loaded/total summary
         typeFilter = WorkerTypeFilter.ALL

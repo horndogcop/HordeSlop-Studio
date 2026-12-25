@@ -21,6 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -125,7 +128,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("Multimodel").assertDoesNotExist()
         composeTestRule.onNodeWithText("Use defaults").assertDoesNotExist()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_category_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertDoesNotExist()
 
@@ -141,7 +144,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithText("Selection Behavior").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Parameter Lock").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Omits models from the request and keeps all your current settings").assertIsDisplayed()
         composeTestRule.onNodeWithTag("pseudo_model_info_close_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pseudo_model_info_dialog").assertDoesNotExist()
@@ -200,7 +203,7 @@ class ModelsAndStylesBrowserUiTest {
 
         composeTestRule.onNodeWithText("Multimodel").assertIsDisplayed()
         composeTestRule.onNodeWithText("Use defaults").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("models_filter_standard_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_category_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("model_select_control_SDXL 1.0 Base").assertIsDisplayed()
@@ -291,7 +294,7 @@ class ModelsAndStylesBrowserUiTest {
         assertTrue(afterSelect.multiModelEnabled)
         assertEquals(MultiModelDispatchMode.COMBINED, afterSelect.dispatchMode)
         assertEquals(expectedSdxlModels, afterSelect.selectedModels)
-        composeTestRule.onNodeWithText("Locked to ${PseudoModel.SDXL.displayName} defaults").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Multimodel").assertIsDisplayed().assertIsOn()
 
         val expectedRandomModels = PseudoModels.resolveGroupModels(PseudoModel.RANDOM_MODEL, vm.studio.value.models)
         assertTrue(expectedRandomModels.size > 1)
@@ -303,7 +306,6 @@ class ModelsAndStylesBrowserUiTest {
         assertEquals(MultiModelDispatchMode.COMBINED, afterRandom.dispatchMode)
         assertEquals(expectedRandomModels, afterRandom.selectedModels)
         composeTestRule.onNodeWithText(MultiModelDispatchMode.COMBINED.label).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Locked to ${PseudoModel.RANDOM_MODEL.displayName} defaults").assertDoesNotExist()
     }
 
     @Test
@@ -327,10 +329,8 @@ class ModelsAndStylesBrowserUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Locked to ${PseudoModel.ILLUSTRIOUS.displayName} defaults").assertDoesNotExist()
         composeTestRule.onNodeWithTag("studio_header_loras").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("LoRAs & Embeddings are disabled while pseudo-model defaults are active.").assertDoesNotExist()
         composeTestRule.onNodeWithText("Add LoRA").assertIsDisplayed().assertIsEnabled()
         composeTestRule.onNodeWithText("Add Embedding").assertIsDisplayed().assertIsEnabled()
     }
@@ -355,7 +355,9 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("Multistyle").assertDoesNotExist()
         composeTestRule.onNodeWithText("Raw Prompt").assertDoesNotExist()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("styles_filter_api_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_filter_repo_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_category_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertDoesNotExist()
 
         composeTestRule.onNodeWithText("Cyberpunk City").performClick()
@@ -393,7 +395,9 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("Select Style (1)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Multistyle").assertIsDisplayed()
         composeTestRule.onNodeWithText("Raw Prompt").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("styles_filter_pseudo_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("styles_filter_api_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_filter_repo_checkbox").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_category_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithText(PseudoModel.LET_HORDE_DECIDE.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithTag("style_select_control_cyberpunk_style").assertIsDisplayed()
         composeTestRule.onNodeWithTag("style_name_button_none").assertDoesNotExist()
@@ -812,13 +816,25 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("top_bar_menu_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("nav_drawer_item_models").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_drawer_item_styles").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_drawer_item_workers").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_drawer_item_text_styles_stub").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("nav_drawer_item_text_gen_stub").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("nav_drawer_item_alchemist_stub").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Soon").assertDoesNotExist()
+        val expectedDrawerDestinations = listOf(
+            ActivityDestination.MAIN,
+            ActivityDestination.IMAGE_GEN,
+            ActivityDestination.GALLERY,
+            ActivityDestination.USER,
+            ActivityDestination.SETTINGS,
+            ActivityDestination.MODELS,
+            ActivityDestination.STYLES,
+            ActivityDestination.WORKERS,
+        )
+        expectedDrawerDestinations.forEach { dest ->
+            composeTestRule.onNodeWithTag("nav_drawer_item_${dest.routeKey}").assertIsDisplayed()
+        }
+        val renderedDrawerItems = composeTestRule.onAllNodes(
+            SemanticsMatcher("nav drawer item") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("nav_drawer_item_") == true
+            },
+        ).fetchSemanticsNodes()
+        assertEquals(expectedDrawerDestinations.size, renderedDrawerItems.size)
     }
 
     @Test

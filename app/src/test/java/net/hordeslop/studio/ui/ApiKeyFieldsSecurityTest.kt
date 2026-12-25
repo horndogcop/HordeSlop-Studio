@@ -15,7 +15,10 @@ import androidx.compose.ui.autofill.AutofillType
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalAutofillTree
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -35,6 +38,7 @@ import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.screens.SettingsTestTags
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -223,9 +227,24 @@ class ApiKeyFieldsSecurityTest {
             .performScrollTo()
             .performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("server_url_input", useUnmergedTree = true)
-            .assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
-        composeTestRule.onNodeWithTag("server_url_input_paste_button", useUnmergedTree = true).assertDoesNotExist()
+        val serverUrlField = composeTestRule.onNodeWithTag("server_url_input", useUnmergedTree = true)
+        serverUrlField.assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        val serverUrlDescendants = buildList<SemanticsNode> {
+            val queue = ArrayDeque(serverUrlField.fetchSemanticsNode().children)
+            while (queue.isNotEmpty()) {
+                val child = queue.removeFirst()
+                add(child)
+                queue.addAll(child.children)
+            }
+        }
+        assertFalse(
+            "Server URL field must not render trailing icon buttons such as paste or secret visibility",
+            serverUrlDescendants.any { child ->
+                child.config.getOrNull(SemanticsProperties.Role) == Role.Button ||
+                    child.config.getOrNull(SemanticsProperties.ContentDescription)
+                        ?.any { desc -> desc.contains("Paste", ignoreCase = true) || desc.contains("API Key", ignoreCase = true) } == true
+            },
+        )
 
         // Civitai API Key field: password semantics, masked by default, paste + toggle + autofill
         val civitaiInput = composeTestRule.onNodeWithTag(SettingsTestTags.CIVITAI_KEY_INPUT, useUnmergedTree = true)

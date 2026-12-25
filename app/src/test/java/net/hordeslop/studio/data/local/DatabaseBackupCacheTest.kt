@@ -1,5 +1,6 @@
 package net.hordeslop.studio.data.local
 
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -201,17 +202,16 @@ class DatabaseBackupCacheTest {
         } ?: 0
         assertEquals(1, beforeCount)
 
-        var threw = false
+        var caughtSqlite: SQLiteException? = null
         try {
             app.container.repository.importDatabaseFromUri(
                 uri = Uri.fromFile(badSqliteFile),
                 replaceExisting = false,
             )
-        } catch (_: Throwable) {
-            threw = true
+        } catch (e: SQLiteException) {
+            caughtSqlite = e
         }
-
-        assertTrue("Expected corrupt SQLite import to throw", threw)
+        assertTrue("Expected SQLiteException for corrupt SQLite import", caughtSqlite != null)
         assertFalse("Pre-existing stale snapshot must be pruned before import", staleBeforeImport.exists())
 
         val remainingTempBackups = app.cacheDir.listFiles()?.filter {

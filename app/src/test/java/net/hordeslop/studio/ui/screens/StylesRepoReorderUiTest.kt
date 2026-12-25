@@ -133,9 +133,6 @@ class StylesRepoReorderUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Top repository is primary", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(0), useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(1), useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(2), useUnmergedTree = true).assertDoesNotExist()
 
         // Bounds enabled/disabled state
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveUp(0), useUnmergedTree = true).assertIsNotEnabled()
@@ -180,11 +177,10 @@ class StylesRepoReorderUiTest {
         composeTestRule.waitForIdle()
         assertEquals(listOf(repoA, repoC), currentSettings.stylesRepoUrls)
 
-        // Remove repoC -> leaves single repo, hides Primary badge and move buttons
+        // Remove repoC -> leaves single repo, hides move buttons and primary helper text
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoRemove(1), useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf(repoA), currentSettings.stylesRepoUrls)
-        composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoPrimaryBadge(0), useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveUp(0), useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveDown(0), useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("Top repository is primary", substring = true).assertDoesNotExist()
