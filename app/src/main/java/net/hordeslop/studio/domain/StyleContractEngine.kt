@@ -128,59 +128,28 @@ object StyleContractEngine {
         val winningWidthStyle = nonEmptyStyles.lastOrNull { it.hasValidWidth() }
         val winningHeightStyle = nonEmptyStyles.lastOrNull { it.hasValidHeight() }
 
-        // Width policy resolution
-        val rawStyleW = winningWidthStyle?.width?.let(SizeMathEngine::snapTo64)
-        val hasStyleW = rawStyleW != null
-        val widthPolicyLocked = winningWidthStyle != null && (
-            StyleFieldLock.WIDTH in winningWidthStyle.lockedFields ||
-            @Suppress("DEPRECATION") (StyleFieldLock.SIZE in winningWidthStyle.lockedFields)
+        val widthAxis = resolveAxisSize(
+            winningStyle = winningWidthStyle,
+            axisValue = winningWidthStyle?.width,
+            axisLock = StyleFieldLock.WIDTH,
+            sizeLockEnabled = sizeLockEnabled,
+            safeManualValue = safeManualW,
+            hasManualOverride = hasManualWidthOverride,
         )
-        val widthSettingLocked = hasStyleW && sizeLockEnabled
-        val widthHardLocked = widthPolicyLocked || widthSettingLocked
-        val widthPolicy = when {
-            !hasStyleW -> DimensionLockPolicy.UNSET
-            widthHardLocked -> DimensionLockPolicy.HARD_LOCKED
-            else -> DimensionLockPolicy.SOFT_LOCKED
-        }
-        val manualDiffersW = hasStyleW && safeManualW != rawStyleW
-        val preserveManualW = !widthHardLocked && hasManualWidthOverride && manualDiffersW
-        val resolvedW = when {
-            widthHardLocked -> rawStyleW!!
-            preserveManualW -> safeManualW
-            hasStyleW -> rawStyleW!!
-            else -> safeManualW
-        }
-        val differsW = hasStyleW && resolvedW != rawStyleW
-
-        // Height policy resolution
-        val rawStyleH = winningHeightStyle?.height?.let(SizeMathEngine::snapTo64)
-        val hasStyleH = rawStyleH != null
-        val heightPolicyLocked = winningHeightStyle != null && (
-            StyleFieldLock.HEIGHT in winningHeightStyle.lockedFields ||
-            @Suppress("DEPRECATION") (StyleFieldLock.SIZE in winningHeightStyle.lockedFields)
+        val heightAxis = resolveAxisSize(
+            winningStyle = winningHeightStyle,
+            axisValue = winningHeightStyle?.height,
+            axisLock = StyleFieldLock.HEIGHT,
+            sizeLockEnabled = sizeLockEnabled,
+            safeManualValue = safeManualH,
+            hasManualOverride = hasManualHeightOverride,
         )
-        val heightSettingLocked = hasStyleH && sizeLockEnabled
-        val heightHardLocked = heightPolicyLocked || heightSettingLocked
-        val heightPolicy = when {
-            !hasStyleH -> DimensionLockPolicy.UNSET
-            heightHardLocked -> DimensionLockPolicy.HARD_LOCKED
-            else -> DimensionLockPolicy.SOFT_LOCKED
-        }
-        val manualDiffersH = hasStyleH && safeManualH != rawStyleH
-        val preserveManualH = !heightHardLocked && hasManualHeightOverride && manualDiffersH
-        val resolvedH = when {
-            heightHardLocked -> rawStyleH!!
-            preserveManualH -> safeManualH
-            hasStyleH -> rawStyleH!!
-            else -> safeManualH
-        }
-        val differsH = hasStyleH && resolvedH != rawStyleH
 
-        val isLocked = widthHardLocked && heightHardLocked
-        val isAnyLocked = widthHardLocked || heightHardLocked
-        val hasStyleSize = hasStyleW || hasStyleH
-        val differs = differsW || differsH
-        val isManual = preserveManualW || preserveManualH
+        val isLocked = widthAxis.hardLocked && heightAxis.hardLocked
+        val isAnyLocked = widthAxis.hardLocked || heightAxis.hardLocked
+        val hasStyleSize = widthAxis.hasStyleValue || heightAxis.hasStyleValue
+        val differs = widthAxis.differsFromStyle || heightAxis.differsFromStyle
+        val isManual = widthAxis.preserveManual || heightAxis.preserveManual
 
         val alpha = when {
             isLocked -> 1.0f
@@ -190,40 +159,32 @@ object StyleContractEngine {
         }
 
         return StyleSizeResolution(
-            width = resolvedW,
-            height = resolvedH,
-            widthPolicy = widthPolicy,
-            heightPolicy = heightPolicy,
-            styleProvidedWidth = rawStyleW,
-            styleProvidedHeight = rawStyleH,
+            width = widthAxis.resolved,
+            height = heightAxis.resolved,
+            widthPolicy = widthAxis.policy,
+            heightPolicy = heightAxis.policy,
+            styleProvidedWidth = widthAxis.rawStyleValue,
+            styleProvidedHeight = heightAxis.rawStyleValue,
             winningWidthStyleId = winningWidthStyle?.id,
             winningHeightStyleId = winningHeightStyle?.id,
             winningStyleId = winningHeightStyle?.id ?: winningWidthStyle?.id,
-            hasStyleWidth = hasStyleW,
-            hasStyleHeight = hasStyleH,
+            hasStyleWidth = widthAxis.hasStyleValue,
+            hasStyleHeight = heightAxis.hasStyleValue,
             hasStyleSize = hasStyleSize,
-            isWidthLocked = widthHardLocked,
-            isHeightLocked = heightHardLocked,
+            isWidthLocked = widthAxis.hardLocked,
+            isHeightLocked = heightAxis.hardLocked,
             isLocked = isLocked,
             isAnyLocked = isAnyLocked,
-            isLockedBySetting = widthSettingLocked || heightSettingLocked,
-            isLockedByStylePolicy = widthPolicyLocked || heightPolicyLocked,
-            isWidthManualOverride = preserveManualW,
-            isHeightManualOverride = preserveManualH,
+            isLockedBySetting = widthAxis.settingLocked || heightAxis.settingLocked,
+            isLockedByStylePolicy = widthAxis.policyLocked || heightAxis.policyLocked,
+            isWidthManualOverride = widthAxis.preserveManual,
+            isHeightManualOverride = heightAxis.preserveManual,
             isManualOverride = isManual,
-            differsFromStyleWidth = differsW,
-            differsFromStyleHeight = differsH,
+            differsFromStyleWidth = widthAxis.differsFromStyle,
+            differsFromStyleHeight = heightAxis.differsFromStyle,
             differsFromStyleSize = differs,
-            widthAlpha = when (widthPolicy) {
-                DimensionLockPolicy.HARD_LOCKED -> 0.75f
-                DimensionLockPolicy.SOFT_LOCKED -> 0.85f
-                DimensionLockPolicy.UNSET -> 1.0f
-            },
-            heightAlpha = when (heightPolicy) {
-                DimensionLockPolicy.HARD_LOCKED -> 0.75f
-                DimensionLockPolicy.SOFT_LOCKED -> 0.85f
-                DimensionLockPolicy.UNSET -> 1.0f
-            },
+            widthAlpha = widthAxis.alpha,
+            heightAlpha = heightAxis.alpha,
             parameterAlpha = alpha,
         )
     }
@@ -244,6 +205,68 @@ object StyleContractEngine {
         hasManualHeightOverride = hasManualOverride,
         multiStyleEnabled = multiStyleEnabled,
     )
+
+    private data class AxisSizeResolution(
+        val rawStyleValue: Int?,
+        val hasStyleValue: Boolean,
+        val policyLocked: Boolean,
+        val settingLocked: Boolean,
+        val hardLocked: Boolean,
+        val policy: DimensionLockPolicy,
+        val preserveManual: Boolean,
+        val resolved: Int,
+        val differsFromStyle: Boolean,
+    ) {
+        val alpha: Float
+            get() = when (policy) {
+                DimensionLockPolicy.HARD_LOCKED -> 0.75f
+                DimensionLockPolicy.SOFT_LOCKED -> 0.85f
+                DimensionLockPolicy.UNSET -> 1.0f
+            }
+    }
+
+    private fun resolveAxisSize(
+        winningStyle: HordeStyle?,
+        axisValue: Int?,
+        axisLock: StyleFieldLock,
+        sizeLockEnabled: Boolean,
+        safeManualValue: Int,
+        hasManualOverride: Boolean,
+    ): AxisSizeResolution {
+        val rawStyleValue = axisValue?.let(SizeMathEngine::snapTo64)
+        val hasStyleValue = rawStyleValue != null
+        val policyLocked = winningStyle != null && (
+            axisLock in winningStyle.lockedFields ||
+                @Suppress("DEPRECATION") (StyleFieldLock.SIZE in winningStyle.lockedFields)
+            )
+        val settingLocked = hasStyleValue && sizeLockEnabled
+        val hardLocked = policyLocked || settingLocked
+        val policy = when {
+            !hasStyleValue -> DimensionLockPolicy.UNSET
+            hardLocked -> DimensionLockPolicy.HARD_LOCKED
+            else -> DimensionLockPolicy.SOFT_LOCKED
+        }
+        val manualDiffers = hasStyleValue && safeManualValue != rawStyleValue
+        val preserveManual = !hardLocked && hasManualOverride && manualDiffers
+        val resolved = when {
+            hardLocked -> rawStyleValue!!
+            preserveManual -> safeManualValue
+            hasStyleValue -> rawStyleValue!!
+            else -> safeManualValue
+        }
+        val differsFromStyle = hasStyleValue && resolved != rawStyleValue
+        return AxisSizeResolution(
+            rawStyleValue = rawStyleValue,
+            hasStyleValue = hasStyleValue,
+            policyLocked = policyLocked,
+            settingLocked = settingLocked,
+            hardLocked = hardLocked,
+            policy = policy,
+            preserveManual = preserveManual,
+            resolved = resolved,
+            differsFromStyle = differsFromStyle,
+        )
+    }
 
     fun buildSubmissionChunks(
         spec: StudioSubmissionSpec,

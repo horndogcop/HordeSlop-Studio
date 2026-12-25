@@ -2085,31 +2085,66 @@ data class CollapsibleSectionsState(
     }
 }
 
+interface PickerFilterState {
+    val query: String
+    val selectedCategory: String
+    val twoColumns: Boolean
+    val hasActiveFilters: Boolean
+
+    companion object {
+        const val ALL_CATEGORY = "All"
+
+        internal fun hasBaseFilters(query: String, selectedCategory: String): Boolean =
+            query.isNotBlank() || selectedCategory != ALL_CATEGORY
+
+        internal fun matchesQuery(query: String, vararg candidates: String?): Boolean =
+            query.isBlank() || candidates.any { it?.contains(query, ignoreCase = true) == true }
+
+        internal fun matchesQuery(
+            query: String,
+            directCandidates: List<String?>,
+            listCandidates: List<String>,
+        ): Boolean =
+            query.isBlank() ||
+                directCandidates.any { it?.contains(query, ignoreCase = true) == true } ||
+                listCandidates.any { it.contains(query, ignoreCase = true) }
+
+        internal fun matchesCategory(selectedCategory: String, vararg candidates: String?): Boolean =
+            selectedCategory == ALL_CATEGORY || candidates.any { it.equals(selectedCategory, ignoreCase = true) }
+
+        internal fun normalizeCategories(raw: Iterable<String>): List<String> =
+            raw.map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .sortedBy { it.lowercase() }
+    }
+}
+
 @Serializable
 data class StylesPickerFilterState(
-    val query: String = "",
+    override val query: String = "",
     val filterApi: Boolean = false,
     val filterRepo: Boolean = false,
-    val selectedCategory: String = "All",
-    val twoColumns: Boolean = false,
-) {
+    override val selectedCategory: String = PickerFilterState.ALL_CATEGORY,
+    override val twoColumns: Boolean = false,
+) : PickerFilterState {
     val hasSourceFilter: Boolean
         get() = filterApi || filterRepo
 
-    val hasActiveFilters: Boolean
-        get() = query.isNotBlank() || hasSourceFilter || selectedCategory != "All"
+    override val hasActiveFilters: Boolean
+        get() = PickerFilterState.hasBaseFilters(query, selectedCategory) || hasSourceFilter
 
     fun resetFilters(): StylesPickerFilterState = copy(
         query = "",
         filterApi = false,
         filterRepo = false,
-        selectedCategory = "All",
+        selectedCategory = PickerFilterState.ALL_CATEGORY,
     )
 
     fun matches(style: HordeStyle): Boolean {
         if (PseudoModels.isPseudoStyle(style)) return false
         if (style.id == "none") {
-            return query.isBlank() || style.name.contains(query, ignoreCase = true)
+            return PickerFilterState.matchesQuery(query, style.name)
         }
         val isApi = style.inApi ||
             style.source.equals("api", ignoreCase = true) ||
@@ -2124,14 +2159,15 @@ data class StylesPickerFilterState(
         }
         if (!matchesSource) return false
 
-        val matchesCategory = selectedCategory == "All" ||
+        val matchesCategory = selectedCategory == PickerFilterState.ALL_CATEGORY ||
             style.categories.any { it.equals(selectedCategory, ignoreCase = true) }
         if (!matchesCategory) return false
 
-        if (query.isBlank()) return true
-        return style.name.contains(query, ignoreCase = true) ||
-            (style.model?.contains(query, ignoreCase = true) == true) ||
-            style.categories.any { it.contains(query, ignoreCase = true) }
+        return PickerFilterState.matchesQuery(
+            query = query,
+            directCandidates = listOf(style.name, style.model),
+            listCandidates = style.categories,
+        )
     }
 
     fun filterStyles(styles: List<HordeStyle>): List<HordeStyle> =
@@ -2140,57 +2176,58 @@ data class StylesPickerFilterState(
     companion object {
         fun availableCategories(
             styles: List<HordeStyle>,
-        ): List<String> =
+        ): List<String> = PickerFilterState.normalizeCategories(
             styles
                 .filterNot { it.id == "none" || PseudoModels.isPseudoStyle(it) }
-                .flatMap { it.categories }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
-                .sortedBy { it.lowercase() }
+                .flatMap { it.categories },
+        )
     }
 }
 
 @Serializable
 data class ModelsPickerFilterState(
-    val query: String = "",
+    override val query: String = "",
     val filterPseudo: Boolean = false,
-    val selectedCategory: String = "All",
-    val twoColumns: Boolean = false,
-) {
-    val hasActiveFilters: Boolean
-        get() = query.isNotBlank() || filterPseudo || selectedCategory != "All"
+    override val selectedCategory: String = PickerFilterState.ALL_CATEGORY,
+    override val twoColumns: Boolean = false,
+) : PickerFilterState {
+    override val hasActiveFilters: Boolean
+        get() = PickerFilterState.hasBaseFilters(query, selectedCategory) || filterPseudo
 
     fun resetFilters(): ModelsPickerFilterState = copy(
         query = "",
         filterPseudo = false,
-        selectedCategory = "All",
+        selectedCategory = PickerFilterState.ALL_CATEGORY,
     )
 
     fun matchesPseudo(pseudo: PseudoModel): Boolean {
         if (!filterPseudo) return false
-        if (selectedCategory != "All" && !selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
+        if (!PickerFilterState.matchesCategory(selectedCategory, PseudoModels.STYLE_CATEGORY)) {
             return false
         }
-        if (query.isBlank()) return true
-        return pseudo.displayName.contains(query, ignoreCase = true) ||
-            pseudo.subtitle.contains(query, ignoreCase = true) ||
-            PseudoModels.STYLE_CATEGORY.contains(query, ignoreCase = true)
+        return PickerFilterState.matchesQuery(
+            query,
+            pseudo.displayName,
+            pseudo.subtitle,
+            PseudoModels.STYLE_CATEGORY,
+        )
     }
 
     fun matchesModel(model: HordeModel): Boolean {
-        if (selectedCategory != "All") {
+        if (selectedCategory != PickerFilterState.ALL_CATEGORY) {
             val classified = ModelBaselines.classifyModel(model)
-            val matchesCat = model.baseline.equals(selectedCategory, ignoreCase = true) ||
-                classified.displayLabel.equals(selectedCategory, ignoreCase = true) ||
-                (selectedCategory.equals("SDXL", ignoreCase = true) && classified == ModelBaselineKind.STANDARD_SDXL)
+            val matchesCat = PickerFilterState.matchesCategory(
+                selectedCategory,
+                model.baseline,
+                classified.displayLabel,
+            ) || (selectedCategory.equals("SDXL", ignoreCase = true) && classified == ModelBaselineKind.STANDARD_SDXL)
             if (!matchesCat) return false
         }
-        if (query.isBlank()) return true
-        return model.name.contains(query, ignoreCase = true) ||
-            model.baseline.contains(query, ignoreCase = true) ||
-            model.modelStyle.contains(query, ignoreCase = true) ||
-            model.tags.any { it.contains(query, ignoreCase = true) }
+        return PickerFilterState.matchesQuery(
+            query = query,
+            directCandidates = listOf(model.name, model.baseline, model.modelStyle),
+            listCandidates = model.tags,
+        )
     }
 
     fun filterPseudoModels(): List<PseudoModel> =
@@ -2210,17 +2247,14 @@ data class ModelsPickerFilterState(
         fun availableCategories(
             models: List<HordeModel>,
             includePseudo: Boolean = false,
-        ): List<String> =
+        ): List<String> = PickerFilterState.normalizeCategories(
             buildList {
-                models.forEach { model ->
-                    model.baseline.trim().takeIf { it.isNotEmpty() }?.let(::add)
-                }
+                models.forEach { add(it.baseline) }
                 if (includePseudo && PseudoModel.entries.isNotEmpty()) {
                     add(PseudoModels.STYLE_CATEGORY)
                 }
-            }
-                .distinctBy { it.lowercase() }
-                .sortedBy { it.lowercase() }
+            },
+        )
     }
 }
 
