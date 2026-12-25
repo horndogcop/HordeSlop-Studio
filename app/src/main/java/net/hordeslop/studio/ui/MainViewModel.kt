@@ -9,7 +9,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +29,6 @@ import net.hordeslop.studio.service.HordeJobService
 import net.hordeslop.studio.service.OutsideCollectorService
 import net.hordeslop.studio.domain.StyleContractEngine
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 
 data class StudioUiState(
     val prompt: String = TemplatePrompts.pickRandomTemplatePrompt(),
