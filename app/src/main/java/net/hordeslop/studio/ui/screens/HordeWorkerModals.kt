@@ -1487,34 +1487,34 @@ private fun WorkerListCard(
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Models: ${worker.models.size}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
+                DetailRow(
+                    label = "Models",
+                    value = "${worker.models.size}",
+                    valueColor = HordeColors.TextSecondary,
+                    monospace = true,
                 )
-                Text(
-                    text = "Threads: ${worker.threads}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
+                DetailRow(
+                    label = "Threads",
+                    value = "${worker.threads}",
+                    valueColor = HordeColors.TextSecondary,
+                    monospace = true,
                 )
                 if (worker.performance.isNotBlank()) {
-                    Text(
-                        text = "Perf: ${worker.performance}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TealSoft,
+                    DetailRow(
+                        label = "Perf",
+                        value = worker.performance,
+                        valueColor = HordeColors.TealSoft,
+                        monospace = true,
                     )
                 }
-                Text(
-                    text = "Kudos: ${HordeFormatters.formatWhole(worker.kudosRewards)}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextMuted,
+                DetailRow(
+                    label = "Kudos",
+                    value = HordeFormatters.formatWhole(worker.kudosRewards),
+                    valueColor = HordeColors.TextMuted,
+                    monospace = true,
                 )
             }
         }
@@ -2535,34 +2535,20 @@ private fun TeamListCard(
     onClick: () -> Unit,
 ) {
     val borderColor = if (isOwned) HordeColors.TealPrimary.copy(alpha = 0.5f) else HordeColors.BorderSubtle
-    Surface(
-        color = HordeColors.SubCardSurface,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag("team_card_${team.id}"),
-    ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(team.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                Text(
-                    text = "${team.workerCount} workers · ${HordeFormatters.formatWhole(team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
-                        if (isOwned) " · Owned" else "",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TealSoft,
-                )
-            }
-            Icon(Icons.Outlined.ChevronRight, "Inspect team", tint = HordeColors.TextMuted)
-        }
-    }
+    StatTile(
+        label = team.name,
+        value = "${team.workerCount} workers · ${HordeFormatters.formatWhole(team.kudos)} kudos · ${team.requestsFulfilled} reqs" +
+            if (isOwned) " · Owned" else "",
+        modifier = Modifier.fillMaxWidth(),
+        valueColor = HordeColors.TealSoft,
+        onClick = onClick,
+        surfaceModifier = Modifier.testTag("team_card_${team.id}"),
+        labelColor = HordeColors.TextPrimary,
+        labelFontSize = 14.sp,
+        labelFontWeight = FontWeight.SemiBold,
+        valueFontSize = 11.sp,
+        borderColor = borderColor,
+    )
 }
 
 @Composable

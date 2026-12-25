@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import java.util.Locale
 import kotlin.math.abs
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.HordeStyle
@@ -1358,5 +1359,203 @@ class HordeManagementUiTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun accountSectionCardRendersStatTilesForUserSharedKeyAndAnonymousModes() {
+        var currentStats by mutableStateOf(
+            UserStatsSummary(
+                authMode = AuthMode.USER_KEY,
+                userId = 42L,
+                username = "tile_user",
+                trusted = true,
+                kudos = 1500.0,
+            ),
+        )
+        var openedKudos = 0
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                AccountSectionCard(
+                    stats = currentStats,
+                    authMode = currentStats.authMode,
+                    onOpenProfile = {},
+                    onOpenKudos = { openedKudos++ },
+                    onOpenWorkers = {},
+                    onOpenSharedKeys = {},
+                    onQuickCreateSharedKey = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val kudosNode = composeTestRule.onNodeWithTag("kudos_card_trigger").assertIsDisplayed().fetchSemanticsNode()
+        with(composeTestRule.density) {
+            assertTrue("Expected kudos_card_trigger height >= 48.dp", kudosNode.layoutInfo.height.toDp() >= 47.5.dp)
+        }
+        composeTestRule.onNodeWithText("Trusted").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tap to transfer").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("kudos_card_trigger").performClick()
+        assertEquals(1, openedKudos)
+
+        currentStats = UserStatsSummary(
+            authMode = AuthMode.SHARED_KEY,
+            sharedKeyName = "Render Key",
+            sharedKeyRemainingKudos = 420L,
+            sharedKeyMaxSteps = 50,
+            sharedKeyExpiry = "2027-01-01",
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("account_shared_key_tile").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Shared Key: Render Key").assertIsDisplayed()
+        composeTestRule.onNodeWithText("420 Kudos left").assertIsDisplayed()
+
+        currentStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("account_anonymous_tile").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Auth Mode").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Anonymous").assertIsDisplayed()
+    }
+
+    @Test
+    fun sharedKeysModalRendersMetricDetailRows() {
+        val key = HordeSharedKey(
+            id = "sk-metrics-1",
+            name = "Metrics Key",
+            kudos = -1L,
+            utilized = 120L,
+            maxImagePixels = 1048576L,
+            maxImageSteps = 40,
+            maxTextTokens = -1,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SharedKeysModalContent(
+                    keys = listOf(key),
+                    loading = false,
+                    createdBanner = null,
+                    showCreateDialog = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onCopyKey = {},
+                    onDismissBanner = {},
+                    onSetCreateDialogVisible = {},
+                    onCreateKey = { _, _, _, _, _, _ -> },
+                    onUpdateKey = { _, _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteKey = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("shared_key_card_sk-metrics-1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Kudos").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unlimited").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Used").assertIsDisplayed()
+        composeTestRule.onNodeWithText("120").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Max px").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1048576").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Steps").assertIsDisplayed()
+        composeTestRule.onNodeWithText("40").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tokens").assertIsDisplayed()
+        composeTestRule.onNodeWithText("∞").assertIsDisplayed()
+    }
+
+    @Test
+    fun teamListCardUsesAccessibleStatTile() {
+        val team = HordeTeam(
+            id = "team-tile-1",
+            name = "Vector Squad",
+            workerCount = 3,
+            kudos = 1500.0,
+            requestsFulfilled = 12L,
+            creator = "tile_user#7",
+        )
+        var selectedTeam by mutableStateOf<HordeTeam?>(null)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                TeamsManagementModalContent(
+                    teams = listOf(team),
+                    selectedTeam = selectedTeam,
+                    loading = false,
+                    userStats = UserStatsSummary(authMode = AuthMode.USER_KEY, userId = 7L, username = "tile_user#7"),
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onSelectTeam = { selectedTeam = it },
+                    onCreateTeam = { _, _, onDone -> onDone() },
+                    onUpdateTeam = { _, _, _, onDone -> onDone() },
+                    onDeleteTeam = {},
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val teamNode = composeTestRule.onNodeWithTag("team_card_team-tile-1").assertIsDisplayed().fetchSemanticsNode()
+        with(composeTestRule.density) {
+            assertTrue("Expected team_card height >= 48.dp", teamNode.layoutInfo.height.toDp() >= 47.5.dp)
+        }
+        composeTestRule.onNodeWithText(
+            "3 workers · ${HordeFormatters.formatWhole(1500.0)} kudos · 12 reqs · Owned",
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("team_card_team-tile-1").performClick()
+        assertEquals("team-tile-1", selectedTeam?.id)
+    }
+
+    @Test
+    fun workersListCardRendersMetricDetailRows() {
+        val worker = HordeWorker(
+            id = "w-detail-1",
+            name = "Tile-Rig",
+            type = "image",
+            online = true,
+            performance = "18.5 MPS/s",
+            threads = 4,
+            kudosRewards = 750.0,
+            models = listOf("Deliberate", "SDXL"),
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersManagementModalContent(
+                    workers = listOf(worker),
+                    teams = emptyList(),
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = {},
+                    onRefreshWorkerDetail = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_card_w-detail-1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Models").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Threads").assertIsDisplayed()
+        composeTestRule.onNodeWithText("4").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Perf").assertIsDisplayed()
+        composeTestRule.onNodeWithText("18.5 MPS/s").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Kudos").assertIsDisplayed()
+        composeTestRule.onNodeWithText(HordeFormatters.formatWhole(750.0)).assertIsDisplayed()
     }
 }

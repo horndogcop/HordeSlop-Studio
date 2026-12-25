@@ -1030,38 +1030,38 @@ private fun SharedKeyCard(
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Kudos: ${if (sharedKey.kudos < 0) "Unlimited" else sharedKey.kudos}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TealSoft,
+                DetailRow(
+                    label = "Kudos",
+                    value = if (sharedKey.kudos < 0) "Unlimited" else "${sharedKey.kudos}",
+                    valueColor = HordeColors.TealSoft,
+                    monospace = true,
                 )
-                Text(
-                    text = "Used: ${sharedKey.utilized}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextMuted,
+                DetailRow(
+                    label = "Used",
+                    value = "${sharedKey.utilized}",
+                    valueColor = HordeColors.TextMuted,
+                    monospace = true,
                 )
-                Text(
-                    text = "Max px: ${if (sharedKey.maxImagePixels < 0) "∞" else sharedKey.maxImagePixels}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
+                DetailRow(
+                    label = "Max px",
+                    value = if (sharedKey.maxImagePixels < 0) "∞" else "${sharedKey.maxImagePixels}",
+                    valueColor = HordeColors.TextSecondary,
+                    monospace = true,
                 )
-                Text(
-                    text = "Steps: ${if (sharedKey.maxImageSteps < 0) "∞" else sharedKey.maxImageSteps}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
+                DetailRow(
+                    label = "Steps",
+                    value = if (sharedKey.maxImageSteps < 0) "∞" else "${sharedKey.maxImageSteps}",
+                    valueColor = HordeColors.TextSecondary,
+                    monospace = true,
                 )
-                Text(
-                    text = "Tokens: ${if (sharedKey.maxTextTokens < 0) "∞" else sharedKey.maxTextTokens}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = HordeColors.TextSecondary,
+                DetailRow(
+                    label = "Tokens",
+                    value = if (sharedKey.maxTextTokens < 0) "∞" else "${sharedKey.maxTextTokens}",
+                    valueColor = HordeColors.TextSecondary,
+                    monospace = true,
                 )
             }
 

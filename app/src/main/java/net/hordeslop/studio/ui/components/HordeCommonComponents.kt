@@ -396,6 +396,16 @@ fun StatTile(
     onClick: (() -> Unit)? = null,
     tooltip: String? = null,
     surfaceModifier: Modifier = Modifier,
+    labelColor: Color = HordeColors.TextMuted,
+    labelFontSize: TextUnit = 11.sp,
+    labelFontWeight: FontWeight = FontWeight.Normal,
+    valueFontSize: TextUnit = 13.sp,
+    badgeText: String? = null,
+    badgeColor: Color = HordeColors.TealSoft,
+    trailingValueText: String? = null,
+    supportingText: String? = null,
+    borderColor: Color = HordeColors.BorderSubtle,
+    showChevron: Boolean = onClick != null,
 ) {
     val tileShape = RoundedCornerShape(10.dp)
     val tileSurface: @Composable (Modifier) -> Unit = { outerModifier ->
@@ -403,23 +413,78 @@ fun StatTile(
             color = HordeColors.SubCardSurface,
             shape = tileShape,
             modifier = outerModifier
+                .let { base -> if (onClick != null) base.heightIn(min = 48.dp) else base }
                 .clip(tileShape)
-                .border(1.dp, HordeColors.BorderSubtle, tileShape)
+                .border(1.dp, borderColor, tileShape)
                 .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
                 .then(surfaceModifier),
         ) {
+            val hasHorizontalExtras = badgeText != null || trailingValueText != null
+            val hasRichContent = hasHorizontalExtras || !supportingText.isNullOrBlank()
             Row(
                 modifier = Modifier
-                    .let { if (onClick != null) it.fillMaxWidth() else it }
+                    .let { if (onClick != null || hasHorizontalExtras) it.fillMaxWidth() else it }
                     .padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(label, fontSize = 11.sp, color = HordeColors.TextMuted)
-                    Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = valueColor)
+                Column(
+                    modifier = Modifier.weight(1f, fill = hasHorizontalExtras),
+                    verticalArrangement = Arrangement.spacedBy(if (hasRichContent) 4.dp else 0.dp),
+                ) {
+                    if (badgeText != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = labelFontSize,
+                                fontWeight = labelFontWeight,
+                                color = labelColor,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(badgeText, fontSize = 11.sp, color = badgeColor)
+                        }
+                    } else {
+                        Text(
+                            text = label,
+                            fontSize = labelFontSize,
+                            fontWeight = labelFontWeight,
+                            color = labelColor,
+                        )
+                    }
+                    if (trailingValueText != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = value,
+                                fontSize = valueFontSize,
+                                fontFamily = FontFamily.Monospace,
+                                color = valueColor,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(trailingValueText, fontSize = 11.sp, color = HordeColors.TextMuted)
+                        }
+                    } else {
+                        Text(
+                            text = value,
+                            fontSize = valueFontSize,
+                            fontFamily = FontFamily.Monospace,
+                            color = valueColor,
+                        )
+                    }
+                    if (!supportingText.isNullOrBlank()) {
+                        Text(supportingText, fontSize = 11.sp, color = HordeColors.TextMuted)
+                    }
                 }
-                if (onClick != null) {
+                if (onClick != null && showChevron) {
                     Icon(
                         imageVector = Icons.Outlined.ChevronRight,
                         contentDescription = label,

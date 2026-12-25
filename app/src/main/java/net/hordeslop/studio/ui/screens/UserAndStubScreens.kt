@@ -1009,47 +1009,22 @@ fun AccountSectionCard(
         }
         when (stats.authMode) {
             AuthMode.USER_KEY -> {
-                HordeTooltipBox(tooltip = "Tap to transfer kudos to another user") {
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenKudos)
-                            .testTag("kudos_card_trigger"),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(stats.username ?: "AI Horde User", fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                                if (stats.trusted) {
-                                    Text("Trusted", fontSize = 11.sp, color = HordeColors.TealSoft)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "${HordeFormatters.formatWhole(stats.kudos)} Kudos",
-                                    fontSize = 15.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = HordeColors.TealSoft,
-                                )
-                                Text(
-                                    "Tap to transfer",
-                                    fontSize = 11.sp,
-                                    color = HordeColors.TextMuted,
-                                )
-                            }
-                        }
-                    }
-                }
+                StatTile(
+                    label = stats.username ?: "AI Horde User",
+                    value = "${HordeFormatters.formatWhole(stats.kudos)} Kudos",
+                    modifier = Modifier.fillMaxWidth(),
+                    valueColor = HordeColors.TealSoft,
+                    onClick = onOpenKudos,
+                    tooltip = "Tap to transfer kudos to another user",
+                    surfaceModifier = Modifier.testTag("kudos_card_trigger"),
+                    labelColor = HordeColors.TextPrimary,
+                    labelFontSize = 14.sp,
+                    labelFontWeight = FontWeight.SemiBold,
+                    valueFontSize = 15.sp,
+                    badgeText = if (stats.trusted) "Trusted" else null,
+                    trailingValueText = "Tap to transfer",
+                    showChevron = false,
+                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile("Requests", "${stats.recordsRequests}", Modifier.weight(1f))
                     StatTile(
@@ -1075,46 +1050,27 @@ fun AccountSectionCard(
                 }
             }
             AuthMode.SHARED_KEY -> {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Shared Key: ${stats.sharedKeyName ?: "Active"}", fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                        Text(
-                            "${stats.sharedKeyRemainingKudos ?: 0} Kudos left",
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = HordeColors.AmberText,
-                        )
-                        Text(
-                            "Max steps: ${stats.sharedKeyMaxSteps ?: "-"} · Expiry: ${stats.sharedKeyExpiry ?: "None"}",
-                            fontSize = 11.sp,
-                            color = HordeColors.TextMuted,
-                        )
-                    }
-                }
+                StatTile(
+                    label = "Shared Key: ${stats.sharedKeyName ?: "Active"}",
+                    value = "${stats.sharedKeyRemainingKudos ?: 0} Kudos left",
+                    modifier = Modifier.fillMaxWidth(),
+                    valueColor = HordeColors.AmberText,
+                    surfaceModifier = Modifier.testTag("account_shared_key_tile"),
+                    labelColor = HordeColors.TextPrimary,
+                    labelFontSize = 14.sp,
+                    labelFontWeight = FontWeight.Medium,
+                    supportingText = "Max steps: ${stats.sharedKeyMaxSteps ?: "-"} · Expiry: ${stats.sharedKeyExpiry ?: "None"}",
+                )
             }
             AuthMode.ANONYMOUS -> {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Anonymous", fontWeight = FontWeight.Medium, color = HordeColors.TextPrimary)
-                        Text(
-                            "Add an API key in Settings to track kudos, workers, and higher priority.",
-                            fontSize = 12.sp,
-                            color = HordeColors.TextMuted,
-                        )
-                    }
-                }
+                StatTile(
+                    label = "Auth Mode",
+                    value = "Anonymous",
+                    modifier = Modifier.fillMaxWidth(),
+                    valueColor = HordeColors.TextPrimary,
+                    surfaceModifier = Modifier.testTag("account_anonymous_tile"),
+                    supportingText = "Add an API key in Settings to track kudos, workers, and higher priority.",
+                )
             }
         }
         Surface(
