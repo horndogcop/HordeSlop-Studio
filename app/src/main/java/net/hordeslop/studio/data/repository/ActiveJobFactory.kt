@@ -187,19 +187,14 @@ object ActiveJobFactory {
             }
             put("n", 1)
         }
-        val rawPayload = buildJsonObject {
-            if (parsedReq != null) {
-                parsedReq.forEach { (k, v) ->
-                    if (k == "params") put("params", cleanedParams) else put(k, v)
-                }
-            } else {
-                put("prompt", combinePrompt(image.prompt, image.negativePrompt))
-                put("models", JsonArray(listOf(JsonPrimitive(image.model))))
-                put("params", cleanedParams)
-            }
-        }
-        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
-        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
+        val (_, payloadStr) = normalizeResubmissionPayload(
+            parsedReq = parsedReq,
+            cleanedParams = cleanedParams,
+            fallbackPrompt = combinePrompt(image.prompt, image.negativePrompt),
+            fallbackModels = listOf(image.model),
+            prettyJson = prettyJson,
+            preserveExistingParamsOnly = true,
+        )
 
         return buildLocalQueuedJob(
             draft = SubmissionJobDraft(
@@ -327,38 +322,20 @@ object ActiveJobFactory {
         }
 
         val hasPromptInParsed = parsedReq?.get("prompt")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
-        val rawPayload = buildJsonObject {
-            if (parsedReq != null && hasPromptInParsed) {
-                parsedReq.forEach { (k, v) ->
-                    when (k) {
-                        "params" -> put("params", cleanedParams)
-                        "nsfw" -> if (overrideNsfw == null) put(k, v)
-                        "censor_nsfw" -> if (overrideCensorNsfw == null) put(k, v)
-                        else -> put(k, v)
-                    }
-                }
-                if (!parsedReq.containsKey("params")) {
-                    put("params", cleanedParams)
-                }
-            } else {
-                put("prompt", combinePrompt(effectiveFallbackPrompt, job.negativePrompt.ifBlank { existingEntity?.negativePrompt.orEmpty() }))
-                val effectiveModels = job.models.filter { it.isNotBlank() }
-                    .ifEmpty { existingEntity?.modelsJoined?.split("||")?.filter { it.isNotBlank() }.orEmpty() }
-                if (effectiveModels.isNotEmpty()) {
-                    put("models", JsonArray(effectiveModels.map { JsonPrimitive(it) }))
-                }
-                put("params", cleanedParams)
-            }
-            if (overrideNsfw != null) {
-                put("nsfw", overrideNsfw)
-            }
-            if (overrideCensorNsfw != null) {
-                put("censor_nsfw", overrideCensorNsfw)
-            }
-        }
-
-        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
-        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
+        val effectiveModels = job.models.filter { it.isNotBlank() }
+            .ifEmpty { existingEntity?.modelsJoined?.split("||")?.filter { it.isNotBlank() }.orEmpty() }
+        val (payload, payloadStr) = normalizeResubmissionPayload(
+            parsedReq = parsedReq.takeIf { hasPromptInParsed },
+            cleanedParams = cleanedParams,
+            fallbackPrompt = combinePrompt(
+                effectiveFallbackPrompt,
+                job.negativePrompt.ifBlank { existingEntity?.negativePrompt.orEmpty() },
+            ),
+            fallbackModels = effectiveModels,
+            overrideNsfw = overrideNsfw,
+            overrideCensorNsfw = overrideCensorNsfw,
+            prettyJson = prettyJson,
+        )
         val rawPrompt = payload["prompt"]?.jsonPrimitive?.contentOrNull
         val resolvedPromptPair = splitCombinedPrompt(
             rawCombined = rawPrompt,
@@ -395,6 +372,48 @@ object ActiveJobFactory {
             createdAtMillis = nowMillis,
             idGenerator = idGenerator,
         )
+    }
+
+    private fun normalizeResubmissionPayload(
+        parsedReq: JsonObject?,
+        cleanedParams: JsonObject,
+        fallbackPrompt: String,
+        fallbackModels: List<String>,
+        overrideNsfw: Boolean? = null,
+        overrideCensorNsfw: Boolean? = null,
+        prettyJson: Json = HordeJson.pretty,
+        preserveExistingParamsOnly: Boolean = false,
+    ): Pair<JsonObject, String> {
+        val rawPayload = buildJsonObject {
+            if (parsedReq != null) {
+                parsedReq.forEach { (k, v) ->
+                    when (k) {
+                        "params" -> put("params", cleanedParams)
+                        "nsfw" -> if (overrideNsfw == null) put(k, v)
+                        "censor_nsfw" -> if (overrideCensorNsfw == null) put(k, v)
+                        else -> put(k, v)
+                    }
+                }
+                if (!preserveExistingParamsOnly && !parsedReq.containsKey("params")) {
+                    put("params", cleanedParams)
+                }
+            } else {
+                put("prompt", fallbackPrompt)
+                if (fallbackModels.isNotEmpty()) {
+                    put("models", JsonArray(fallbackModels.map { JsonPrimitive(it) }))
+                }
+                put("params", cleanedParams)
+            }
+            if (overrideNsfw != null) {
+                put("nsfw", overrideNsfw)
+            }
+            if (overrideCensorNsfw != null) {
+                put("censor_nsfw", overrideCensorNsfw)
+            }
+        }
+        val payload = StyleContractEngine.normalizeSubmissionPayload(rawPayload)
+        val payloadStr = prettyJson.encodeToString(JsonObject.serializer(), payload)
+        return payload to payloadStr
     }
 
     fun buildOrMergeAdoptedJob(

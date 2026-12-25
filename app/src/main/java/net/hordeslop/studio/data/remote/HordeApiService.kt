@@ -757,6 +757,74 @@ data class DeletedWorkerDto(
     @SerialName("deleted_name") val deletedName: String = "",
 )
 
+@Serializable
+data class TransferKudosRequestDto(
+    val username: String,
+    val amount: Long,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class UpdateUserRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val username: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val contact: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("public_workers") val publicWorkers: Boolean? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class SharedKeyUpsertRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val name: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val kudos: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val expiry: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("max_image_pixels") val maxImagePixels: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("max_image_steps") val maxImageSteps: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("max_text_tokens") val maxTextTokens: Int? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class UpdateWorkerRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val maintenance: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("maintenance_msg") val maintenanceMsg: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val info: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val name: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val team: String? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class PostWorkerMessageRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("worker_id") val workerId: String? = null,
+    val message: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val expiry: Int? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class TeamUpsertRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val name: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val info: String? = null,
+)
+
 interface HordeApiService {
     @POST("generate/async")
     suspend fun submitAsync(@Body payload: JsonObject): AsyncRequestResponseDto
@@ -827,16 +895,16 @@ interface HordeApiService {
     ): HordeUserDto
 
     @PUT("users/{id}")
-    suspend fun updateUser(@Path("id") id: Long, @Body body: JsonObject): ModifyUserDto
+    suspend fun updateUser(@Path("id") id: Long, @Body body: UpdateUserRequestDto): ModifyUserDto
 
     @DELETE("users/{id}")
     suspend fun deleteUser(@Path("id") id: Long): SimpleResponseDto
 
     @POST("kudos/transfer")
-    suspend fun transferKudos(@Body body: JsonObject): KudosTransferredDto
+    suspend fun transferKudos(@Body body: TransferKudosRequestDto): KudosTransferredDto
 
     @PUT("sharedkeys")
-    suspend fun createSharedKey(@Body body: JsonObject): SharedKeyDto
+    suspend fun createSharedKey(@Body body: SharedKeyUpsertRequestDto): SharedKeyDto
 
     @GET("sharedkeys/{id}")
     suspend fun getSharedKey(@Path("id") id: String): SharedKeyDto
@@ -849,7 +917,7 @@ interface HordeApiService {
     ): SharedKeyDto
 
     @PATCH("sharedkeys/{id}")
-    suspend fun updateSharedKey(@Path("id") id: String, @Body body: JsonObject): SharedKeyDto
+    suspend fun updateSharedKey(@Path("id") id: String, @Body body: SharedKeyUpsertRequestDto): SharedKeyDto
 
     @DELETE("sharedkeys/{id}")
     suspend fun deleteSharedKey(@Path("id") id: String): SimpleResponseDto
@@ -883,7 +951,7 @@ interface HordeApiService {
     suspend fun getWorker(@Path("id") id: String): WorkerDetailsDto
 
     @PUT("workers/{id}")
-    suspend fun updateWorker(@Path("id") id: String, @Body body: JsonObject): ModifyWorkerDto
+    suspend fun updateWorker(@Path("id") id: String, @Body body: UpdateWorkerRequestDto): ModifyWorkerDto
 
     @DELETE("workers/{id}")
     suspend fun deleteWorker(@Path("id") id: String): DeletedWorkerDto
@@ -897,7 +965,7 @@ interface HordeApiService {
     ): List<WorkerMessageDto>
 
     @POST("workers/messages")
-    suspend fun postWorkerMessage(@Body body: JsonObject): WorkerMessageDto
+    suspend fun postWorkerMessage(@Body body: PostWorkerMessageRequestDto): WorkerMessageDto
 
     @DELETE("workers/messages/{id}")
     suspend fun deleteWorkerMessage(@Path("id") id: String): SimpleResponseDto
@@ -909,10 +977,10 @@ interface HordeApiService {
     suspend fun getTeam(@Path("id") id: String): TeamDetailsDto
 
     @POST("teams")
-    suspend fun createTeam(@Body body: JsonObject): ModifyTeamDto
+    suspend fun createTeam(@Body body: TeamUpsertRequestDto): ModifyTeamDto
 
     @PATCH("teams/{id}")
-    suspend fun updateTeam(@Path("id") id: String, @Body body: JsonObject): ModifyTeamDto
+    suspend fun updateTeam(@Path("id") id: String, @Body body: TeamUpsertRequestDto): ModifyTeamDto
 
     @DELETE("teams/{id}")
     suspend fun deleteTeam(@Path("id") id: String): DeletedTeamDto

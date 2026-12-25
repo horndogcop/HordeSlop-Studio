@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.remote.*
@@ -54,10 +55,10 @@ class HordeManagementRepositoryTest {
 
     @Test
     fun transferKudosSendsUsernameFieldWithStrippedId() = runBlocking {
-        var capturedPayload: JsonObject? = null
+        var capturedPayload: TransferKudosRequestDto? = null
         val repo = buildRepo(
             object : FakeHordeApi() {
-                override suspend fun transferKudos(body: JsonObject): KudosTransferredDto {
+                override suspend fun transferKudos(body: TransferKudosRequestDto): KudosTransferredDto {
                     capturedPayload = body
                     return KudosTransferredDto(transferred = 250.0)
                 }
@@ -65,8 +66,9 @@ class HordeManagementRepositoryTest {
         )
         val transferred = repo.transferKudos("12345", 250L)
         assertEquals(250.0, transferred, 0.01)
-        assertEquals("12345", capturedPayload?.get("username")?.jsonPrimitive?.content)
-        assertEquals(250, capturedPayload?.get("amount")?.jsonPrimitive?.int)
+        val encoded = json.encodeToJsonElement(TransferKudosRequestDto.serializer(), capturedPayload!!).jsonObject
+        assertEquals("12345", encoded["username"]?.jsonPrimitive?.content)
+        assertEquals(250, encoded["amount"]?.jsonPrimitive?.int)
     }
 
     @Test
@@ -74,9 +76,9 @@ class HordeManagementRepositoryTest {
         val payloads = mutableListOf<JsonObject>()
         val repo = buildRepo(
             object : FakeHordeApi() {
-                override suspend fun createSharedKey(body: JsonObject): SharedKeyDto {
-                    payloads += body
-                    return SharedKeyDto(id = "sk-1", name = body["name"]?.jsonPrimitive?.content ?: "")
+                override suspend fun createSharedKey(body: SharedKeyUpsertRequestDto): SharedKeyDto {
+                    payloads += json.encodeToJsonElement(SharedKeyUpsertRequestDto.serializer(), body).jsonObject
+                    return SharedKeyDto(id = "sk-1", name = body.name ?: "")
                 }
             },
         )
@@ -107,7 +109,7 @@ class HordeManagementRepositoryTest {
         var attempts = 0
         val repo = buildRepo(
             object : FakeHordeApi() {
-                override suspend fun createTeam(body: JsonObject): ModifyTeamDto {
+                override suspend fun createTeam(body: TeamUpsertRequestDto): ModifyTeamDto {
                     attempts++
                     val htmlBody = "<html><body>Bad Gateway</body></html>".toResponseBody("text/html".toMediaType())
                     throw HttpException(Response.error<ModifyTeamDto>(502, htmlBody))
@@ -307,7 +309,7 @@ class HordeManagementRepositoryTest {
                     workerIds = emptyList(),
                 )
 
-                override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto(
+                override suspend fun updateUser(id: Long, body: UpdateUserRequestDto): ModifyUserDto = ModifyUserDto(
                     publicWorkers = true,
                 )
             },
@@ -716,5 +718,50 @@ class HordeManagementRepositoryTest {
         assertEquals(null, legacyNameArg)
         assertEquals(listOf("w-keep-high", "w-keep-low"), fallback.workers.map { it.id })
         assertEquals(2, fallback.total)
+    }
+
+    @Test
+    fun managementRequestDtosOmitUnsetNullFieldsAndUseSnakeCase() {
+        val user = json.encodeToJsonElement(
+            UpdateUserRequestDto.serializer(),
+            UpdateUserRequestDto(publicWorkers = true),
+        ).jsonObject
+        assertEquals(setOf("public_workers"), user.keys)
+        assertEquals(true, user["public_workers"]?.jsonPrimitive?.content?.toBoolean())
+
+        val sharedKey = json.encodeToJsonElement(
+            SharedKeyUpsertRequestDto.serializer(),
+            SharedKeyUpsertRequestDto(
+                name = "Key",
+                maxImagePixels = 1048576L,
+                maxImageSteps = 40,
+                maxTextTokens = 256,
+            ),
+        ).jsonObject
+        assertEquals(setOf("name", "max_image_pixels", "max_image_steps", "max_text_tokens"), sharedKey.keys)
+
+        val worker = json.encodeToJsonElement(
+            UpdateWorkerRequestDto.serializer(),
+            UpdateWorkerRequestDto(maintenance = true, maintenanceMsg = "updating"),
+        ).jsonObject
+        assertEquals(setOf("maintenance", "maintenance_msg"), worker.keys)
+
+        val msg = json.encodeToJsonElement(
+            PostWorkerMessageRequestDto.serializer(),
+            PostWorkerMessageRequestDto(workerId = "w-1", message = "hi"),
+        ).jsonObject
+        assertEquals(setOf("worker_id", "message"), msg.keys)
+
+        val msgNoWorker = json.encodeToJsonElement(
+            PostWorkerMessageRequestDto.serializer(),
+            PostWorkerMessageRequestDto(message = "hello"),
+        ).jsonObject
+        assertEquals(setOf("message"), msgNoWorker.keys)
+
+        val team = json.encodeToJsonElement(
+            TeamUpsertRequestDto.serializer(),
+            TeamUpsertRequestDto(name = "Alpha"),
+        ).jsonObject
+        assertEquals(setOf("name"), team.keys)
     }
 }

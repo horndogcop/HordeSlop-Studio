@@ -21,6 +21,12 @@ import net.hordeslop.studio.data.remote.SimpleResponseDto
 import net.hordeslop.studio.data.remote.TeamDetailsDto
 import net.hordeslop.studio.data.remote.WorkerDetailsDto
 import net.hordeslop.studio.data.remote.WorkerMessageDto
+import net.hordeslop.studio.data.remote.PostWorkerMessageRequestDto
+import net.hordeslop.studio.data.remote.SharedKeyUpsertRequestDto
+import net.hordeslop.studio.data.remote.TeamUpsertRequestDto
+import net.hordeslop.studio.data.remote.TransferKudosRequestDto
+import net.hordeslop.studio.data.remote.UpdateUserRequestDto
+import net.hordeslop.studio.data.remote.UpdateWorkerRequestDto
 import net.hordeslop.studio.data.remote.WorkerPageDto
 
 /**
@@ -71,20 +77,20 @@ open class FakeHordeApiService : HordeApiService {
 
     override suspend fun getPublicUser(id: Long, apiKey: String): HordeUserDto = getUser(id)
 
-    override suspend fun updateUser(id: Long, body: JsonObject): ModifyUserDto = ModifyUserDto()
+    override suspend fun updateUser(id: Long, body: UpdateUserRequestDto): ModifyUserDto = ModifyUserDto()
 
     override suspend fun deleteUser(id: Long): SimpleResponseDto = SimpleResponseDto()
 
-    override suspend fun transferKudos(body: JsonObject): KudosTransferredDto = KudosTransferredDto()
+    override suspend fun transferKudos(body: TransferKudosRequestDto): KudosTransferredDto = KudosTransferredDto()
 
-    override suspend fun createSharedKey(body: JsonObject): SharedKeyDto = SharedKeyDto()
+    override suspend fun createSharedKey(body: SharedKeyUpsertRequestDto): SharedKeyDto = SharedKeyDto()
 
     override suspend fun getSharedKey(id: String): SharedKeyDto = SharedKeyDto(id = id)
 
     override suspend fun getSharedKeyWithKey(id: String, apiKey: String, bypassCache: String?): SharedKeyDto =
         getSharedKey(id)
 
-    override suspend fun updateSharedKey(id: String, body: JsonObject): SharedKeyDto = SharedKeyDto(id = id)
+    override suspend fun updateSharedKey(id: String, body: SharedKeyUpsertRequestDto): SharedKeyDto = SharedKeyDto(id = id)
 
     override suspend fun deleteSharedKey(id: String): SimpleResponseDto = SimpleResponseDto()
 
@@ -106,7 +112,7 @@ open class FakeHordeApiService : HordeApiService {
 
     override suspend fun getWorker(id: String): WorkerDetailsDto = WorkerDetailsDto(id = id)
 
-    override suspend fun updateWorker(id: String, body: JsonObject): ModifyWorkerDto = ModifyWorkerDto()
+    override suspend fun updateWorker(id: String, body: UpdateWorkerRequestDto): ModifyWorkerDto = ModifyWorkerDto()
 
     override suspend fun deleteWorker(id: String): DeletedWorkerDto = DeletedWorkerDto(deletedId = id)
 
@@ -117,7 +123,7 @@ open class FakeHordeApiService : HordeApiService {
         page: Int?,
     ): List<WorkerMessageDto> = emptyList()
 
-    override suspend fun postWorkerMessage(body: JsonObject): WorkerMessageDto = WorkerMessageDto()
+    override suspend fun postWorkerMessage(body: PostWorkerMessageRequestDto): WorkerMessageDto = WorkerMessageDto()
 
     override suspend fun deleteWorkerMessage(id: String): SimpleResponseDto = SimpleResponseDto()
 
@@ -125,9 +131,9 @@ open class FakeHordeApiService : HordeApiService {
 
     override suspend fun getTeam(id: String): TeamDetailsDto = TeamDetailsDto(id = id)
 
-    override suspend fun createTeam(body: JsonObject): ModifyTeamDto = ModifyTeamDto()
+    override suspend fun createTeam(body: TeamUpsertRequestDto): ModifyTeamDto = ModifyTeamDto()
 
-    override suspend fun updateTeam(id: String, body: JsonObject): ModifyTeamDto = ModifyTeamDto(id = id)
+    override suspend fun updateTeam(id: String, body: TeamUpsertRequestDto): ModifyTeamDto = ModifyTeamDto(id = id)
 
     override suspend fun deleteTeam(id: String): DeletedTeamDto = DeletedTeamDto(deletedId = id)
 }

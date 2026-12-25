@@ -3103,10 +3103,10 @@ class HordecraftRepository(
     )
 
     suspend fun transferKudos(recipientUsernameOrId: String, amount: Long): Double = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            put("username", recipientUsernameOrId)
-            put("amount", amount)
-        }
+        val payload = TransferKudosRequestDto(
+            username = recipientUsernameOrId,
+            amount = amount,
+        )
         executeWithAdbLogging("kudos transfer") {
             hordeApi.transferKudos(payload).transferred
         }
@@ -3118,11 +3118,11 @@ class HordecraftRepository(
         contact: String? = null,
         publicWorkers: Boolean? = null,
     ): ModifyUserDto = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            username?.let { put("username", it) }
-            contact?.let { put("contact", it) }
-            publicWorkers?.let { put("public_workers", it) }
-        }
+        val payload = UpdateUserRequestDto(
+            username = username,
+            contact = contact,
+            publicWorkers = publicWorkers,
+        )
         val updated = executeWithAdbLogging("user profile update") {
             hordeApi.updateUser(userId, payload)
         }
@@ -3157,15 +3157,15 @@ class HordecraftRepository(
         maxImageSteps: Int? = null,
         maxTextTokens: Int? = null,
     ): HordeSharedKey = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            put("name", name.trim())
-            kudos?.let { put("kudos", it) }
-            // Omit expiry from payload when unset per user specification
-            expiryDays?.let { put("expiry", it) }
-            maxImagePixels?.let { put("max_image_pixels", it) }
-            maxImageSteps?.let { put("max_image_steps", it) }
-            maxTextTokens?.let { put("max_text_tokens", it) }
-        }
+        // Omit expiry from payload when unset per user specification (@EncodeDefault(NEVER))
+        val payload = SharedKeyUpsertRequestDto(
+            name = name.trim(),
+            kudos = kudos,
+            expiry = expiryDays,
+            maxImagePixels = maxImagePixels,
+            maxImageSteps = maxImageSteps,
+            maxTextTokens = maxTextTokens,
+        )
         executeWithAdbLogging("create shared key") {
             hordeApi.createSharedKey(payload).toDomain()
         }
@@ -3180,14 +3180,14 @@ class HordecraftRepository(
         maxImageSteps: Int? = null,
         maxTextTokens: Int? = null,
     ): HordeSharedKey = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            name?.let { put("name", it.trim()) }
-            kudos?.let { put("kudos", it) }
-            expiryDays?.let { put("expiry", it) }
-            maxImagePixels?.let { put("max_image_pixels", it) }
-            maxImageSteps?.let { put("max_image_steps", it) }
-            maxTextTokens?.let { put("max_text_tokens", it) }
-        }
+        val payload = SharedKeyUpsertRequestDto(
+            name = name?.trim(),
+            kudos = kudos,
+            expiry = expiryDays,
+            maxImagePixels = maxImagePixels,
+            maxImageSteps = maxImageSteps,
+            maxTextTokens = maxTextTokens,
+        )
         executeWithAdbLogging("update shared key") {
             hordeApi.updateSharedKey(id, payload).toDomain()
         }
@@ -3357,13 +3357,13 @@ class HordecraftRepository(
         team: String? = null,
         info: String? = null,
     ): ModifyWorkerDto = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            maintenance?.let { put("maintenance", it) }
-            maintenanceMsg?.let { put("maintenance_msg", it) }
-            info?.let { put("info", it) }
-            name?.let { put("name", it.trim()) }
-            team?.let { put("team", it) }
-        }
+        val payload = UpdateWorkerRequestDto(
+            maintenance = maintenance,
+            maintenanceMsg = maintenanceMsg,
+            info = info,
+            name = name?.trim(),
+            team = team,
+        )
         executeWithAdbLogging("update worker $id") {
             hordeApi.updateWorker(id, payload)
         }
@@ -3387,11 +3387,11 @@ class HordecraftRepository(
         message: String,
         expiryHours: Int? = null,
     ): WorkerMessageItem = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            workerId?.takeIf { it.isNotBlank() }?.let { put("worker_id", it) }
-            put("message", message.trim())
-            expiryHours?.let { put("expiry", it) }
-        }
+        val payload = PostWorkerMessageRequestDto(
+            workerId = workerId?.takeIf { it.isNotBlank() },
+            message = message.trim(),
+            expiry = expiryHours,
+        )
         executeWithAdbLogging("post worker message") {
             hordeApi.postWorkerMessage(payload).toDomain()
         }
@@ -3416,20 +3416,20 @@ class HordecraftRepository(
     }
 
     suspend fun createTeam(name: String, info: String?): ModifyTeamDto = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            put("name", name.trim())
-            info?.trim()?.takeIf { it.isNotBlank() }?.let { put("info", it) }
-        }
+        val payload = TeamUpsertRequestDto(
+            name = name.trim(),
+            info = info?.trim()?.takeIf { it.isNotBlank() },
+        )
         executeWithAdbLogging("create team") {
             hordeApi.createTeam(payload)
         }
     }
 
     suspend fun updateTeam(teamId: String, name: String?, info: String?): ModifyTeamDto = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            name?.trim()?.takeIf { it.isNotBlank() }?.let { put("name", it) }
-            info?.trim()?.let { put("info", it) }
-        }
+        val payload = TeamUpsertRequestDto(
+            name = name?.trim()?.takeIf { it.isNotBlank() },
+            info = info?.trim(),
+        )
         executeWithAdbLogging("update team $teamId") {
             hordeApi.updateTeam(teamId, payload)
         }
