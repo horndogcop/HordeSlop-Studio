@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,7 +44,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,14 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +70,9 @@ import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
+import net.hordeslop.studio.ui.components.BlurCommitTextField
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
+import net.hordeslop.studio.ui.components.rememberFocusGuardedDraftState
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -338,17 +335,21 @@ fun UserProfileModalContent(
     onOpenStyles: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
-    var usernameDraft by remember(stats.username, stats.userId) { mutableStateOf(stats.username ?: "") }
-    var contactDraft by remember(stats.contact, stats.userId) { mutableStateOf(stats.contact ?: "") }
-    var usernameHadFocus by remember { mutableStateOf(false) }
-    var contactHadFocus by remember { mutableStateOf(false) }
-
-    LaunchedEffect(stats.username) {
-        if (!usernameHadFocus) usernameDraft = stats.username ?: ""
+    val usernameDraft = rememberFocusGuardedDraftState(
+        externalValue = stats.username ?: "",
+        resetKey = stats.userId,
+    ) { draft ->
+        if (draft.trim() != (stats.username ?: "")) {
+            onUpdateFields(draft, null, null)
+        }
     }
-    LaunchedEffect(stats.contact) {
-        if (!contactHadFocus) contactDraft = stats.contact ?: ""
+    val contactDraft = rememberFocusGuardedDraftState(
+        externalValue = stats.contact ?: "",
+        resetKey = stats.userId,
+    ) { draft ->
+        if (draft.trim() != (stats.contact ?: "")) {
+            onUpdateFields(null, draft, null)
+        }
     }
 
     HordeModalDialog(
@@ -453,62 +454,20 @@ fun UserProfileModalContent(
                             color = HordeColors.TextMuted,
                         )
 
-                        OutlinedTextField(
-                            value = usernameDraft,
-                            onValueChange = { usernameDraft = it },
+                        BlurCommitTextField(
+                            state = usernameDraft,
                             label = { Text("Username (3–100 chars)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    if (usernameDraft.trim() != (stats.username ?: "")) {
-                                        onUpdateFields(usernameDraft, null, null)
-                                    }
-                                },
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) {
-                                        usernameHadFocus = true
-                                    } else if (usernameHadFocus) {
-                                        usernameHadFocus = false
-                                        if (usernameDraft.trim() != (stats.username ?: "")) {
-                                            onUpdateFields(usernameDraft, null, null)
-                                        }
-                                    }
-                                }
                                 .testTag("profile_username_input"),
                         )
 
-                        OutlinedTextField(
-                            value = contactDraft,
-                            onValueChange = { contactDraft = it },
+                        BlurCommitTextField(
+                            state = contactDraft,
                             label = { Text("Contact (optional, 5–500 chars)") },
                             placeholder = { Text("Email, Discord, or Matrix handle") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    if (contactDraft.trim() != (stats.contact ?: "")) {
-                                        onUpdateFields(null, contactDraft, null)
-                                    }
-                                },
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) {
-                                        contactHadFocus = true
-                                    } else if (contactHadFocus) {
-                                        contactHadFocus = false
-                                        if (contactDraft.trim() != (stats.contact ?: "")) {
-                                            onUpdateFields(null, contactDraft, null)
-                                        }
-                                    }
-                                }
                                 .testTag("profile_contact_input"),
                         )
 

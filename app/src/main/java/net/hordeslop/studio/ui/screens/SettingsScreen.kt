@@ -70,6 +70,7 @@ import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.rememberFocusGuardedDraftState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -632,28 +633,23 @@ fun SettingsScreen(
                 var draftMaxConcurrent by remember {
                     mutableIntStateOf(currentMaxConcurrent)
                 }
-                var draftMaxConcurrentText by remember {
-                    mutableStateOf(currentMaxConcurrent.toString())
-                }
-                var maxConcurrentInputHadFocus by remember {
-                    mutableStateOf(false)
-                }
+                val maxConcurrentDraft = rememberFocusGuardedDraftState(
+                    externalValue = currentMaxConcurrent.toString(),
+                    normalizeBeforeCommit = { raw ->
+                        val resolved = raw.toIntOrNull()
+                            ?.let(ConcurrentRequestPolicy::clampLimit)
+                            ?: draftMaxConcurrent
+                        draftMaxConcurrent = resolved
+                        resolved.toString()
+                    },
+                    onCommit = { resolvedText ->
+                        callbacks.setMaxConcurrentRequests(resolvedText.toInt())
+                    },
+                )
                 LaunchedEffect(currentMaxConcurrent) {
-                    if (draftMaxConcurrent != currentMaxConcurrent) {
+                    if (!maxConcurrentDraft.hasFocus && draftMaxConcurrent != currentMaxConcurrent) {
                         draftMaxConcurrent = currentMaxConcurrent
-                        draftMaxConcurrentText = currentMaxConcurrent.toString()
                     }
-                }
-                val commitDraftMaxConcurrentText: () -> Unit = {
-                    val parsed = draftMaxConcurrentText.toIntOrNull()
-                    val resolved = if (parsed != null) {
-                        ConcurrentRequestPolicy.clampLimit(parsed)
-                    } else {
-                        draftMaxConcurrent
-                    }
-                    draftMaxConcurrent = resolved
-                    draftMaxConcurrentText = resolved.toString()
-                    callbacks.setMaxConcurrentRequests(resolved)
                 }
 
                 val maxConcurrentSection: @Composable () -> Unit = {
@@ -675,7 +671,7 @@ fun SettingsScreen(
                         onValueChange = { raw ->
                             val snapped = ConcurrentRequestPolicy.snapToSliderStop(raw)
                             draftMaxConcurrent = snapped
-                            draftMaxConcurrentText = snapped.toString()
+                            maxConcurrentDraft.text = snapped.toString()
                         },
                         onValueChangeFinished = {
                             callbacks.setMaxConcurrentRequests(draftMaxConcurrent)
@@ -703,10 +699,10 @@ fun SettingsScreen(
                                     .padding(horizontal = 6.dp, vertical = 4.dp),
                             ) {
                                 BasicTextField(
-                                    value = draftMaxConcurrentText,
+                                    value = maxConcurrentDraft.text,
                                     onValueChange = { raw ->
                                         val digits = raw.filter { it.isDigit() }
-                                        draftMaxConcurrentText = digits
+                                        maxConcurrentDraft.text = digits
                                         digits.toIntOrNull()?.let { parsed ->
                                             val clamped = ConcurrentRequestPolicy.clampLimit(parsed)
                                             draftMaxConcurrent = clamped
@@ -720,7 +716,7 @@ fun SettingsScreen(
                                         imeAction = ImeAction.Done,
                                     ),
                                     keyboardActions = KeyboardActions(
-                                        onDone = { commitDraftMaxConcurrentText() },
+                                        onDone = { maxConcurrentDraft.commit() },
                                     ),
                                     textStyle = TextStyle(
                                         fontSize = 12.sp,
@@ -731,12 +727,7 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .onFocusChanged { focusState ->
-                                            if (focusState.isFocused) {
-                                                maxConcurrentInputHadFocus = true
-                                            } else if (maxConcurrentInputHadFocus) {
-                                                maxConcurrentInputHadFocus = false
-                                                commitDraftMaxConcurrentText()
-                                            }
+                                            maxConcurrentDraft.onFocusChanged(focusState.isFocused)
                                         }
                                         .testTag(SettingsTestTags.HORDE_MAX_CONCURRENT_INPUT),
                                 )
