@@ -346,31 +346,34 @@ class SharedKeyPolicyAndManagerTest {
         val dbName = "migration_10_11_test.db"
         context.deleteDatabase(dbName)
 
-        val helper = FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(dbName)
-                .callback(object : SupportSQLiteOpenHelper.Callback(10) {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL(
-                            "CREATE TABLE active_jobs (id TEXT NOT NULL PRIMARY KEY, requestId TEXT NOT NULL, prompt TEXT NOT NULL, negativePrompt TEXT NOT NULL, modelsJoined TEXT NOT NULL, status TEXT NOT NULL, waitTimeSeconds INTEGER NOT NULL, queuePosition INTEGER NOT NULL, finished INTEGER NOT NULL, processing INTEGER NOT NULL, total INTEGER NOT NULL, seed TEXT NOT NULL, steps INTEGER NOT NULL, cfg REAL NOT NULL, clipSkip INTEGER NOT NULL, sampler TEXT NOT NULL, scheduler TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, submittedPayloadJson TEXT NOT NULL, errorMessage TEXT, createdAtMillis INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0, dismissedAtFinishedCount INTEGER NOT NULL DEFAULT 0, studioDismissed INTEGER NOT NULL DEFAULT 0, warningsJson TEXT NOT NULL DEFAULT '[]', styleId TEXT, styleName TEXT, rawPrompt TEXT, rawNegativePrompt TEXT)",
-                        )
-                        db.execSQL(
-                            "INSERT INTO active_jobs VALUES ('job-1', 'job-1', 'cat', '', 'Deliberate', 'QUEUED', 0, 0, 0, 0, 1, '1', 20, 7.0, 1, 'k_euler', 'normal', 512, 512, '{}', NULL, 1000, 0, 0, 0, '[]', NULL, NULL, NULL, NULL)",
-                        )
-                    }
+        try {
+            FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(dbName)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(10) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                "CREATE TABLE active_jobs (id TEXT NOT NULL PRIMARY KEY, requestId TEXT NOT NULL, prompt TEXT NOT NULL, negativePrompt TEXT NOT NULL, modelsJoined TEXT NOT NULL, status TEXT NOT NULL, waitTimeSeconds INTEGER NOT NULL, queuePosition INTEGER NOT NULL, finished INTEGER NOT NULL, processing INTEGER NOT NULL, total INTEGER NOT NULL, seed TEXT NOT NULL, steps INTEGER NOT NULL, cfg REAL NOT NULL, clipSkip INTEGER NOT NULL, sampler TEXT NOT NULL, scheduler TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, submittedPayloadJson TEXT NOT NULL, errorMessage TEXT, createdAtMillis INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0, dismissedAtFinishedCount INTEGER NOT NULL DEFAULT 0, studioDismissed INTEGER NOT NULL DEFAULT 0, warningsJson TEXT NOT NULL DEFAULT '[]', styleId TEXT, styleName TEXT, rawPrompt TEXT, rawNegativePrompt TEXT)",
+                            )
+                            db.execSQL(
+                                "INSERT INTO active_jobs VALUES ('job-1', 'job-1', 'cat', '', 'Deliberate', 'QUEUED', 0, 0, 0, 0, 1, '1', 20, 7.0, 1, 'k_euler', 'normal', 512, 512, '{}', NULL, 1000, 0, 0, 0, '[]', NULL, NULL, NULL, NULL)",
+                            )
+                        }
 
-                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                })
-                .build(),
-        )
-        val rawDb = helper.writableDatabase
-        HordecraftDatabase.MIGRATION_10_11.migrate(rawDb)
-        rawDb.query("SELECT id, authSource FROM active_jobs WHERE id = 'job-1'").use { c ->
-            assertTrue(c.moveToFirst())
-            assertEquals("job-1", c.getString(0))
-            assertEquals(JobAuthSource.USER.storageKey, c.getString(1))
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    })
+                    .build(),
+            ).use { helper ->
+                val rawDb = helper.writableDatabase
+                HordecraftDatabase.MIGRATION_10_11.migrate(rawDb)
+                rawDb.query("SELECT id, authSource FROM active_jobs WHERE id = 'job-1'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("job-1", c.getString(0))
+                    assertEquals(JobAuthSource.USER.storageKey, c.getString(1))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        helper.close()
-        context.deleteDatabase(dbName)
     }
 }

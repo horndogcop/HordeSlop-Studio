@@ -242,17 +242,20 @@ class GalleryNsfwPolicyTest {
             })
             .build()
 
-        val rawHelper = factory.create(config)
-        val rawDb = rawHelper.writableDatabase
-        HordecraftDatabase.MIGRATION_8_9.migrate(rawDb)
-        rawDb.query("SELECT id, apiNsfw, nsfwOverride FROM saved_images WHERE id = 'img-old'").use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals("img-old", cursor.getString(0))
-            assertEquals(0, cursor.getInt(1))
-            assertTrue(cursor.isNull(2))
+        try {
+            factory.create(config).use { rawHelper ->
+                val rawDb = rawHelper.writableDatabase
+                HordecraftDatabase.MIGRATION_8_9.migrate(rawDb)
+                rawDb.query("SELECT id, apiNsfw, nsfwOverride FROM saved_images WHERE id = 'img-old'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("img-old", cursor.getString(0))
+                    assertEquals(0, cursor.getInt(1))
+                    assertTrue(cursor.isNull(2))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        rawHelper.close()
-        context.deleteDatabase(dbName)
     }
 
     @Test

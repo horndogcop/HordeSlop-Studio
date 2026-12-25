@@ -211,10 +211,11 @@ class PickerFiltersPersistenceTest {
             saved.stylesPickerFilter == expectedStyles && saved.modelsPickerFilter == expectedModels
         }
 
-        val restarted = AppContainer(app)
-        awaitCondition {
-            restarted.stylesPickerFilter.value == expectedStyles &&
-                restarted.modelsPickerFilter.value == expectedModels
+        AppContainer(app).use { restarted ->
+            awaitCondition {
+                restarted.stylesPickerFilter.value == expectedStyles &&
+                    restarted.modelsPickerFilter.value == expectedModels
+            }
         }
 
         // Reset filters keeps twoColumns preference intact

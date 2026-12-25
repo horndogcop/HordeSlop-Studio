@@ -211,9 +211,10 @@ class GalleryFilterPersistenceTest {
             app.container.settingsStore.settings.first().galleryFilter == expected
         }
 
-        val restarted = AppContainer(app)
-        awaitCondition {
-            restarted.galleryFilter.value == expected
+        AppContainer(app).use { restarted ->
+            awaitCondition {
+                restarted.galleryFilter.value == expected
+            }
         }
 
         // Changing Settings default NSFW mode clears any Gallery NSFW toggle override

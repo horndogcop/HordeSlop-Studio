@@ -115,17 +115,20 @@ class StudioErrorRetentionTest {
             })
             .build()
 
-        val helper = factory.create(config)
-        val rawDb = helper.writableDatabase
-        HordecraftDatabase.MIGRATION_9_10.migrate(rawDb)
-        rawDb.query("SELECT id, dismissed, studioDismissed FROM active_jobs WHERE id = 'err-old'").use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals("err-old", cursor.getString(0))
-            assertEquals(0, cursor.getInt(1))
-            assertEquals(0, cursor.getInt(2))
+        try {
+            factory.create(config).use { helper ->
+                val rawDb = helper.writableDatabase
+                HordecraftDatabase.MIGRATION_9_10.migrate(rawDb)
+                rawDb.query("SELECT id, dismissed, studioDismissed FROM active_jobs WHERE id = 'err-old'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("err-old", cursor.getString(0))
+                    assertEquals(0, cursor.getInt(1))
+                    assertEquals(0, cursor.getInt(2))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        helper.close()
-        context.deleteDatabase(dbName)
     }
 
     @Test

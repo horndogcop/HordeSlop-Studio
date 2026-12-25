@@ -7,12 +7,18 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import java.io.Closeable
 import java.io.File
+import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +64,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -69,7 +76,7 @@ class AppContainer(
     val settingsStore: SettingsDataStore = SettingsDataStore(context),
     settingsSourceFlow: Flow<AppSettings> = settingsStore.settings,
     private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) {
+) : Closeable {
     private data class PendingSettingsMutation(
         val transform: (AppSettings) -> AppSettings,
         var persistCompleted: Boolean = false,
@@ -90,6 +97,10 @@ class AppContainer(
     }
 
     val json = HordeJson.app
+
+    private val closed = AtomicBoolean(false)
+    private val trackedScopesLock = Any()
+    private val trackedScopes = WeakHashMap<CoroutineScope, Unit>()
 
     val database = HordecraftDatabase.build(context)
     val storageManager = WebpStorageManager(context)
@@ -688,6 +699,40 @@ class AppContainer(
             }
         }
     }
+
+    internal fun trackScope(scope: CoroutineScope) {
+        synchronized(trackedScopesLock) {
+            trackedScopes[scope] = Unit
+        }
+    }
+
+    internal fun untrackScope(scope: CoroutineScope) {
+        synchronized(trackedScopesLock) {
+            trackedScopes.remove(scope)
+        }
+    }
+
+    internal fun cancelTrackedScopes() {
+        val snapshot = synchronized(trackedScopesLock) {
+            trackedScopes.keys.toList().also { trackedScopes.clear() }
+        }
+        snapshot.forEach { it.cancel() }
+    }
+
+    override fun close() {
+        cancelTrackedScopes()
+        if (!closed.compareAndSet(false, true)) return
+        val scopeJob = appScope.coroutineContext[Job]
+        scopeJob?.cancel()
+        if (scopeJob != null) {
+            runBlocking {
+                withTimeoutOrNull(500L) {
+                    scopeJob.join()
+                }
+            }
+        }
+        database.close()
+    }
 }
 
 class HordecraftApp : Application(), ImageLoaderFactory {
@@ -729,6 +774,13 @@ class HordecraftApp : Application(), ImageLoaderFactory {
         net.hordeslop.studio.domain.TemplatePrompts.loadFromContext(this)
         NotificationChannels.createAll(this)
         container = AppContainer(this)
+    }
+
+    override fun onTerminate() {
+        if (::container.isInitialized) {
+            container.close()
+        }
+        super.onTerminate()
     }
 
     override fun newImageLoader(): ImageLoader =

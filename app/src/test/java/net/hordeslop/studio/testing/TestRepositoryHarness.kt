@@ -79,6 +79,7 @@ class TestRepositoryHarness(
     )
 
     fun close() {
+        app.container.cancelTrackedScopes()
         database.close()
     }
 

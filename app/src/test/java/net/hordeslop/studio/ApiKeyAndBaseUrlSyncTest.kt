@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -112,7 +111,7 @@ class ApiKeyAndBaseUrlSyncTest {
                 assertEquals("fresh-user-api-key", container.currentHordeApiKey)
                 assertEquals("https://custom.horde.example/api/v2/", container.currentHordeBaseUrl)
             } finally {
-                testScope.cancel()
+                container.close()
             }
         }
 
@@ -150,7 +149,7 @@ class ApiKeyAndBaseUrlSyncTest {
             assertEquals("onboarded-key-123", container.currentHordeApiKey)
             assertTrue(container.settings.value.onboardingCompleted)
         } finally {
-            testScope.cancel()
+            container.close()
         }
     }
 
@@ -188,7 +187,7 @@ class ApiKeyAndBaseUrlSyncTest {
             assertEquals(0L, persisted.publicWorkersUserId)
             assertFalse(persisted.publicWorkersEnabled)
         } finally {
-            testScope.cancel()
+            container.close()
         }
     }
 

@@ -119,11 +119,12 @@ class CollapsibleSectionsPersistenceTest {
             app.container.settingsStore.settings.first().collapsibleSections == expected
         }
 
-        val restartedContainer = AppContainer(app)
-        awaitCondition {
-            restartedContainer.collapsibleSections.value == expected
+        AppContainer(app).use { restartedContainer ->
+            awaitCondition {
+                restartedContainer.collapsibleSections.value == expected
+            }
+            assertEquals(expected, restartedContainer.collapsibleSections.value)
         }
-        assertEquals(expected, restartedContainer.collapsibleSections.value)
     }
 
     @Test
@@ -152,10 +153,11 @@ class CollapsibleSectionsPersistenceTest {
         assertTrue(vm2.collapsibleSections.value.galleryRawMetadataExpanded)
 
         // Fresh AppContainer (simulated app restart) restores defaults
-        val restartedContainer = AppContainer(app)
-        delay(100L)
-        assertEquals(CollapsibleSectionsState(), restartedContainer.collapsibleSections.value)
-        assertFalse(restartedContainer.settingsStore.settings.first().persistCollapsedSections)
+        AppContainer(app).use { restartedContainer ->
+            delay(100L)
+            assertEquals(CollapsibleSectionsState(), restartedContainer.collapsibleSections.value)
+            assertFalse(restartedContainer.settingsStore.settings.first().persistCollapsedSections)
+        }
     }
 
     @Test
@@ -182,10 +184,11 @@ class CollapsibleSectionsPersistenceTest {
                 s.collapsibleSections.settingsNotificationsCollapsed
         }
 
-        val restartedContainer = AppContainer(app)
-        awaitCondition {
-            restartedContainer.collapsibleSections.value.studioModelsCollapsed &&
-                restartedContainer.collapsibleSections.value.settingsNotificationsCollapsed
+        AppContainer(app).use { restartedContainer ->
+            awaitCondition {
+                restartedContainer.collapsibleSections.value.studioModelsCollapsed &&
+                    restartedContainer.collapsibleSections.value.settingsNotificationsCollapsed
+            }
         }
     }
 

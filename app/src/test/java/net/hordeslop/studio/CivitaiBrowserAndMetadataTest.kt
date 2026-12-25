@@ -574,15 +574,18 @@ class CivitaiBrowserAndMetadataTest {
             })
             .build()
 
-        val rawHelper = factory.create(config)
-        val rawDb = rawHelper.writableDatabase
-        HordecraftDatabase.MIGRATION_4_5.migrate(rawDb)
-        rawDb.query("SELECT isNsfw FROM asset_favorites WHERE id = 'fav_1'").use { c ->
-            assertTrue(c.moveToFirst())
-            assertEquals(0, c.getInt(0))
+        try {
+            factory.create(config).use { rawHelper ->
+                val rawDb = rawHelper.writableDatabase
+                HordecraftDatabase.MIGRATION_4_5.migrate(rawDb)
+                rawDb.query("SELECT isNsfw FROM asset_favorites WHERE id = 'fav_1'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals(0, c.getInt(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        rawHelper.close()
-        context.deleteDatabase(dbName)
     }
 
     @Test
@@ -625,15 +628,18 @@ class CivitaiBrowserAndMetadataTest {
             })
             .build()
 
-        val rawHelper = factory.create(config)
-        val rawDb = rawHelper.writableDatabase
-        HordecraftDatabase.MIGRATION_5_6.migrate(rawDb)
-        rawDb.query("SELECT requestJson FROM prompt_history WHERE id = 'hist_1'").use { c ->
-            assertTrue(c.moveToFirst())
-            assertEquals("{}", c.getString(0))
+        try {
+            factory.create(config).use { rawHelper ->
+                val rawDb = rawHelper.writableDatabase
+                HordecraftDatabase.MIGRATION_5_6.migrate(rawDb)
+                rawDb.query("SELECT requestJson FROM prompt_history WHERE id = 'hist_1'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("{}", c.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        rawHelper.close()
-        context.deleteDatabase(dbName)
 
         val payloadJson = "{\"prompt\":\"sunlit valley\",\"style\":\"style-1\",\"params\":{\"loras\":[{\"name\":\"42\",\"is_version\":true}]}}"
         val bundle = DatabaseBackupCodec.buildBundle(

@@ -362,14 +362,14 @@ class AssetFavoritesTest {
                     },
                 )
                 .build()
-            val helper = helperFactory.create(config)
-            val v3Db = helper.writableDatabase
-            HordecraftDatabase.MIGRATION_3_4.migrate(v3Db)
-            v3Db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='asset_favorites'").use { cursor ->
-                assertTrue(cursor.moveToFirst())
-                assertEquals("asset_favorites", cursor.getString(0))
+            helperFactory.create(config).use { helper ->
+                val v3Db = helper.writableDatabase
+                HordecraftDatabase.MIGRATION_3_4.migrate(v3Db)
+                v3Db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='asset_favorites'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("asset_favorites", cursor.getString(0))
+                }
             }
-            v3Db.close()
         } finally {
             dbFile.delete()
         }

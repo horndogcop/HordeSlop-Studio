@@ -1287,6 +1287,7 @@ class MainViewModel internal constructor(
     private var allWorkersFetchJob: Job? = null
 
     init {
+        app.container.trackScope(viewModelScope)
         viewModelScope.launch {
             settings.collect { s ->
                 _studio.update { state ->
@@ -2546,12 +2547,14 @@ class MainViewModel internal constructor(
 
     fun refreshQueueTracking() {
         viewModelScope.launch {
-            runCatchingCancellable { repo.syncDismissedJobs() }
-            val hasVisiblePending = repo.getTrackedJobsForPolling().any {
-                !it.dismissed && net.hordeslop.studio.domain.JobStatus.fromStorage(it.status).isRunnable
-            }
-            if (hasVisiblePending) {
-                HordeJobService.startPolling(app)
+            runCatchingCancellable {
+                repo.syncDismissedJobs()
+                val hasVisiblePending = repo.getTrackedJobsForPolling().any {
+                    !it.dismissed && net.hordeslop.studio.domain.JobStatus.fromStorage(it.status).isRunnable
+                }
+                if (hasVisiblePending) {
+                    HordeJobService.startPolling(app)
+                }
             }
         }
     }
@@ -4634,5 +4637,10 @@ class MainViewModel internal constructor(
 
     fun dismissSharedKeyRoutineNotice() {
         app.container.sharedKeyManager.dismissRoutineHealthyNotice()
+    }
+
+    override fun onCleared() {
+        app.container.untrackScope(viewModelScope)
+        super.onCleared()
     }
 }

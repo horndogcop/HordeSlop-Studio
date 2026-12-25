@@ -7,7 +7,6 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
@@ -167,20 +166,19 @@ class DatabaseBackupCacheTest {
         }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val container = AppContainer(
+            context = app,
+            isAppInForeground = { false },
+            settingsStore = SettingsDataStore(app),
+            settingsSourceFlow = MutableSharedFlow(),
+            appScope = scope,
+        )
         try {
-            AppContainer(
-                context = app,
-                isAppInForeground = { false },
-                settingsStore = SettingsDataStore(app),
-                settingsSourceFlow = MutableSharedFlow(),
-                appScope = scope,
-            )
-
             awaitCondition { !stale.exists() && !excess1.exists() }
             assertTrue(recent1.exists())
             assertTrue(recent2.exists())
         } finally {
-            scope.cancel()
+            container.close()
         }
     }
 

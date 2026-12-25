@@ -224,7 +224,7 @@ class AppContainerPreferenceSyncTest {
             assertEquals(expectedModels, container.modelsPickerFilter.value)
             assertEquals(expectedGallery, container.galleryFilter.value)
         } finally {
-            testScope.cancel()
+            container.close()
         }
     }
 
@@ -274,7 +274,7 @@ class AppContainerPreferenceSyncTest {
                     saved.persistCollapsedSections && saved.collapsibleSections == editedSections
                 }
             } finally {
-                testScope.cancel()
+                container.close()
             }
         }
 
@@ -331,7 +331,7 @@ class AppContainerPreferenceSyncTest {
 
             allowPersistToFinish.complete(Unit)
         } finally {
-            testScope.cancel()
+            container.close()
         }
     }
 

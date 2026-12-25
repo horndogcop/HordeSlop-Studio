@@ -551,17 +551,20 @@ class SendToStudioRestorationTest {
             })
             .build()
 
-        val rawHelper = factory.create(config)
-        val rawDb = rawHelper.writableDatabase
-        HordecraftDatabase.MIGRATION_6_7.migrate(rawDb)
-        rawDb.query("SELECT styleId, rawPrompt, rawNegativePrompt FROM prompt_history WHERE id = 'h1'").use { c ->
-            assertTrue(c.moveToFirst())
-            assertNull(c.getString(0))
-            assertNull(c.getString(1))
-            assertNull(c.getString(2))
+        try {
+            factory.create(config).use { rawHelper ->
+                val rawDb = rawHelper.writableDatabase
+                HordecraftDatabase.MIGRATION_6_7.migrate(rawDb)
+                rawDb.query("SELECT styleId, rawPrompt, rawNegativePrompt FROM prompt_history WHERE id = 'h1'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertNull(c.getString(0))
+                    assertNull(c.getString(1))
+                    assertNull(c.getString(2))
+                }
+            }
+        } finally {
+            context.deleteDatabase(dbName)
         }
-        rawHelper.close()
-        context.deleteDatabase(dbName)
 
         val bundle = DatabaseBackupCodec.buildBundle(
             promptHistory = listOf(
