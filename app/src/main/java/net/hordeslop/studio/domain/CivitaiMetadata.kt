@@ -30,7 +30,7 @@ enum class TriStateNsfwFilter(val storageKey: String, val label: String) {
     }
 }
 
-enum class CivitaiLinkOpenPreference(val storageKey: String, val label: String) {
+enum class CivitaiLinkOpenPreference(override val storageKey: String, val label: String) : StorageKeyed {
     ASK("ask", "Ask every time"),
     WEBVIEW("webview", "In-app WebView"),
     BROWSER("browser", "External browser"),
@@ -38,7 +38,7 @@ enum class CivitaiLinkOpenPreference(val storageKey: String, val label: String) 
 
     companion object {
         fun fromKey(key: String?): CivitaiLinkOpenPreference =
-            entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: ASK
+            enumFromStorageKey(key, ASK, ignoreCase = true)
     }
 }
 

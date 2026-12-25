@@ -27,7 +27,7 @@ enum class ActivityDestination(val label: String, val routeKey: String) {
     ALCHEMIST_STUB("Alchemist", "alchemist_stub"),
 }
 
-enum class NavLayoutMode(val storageKey: String, val label: String) {
+enum class NavLayoutMode(override val storageKey: String, val label: String) : StorageKeyed {
     BOTTOM("bottom", "Bottom Bar"),
     MENU("menu", "Menu Drawer"),
     ADAPTIVE("adaptive", "Adaptive"),
@@ -35,7 +35,7 @@ enum class NavLayoutMode(val storageKey: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): NavLayoutMode =
-            entries.firstOrNull { it.storageKey == key } ?: BOTTOM
+            enumFromStorageKey(key, BOTTOM)
     }
 }
 
@@ -60,23 +60,23 @@ enum class AuthMode {
     }
 }
 
-enum class MultiModelDispatchMode(val storageKey: String, val label: String) {
+enum class MultiModelDispatchMode(override val storageKey: String, val label: String) : StorageKeyed {
     COMBINED("combined", "Any selected model"),
     FAN_OUT("fan_out", "One request per model"),
     ;
 
     companion object {
         fun fromKey(key: String?): MultiModelDispatchMode =
-            entries.firstOrNull { it.storageKey == key } ?: COMBINED
+            enumFromStorageKey(key, COMBINED)
     }
 }
 
 enum class LauncherIconChoice(
-    val storageKey: String,
+    override val storageKey: String,
     val aliasClassSuffix: String,
     val displayName: String,
     val subtitle: String,
-) {
+) : StorageKeyed {
     SLIME_PENCIL("slime_pencil", ".LauncherSlimePencil", "Slime Pencil", "Default"),
     ROBOT_PLACEHOLDER("robot_placeholder", ".LauncherRobot", "Robot", "Classic"),
     HORDE_HAIDRA("horde_haidra", ".LauncherHaidra", "Haidra", "Logo"),
@@ -100,11 +100,11 @@ enum class LauncherIconChoice(
 
     companion object {
         fun fromKey(key: String?): LauncherIconChoice =
-            entries.firstOrNull { it.storageKey == key } ?: SLIME_PENCIL
+            enumFromStorageKey(key, SLIME_PENCIL)
     }
 }
 
-enum class GenerateButtonPlacement(val storageKey: String, val label: String) {
+enum class GenerateButtonPlacement(override val storageKey: String, val label: String) : StorageKeyed {
     SCROLLING("scrolling", "Inline"),
     TOP("top", "Pin Top"),
     BOTTOM("bottom", "Pin Bottom"),
@@ -112,22 +112,22 @@ enum class GenerateButtonPlacement(val storageKey: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): GenerateButtonPlacement =
-            entries.firstOrNull { it.storageKey == key } ?: SCROLLING
+            enumFromStorageKey(key, SCROLLING)
     }
 }
 
-enum class StorageMode(val storageKey: String) {
+enum class StorageMode(override val storageKey: String) : StorageKeyed {
     DOWNLOADS("downloads"),
     SAF("saf"),
     ;
 
     companion object {
         fun fromKey(key: String?): StorageMode =
-            entries.firstOrNull { it.storageKey == key } ?: DOWNLOADS
+            enumFromStorageKey(key, DOWNLOADS)
     }
 }
 
-enum class BackgroundCollectorAutoMode(val storageKey: String, val label: String) {
+enum class BackgroundCollectorAutoMode(override val storageKey: String, val label: String) : StorageKeyed {
     NO("no", "No"),
     YES("yes", "Yes"),
     REMEMBER_LAST("last", "Last State"),
@@ -141,11 +141,11 @@ enum class BackgroundCollectorAutoMode(val storageKey: String, val label: String
 
     companion object {
         fun fromKey(key: String?): BackgroundCollectorAutoMode =
-            entries.firstOrNull { it.storageKey == key } ?: NO
+            enumFromStorageKey(key, NO)
     }
 }
 
-enum class ShareMetadataPreference(val storageKey: String, val label: String) {
+enum class ShareMetadataPreference(override val storageKey: String, val label: String) : StorageKeyed {
     ASK("ask", "Ask every time"),
     ALWAYS_INCLUDE("include", "Include metadata"),
     ALWAYS_STRIP("strip", "Strip metadata"),
@@ -153,14 +153,14 @@ enum class ShareMetadataPreference(val storageKey: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): ShareMetadataPreference =
-            entries.firstOrNull { it.storageKey == key } ?: ASK
+            enumFromStorageKey(key, ASK)
     }
 }
 
 enum class GalleryDeleteImagePreference(
-    val storageKey: String,
+    override val storageKey: String,
     val label: String,
-) {
+) : StorageKeyed {
     ASK("ask", "Ask every time"),
     REMOVE_ONLY("remove_only", "Remove only (no prompt)"),
     DELETE_FILE("delete_file", "Delete file (no prompt)"),
@@ -174,14 +174,14 @@ enum class GalleryDeleteImagePreference(
 
     companion object {
         fun fromKey(key: String?): GalleryDeleteImagePreference =
-            entries.firstOrNull { it.storageKey == key } ?: ASK
+            enumFromStorageKey(key, ASK)
 
         fun fromChoice(alsoDeleteFile: Boolean): GalleryDeleteImagePreference =
             if (alsoDeleteFile) DELETE_FILE else REMOVE_ONLY
     }
 }
 
-enum class GalleryNsfwDisplayMode(val storageKey: String, val label: String) {
+enum class GalleryNsfwDisplayMode(override val storageKey: String, val label: String) : StorageKeyed {
     SHOW_ALL("show_all", "Show all"),
     BLUR("blur", "Blur NSFW"),
     HIDE("hide", "Hide NSFW"),
@@ -195,7 +195,7 @@ enum class GalleryNsfwDisplayMode(val storageKey: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): GalleryNsfwDisplayMode =
-            entries.firstOrNull { it.storageKey == key } ?: BLUR
+            enumFromStorageKey(key, BLUR)
     }
 }
 
@@ -449,7 +449,7 @@ enum class AssetFavoriteType {
 
     companion object {
         fun fromStorage(raw: String?): AssetFavoriteType =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: LORA
+            enumFromStorageName(raw, LORA, ignoreCase = true)
     }
 }
 
@@ -780,7 +780,7 @@ enum class JobStatus {
 
     companion object {
         fun fromStorage(raw: String?): JobStatus =
-            entries.firstOrNull { it.name == raw } ?: QUEUED
+            enumFromStorageName(raw, QUEUED)
     }
 }
 

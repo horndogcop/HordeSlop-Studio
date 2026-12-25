@@ -15,6 +15,7 @@ import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import java.io.File
 
@@ -55,9 +56,9 @@ data class AppSettingsBackupDto(
     val stylesRepoUrls: List<String> = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
-    val globalRateLimitSeconds: Int = 3,
+    val globalRateLimitSeconds: Int = SettingsPolicy.DEFAULT_RATE_LIMIT_SECONDS,
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
-    val galleryColumns: Int = 2,
+    val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
@@ -197,13 +198,13 @@ object DatabaseBackupCodec {
         skipGalleryModalToFullscreen = dto.skipGalleryModalToFullscreen,
         autoClearCompletedQueue = dto.autoClearCompletedQueue,
         showRawRequestReview = dto.showRawRequestReview,
-        stylesRepoUrls = dto.stylesRepoUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        stylesRepoUrls = SettingsPolicy.normalizeStylesRepoUrls(dto.stylesRepoUrls)
             .ifEmpty { listOf(HordeConstants.DEFAULT_STYLES_REPO_URL) },
         preventMediaIndexing = dto.preventMediaIndexing,
         persistCollapsedSections = dto.persistCollapsedSections,
-        globalRateLimitSeconds = dto.globalRateLimitSeconds.coerceIn(1, 30),
+        globalRateLimitSeconds = SettingsPolicy.clampRateLimit(dto.globalRateLimitSeconds),
         maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(dto.maxConcurrentRequests),
-        galleryColumns = dto.galleryColumns.coerceIn(1, 6),
+        galleryColumns = SettingsPolicy.clampGalleryColumns(dto.galleryColumns),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         galleryPagedMode = dto.galleryPagedMode,
         workersPagedMode = dto.workersPagedMode,
@@ -245,14 +246,14 @@ object DatabaseBackupCodec {
         require(bundle.formatVersion >= 1) { "Unsupported backup format version: ${bundle.formatVersion}" }
 
         bundle.appSettings?.let { s ->
-            require(s.globalRateLimitSeconds in 1..30) {
-                "Invalid globalRateLimitSeconds in backup: ${s.globalRateLimitSeconds} (must be 1–30)"
+            require(s.globalRateLimitSeconds in SettingsPolicy.RATE_LIMIT_RANGE) {
+                "Invalid globalRateLimitSeconds in backup: ${s.globalRateLimitSeconds} (must be ${SettingsPolicy.MIN_RATE_LIMIT_SECONDS}–${SettingsPolicy.MAX_RATE_LIMIT_SECONDS})"
             }
             require(s.maxConcurrentRequests in ConcurrentRequestPolicy.MIN_LIMIT..HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT) {
                 "Invalid maxConcurrentRequests in backup: ${s.maxConcurrentRequests} (must be ${ConcurrentRequestPolicy.MIN_LIMIT}–${HordeConstants.MAX_CONCURRENT_REQUESTS_LIMIT})"
             }
-            require(s.galleryColumns in 1..6) {
-                "Invalid galleryColumns in backup: ${s.galleryColumns} (must be 1–6)"
+            require(s.galleryColumns in SettingsPolicy.GALLERY_COLUMNS_RANGE) {
+                "Invalid galleryColumns in backup: ${s.galleryColumns} (must be ${SettingsPolicy.MIN_GALLERY_COLUMNS}–${SettingsPolicy.MAX_GALLERY_COLUMNS})"
             }
         }
 

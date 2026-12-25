@@ -34,6 +34,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
 import net.hordeslop.studio.domain.StylesPickerFilterState
@@ -103,9 +104,9 @@ data class AppSettings(
     val dismissedNewsItemId: String = "",
     val newsNotificationsEnabled: Boolean = false,
     val lastNotifiedNewsItemId: String = "",
-    val globalRateLimitSeconds: Int = 3,
+    val globalRateLimitSeconds: Int = SettingsPolicy.DEFAULT_RATE_LIMIT_SECONDS,
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
-    val galleryColumns: Int = 2,
+    val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
@@ -266,15 +267,7 @@ class SettingsDataStore(private val context: Context) {
         if (prefs.contains(Keys.HORDE_API_KEY) || prefs.contains(Keys.CIVITAI_API_KEY)) {
             migrateLegacyCredentialsIfNeeded()
         }
-        val rawRepos = prefs[Keys.STYLES_REPO_URLS]
-        val parsedRepos = if (rawRepos == null) {
-            listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)
-        } else {
-            rawRepos.split('\n')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-        }
+        val parsedRepos = SettingsPolicy.parseStylesRepoUrls(prefs[Keys.STYLES_REPO_URLS])
         val persistCollapsedSections = prefs[Keys.PERSIST_COLLAPSED_SECTIONS] ?: true
         val legacyAdvancedCollapsed = prefs[Keys.ADVANCED_COLLAPSED] ?: true
         val rawSectionsJson = prefs[Keys.COLLAPSED_SECTIONS_JSON]
@@ -326,11 +319,11 @@ class SettingsDataStore(private val context: Context) {
             dismissedNewsItemId = prefs[Keys.DISMISSED_NEWS_ITEM_ID] ?: "",
             newsNotificationsEnabled = prefs[Keys.NEWS_NOTIFICATIONS_ENABLED] ?: false,
             lastNotifiedNewsItemId = prefs[Keys.LAST_NOTIFIED_NEWS_ITEM_ID] ?: "",
-            globalRateLimitSeconds = (prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: 3).coerceIn(1, 30),
+            globalRateLimitSeconds = SettingsPolicy.clampRateLimit(prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] ?: SettingsPolicy.DEFAULT_RATE_LIMIT_SECONDS),
             maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(
                 prefs[Keys.MAX_CONCURRENT_REQUESTS] ?: ConcurrentRequestPolicy.DEFAULT_LIMIT,
             ),
-            galleryColumns = (prefs[Keys.GALLERY_COLUMNS] ?: 2).coerceIn(1, 6),
+            galleryColumns = SettingsPolicy.clampGalleryColumns(prefs[Keys.GALLERY_COLUMNS] ?: SettingsPolicy.DEFAULT_GALLERY_COLUMNS),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
             workersPagedMode = prefs[Keys.WORKERS_PAGED_MODE] ?: false,
@@ -446,7 +439,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setStylesRepoUrls(urls: List<String>) {
-        val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val clean = SettingsPolicy.normalizeStylesRepoUrls(urls)
         editPrefs { it[Keys.STYLES_REPO_URLS] = clean.joinToString("\n") }
     }
 
@@ -578,7 +571,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setGalleryColumns(columns: Int) {
-        editPrefs { it[Keys.GALLERY_COLUMNS] = columns.coerceIn(1, 6) }
+        editPrefs { it[Keys.GALLERY_COLUMNS] = SettingsPolicy.clampGalleryColumns(columns) }
     }
 
     suspend fun setGalleryPagedMode(enabled: Boolean) {
@@ -598,7 +591,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setGlobalRateLimitSeconds(seconds: Int) {
-        editPrefs { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = seconds.coerceIn(1, 30) }
+        editPrefs { it[Keys.GLOBAL_RATE_LIMIT_SECONDS] = SettingsPolicy.clampRateLimit(seconds) }
     }
 
     suspend fun setMaxConcurrentRequests(maxRequests: Int) {
@@ -761,8 +754,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] = merged.skipGalleryModalToFullscreen
                     prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = merged.autoClearCompletedQueue
                     prefs[Keys.SHOW_RAW_REQUEST_REVIEW] = merged.showRawRequestReview
-                    prefs[Keys.STYLES_REPO_URLS] = merged.stylesRepoUrls
-                        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    prefs[Keys.STYLES_REPO_URLS] = SettingsPolicy.normalizeStylesRepoUrls(merged.stylesRepoUrls)
                         .joinToString("\n")
                     prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
                     prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = merged.persistCollapsedSections
@@ -770,9 +762,9 @@ class SettingsDataStore(private val context: Context) {
                         prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
                         prefs.remove(Keys.ADVANCED_COLLAPSED)
                     }
-                    prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = merged.globalRateLimitSeconds.coerceIn(1, 30)
+                    prefs[Keys.GLOBAL_RATE_LIMIT_SECONDS] = SettingsPolicy.clampRateLimit(merged.globalRateLimitSeconds)
                     prefs[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(merged.maxConcurrentRequests)
-                    prefs[Keys.GALLERY_COLUMNS] = merged.galleryColumns.coerceIn(1, 6)
+                    prefs[Keys.GALLERY_COLUMNS] = SettingsPolicy.clampGalleryColumns(merged.galleryColumns)
                     prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
                     prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
                     prefs[Keys.WORKERS_PAGED_MODE] = merged.workersPagedMode
