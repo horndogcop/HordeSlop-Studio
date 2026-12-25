@@ -2702,7 +2702,7 @@ private fun StylesBrowserBody(
         searchField = {
             PickerSearchField(
                 query = activeFilter.query,
-                placeholder = "Search styles...",
+                placeholder = "Search name, model, tag, creator, or ID...",
                 searchTestTag = "styles_search_input",
                 clearTestTag = "styles_search_clear_button",
                 onQueryChange = { next -> onUpdateFilter { it.copy(query = next) } },

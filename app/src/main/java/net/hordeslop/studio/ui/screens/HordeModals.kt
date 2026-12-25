@@ -285,7 +285,7 @@ fun UserProfileModal(
     studio: StudioUiState,
     vm: MainViewModel,
     onOpenAppSettings: () -> Unit,
-    onOpenStyles: () -> Unit = {},
+    onOpenStyles: (creatorQuery: String?) -> Unit = {},
 ) {
     UserProfileModalContent(
         stats = studio.userStats,
@@ -312,9 +312,9 @@ fun UserProfileModal(
                 vm.showToast("Add a personal API key in Settings to manage shared keys")
             }
         },
-        onOpenStyles = {
+        onOpenStyles = { creatorQuery ->
             vm.setProfileModalVisible(false)
-            onOpenStyles()
+            onOpenStyles(creatorQuery)
         },
         onDismiss = { vm.setProfileModalVisible(false) },
     )
@@ -332,7 +332,7 @@ fun UserProfileModalContent(
     onOpenAppSettings: () -> Unit,
     onOpenWorkers: () -> Unit = {},
     onOpenSharedKeys: () -> Unit = {},
-    onOpenStyles: () -> Unit = {},
+    onOpenStyles: (creatorQuery: String?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val usernameDraft = rememberFocusGuardedDraftState(
@@ -558,7 +558,10 @@ fun UserProfileModalContent(
                             value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
                             tooltip = "Browse AI Horde styles & templates",
                             testTagValue = "profile_styles_trigger",
-                            onClick = onOpenStyles,
+                            onClick = {
+                                val creatorQuery = stats.userId.takeIf { it > 0L }?.let { "#$it" }
+                                onOpenStyles(creatorQuery)
+                            },
                         )
                     }
                 }

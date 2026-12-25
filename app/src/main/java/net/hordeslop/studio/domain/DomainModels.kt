@@ -2163,15 +2163,32 @@ data class StylesPickerFilterState(
             style.categories.any { it.equals(selectedCategory, ignoreCase = true) }
         if (!matchesCategory) return false
 
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return true
         return PickerFilterState.matchesQuery(
-            query = query,
-            directCandidates = listOf(style.name, style.model),
+            query = trimmedQuery,
+            directCandidates = listOf(style.name, style.model, style.id),
             listCandidates = style.categories,
-        )
+        ) || matchesCreatorQuery(style.creator, trimmedQuery)
     }
 
     fun filterStyles(styles: List<HordeStyle>): List<HordeStyle> =
         styles.filter(::matches)
+
+    private fun matchesCreatorQuery(creator: String?, rawQuery: String): Boolean {
+        val cleanCreator = creator?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return true
+        val parsedId = HordeManagementPolicy.parseUserIdLookupQuery(trimmed)
+        val creatorId = cleanCreator.takeIf { it.contains('#') }?.substringAfterLast('#')?.trim()?.toLongOrNull()
+        if (parsedId != null && trimmed.startsWith('#')) {
+            return creatorId == parsedId
+        }
+        if (trimmed.all { it.isDigit() }) {
+            return parsedId != null && creatorId == parsedId
+        }
+        return cleanCreator.contains(trimmed, ignoreCase = true)
+    }
 
     companion object {
         fun availableCategories(

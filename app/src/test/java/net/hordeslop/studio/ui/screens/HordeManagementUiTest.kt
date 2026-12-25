@@ -364,6 +364,7 @@ class HordeManagementUiTest {
         var openedWorkers = false
         var openedSharedKeys = false
         var openedStyles = false
+        var openedStylesQuery: String? = null
         val stats = UserStatsSummary(
             authMode = AuthMode.USER_KEY,
             userId = 77L,
@@ -387,7 +388,10 @@ class HordeManagementUiTest {
                     onOpenAppSettings = {},
                     onOpenWorkers = { openedWorkers = true },
                     onOpenSharedKeys = { openedSharedKeys = true },
-                    onOpenStyles = { openedStyles = true },
+                    onOpenStyles = { query ->
+                        openedStyles = true
+                        openedStylesQuery = query
+                    },
                     onDismiss = {},
                 )
             }
@@ -415,6 +419,7 @@ class HordeManagementUiTest {
         assertEquals(true, openedWorkers)
         assertEquals(true, openedSharedKeys)
         assertEquals(true, openedStyles)
+        assertEquals("#77", openedStylesQuery)
     }
 
     @Test

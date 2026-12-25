@@ -111,6 +111,7 @@ import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.NewsUiState
+import net.hordeslop.studio.domain.PickerFilterState
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
@@ -825,7 +826,19 @@ fun UserScreen(
             studio = studio,
             vm = vm,
             onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
-            onOpenStyles = { launchActivityForDestination(context, ActivityDestination.STYLES) },
+            onOpenStyles = { creatorQuery ->
+                if (!creatorQuery.isNullOrBlank()) {
+                    vm.updateStylesPickerFilter { current ->
+                        current.copy(
+                            query = creatorQuery,
+                            filterApi = true,
+                            filterRepo = false,
+                            selectedCategory = PickerFilterState.ALL_CATEGORY,
+                        )
+                    }
+                }
+                launchActivityForDestination(context, ActivityDestination.STYLES)
+            },
         )
     }
     if (studio.showWorkersModal) {
