@@ -127,15 +127,13 @@ object ImageMetadataParameterFormatter {
 
         // 1. Style provenance & server style
         val studioStyle = root?.get("studio_style") as? JsonObject
-        val styleName = metadata.styleName?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-            ?: (studioStyle?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-        val styleId = metadata.styleId?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-            ?: (studioStyle?.get("id") as? JsonPrimitive)?.contentOrNull?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val styleName = metadata.styleName.cleanStyleTokenOrNull()
+            ?: (studioStyle?.get("name") as? JsonPrimitive)?.contentOrNull.cleanStyleTokenOrNull()
+        val styleId = metadata.styleId.cleanStyleTokenOrNull()
+            ?: (studioStyle?.get("id") as? JsonPrimitive)?.contentOrNull.cleanStyleTokenOrNull()
             ?: (root?.get("style") ?: root?.get("styleId") ?: root?.get("style_id"))
-                ?.let { (it as? JsonPrimitive)?.contentOrNull?.trim() }
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+                ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                .cleanStyleTokenOrNull()
 
         val styleDisplay = when {
             styleName != null && styleId != null && !styleName.equals(styleId, ignoreCase = true) ->

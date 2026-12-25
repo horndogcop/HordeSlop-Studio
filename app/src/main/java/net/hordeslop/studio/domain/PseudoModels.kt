@@ -247,3 +247,18 @@ object PseudoModels {
                 HordeConstants.FALLBACK_SEED_MODELS.map { it.name }
         }
 }
+
+/**
+ * Trims a style ID or name token and returns `null` if it is blank, matches the `"none"` sentinel,
+ * or (when requested) refers to a pseudo-model style ID or name.
+ */
+fun String?.cleanStyleTokenOrNull(
+    excludePseudo: Boolean = false,
+    excludePseudoNames: Boolean = false,
+): String? {
+    val clean = this?.trim() ?: return null
+    if (clean.isEmpty() || clean.equals("none", ignoreCase = true)) return null
+    if (excludePseudo && PseudoModels.isPseudoStyleId(clean)) return null
+    if (excludePseudoNames && PseudoModels.isPseudoModelName(clean)) return null
+    return clean
+}

@@ -425,14 +425,14 @@ data class StudioUiState(
         // Legacy records created before rawPrompt/rawNegativePrompt were stored may reference
         // a client-side style via styleId/title/studio_style; unexpand purely to recover raw prompts.
         val legacyClientStyle = if (resolvedRawPrompt == null || resolvedRawNegative == null) {
-            val studioStyleId = studioStyleObj?.stringOrNull("id")?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-            val studioStyleName = studioStyleObj?.stringOrNull("name")?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-            val cleanRecordStyleId = record.styleId?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-            val cleanRecordTitle = record.title?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            val studioStyleId = studioStyleObj?.stringOrNull("id")
+                .cleanStyleTokenOrNull(excludePseudo = true)
+            val studioStyleName = studioStyleObj?.stringOrNull("name")
+                .cleanStyleTokenOrNull()
+            val cleanRecordStyleId = record.styleId
+                .cleanStyleTokenOrNull(excludePseudo = true)
+            val cleanRecordTitle = record.title
+                .cleanStyleTokenOrNull()
             val eligibleClientStyles = styles.filter {
                 it.id != "none" && !PseudoModels.isPseudoStyle(it) && !it.inApi && it.source != "Styles API"
             }
@@ -573,20 +573,20 @@ data class StudioUiState(
             )
 
         val studioStyleObj = parsedPayload?.objectOrNull("studio_style")
-        val studioStyleId = studioStyleObj?.stringOrNull("id")?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-        val studioStyleName = studioStyleObj?.stringOrNull("name")?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val studioStyleId = studioStyleObj?.stringOrNull("id")
+            .cleanStyleTokenOrNull(excludePseudo = true)
+        val studioStyleName = studioStyleObj?.stringOrNull("name")
+            .cleanStyleTokenOrNull()
         val studioRawPrompt = studioStyleObj?.stringOrNull("raw_prompt")
         val studioRawNegativePrompt = studioStyleObj?.stringOrNull("raw_negative_prompt")
 
         val payloadServerStyle = (parsedPayload?.get("styleId") ?: parsedPayload?.get("style_id") ?: parsedPayload?.get("style"))
-            .primitiveContentOrNull()?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-        val cleanExplicitStyleId = explicitStyleId?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !PseudoModels.isPseudoStyleId(it) }
-        val cleanExplicitStyleName = explicitStyleName?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            .primitiveContentOrNull()
+            .cleanStyleTokenOrNull(excludePseudo = true)
+        val cleanExplicitStyleId = explicitStyleId
+            .cleanStyleTokenOrNull(excludePseudo = true)
+        val cleanExplicitStyleName = explicitStyleName
+            .cleanStyleTokenOrNull()
 
         val candidateIds = listOfNotNull(cleanExplicitStyleId, studioStyleId, payloadServerStyle).distinct()
         val candidateNames = listOfNotNull(cleanExplicitStyleName, studioStyleName, payloadServerStyle).distinct()

@@ -757,15 +757,15 @@ object ImageMetadataExtractor {
             ?: root["n"]?.jsonPrimitive?.intOrNull
 
         val studioStyle = root["studio_style"] as? JsonObject
-        val studioStyleId = studioStyle?.get("id")?.jsonPrimitive?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-        val studioStyleName = studioStyle?.get("name")?.jsonPrimitive?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+        val studioStyleId = studioStyle?.get("id")?.jsonPrimitive?.contentOrNull
+            .cleanStyleTokenOrNull()
+        val studioStyleName = studioStyle?.get("name")?.jsonPrimitive?.contentOrNull
+            .cleanStyleTokenOrNull()
         val studioRawPrompt = studioStyle?.get("raw_prompt")?.jsonPrimitive?.contentOrNull
         val studioRawNegativePrompt = studioStyle?.get("raw_negative_prompt")?.jsonPrimitive?.contentOrNull
         val topLevelStyle = (root["styleId"] ?: root["style_id"] ?: root["style"])
-            ?.jsonPrimitive?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?.jsonPrimitive?.contentOrNull
+            .cleanStyleTokenOrNull()
         val styleId = studioStyleId ?: topLevelStyle
 
         val studioLorasArray = root["studio_loras"] as? JsonArray
@@ -986,10 +986,10 @@ object ImageMetadataExtractor {
         }
         val cleanStyleId = extracted.styleId?.takeIf { it.isNotBlank() }
             ?: parsedReq?.styleId?.takeIf { it.isNotBlank() }
-            ?: styleId?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?: styleId.cleanStyleTokenOrNull()
         val cleanStyleName = extracted.styleName?.takeIf { it.isNotBlank() }
             ?: parsedReq?.styleName?.takeIf { it.isNotBlank() }
-            ?: styleName?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?: styleName.cleanStyleTokenOrNull()
         val cleanRawPrompt = extracted.rawPrompt?.takeIf { it.isNotBlank() }
             ?: parsedReq?.rawPrompt?.takeIf { it.isNotBlank() }
             ?: rawPrompt?.takeIf { it.isNotBlank() }

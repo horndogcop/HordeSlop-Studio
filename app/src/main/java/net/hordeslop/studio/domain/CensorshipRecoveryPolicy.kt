@@ -90,28 +90,17 @@ object CensorshipRecoveryPolicy {
     }
 
     private fun isStyleNoneOrAbsent(job: HordeJob): Boolean {
-        val cleanStyleId = job.styleId?.trim()
-        if (!cleanStyleId.isNullOrBlank() &&
-            !cleanStyleId.equals("none", ignoreCase = true) &&
-            !PseudoModels.isPseudoStyleId(cleanStyleId)
-        ) {
+        if (job.styleId.cleanStyleTokenOrNull(excludePseudo = true) != null) {
             return false
         }
-        val cleanStyleName = job.styleName?.trim()
-        if (!cleanStyleName.isNullOrBlank() &&
-            !cleanStyleName.equals("none", ignoreCase = true) &&
-            PseudoModels.fromModelName(cleanStyleName) == null
-        ) {
+        if (job.styleName.cleanStyleTokenOrNull(excludePseudoNames = true) != null) {
             return false
         }
         val root = HordeJson.parseObjectOrNull(job.submittedPayloadJson) ?: return true
         val payloadStyle = root["style"]?.let { elem ->
             runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
-        }?.trim()
-        if (!payloadStyle.isNullOrBlank() &&
-            !payloadStyle.equals("none", ignoreCase = true) &&
-            !PseudoModels.isPseudoStyleId(payloadStyle)
-        ) {
+        }
+        if (payloadStyle.cleanStyleTokenOrNull(excludePseudo = true) != null) {
             return false
         }
         val studioStyle = root["studio_style"]?.let { elem ->
@@ -120,17 +109,13 @@ object CensorshipRecoveryPolicy {
         if (studioStyle != null) {
             val id = studioStyle["id"]?.let { elem ->
                 runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
-            }?.trim()
+            }
             val name = studioStyle["name"]?.let { elem ->
                 runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
-            }?.trim()
-            val hasRealId = !id.isNullOrBlank() &&
-                !id.equals("none", ignoreCase = true) &&
-                !PseudoModels.isPseudoStyleId(id)
-            val hasRealName = !name.isNullOrBlank() &&
-                !name.equals("none", ignoreCase = true) &&
-                PseudoModels.fromModelName(name) == null
-            if (hasRealId || hasRealName) {
+            }
+            if (id.cleanStyleTokenOrNull(excludePseudo = true) != null ||
+                name.cleanStyleTokenOrNull(excludePseudoNames = true) != null
+            ) {
                 return false
             }
         }

@@ -177,8 +177,8 @@ object GenerationUrlParser {
                     params["post_processing"] = postProc.toString()
                 }
                 val stylePreset = (artBotParamsArray.getOrNull(11) as? JsonPrimitive)
-                    ?.contentOrNull?.trim()
-                    ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+                    ?.contentOrNull
+                    .cleanStyleTokenOrNull()
                 if (stylePreset != null) {
                     if (!params.containsKey("style")) params["style"] = stylePreset
                     if (!params.containsKey("styleKey")) params["styleKey"] = "curated:$stylePreset"
@@ -213,8 +213,8 @@ object GenerationUrlParser {
                 jsonImageCount = (pObj["n"] as? JsonPrimitive)?.intOrNull
                     ?: (rootJson["n"] as? JsonPrimitive)?.intOrNull
                 jsonStyleId = (rootJson["styleId"] ?: rootJson["style_id"] ?: rootJson["style"])
-                    ?.let { (it as? JsonPrimitive)?.contentOrNull?.trim() }
-                    ?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                    .cleanStyleTokenOrNull()
 
                 if (jsonHiresFix == true && !params.containsKey("hires_fix")) {
                     params["hires_fix"] = "true"
@@ -355,7 +355,7 @@ object GenerationUrlParser {
         val styleId = params["styleId"]?.trim()?.ifBlank { null }
             ?: params["styleid"]?.trim()?.ifBlank { null }
             ?: studioPayload?.styleKey?.substringAfter(':')?.trim()?.ifBlank { null }
-            ?: params["style"]?.trim()?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+            ?: params["style"].cleanStyleTokenOrNull()
             ?: jsonStyleId
         val styleName = studioPayload?.title?.trim()?.ifBlank { null }
             ?: params["title"]?.trim()?.ifBlank { null }

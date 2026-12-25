@@ -11,6 +11,7 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -553,5 +554,21 @@ class PseudoModelsTest {
         assertEquals("none", legacyState.activeStyle?.id)
         assertEquals(listOf("none"), legacyState.activeStyles.map { it.id })
         assertEquals(null, legacyState.activePseudoModel)
+    }
+
+    @Test
+    fun cleanStyleTokenOrNullFiltersBlankNoneAndOptionalPseudoTokens() {
+        assertNull((null as String?).cleanStyleTokenOrNull())
+        assertNull("   ".cleanStyleTokenOrNull())
+        assertNull(" NoNe ".cleanStyleTokenOrNull())
+        assertEquals("cyberpunk", "  cyberpunk  ".cleanStyleTokenOrNull())
+
+        assertEquals(PseudoModel.SDXL.styleId, PseudoModel.SDXL.styleId.cleanStyleTokenOrNull())
+        assertNull(PseudoModel.SDXL.styleId.cleanStyleTokenOrNull(excludePseudo = true))
+        assertNull("pseudo_sd15_realistic".cleanStyleTokenOrNull(excludePseudo = true))
+
+        assertEquals(PseudoModel.SDXL.displayName, PseudoModel.SDXL.displayName.cleanStyleTokenOrNull(excludePseudo = true))
+        assertNull(PseudoModel.SDXL.displayName.cleanStyleTokenOrNull(excludePseudoNames = true))
+        assertEquals("Cyberpunk City", " Cyberpunk City ".cleanStyleTokenOrNull(excludePseudo = true, excludePseudoNames = true))
     }
 }

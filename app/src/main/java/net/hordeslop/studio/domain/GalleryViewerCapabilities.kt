@@ -163,18 +163,11 @@ data class GalleryViewerCapabilities(
 object GalleryViewerHeaderFormatter {
     fun resolveDisplayStyleName(styleId: String?, styleName: String?): String? {
         fun cleanRealToken(raw: String?, isId: Boolean): String? {
-            val trimmed = raw?.trim().orEmpty()
-            if (trimmed.isEmpty()) return null
-            if (trimmed.equals("none", ignoreCase = true)) return null
-            if (trimmed.equals("Raw Prompt", ignoreCase = true)) return null
-            if (isId) {
-                if (PseudoModels.isPseudoStyleId(trimmed)) return null
-            } else {
-                if (PseudoModels.fromModelName(trimmed) != null || PseudoModels.isPseudoStyleId(trimmed)) {
-                    return null
-                }
-            }
-            return trimmed
+            val cleaned = raw.cleanStyleTokenOrNull(
+                excludePseudo = true,
+                excludePseudoNames = !isId,
+            ) ?: return null
+            return cleaned.takeUnless { it.equals("Raw Prompt", ignoreCase = true) }
         }
         return cleanRealToken(styleName, isId = false) ?: cleanRealToken(styleId, isId = true)
     }
