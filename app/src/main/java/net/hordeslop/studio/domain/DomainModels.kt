@@ -1247,6 +1247,12 @@ object HordeManagementPolicy {
         return null
     }
 
+    fun validateTeamName(name: String): String? =
+        if (name.length < 3 || name.length > 100) "Team name must be 3 to 100 characters" else null
+
+    fun validateTeamInfo(info: String): String? =
+        if (info.length < 3 || info.length > 1000) "Team info must be 3 to 1000 characters" else null
+
     fun isTeamOwnedByUser(team: HordeTeam, userStats: UserStatsSummary): Boolean {
         if (userStats.authMode != AuthMode.USER_KEY) return false
         val creator = team.creator?.trim()?.takeIf { it.isNotEmpty() } ?: return false

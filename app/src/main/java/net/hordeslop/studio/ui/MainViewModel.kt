@@ -846,14 +846,9 @@ data class StudioUiState(
             else -> emptyList()
         }
 
-        val payloadTiSpecs = (paramsObj?.arrayOrNull("tis") ?: parsedPayload?.arrayOrNull("tis"))
-            ?.mapNotNull { elem ->
-                val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
-                val strength = obj.floatOrNull("strength") ?: 1.0f
-                val injectTi = obj.nonBlankStringOrNull("inject_ti")
-                ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
-            }.orEmpty()
+        val payloadTiSpecs = LoraVersionResolver.parseTiSpecsFromArray(
+            paramsObj?.arrayOrNull("tis") ?: parsedPayload?.arrayOrNull("tis"),
+        )
         val combinedTiSpecs = when {
             payloadTiSpecs.isNotEmpty() -> payloadTiSpecs
             !explicitTis.isNullOrEmpty() -> explicitTis
@@ -935,6 +930,55 @@ data class StudioUiState(
         )
     }
 
+    internal fun withModelDefaults(
+        steps: Int,
+        sampler: String,
+        scheduler: String,
+        clipSkip: Int,
+        manualWidth: Int,
+        manualHeight: Int,
+        cfg: Float? = null,
+        targetResolutionLocked: Boolean? = null,
+        lockedTargetMp: Double? = null,
+        multiModelEnabled: Boolean = this.multiModelEnabled,
+        dispatchMode: MultiModelDispatchMode = this.dispatchMode,
+        selectedModels: List<String> = this.selectedModels,
+        previousStateForSize: StudioUiState? = null,
+    ): StudioUiState {
+        val sizeRes = resolveSize()
+        val isWidthLocked = sizeRes.isWidthLocked
+        val isHeightLocked = sizeRes.isHeightLocked
+        val hasNonEmptyStyle = activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+        val nextWOverride = if (!isWidthLocked) hasNonEmptyStyle else (previousStateForSize?.hasManualWidthOverride ?: hasManualWidthOverride)
+        val nextHOverride = if (!isHeightLocked) hasNonEmptyStyle else (previousStateForSize?.hasManualHeightOverride ?: hasManualHeightOverride)
+        val lockBase = previousStateForSize ?: this
+        return copy(
+            multiModelEnabled = multiModelEnabled,
+            dispatchMode = dispatchMode,
+            selectedModels = selectedModels,
+            steps = if (!isFieldLocked(StyleFieldLock.STEPS)) steps else lockBase.steps,
+            cfg = if (cfg != null && !isFieldLocked(StyleFieldLock.CFG)) cfg else lockBase.cfg,
+            clipSkip = if (!isFieldLocked(StyleFieldLock.CLIP_SKIP)) clipSkip else lockBase.clipSkip,
+            sampler = if (!isFieldLocked(StyleFieldLock.SAMPLER)) sampler else lockBase.sampler,
+            scheduler = if (!isFieldLocked(StyleFieldLock.SCHEDULER)) scheduler else lockBase.scheduler,
+            manualWidth = if (!isWidthLocked) manualWidth else lockBase.manualWidth,
+            manualHeight = if (!isHeightLocked) manualHeight else lockBase.manualHeight,
+            targetResolutionLocked = if (targetResolutionLocked != null && !isWidthLocked && !isHeightLocked) {
+                targetResolutionLocked
+            } else {
+                lockBase.targetResolutionLocked
+            },
+            lockedTargetMp = if (lockedTargetMp != null || (targetResolutionLocked != null && !isWidthLocked && !isHeightLocked)) {
+                if (!isWidthLocked && !isHeightLocked) lockedTargetMp else lockBase.lockedTargetMp
+            } else {
+                lockBase.lockedTargetMp
+            },
+            hasManualWidthOverride = nextWOverride,
+            hasManualHeightOverride = nextHOverride,
+            hasManualSizeOverride = nextWOverride || nextHOverride,
+        ).withResolvedStyleSize(previousState = previousStateForSize).withRecomputedClipSkipLocation()
+    }
+
     companion object {
         private val DISPLAY_ENTRY_REGEX = Regex("""^(.+?)\s*\((-?\d+(?:\.\d+)?)\)$""")
 
@@ -957,14 +1001,8 @@ data class StudioUiState(
             catalogTis: List<AttachedTi>,
             fallbackBaseModel: String = "SD 1.5",
         ): List<AttachedTi> {
-            if (tiArray == null || tiArray.isEmpty()) return emptyList()
-            val specs = tiArray.mapNotNull { elem ->
-                val obj = elem as? JsonObject ?: return@mapNotNull null
-                val name = obj.nonBlankStringOrNull("name") ?: return@mapNotNull null
-                val strength = obj.floatOrNull("strength") ?: 1.0f
-                val injectTi = obj.nonBlankStringOrNull("inject_ti")
-                ParsedTiSpec(name = name, strength = strength, injectTi = injectTi)
-            }
+            val specs = LoraVersionResolver.parseTiSpecsFromArray(tiArray)
+            if (specs.isEmpty()) return emptyList()
             return resolveAttachedTisFromSpecs(specs, existingTis, catalogTis, fallbackBaseModel)
         }
 
@@ -1026,11 +1064,13 @@ data class StudioUiState(
             val seenKeys = mutableSetOf<String>()
             specs.forEachIndexed { index, spec ->
                 if (resolved.size >= HordeConstants.MAX_ATTACHED_LORAS) return@forEachIndexed
-                val numericId = spec.name.toLongOrNull()?.takeIf { it > 0L }
-                val explicitModelIdRequest = (spec.isVersion == false && numericId != null)
-                val useModelId = explicitModelIdRequest ||
-                    spec.useModelId == true ||
-                    (numericId != null && meta.isExternalSource && spec.isVersion != true)
+                val numericId = LoraVersionResolver.parsePositiveLongOrNull(spec.name)
+                val useModelId = LoraVersionResolver.shouldUseModelId(
+                    useModelIdFlag = spec.useModelId,
+                    isVersion = spec.isVersion,
+                    isExternalSource = meta.isExternalSource,
+                    numericId = numericId,
+                )
 
                 val targetVersionId = if (useModelId) {
                     0L
@@ -1043,22 +1083,14 @@ data class StudioUiState(
                     spec.modelId?.takeIf { it > 0L } ?: 0L
                 }
 
-                val matched = when {
-                    useModelId -> {
-                        pool.firstOrNull { targetModelId > 0L && it.modelId == targetModelId }
-                            ?: spec.displayName?.let { dn -> pool.firstOrNull { it.name.equals(dn, ignoreCase = true) } }
-                    }
-                    targetVersionId > 0L -> {
-                        pool.firstOrNull {
-                            it.modelVersionId == targetVersionId || it.versions.any { v -> v.id == targetVersionId }
-                        }
-                            ?: pool.firstOrNull { targetModelId > 0L && it.modelId == targetModelId }
-                            ?: spec.displayName?.let { dn -> pool.firstOrNull { it.name.equals(dn, ignoreCase = true) } }
-                    }
-                    else -> {
-                        pool.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }
-                    }
-                }
+                val matched = LoraVersionResolver.findMatchingLora(
+                    pool = pool,
+                    useModelId = useModelId,
+                    targetModelId = targetModelId,
+                    targetVersionId = targetVersionId,
+                    fallbackName = spec.name,
+                    displayName = spec.displayName,
+                )
 
                 val versionId = if (useModelId) {
                     0L
@@ -1103,17 +1135,17 @@ data class StudioUiState(
                     "prompt" -> PromptTarget.PROMPT
                     else -> matched?.triggerTarget ?: PromptTarget.PROMPT
                 }
-                val resolvedName = matched?.name?.takeIf { it.isNotBlank() && it.toLongOrNull() == null }
+                val resolvedName = matched?.name?.takeIf { !LoraVersionResolver.isPlaceholderName(it) }
                     ?: spec.displayName?.takeIf { it.isNotBlank() }
                     ?: spec.name
-                val resolvedVersionName = if (useModelId) {
-                    "Model ID"
-                } else {
-                    matchedVersion?.name
-                        ?: matched?.versionName?.takeIf { it.isNotBlank() && !it.startsWith("v$versionId") }
-                        ?: spec.versionName?.takeIf { it.isNotBlank() }
-                        ?: if (versionId > 0L) "v$versionId" else "Imported"
-                }
+                val resolvedVersionName = LoraVersionResolver.resolveVersionName(
+                    useModelId = useModelId,
+                    versionId = versionId,
+                    matchedVersionName = matchedVersion?.name,
+                    existingVersionName = matched?.versionName,
+                    fallbackVersionName = spec.versionName,
+                    defaultLabel = if (versionId > 0L) "v$versionId" else "Imported",
+                )
                 val resolvedBaseModel = matchedVersion?.baseModel?.takeIf { it.isNotBlank() }
                     ?: matched?.baseModel?.takeIf { it.isNotBlank() }
                     ?: spec.baseModel?.takeIf { it.isNotBlank() }
@@ -1641,23 +1673,14 @@ class MainViewModel internal constructor(
 
     fun applyPrimaryModelDefaults(model: HordeModel) {
         _studio.update { state ->
-            val sizeRes = state.resolveSize()
-            val isWidthLocked = sizeRes.isWidthLocked
-            val isHeightLocked = sizeRes.isHeightLocked
-            val hasNonEmptyStyle = state.activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
-            val nextWOverride = if (!isWidthLocked) hasNonEmptyStyle else state.hasManualWidthOverride
-            val nextHOverride = if (!isHeightLocked) hasNonEmptyStyle else state.hasManualHeightOverride
-            state.copy(
-                steps = if (!state.isFieldLocked(StyleFieldLock.STEPS)) model.defaultSteps else state.steps,
-                sampler = if (!state.isFieldLocked(StyleFieldLock.SAMPLER)) model.defaultSampler else state.sampler,
-                scheduler = if (!state.isFieldLocked(StyleFieldLock.SCHEDULER)) model.defaultScheduler else state.scheduler,
-                clipSkip = if (!state.isFieldLocked(StyleFieldLock.CLIP_SKIP)) model.defaultClipSkip else state.clipSkip,
-                manualWidth = if (!isWidthLocked) model.suggestedWidth else state.manualWidth,
-                manualHeight = if (!isHeightLocked) model.suggestedHeight else state.manualHeight,
-                hasManualWidthOverride = nextWOverride,
-                hasManualHeightOverride = nextHOverride,
-                hasManualSizeOverride = nextWOverride || nextHOverride,
-            ).withResolvedStyleSize().withRecomputedClipSkipLocation()
+            state.withModelDefaults(
+                steps = model.defaultSteps,
+                sampler = model.defaultSampler,
+                scheduler = model.defaultScheduler,
+                clipSkip = model.defaultClipSkip,
+                manualWidth = model.suggestedWidth,
+                manualHeight = model.suggestedHeight,
+            )
         }
     }
 
@@ -2096,24 +2119,26 @@ class MainViewModel internal constructor(
             meta.loraSpecs.map { spec ->
                 async {
                     if (!spec.displayName.isNullOrBlank()) return@async spec
-                    val numericId = spec.name.toLongOrNull()?.takeIf { it > 0L } ?: return@async spec
-                    val useModelId = spec.useModelId == true ||
-                        spec.isVersion == false ||
-                        (meta.isExternalSource && spec.isVersion != true)
-                    val cached = if (useModelId) {
-                        pool.firstOrNull { it.modelId == numericId }
-                    } else {
-                        pool.firstOrNull {
-                            it.modelVersionId == numericId || it.versions.any { v -> v.id == numericId }
-                        }
-                    }
+                    val numericId = LoraVersionResolver.parsePositiveLongOrNull(spec.name) ?: return@async spec
+                    val useModelId = LoraVersionResolver.shouldUseModelId(
+                        useModelIdFlag = spec.useModelId,
+                        isVersion = spec.isVersion,
+                        isExternalSource = meta.isExternalSource,
+                        numericId = numericId,
+                    )
+                    val cached = LoraVersionResolver.findMatchingLora(
+                        pool = pool,
+                        useModelId = useModelId,
+                        targetModelId = if (useModelId) numericId else 0L,
+                        targetVersionId = if (useModelId) 0L else numericId,
+                    )
                     val resolved = cached ?: runCatchingCancellable {
                         repo.fetchCivitaiLoraById(
                             modelId = if (useModelId) numericId else 0L,
                             preferredVersionId = if (useModelId) null else numericId,
                         )
                     }.getOrNull()
-                    if (resolved != null && resolved.name.isNotBlank() && resolved.name.toLongOrNull() == null) {
+                    if (resolved != null && !LoraVersionResolver.isPlaceholderName(resolved.name)) {
                         changed = true
                         val matchedVer = if (!useModelId) {
                             resolved.versions.firstOrNull { it.id == numericId }
@@ -2143,7 +2168,7 @@ class MainViewModel internal constructor(
 
     suspend fun hydrateLoraDetails(lora: AttachedLora): AttachedLora {
         if (lora.modelVersionId <= 0L && lora.modelId <= 0L) return lora
-        if (lora.versions.size > 1 && lora.modelId > 0L && lora.name.isNotBlank() && lora.name.toLongOrNull() == null) {
+        if (lora.versions.size > 1 && lora.modelId > 0L && !LoraVersionResolver.isPlaceholderName(lora.name)) {
             return lora
         }
         val fetched = repo.fetchCivitaiLoraById(
@@ -2155,7 +2180,7 @@ class MainViewModel internal constructor(
         } else {
             null
         }
-        val resolvedName = if (lora.name.isBlank() || lora.name.toLongOrNull() != null) {
+        val resolvedName = if (LoraVersionResolver.isPlaceholderName(lora.name)) {
             fetched.name.ifBlank { lora.name }
         } else {
             lora.name
@@ -2166,13 +2191,14 @@ class MainViewModel internal constructor(
         } else {
             lora.modelVersionId.takeIf { it > 0L } ?: fetched.modelVersionId
         }
-        val resolvedVersionName = if (lora.useModelId) {
-            "Model ID"
-        } else {
-            activeVersion?.name
-                ?: lora.versionName.takeIf { it.isNotBlank() && !it.startsWith("v$resolvedVersionId") }
-                ?: fetched.versionName
-        }
+        val resolvedVersionName = LoraVersionResolver.resolveVersionName(
+            useModelId = lora.useModelId,
+            versionId = resolvedVersionId,
+            matchedVersionName = activeVersion?.name,
+            existingVersionName = lora.versionName,
+            fallbackVersionName = null,
+            defaultLabel = fetched.versionName,
+        )
         return lora.copy(
             modelId = resolvedModelId,
             name = resolvedName,
@@ -2192,8 +2218,7 @@ class MainViewModel internal constructor(
         if (ti.versions.size > 1 &&
             ti.description.isNotBlank() &&
             ti.previews.isNotEmpty() &&
-            ti.name.isNotBlank() &&
-            ti.name.toLongOrNull() == null
+            !LoraVersionResolver.isPlaceholderName(ti.name)
         ) {
             return ti
         }
@@ -2204,7 +2229,7 @@ class MainViewModel internal constructor(
         val activeVersion = ti.modelVersionId.takeIf { it > 0L }?.let { vid ->
             fetched.versions.firstOrNull { it.id == vid }
         } ?: fetched.selectedVersion
-        val resolvedName = if (ti.name.isBlank() || ti.name.toLongOrNull() != null) {
+        val resolvedName = if (LoraVersionResolver.isPlaceholderName(ti.name)) {
             fetched.name.ifBlank { ti.name }
         } else {
             ti.name
@@ -2256,34 +2281,12 @@ class MainViewModel internal constructor(
             CivitaiMetadataFetchResult.NotAvailable -> preview.copy(metaUnavailable = true)
             is CivitaiMetadataFetchResult.Error -> return fetchResult
         }
-        fun updateList(list: List<CivitaiPreview>): List<CivitaiPreview> =
-            list.map { p -> if (CivitaiModelHelper.previewMatches(p, preview)) resolved else p }
         _studio.update { st ->
             st.copy(
-                civitaiResultsLoras = st.civitaiResultsLoras.map { lora ->
-                    lora.copy(
-                        previews = updateList(lora.previews),
-                        versions = lora.versions.map { v -> v.copy(previews = updateList(v.previews)) },
-                    )
-                },
-                loras = st.loras.map { lora ->
-                    lora.copy(
-                        previews = updateList(lora.previews),
-                        versions = lora.versions.map { v -> v.copy(previews = updateList(v.previews)) },
-                    )
-                },
-                civitaiResultsTis = st.civitaiResultsTis.map { ti ->
-                    ti.copy(
-                        previews = updateList(ti.previews),
-                        versions = ti.versions.map { v -> v.copy(previews = updateList(v.previews)) },
-                    )
-                },
-                tis = st.tis.map { ti ->
-                    ti.copy(
-                        previews = updateList(ti.previews),
-                        versions = ti.versions.map { v -> v.copy(previews = updateList(v.previews)) },
-                    )
-                },
+                civitaiResultsLoras = st.civitaiResultsLoras.map { AssetPreviewUpdater.updateLora(it, preview, resolved) },
+                loras = st.loras.map { AssetPreviewUpdater.updateLora(it, preview, resolved) },
+                civitaiResultsTis = st.civitaiResultsTis.map { AssetPreviewUpdater.updateTi(it, preview, resolved) },
+                tis = st.tis.map { AssetPreviewUpdater.updateTi(it, preview, resolved) },
             )
         }
         return if (resolved.metadata != null) {
@@ -3097,41 +3100,21 @@ class MainViewModel internal constructor(
                         selectedStyleId = cleanedStyleId,
                         selectedStyleIds = cleanedStyleIds,
                     )
-                    val sizeRes = styleCleanedState.resolveSize()
-                    val isWidthLocked = sizeRes.isWidthLocked
-                    val isHeightLocked = sizeRes.isHeightLocked
-                    val hasNonEmptyStyle = styleCleanedState.activeStyles.any {
-                        it.id != "none" && !PseudoModels.isPseudoStyle(it)
-                    }
-                    val nextWOverride = if (!isWidthLocked) hasNonEmptyStyle else state.hasManualWidthOverride
-                    val nextHOverride = if (!isHeightLocked) hasNonEmptyStyle else state.hasManualHeightOverride
-                    val snappedW = SizeMathEngine.snapTo64(defaults.width)
-                    val snappedH = SizeMathEngine.snapTo64(defaults.height)
-                    styleCleanedState.copy(
+                    styleCleanedState.withModelDefaults(
+                        steps = defaults.steps,
+                        cfg = defaults.cfg,
+                        clipSkip = defaults.clipSkip,
+                        sampler = defaults.sampler,
+                        scheduler = defaults.scheduler,
+                        manualWidth = SizeMathEngine.snapTo64(defaults.width),
+                        manualHeight = SizeMathEngine.snapTo64(defaults.height),
+                        targetResolutionLocked = defaults.targetResolutionLocked,
+                        lockedTargetMp = defaults.lockedTargetMp,
                         multiModelEnabled = true,
                         dispatchMode = MultiModelDispatchMode.COMBINED,
                         selectedModels = resolvedModels,
-                        steps = if (!styleCleanedState.isFieldLocked(StyleFieldLock.STEPS)) defaults.steps else state.steps,
-                        cfg = if (!styleCleanedState.isFieldLocked(StyleFieldLock.CFG)) defaults.cfg else state.cfg,
-                        clipSkip = if (!styleCleanedState.isFieldLocked(StyleFieldLock.CLIP_SKIP)) defaults.clipSkip else state.clipSkip,
-                        sampler = if (!styleCleanedState.isFieldLocked(StyleFieldLock.SAMPLER)) defaults.sampler else state.sampler,
-                        scheduler = if (!styleCleanedState.isFieldLocked(StyleFieldLock.SCHEDULER)) defaults.scheduler else state.scheduler,
-                        manualWidth = if (!isWidthLocked) snappedW else state.manualWidth,
-                        manualHeight = if (!isHeightLocked) snappedH else state.manualHeight,
-                        targetResolutionLocked = if (!isWidthLocked && !isHeightLocked) {
-                            defaults.targetResolutionLocked
-                        } else {
-                            state.targetResolutionLocked
-                        },
-                        lockedTargetMp = if (!isWidthLocked && !isHeightLocked) {
-                            defaults.lockedTargetMp
-                        } else {
-                            state.lockedTargetMp
-                        },
-                        hasManualWidthOverride = nextWOverride,
-                        hasManualHeightOverride = nextHOverride,
-                        hasManualSizeOverride = nextWOverride || nextHOverride,
-                    ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+                        previousStateForSize = state,
+                    )
                 }
             }
         }
@@ -3720,6 +3703,62 @@ class MainViewModel internal constructor(
         }
     }
 
+    private data class WorkerStateSnapshot(
+        val workersList: List<HordeWorker>,
+        val workersDirectoryList: List<HordeWorker>,
+        val workersUserLookupResult: UserWorkersLookupResult?,
+        val selectedInspectionWorker: HordeWorker?,
+    )
+
+    private fun captureWorkerSnapshot(): WorkerStateSnapshot {
+        val snapshot = _studio.value
+        return WorkerStateSnapshot(
+            workersList = snapshot.workersList,
+            workersDirectoryList = snapshot.workersDirectoryList,
+            workersUserLookupResult = snapshot.workersUserLookupResult,
+            selectedInspectionWorker = snapshot.selectedInspectionWorker,
+        )
+    }
+
+    private fun restoreWorkerSnapshot(state: StudioUiState, snapshot: WorkerStateSnapshot): StudioUiState =
+        state.copy(
+            workersList = snapshot.workersList,
+            workersDirectoryList = snapshot.workersDirectoryList,
+            workersUserLookupResult = snapshot.workersUserLookupResult,
+            selectedInspectionWorker = snapshot.selectedInspectionWorker,
+        )
+
+    private fun <S> runOptimisticMutation(
+        snapshot: () -> S,
+        applyOptimistic: (StudioUiState) -> StudioUiState,
+        mutation: suspend () -> Unit,
+        onSuccess: (StudioUiState) -> StudioUiState = { it },
+        successToast: String? = null,
+        rollback: (StudioUiState, S) -> StudioUiState,
+        errorFallbackMessage: String,
+        afterSuccess: () -> Unit = {},
+    ) {
+        val previous = snapshot()
+        viewModelScope.launch {
+            _studio.update(applyOptimistic)
+            try {
+                mutation()
+                _studio.update { state ->
+                    val next = onSuccess(state)
+                    if (successToast != null) next.copy(toastMessage = successToast) else next
+                }
+                afterSuccess()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _studio.update { state ->
+                    rollback(state, previous).copy(
+                        toastMessage = e.message ?: errorFallbackMessage,
+                    )
+                }
+            }
+        }
+    }
+
     private fun applyWorkerTransformToState(
         state: StudioUiState,
         workerId: String,
@@ -3982,34 +4021,21 @@ class MainViewModel internal constructor(
     }
 
     fun toggleWorkerMaintenance(worker: HordeWorker, maintenance: Boolean) {
-        val snapshot = _studio.value
-        val previous = snapshot.workersList
-        val previousDir = snapshot.workersDirectoryList
-        val previousLookup = snapshot.workersUserLookupResult
-        val previousSelected = snapshot.selectedInspectionWorker
-        viewModelScope.launch {
-            _studio.update { state ->
+        runOptimisticMutation(
+            snapshot = ::captureWorkerSnapshot,
+            applyOptimistic = { state ->
                 val updated = worker.copy(maintenanceMode = maintenance)
                 applyWorkerTransformToState(state, worker.id) { updated }
-            }
-            try {
-                repo.updateWorker(id = worker.id, maintenance = maintenance)
-                showToast(
-                    if (maintenance) "${worker.name} put in maintenance" else "${worker.name} resumed from maintenance",
-                )
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _studio.update { state ->
-                    state.copy(
-                        workersList = previous,
-                        workersDirectoryList = previousDir,
-                        workersUserLookupResult = previousLookup,
-                        selectedInspectionWorker = previousSelected,
-                        toastMessage = e.message ?: "Failed to update maintenance state",
-                    )
-                }
-            }
-        }
+            },
+            mutation = { repo.updateWorker(id = worker.id, maintenance = maintenance) },
+            successToast = if (maintenance) {
+                "${worker.name} put in maintenance"
+            } else {
+                "${worker.name} resumed from maintenance"
+            },
+            rollback = ::restoreWorkerSnapshot,
+            errorFallbackMessage = "Failed to update maintenance state",
+        )
     }
 
     fun bulkWorkerMaintenance(maintenance: Boolean) {
@@ -4110,32 +4136,26 @@ class MainViewModel internal constructor(
                 return
             }
         }
-        val snapshot = _studio.value
-        val previous = snapshot.workersList
-        val previousDir = snapshot.workersDirectoryList
-        val previousLookup = snapshot.workersUserLookupResult
-        val previousSelected = snapshot.selectedInspectionWorker
-        viewModelScope.launch {
-            val resolvedTeamName = when {
-                teamId == null -> worker.teamName
+        val resolvedTeamName = when {
+            teamId == null -> worker.teamName
+            teamId.isBlank() -> null
+            else -> _studio.value.teamsList.firstOrNull { it.id == teamId }?.name ?: teamId
+        }
+        val optimistic = worker.copy(
+            name = if (isRename) trimmedName!! else worker.name,
+            maintenanceMode = maintenance ?: worker.maintenanceMode,
+            info = info ?: worker.info,
+            teamId = when {
+                teamId == null -> worker.teamId
                 teamId.isBlank() -> null
-                else -> _studio.value.teamsList.firstOrNull { it.id == teamId }?.name ?: teamId
-            }
-            val optimistic = worker.copy(
-                name = if (isRename) trimmedName!! else worker.name,
-                maintenanceMode = maintenance ?: worker.maintenanceMode,
-                info = info ?: worker.info,
-                teamId = when {
-                    teamId == null -> worker.teamId
-                    teamId.isBlank() -> null
-                    else -> teamId
-                },
-                teamName = resolvedTeamName,
-            )
-            _studio.update { state ->
-                applyWorkerTransformToState(state, worker.id) { optimistic }
-            }
-            try {
+                else -> teamId
+            },
+            teamName = resolvedTeamName,
+        )
+        runOptimisticMutation(
+            snapshot = ::captureWorkerSnapshot,
+            applyOptimistic = { state -> applyWorkerTransformToState(state, worker.id) { optimistic } },
+            mutation = {
                 repo.updateWorker(
                     id = worker.id,
                     name = if (isRename) trimmedName else null,
@@ -4144,56 +4164,31 @@ class MainViewModel internal constructor(
                     team = teamId,
                     info = info,
                 )
-                val msg = if (isRename) {
-                    "Worker renamed. Update your worker configuration with '${trimmedName}' before restarting."
-                } else {
-                    "Worker settings updated"
-                }
-                showToast(msg)
+            },
+            successToast = if (isRename) {
+                "Worker renamed. Update your worker configuration with '${trimmedName}' before restarting."
+            } else {
+                "Worker settings updated"
+            },
+            rollback = ::restoreWorkerSnapshot,
+            errorFallbackMessage = "Failed to update worker",
+            afterSuccess = {
                 onSuccess()
                 refreshWorkerDetail(worker.id)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _studio.update { state ->
-                    state.copy(
-                        workersList = previous,
-                        workersDirectoryList = previousDir,
-                        workersUserLookupResult = previousLookup,
-                        selectedInspectionWorker = previousSelected,
-                        toastMessage = e.message ?: "Failed to update worker",
-                    )
-                }
-            }
-        }
+            },
+        )
     }
 
     fun deleteWorker(worker: HordeWorker) {
-        val snapshot = _studio.value
-        val previous = snapshot.workersList
-        val previousDir = snapshot.workersDirectoryList
-        val previousLookup = snapshot.workersUserLookupResult
-        val previousSelected = snapshot.selectedInspectionWorker
-        viewModelScope.launch {
-            _studio.update { state ->
-                applyWorkerTransformToState(state, worker.id) { null }
-            }
-            try {
-                repo.deleteWorker(worker.id)
-                showToast("Deleted worker '${worker.name}'")
-                refreshUserStats()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _studio.update { state ->
-                    state.copy(
-                        workersList = previous,
-                        workersDirectoryList = previousDir,
-                        workersUserLookupResult = previousLookup,
-                        selectedInspectionWorker = previousSelected,
-                        toastMessage = e.message ?: "Failed to delete worker",
-                    )
-                }
-            }
-        }
+        runOptimisticMutation(
+            snapshot = ::captureWorkerSnapshot,
+            applyOptimistic = { state -> applyWorkerTransformToState(state, worker.id) { null } },
+            mutation = { repo.deleteWorker(worker.id) },
+            successToast = "Deleted worker '${worker.name}'",
+            rollback = ::restoreWorkerSnapshot,
+            errorFallbackMessage = "Failed to delete worker",
+            afterSuccess = ::refreshUserStats,
+        )
     }
 
     fun postWorkerMessage(workerId: String, message: String, expiryHours: Int? = 12) {
@@ -4336,33 +4331,25 @@ class MainViewModel internal constructor(
     }
 
     fun deleteSharedKey(key: HordeSharedKey) {
-        val previous = _studio.value.sharedKeysList
-        viewModelScope.launch {
-            _studio.update { state ->
+        runOptimisticMutation(
+            snapshot = { _studio.value.sharedKeysList },
+            applyOptimistic = { state ->
                 state.copy(
                     sharedKeysList = state.sharedKeysList.filterNot { it.id == key.id },
                     createdSharedKeyBanner = if (state.createdSharedKeyBanner?.id == key.id) null else state.createdSharedKeyBanner,
                 )
-            }
-            try {
-                repo.deleteSharedKey(key.id)
-                _studio.update { state ->
-                    state.copy(
-                        userStats = state.userStats.copy(sharedKeyIds = state.userStats.sharedKeyIds.filterNot { it == key.id }),
-                        toastMessage = "Deleted shared key '${key.name}'",
-                    )
-                }
-                refreshUserStats()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _studio.update { state ->
-                    state.copy(
-                        sharedKeysList = previous,
-                        toastMessage = e.message ?: "Failed to delete shared key",
-                    )
-                }
-            }
-        }
+            },
+            mutation = { repo.deleteSharedKey(key.id) },
+            onSuccess = { state ->
+                state.copy(
+                    userStats = state.userStats.copy(sharedKeyIds = state.userStats.sharedKeyIds.filterNot { it == key.id }),
+                )
+            },
+            successToast = "Deleted shared key '${key.name}'",
+            rollback = { state, previous -> state.copy(sharedKeysList = previous) },
+            errorFallbackMessage = "Failed to delete shared key",
+            afterSuccess = ::refreshUserStats,
+        )
     }
 
     fun fetchTeams() {
@@ -4406,13 +4393,13 @@ class MainViewModel internal constructor(
             return
         }
         val cleanName = name.trim()
-        if (cleanName.length < 3 || cleanName.length > 100) {
-            showToast("Team name must be 3 to 100 characters")
+        HordeManagementPolicy.validateTeamName(cleanName)?.let {
+            showToast(it)
             return
         }
         val cleanInfo = info?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanInfo != null && (cleanInfo.length < 3 || cleanInfo.length > 1000)) {
-            showToast("Team info must be 3 to 1000 characters")
+        cleanInfo?.let(HordeManagementPolicy::validateTeamInfo)?.let {
+            showToast(it)
             return
         }
         viewModelScope.launch {
@@ -4436,13 +4423,13 @@ class MainViewModel internal constructor(
             return
         }
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanName != null && (cleanName.length < 3 || cleanName.length > 100)) {
-            showToast("Team name must be 3 to 100 characters")
+        cleanName?.let(HordeManagementPolicy::validateTeamName)?.let {
+            showToast(it)
             return
         }
         val cleanInfo = info?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanInfo != null && (cleanInfo.length < 3 || cleanInfo.length > 1000)) {
-            showToast("Team info must be 3 to 1000 characters")
+        cleanInfo?.let(HordeManagementPolicy::validateTeamInfo)?.let {
+            showToast(it)
             return
         }
         viewModelScope.launch {
@@ -4463,27 +4450,19 @@ class MainViewModel internal constructor(
             showToast("Only the team creator can delete this team")
             return
         }
-        val previous = _studio.value.teamsList
-        viewModelScope.launch {
-            _studio.update { state ->
+        runOptimisticMutation(
+            snapshot = { _studio.value.teamsList },
+            applyOptimistic = { state ->
                 state.copy(
                     teamsList = state.teamsList.filterNot { it.id == team.id },
                     selectedTeamDetail = if (state.selectedTeamDetail?.id == team.id) null else state.selectedTeamDetail,
                 )
-            }
-            try {
-                repo.deleteTeam(team.id)
-                showToast("Deleted team '${team.name}'")
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _studio.update { state ->
-                    state.copy(
-                        teamsList = previous,
-                        toastMessage = e.message ?: "Failed to delete team",
-                    )
-                }
-            }
-        }
+            },
+            mutation = { repo.deleteTeam(team.id) },
+            successToast = "Deleted team '${team.name}'",
+            rollback = { state, previous -> state.copy(teamsList = previous) },
+            errorFallbackMessage = "Failed to delete team",
+        )
     }
 
     fun saveUserSharedKey(rawKey: String, onSaved: () -> Unit = {}) {
