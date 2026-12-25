@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import androidx.core.app.ServiceCompat
 import net.hordeslop.studio.HordecraftApp
 
 object ForegroundServiceStarter {
@@ -61,6 +62,11 @@ object ForegroundServiceStarter {
                 throw e
             }
         }
+    }
+
+    fun stopForegroundAndSelf(service: Service) {
+        ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        service.stopSelf()
     }
 
     fun startForegroundCompat(

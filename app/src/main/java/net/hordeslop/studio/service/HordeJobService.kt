@@ -1,15 +1,11 @@
 package net.hordeslop.studio.service
 
 import android.app.Notification
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +16,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
-import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.WeightedPollingScheduler
 import net.hordeslop.studio.domain.runCatchingCancellable
-import net.hordeslop.studio.ui.components.buildIntentForDestination
 
 class HordeJobService : Service() {
 
@@ -112,8 +106,7 @@ class HordeJobService : Service() {
                             .getOrDefault(emptyList())
                             .forEach { notif -> postResultNotification(notif.title, notif.body) }
                     }
-                    ServiceCompat.stopForeground(this@HordeJobService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    ForegroundServiceStarter.stopForegroundAndSelf(this@HordeJobService)
                     break
                 }
                 if (activeRunnable.isEmpty()) {
@@ -218,50 +211,43 @@ class HordeJobService : Service() {
     private fun appContainer() = (application as HordecraftApp).container
 
     private fun buildProgressNotification(text: String): Notification {
-        val openIntent = buildIntentForDestination(this, ActivityDestination.IMAGE_GEN)
-        val pendingOpen = PendingIntent.getActivity(
-            this,
-            100,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val pendingOpen = ServiceNotificationHelper.destinationPendingIntent(
+            context = this,
+            requestCode = 100,
+            destination = ActivityDestination.IMAGE_GEN,
         )
-        return NotificationCompat.Builder(this, NotificationChannels.CHANNEL_ONGOING)
-            .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-            .setContentTitle("HordeSlop Studio")
-            .setContentText(text)
-            .setContentIntent(pendingOpen)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        return ServiceNotificationHelper.buildNotification(
+            context = this,
+            channelId = NotificationChannels.CHANNEL_ONGOING,
+            title = "HordeSlop Studio",
+            text = text,
+            contentIntent = pendingOpen,
+            ongoing = true,
+            onlyAlertOnce = true,
+        )
     }
 
     private fun updateProgressNotification(text: String) {
-        if (!NotificationPermissionHelper.canPostNotifications(this)) return
-        runCatching {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID_ONGOING, buildProgressNotification(text))
+        ServiceNotificationHelper.notifyIfPermitted(this, NOTIF_ID_ONGOING) {
+            buildProgressNotification(text)
         }
     }
 
     private fun postResultNotification(title: String, body: String) {
-        if (!NotificationPermissionHelper.canPostNotifications(this)) return
-        runCatching {
-            val galleryIntent = buildIntentForDestination(this, ActivityDestination.GALLERY)
-            val pendingGallery = PendingIntent.getActivity(
-                this,
-                101,
-                galleryIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        ServiceNotificationHelper.notifyIfPermitted(this, (System.currentTimeMillis() % 100_000).toInt()) {
+            val pendingGallery = ServiceNotificationHelper.destinationPendingIntent(
+                context = this,
+                requestCode = 101,
+                destination = ActivityDestination.GALLERY,
             )
-            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
-                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setContentIntent(pendingGallery)
-                .setAutoCancel(true)
-                .build()
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
+            ServiceNotificationHelper.buildNotification(
+                context = this,
+                channelId = NotificationChannels.CHANNEL_RESULTS,
+                title = title,
+                text = body,
+                contentIntent = pendingGallery,
+                autoCancel = true,
+            )
         }
     }
 

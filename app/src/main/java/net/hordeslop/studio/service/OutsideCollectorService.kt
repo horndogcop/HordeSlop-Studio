@@ -1,7 +1,6 @@
 package net.hordeslop.studio.service
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -10,8 +9,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
-import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,13 +20,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.hordeslop.studio.HordecraftApp
-import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.BackgroundCollectorPolicy
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.WeightedPollingScheduler
 import net.hordeslop.studio.domain.runCatchingCancellable
-import net.hordeslop.studio.ui.components.buildIntentForDestination
 
 class OutsideCollectorService : Service() {
 
@@ -51,8 +46,7 @@ class OutsideCollectorService : Service() {
             appContainer().backgroundCollectorEnabled.value = false
             scope.launch {
                 runCatchingCancellable { appContainer().settingsStore.setBackgroundCollectorLastEnabled(false) }
-                ServiceCompat.stopForeground(this@OutsideCollectorService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                ForegroundServiceStarter.stopForegroundAndSelf(this@OutsideCollectorService)
             }
             return START_NOT_STICKY
         }
@@ -84,8 +78,7 @@ class OutsideCollectorService : Service() {
             while (isActive) {
                 if (!container.backgroundCollectorEnabled.value) {
                     isRunning = false
-                    ServiceCompat.stopForeground(this@OutsideCollectorService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    ForegroundServiceStarter.stopForegroundAndSelf(this@OutsideCollectorService)
                     break
                 }
 
@@ -182,12 +175,10 @@ class OutsideCollectorService : Service() {
     private fun appContainer() = (application as HordecraftApp).container
 
     private fun buildCollectorNotification(text: String): Notification {
-        val openIntent = buildIntentForDestination(this, ActivityDestination.USER)
-        val pendingOpen = PendingIntent.getActivity(
-            this,
-            200,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val pendingOpen = ServiceNotificationHelper.destinationPendingIntent(
+            context = this,
+            requestCode = 200,
+            destination = ActivityDestination.USER,
         )
         val stopIntent = Intent(this, OutsideCollectorService::class.java).setAction(ACTION_STOP)
         val pendingStop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -195,79 +186,71 @@ class OutsideCollectorService : Service() {
                 this,
                 201,
                 stopIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ServiceNotificationHelper.DEFAULT_PENDING_INTENT_FLAGS,
             )
         } else {
             PendingIntent.getService(
                 this,
                 201,
                 stopIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ServiceNotificationHelper.DEFAULT_PENDING_INTENT_FLAGS,
             )
         }
-        return NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
-            .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-            .setContentTitle("Background Collector (30s)")
-            .setContentText(text)
-            .setContentIntent(pendingOpen)
-            .addAction(0, "Stop", pendingStop)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        return ServiceNotificationHelper.buildNotification(
+            context = this,
+            channelId = NotificationChannels.CHANNEL_OUTSIDE,
+            title = "Background Collector (30s)",
+            text = text,
+            contentIntent = pendingOpen,
+            ongoing = true,
+            onlyAlertOnce = true,
+        ) {
+            addAction(0, "Stop", pendingStop)
+        }
     }
 
     private fun updateCollectorNotification(text: String) {
-        if (!NotificationPermissionHelper.canPostNotifications(this)) return
-        runCatching {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID_COLLECTOR, buildCollectorNotification(text))
+        ServiceNotificationHelper.notifyIfPermitted(this, NOTIF_ID_COLLECTOR) {
+            buildCollectorNotification(text)
         }
     }
 
     private fun postDiscoveryNotification(adoptedCount: Int) {
-        if (!NotificationPermissionHelper.canPostNotifications(this)) return
-        runCatching {
-            val openIntent = buildIntentForDestination(this, ActivityDestination.IMAGE_GEN)
-            val pendingOpen = PendingIntent.getActivity(
-                this,
-                202,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        ServiceNotificationHelper.notifyIfPermitted(this, NOTIF_ID_COLLECTOR_EVENT) {
+            val pendingOpen = ServiceNotificationHelper.destinationPendingIntent(
+                context = this,
+                requestCode = 202,
+                destination = ActivityDestination.IMAGE_GEN,
             )
-            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_OUTSIDE)
-                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-                .setContentTitle("Collected outside request(s)")
-                .setContentText("Picked up $adoptedCount outside-client generation(s) into Queue")
-                .setContentIntent(pendingOpen)
-                .setAutoCancel(true)
-                .build()
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID_COLLECTOR_EVENT, notif)
+            ServiceNotificationHelper.buildNotification(
+                context = this,
+                channelId = NotificationChannels.CHANNEL_OUTSIDE,
+                title = "Collected outside request(s)",
+                text = "Picked up $adoptedCount outside-client generation(s) into Queue",
+                contentIntent = pendingOpen,
+                autoCancel = true,
+            )
         }
     }
 
     private fun postResultNotification(title: String, body: String) {
-        if (!NotificationPermissionHelper.canPostNotifications(this)) return
-        runCatching {
-            val galleryIntent = buildIntentForDestination(this, ActivityDestination.GALLERY)
-            val pendingGallery = PendingIntent.getActivity(
-                this,
-                203,
-                galleryIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val notifId = resultNotificationId.getAndUpdate { current ->
+            if (current >= 4999) NOTIF_ID_RESULT_BASE else current + 1
+        }
+        ServiceNotificationHelper.notifyIfPermitted(this, notifId) {
+            val pendingGallery = ServiceNotificationHelper.destinationPendingIntent(
+                context = this,
+                requestCode = 203,
+                destination = ActivityDestination.GALLERY,
             )
-            val notif = NotificationCompat.Builder(this, NotificationChannels.CHANNEL_RESULTS)
-                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setContentIntent(pendingGallery)
-                .setAutoCancel(true)
-                .build()
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val notifId = resultNotificationId.getAndUpdate { current ->
-                if (current >= 4999) NOTIF_ID_RESULT_BASE else current + 1
-            }
-            nm.notify(notifId, notif)
+            ServiceNotificationHelper.buildNotification(
+                context = this,
+                channelId = NotificationChannels.CHANNEL_RESULTS,
+                title = title,
+                text = body,
+                contentIntent = pendingGallery,
+                autoCancel = true,
+            )
         }
     }
 

@@ -1,7 +1,5 @@
 package net.hordeslop.studio.service
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
@@ -15,7 +13,6 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import net.hordeslop.studio.HordecraftApp
-import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.NewsImportance
 import net.hordeslop.studio.domain.NewsItem
 import net.hordeslop.studio.domain.NewsMarkdownParser
@@ -137,34 +134,31 @@ class NewsCheckWorker(
     private fun postNotification(
         context: Context,
         decision: NewsNotificationDecision.Notify,
-    ): Boolean {
-        if (!NotificationPermissionHelper.canPostNotifications(context)) return false
-        NotificationChannels.createAll(context)
-        return runCatching {
-            val pendingOpen = PendingIntent.getActivity(
-                context,
-                PENDING_INTENT_REQUEST_CODE,
-                NewsNotificationLogic.buildOpenNewsIntent(context),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val priority = if (decision.item.importance == NewsImportance.CRISIS) {
-                NotificationCompat.PRIORITY_HIGH
-            } else {
-                NotificationCompat.PRIORITY_DEFAULT
-            }
-            val notification = NotificationCompat.Builder(context, NotificationChannels.CHANNEL_NEWS)
-                .setSmallIcon(R.drawable.ic_notif_slime_pencil)
-                .setContentTitle(decision.title)
-                .setContentText(decision.body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(decision.body))
-                .setContentIntent(pendingOpen)
-                .setPriority(priority)
-                .setAutoCancel(true)
-                .build()
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID_NEWS, notification)
-            true
-        }.getOrDefault(false)
+    ): Boolean = ServiceNotificationHelper.notifyIfPermitted(
+        context = context,
+        notificationId = NOTIF_ID_NEWS,
+        ensureChannels = true,
+    ) {
+        val pendingOpen = ServiceNotificationHelper.activityPendingIntent(
+            context = context,
+            requestCode = PENDING_INTENT_REQUEST_CODE,
+            intent = NewsNotificationLogic.buildOpenNewsIntent(context),
+        )
+        val priority = if (decision.item.importance == NewsImportance.CRISIS) {
+            NotificationCompat.PRIORITY_HIGH
+        } else {
+            NotificationCompat.PRIORITY_DEFAULT
+        }
+        ServiceNotificationHelper.buildNotification(
+            context = context,
+            channelId = NotificationChannels.CHANNEL_NEWS,
+            title = decision.title,
+            text = decision.body,
+            contentIntent = pendingOpen,
+            autoCancel = true,
+            priority = priority,
+            bigText = true,
+        )
     }
 
     companion object {
