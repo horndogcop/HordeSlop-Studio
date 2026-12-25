@@ -318,7 +318,7 @@ data class StudioUiState(
     ): StudioUiState {
         val parsedJobObj = HordeJson.parseObjectOrNull(job.submittedPayloadJson)
         val genHeader = parsedJobObj?.stringOrNull("generator")?.trim()
-        val isExternalJob = !genHeader.isNullOrBlank() && !genHeader.equals("HordeSlop Studio", ignoreCase = true)
+        val isExternalJob = !genHeader.isNullOrBlank() && !StudioPayloadMetadata.isStudioGenerator(genHeader)
         return applyingGenerationParameters(
             payloadJson = job.submittedPayloadJson,
             explicitPrompt = job.prompt.takeUnless {
@@ -361,7 +361,7 @@ data class StudioUiState(
         val reqGen = reqObj?.stringOrNull("generator")?.trim()
         val isExternalSaved = when {
             textMeta != null -> textMeta.isExternalSource
-            !reqGen.isNullOrBlank() -> !reqGen.equals("HordeSlop Studio", ignoreCase = true)
+            !reqGen.isNullOrBlank() -> !StudioPayloadMetadata.isStudioGenerator(reqGen)
             statusImported -> true
             else -> false
         }
@@ -495,9 +495,10 @@ data class StudioUiState(
             .takeIf { it.isNotEmpty() }
         val rawObj = HordeJson.parseObjectOrNull(live.rawRequestJson)
         val genHeader = rawObj?.stringOrNull("generator")?.trim()
-        val hasStudioProvenance = rawObj?.get("studio_style") != null ||
-            rawObj?.get("studio_loras") != null ||
-            genHeader.equals("HordeSlop Studio", ignoreCase = true)
+        val hasStudioProvenance = StudioPayloadMetadata.hasStudioProvenance(
+            root = rawObj,
+            rawGenerator = genHeader,
+        )
         return applyingGenerationParameters(
             payloadJson = live.rawRequestJson,
             explicitPrompt = live.prompt,
@@ -812,69 +813,18 @@ data class StudioUiState(
         val rawNsfw = explicitNsfw ?: parsedPayload?.boolOrNull("nsfw")
 
         val rawGenerator = parsedPayload?.stringOrNull("generator")?.trim()
-        val hasStudioProvenance = studioStyleObj != null ||
-            parsedPayload?.get("studio_loras") != null ||
-            rawGenerator.equals("HordeSlop Studio", ignoreCase = true)
-        val isExternalPayload = explicitIsExternal ?: when {
-            hasStudioProvenance -> false
-            !rawGenerator.isNullOrBlank() -> true
-            else -> false
-        }
+        val isExternalPayload = explicitIsExternal ?: StudioPayloadMetadata.resolveExternalStatus(
+            root = parsedPayload,
+            rawGenerator = rawGenerator,
+        )
 
-        val studioLorasArray = parsedPayload?.arrayOrNull("studio_loras")
-        val studioLorasList = studioLorasArray?.mapNotNull { it as? JsonObject }.orEmpty()
-        val studioLorasByRequestName = studioLorasList.mapNotNull { obj ->
-            val reqName = obj.nonBlankStringOrNull("request_name")
-                ?: obj.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
-                ?: obj.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
-                ?: return@mapNotNull null
-            reqName to obj
-        }.toMap()
-
-        val payloadLoraSpecs = (paramsObj?.arrayOrNull("loras") ?: parsedPayload?.arrayOrNull("loras"))
-            ?.mapIndexedNotNull { index, elem ->
-                val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                val name = obj.nonBlankStringOrNull("name")
-                    ?: return@mapIndexedNotNull null
-                val strengthModel = obj.floatOrNull("model")
-                    ?: obj.floatOrNull("strength")
-                    ?: 0.75f
-                val strengthClip = obj.floatOrNull("clip") ?: strengthModel
-                val isVersion = obj.boolOrNull("is_version")
-                val injectTrigger = obj.nonBlankStringOrNull("inject_trigger")
-                val injectTriggerTarget = obj.nonBlankStringOrNull("inject_trigger_target")
-                val studioObj = studioLorasByRequestName[name]
-                    ?: studioLorasList.getOrNull(index)?.takeIf { candidate ->
-                        val verStr = candidate.longOrNull("model_version_id")?.takeIf { it > 0L }?.toString()
-                        val modStr = candidate.longOrNull("model_id")?.takeIf { it > 0L }?.toString()
-                        val reqStr = candidate.stringOrNull("request_name")
-                        reqStr == name || verStr == name || modStr == name
-                    }
-                val displayName = studioObj?.nonBlankStringOrNull("name")
-                val versionName = studioObj?.nonBlankStringOrNull("version_name")
-                val studioModelId = studioObj?.longOrNull("model_id")?.takeIf { it > 0L }
-                val studioVersionId = studioObj?.longOrNull("model_version_id")?.takeIf { it > 0L }
-                val studioBaseModel = studioObj?.nonBlankStringOrNull("base_model")
-                val studioUseModelId = studioObj?.boolOrNull("use_model_id")
-                val studioTrainedWords = studioObj?.arrayOrNull("trained_words")
-                    ?.mapNotNull { it.nonBlankContentOrNull() }
-                    .orEmpty()
-                ParsedLoraSpec(
-                    name = name,
-                    strengthModel = strengthModel,
-                    strengthClip = strengthClip,
-                    isVersion = isVersion,
-                    injectTrigger = injectTrigger,
-                    injectTriggerTarget = injectTriggerTarget,
-                    useModelId = studioUseModelId,
-                    displayName = displayName,
-                    versionName = versionName,
-                    modelId = studioModelId,
-                    modelVersionId = studioVersionId,
-                    baseModel = studioBaseModel,
-                    trainedWords = studioTrainedWords,
-                )
-            }.orEmpty()
+        val payloadLoraSpecs = parsedPayload?.let { root ->
+            StudioPayloadMetadata.parseHordeLoraSpecs(
+                root = root,
+                params = paramsObj,
+                defaultStrength = 0.75f,
+            )
+        }.orEmpty()
         val combinedLoraSpecs = when {
             payloadLoraSpecs.isNotEmpty() -> payloadLoraSpecs
             !explicitLoras.isNullOrEmpty() -> explicitLoras

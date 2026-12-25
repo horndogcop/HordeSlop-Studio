@@ -768,60 +768,11 @@ object ImageMetadataExtractor {
             .cleanStyleTokenOrNull()
         val styleId = studioStyleId ?: topLevelStyle
 
-        val studioLorasArray = root["studio_loras"] as? JsonArray
-        val studioLorasList = studioLorasArray?.mapNotNull { it as? JsonObject }.orEmpty()
-        val studioLorasByRequestName = studioLorasList.mapNotNull { obj ->
-            val reqName = obj["request_name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                ?: obj["model_version_id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString()
-                ?: obj["model_id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString()
-                ?: return@mapNotNull null
-            reqName to obj
-        }.toMap()
-
-        val loraArray = (params?.get("loras") as? JsonArray) ?: (root["loras"] as? JsonArray)
-        val loraSpecs = loraArray?.mapIndexedNotNull { index, elem ->
-            val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return@mapIndexedNotNull null
-            val strengthModel = obj["model"]?.jsonPrimitive?.floatOrNull
-                ?: obj["strength"]?.jsonPrimitive?.floatOrNull
-                ?: 1.0f
-            val strengthClip = obj["clip"]?.jsonPrimitive?.floatOrNull ?: strengthModel
-            val isVersion = obj["is_version"]?.jsonPrimitive?.booleanOrNull
-            val injectTrigger = obj["inject_trigger"]?.jsonPrimitive?.contentOrNull
-            val injectTriggerTarget = obj["inject_trigger_target"]?.jsonPrimitive?.contentOrNull
-            val studioObj = studioLorasByRequestName[name]
-                ?: studioLorasList.getOrNull(index)?.takeIf { candidate ->
-                    val verStr = candidate["model_version_id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString()
-                    val modStr = candidate["model_id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.toString()
-                    val reqStr = candidate["request_name"]?.jsonPrimitive?.contentOrNull
-                    reqStr == name || verStr == name || modStr == name
-                }
-            val displayName = studioObj?.get("name")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            val versionName = studioObj?.get("version_name")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            val studioModelId = studioObj?.get("model_id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-            val studioVersionId = studioObj?.get("model_version_id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-            val studioBaseModel = studioObj?.get("base_model")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            val studioUseModelId = studioObj?.get("use_model_id")?.jsonPrimitive?.booleanOrNull
-            val studioTrainedWords = (studioObj?.get("trained_words") as? JsonArray)
-                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { w -> w.isNotEmpty() } }
-                .orEmpty()
-            ParsedLoraSpec(
-                name = name,
-                strengthModel = strengthModel,
-                strengthClip = strengthClip,
-                isVersion = isVersion,
-                injectTrigger = injectTrigger,
-                injectTriggerTarget = injectTriggerTarget,
-                useModelId = studioUseModelId,
-                displayName = displayName,
-                versionName = versionName,
-                modelId = studioModelId,
-                modelVersionId = studioVersionId,
-                baseModel = studioBaseModel,
-                trainedWords = studioTrainedWords,
-            )
-        }.orEmpty()
+        val loraSpecs = StudioPayloadMetadata.parseHordeLoraSpecs(
+            root = root,
+            params = params,
+            defaultStrength = 1.0f,
+        )
         val loras = loraSpecs.map { spec ->
             val w = NumberFormatters.formatTrimmed(spec.strengthModel, decimals = 2)
             val label = spec.displayName?.takeIf { it.isNotBlank() } ?: spec.name
@@ -845,9 +796,10 @@ object ImageMetadataExtractor {
         val rawGenerator = root["generator"]?.jsonPrimitive?.contentOrNull
         val generatorSource = rawGenerator
             ?: if (format == "WebP") "HordeSlop Studio (WebP Exif)" else "AI Horde"
-        val hasStudioProvenance = studioStyle != null ||
-            studioLorasArray != null ||
-            rawGenerator.equals("HordeSlop Studio", ignoreCase = true)
+        val hasStudioProvenance = StudioPayloadMetadata.hasStudioProvenance(
+            root = root,
+            rawGenerator = rawGenerator,
+        )
 
         return ParsedImageMetadata(
             format = format,

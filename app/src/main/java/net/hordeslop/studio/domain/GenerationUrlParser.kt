@@ -426,7 +426,7 @@ object GenerationUrlParser {
             censorNsfw = censorNsfw,
             imageCount = imageCount,
             rawPayloadJson = encodedRawPayloadJson,
-            isExternalSource = rootJson?.get("studio_style") == null && rootJson?.get("studio_loras") == null,
+            isExternalSource = !StudioPayloadMetadata.hasStudioProvenance(rootJson),
         )
 
         return ParsedGenerationUrlResult(
