@@ -336,7 +336,8 @@
             android:exported="true"
             android:label="@string/title_activity_user"
             android:launchMode="singleTask"
-            android:taskAffinity="net.hordeslop.studio.task.user" />
+            android:taskAffinity="net.hordeslop.studio.task.user"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.activities.SettingsActivity"
@@ -365,7 +366,8 @@
             android:exported="true"
             android:label="@string/title_activity_workers"
             android:launchMode="singleTask"
-            android:taskAffinity="net.hordeslop.studio.task.workers" />
+            android:taskAffinity="net.hordeslop.studio.task.workers"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.activities.TextStylesActivity"

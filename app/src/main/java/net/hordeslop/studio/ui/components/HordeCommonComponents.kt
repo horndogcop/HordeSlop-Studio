@@ -1,5 +1,14 @@
 package net.hordeslop.studio.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,11 +58,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,7 +80,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.graphics.Insets as AndroidXInsets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -224,6 +239,157 @@ fun HordeModalDialog(
     )
 }
 
+internal val LocalActivityRootWindowInsetsReader =
+    staticCompositionLocalOf<(View) -> WindowInsetsCompat?> { ViewCompat::getRootWindowInsets }
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+internal fun extractSystemBarInsets(rootInsets: WindowInsetsCompat?): AndroidXInsets {
+    if (rootInsets == null) return AndroidXInsets.NONE
+    var combined = rootInsets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+    )
+    if (rootInsets.isVisible(WindowInsetsCompat.Type.navigationBars())) {
+        combined = AndroidXInsets.max(
+            combined,
+            rootInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars()),
+        )
+    }
+    if (rootInsets.isVisible(WindowInsetsCompat.Type.statusBars())) {
+        combined = AndroidXInsets.max(
+            combined,
+            rootInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()),
+        )
+    }
+    return combined
+}
+
+/**
+ * Reads system bar and display cutout insets from the host Activity's decor view (even when
+ * called inside a Compose Dialog or nested Dialog) so edge-to-edge dialogs never lose bottom
+ * navigation bar clearance on Android configurations where Dialog windows report zero insets.
+ */
+@Composable
+fun rememberActivitySystemBarInsets(): WindowInsets {
+    val context = LocalContext.current
+    val localView = LocalView.current
+    val rootInsetsReader = LocalActivityRootWindowInsetsReader.current
+    val targetView = remember(context, localView) {
+        context.findActivity()?.window?.decorView ?: localView
+    }
+    val readInsets = remember(targetView, localView, rootInsetsReader) {
+        {
+            val primary = extractSystemBarInsets(rootInsetsReader(targetView))
+            if (primary != AndroidXInsets.NONE || targetView === localView) {
+                primary
+            } else {
+                extractSystemBarInsets(rootInsetsReader(localView))
+            }
+        }
+    }
+    var resolvedInsets by remember(targetView, readInsets) {
+        mutableStateOf(readInsets())
+    }
+    DisposableEffect(targetView, localView, readInsets) {
+        val refresh = {
+            val next = readInsets()
+            if (next != resolvedInsets) {
+                resolvedInsets = next
+            }
+        }
+        refresh()
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refresh()
+        }
+        val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            refresh()
+        }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                ViewCompat.requestApplyInsets(v)
+                refresh()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        targetView.addOnLayoutChangeListener(layoutListener)
+        targetView.viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
+        targetView.addOnAttachStateChangeListener(attachListener)
+        if (localView !== targetView) {
+            localView.addOnLayoutChangeListener(layoutListener)
+        }
+        onDispose {
+            targetView.removeOnLayoutChangeListener(layoutListener)
+            if (targetView.viewTreeObserver.isAlive) {
+                targetView.viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
+            }
+            targetView.removeOnAttachStateChangeListener(attachListener)
+            if (localView !== targetView) {
+                localView.removeOnLayoutChangeListener(layoutListener)
+            }
+        }
+    }
+    return remember(resolvedInsets) {
+        WindowInsets(
+            left = resolvedInsets.left,
+            top = resolvedInsets.top,
+            right = resolvedInsets.right,
+            bottom = resolvedInsets.bottom,
+        )
+    }
+}
+
+@Composable
+fun ConfigureEdgeToEdgeDialogWindow(
+    dialogWindow: Window?,
+    view: View,
+    fillWindowBounds: Boolean = true,
+) {
+    DisposableEffect(dialogWindow, view, fillWindowBounds) {
+        if (dialogWindow != null) {
+            WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+            if (fillWindowBounds) {
+                dialogWindow.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+            }
+            @Suppress("DEPRECATION")
+            dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            @Suppress("DEPRECATION")
+            dialogWindow.clearFlags(
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                    WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
+            )
+            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            @Suppress("DEPRECATION")
+            dialogWindow.statusBarColor = AndroidColor.TRANSPARENT
+            @Suppress("DEPRECATION")
+            dialogWindow.navigationBarColor = AndroidColor.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                dialogWindow.isStatusBarContrastEnforced = false
+                dialogWindow.isNavigationBarContrastEnforced = false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = dialogWindow.attributes
+                if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    dialogWindow.attributes = lp
+                }
+            }
+            val controller = WindowInsetsControllerCompat(dialogWindow, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+            ViewCompat.requestApplyInsets(dialogWindow.decorView)
+        }
+        onDispose {}
+    }
+}
+
 @Composable
 fun HordeAdaptiveModalDialog(
     onDismiss: () -> Unit,
@@ -264,6 +430,8 @@ fun HordeAdaptiveModalDialog(
         }
     }
 
+    val activitySystemBarInsets = rememberActivitySystemBarInsets()
+
     Dialog(
         onDismissRequest = handleDismissRequest,
         properties = DialogProperties(
@@ -274,16 +442,15 @@ fun HordeAdaptiveModalDialog(
     ) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow, view) {
-            if (dialogWindow != null) {
-                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
-                @Suppress("DEPRECATION")
-                dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            }
-            onDispose {}
-        }
+        ConfigureEdgeToEdgeDialogWindow(
+            dialogWindow = dialogWindow,
+            view = view,
+            fillWindowBounds = false,
+        )
 
-        val safeSystemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val safeSystemInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(activitySystemBarInsets)
         BoxWithConstraints(
             modifier = Modifier
                 .windowInsetsPadding(safeSystemInsets)
