@@ -57,6 +57,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,7 +133,7 @@ private fun WorkersHeaderRow(
 ) {
     val actionsContent: @Composable () -> Unit = {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showPagedToggle) {
@@ -1236,126 +1247,247 @@ fun WorkersBrowserContent(
 
         ManagementLoadingBar(visible = loading)
 
-        Column(
+        val density = LocalDensity.current
+        val listCoroutineScope = rememberCoroutineScope()
+        var localSubPageIndex by remember(pageNumber, pagedMode) { mutableIntStateOf(0) }
+        var jumpToLastSubPageOnPrev by remember { mutableStateOf(false) }
+        var autoLoadSuppressedAtCount by remember { mutableIntStateOf(-1) }
+        var autoLoadTriggeredWhileWaiting by remember { mutableStateOf(false) }
+
+        LaunchedEffect(workers.size, loadingMore) {
+            if (autoLoadSuppressedAtCount >= 0 && workers.size > autoLoadSuppressedAtCount) {
+                autoLoadSuppressedAtCount = -1
+                autoLoadTriggeredWhileWaiting = false
+            } else if (!loadingMore && autoLoadTriggeredWhileWaiting) {
+                // Request finished without adding items (error or empty page); wait for manual retry.
+                autoLoadTriggeredWhileWaiting = false
+            }
+        }
+
+        val autoLoadThresholdPx = with(density) { 280.dp.roundToPx() }
+        LaunchedEffect(
+            listScrollState,
+            pagedMode,
+            isServerDirectory,
+            hasMorePages,
+            loading,
+            loadingMore,
+            workers.size,
+            autoLoadSuppressedAtCount,
+        ) {
+            if (pagedMode || !isServerDirectory || !hasMorePages || loading || loadingMore) return@LaunchedEffect
+            snapshotFlow {
+                val max = listScrollState.maxValue
+                max > 0 && listScrollState.value >= (max - autoLoadThresholdPx).coerceAtLeast(0)
+            }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect {
+                    if (autoLoadSuppressedAtCount == workers.size) return@collect
+                    delay(150L)
+                    val maxNow = listScrollState.maxValue
+                    val stillNearBottom = maxNow > 0 && listScrollState.value >= (maxNow - autoLoadThresholdPx).coerceAtLeast(0)
+                    if (stillNearBottom && !pagedMode && isServerDirectory && hasMorePages && !loading && !loadingMore) {
+                        autoLoadSuppressedAtCount = workers.size
+                        autoLoadTriggeredWhileWaiting = true
+                        onLoadMore()
+                    }
+                }
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = fillListHeight)
-                .testTag("workers_list_scroll_column")
-                .verticalScroll(listScrollState),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .weight(1f, fill = fillListHeight),
         ) {
-            if (!loading && filteredWorkers.isEmpty()) {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                ) {
-                    Text(
-                        text = when {
-                            userLookupResult?.notFound == true ->
-                                "No AI Horde account matches user #${userLookupResult.userId}."
-                            userLookupResult?.workersPrivate == true ->
-                                "This user does not expose their workers publicly."
-                            selectedScope == WorkerDirectoryScope.ALL_WORKERS && workers.isEmpty() ->
-                                "No workers returned from the AI Horde directory."
-                            workers.isEmpty() ->
-                                "No workers found for your personal API key."
-                            else ->
-                                "No workers match the active filters."
-                        },
-                        fontSize = 12.sp,
-                        color = HordeColors.TextMuted,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
+            val viewportPageSize = remember(maxWidth, maxHeight) {
+                computeWorkersViewportPageSize(maxWidth = maxWidth, maxHeight = maxHeight)
+            }
+            val useLocalSubPaging = isServerDirectory && pagedMode && filteredWorkers.isNotEmpty()
+            val subPageCount = if (useLocalSubPaging) {
+                ((filteredWorkers.size + viewportPageSize - 1) / viewportPageSize).coerceAtLeast(1)
             } else {
-                val showPagedRange = isServerDirectory && pagedMode && userLookupResult == null
-                val countRatioText = if (showPagedRange) {
-                    val rangeEnd = pageRangeStart + filteredWorkers.size - 1
-                    "$pageRangeStart–$rangeEnd/$displayTotalCount"
-                } else {
-                    "${filteredWorkers.size}/$displayTotalCount"
-                }
-                val showCountOnSingleGroupHeader = isServerDirectory &&
-                    selectedTypeFilter != WorkerTypeFilter.ALL &&
-                    groupedWorkers.size == 1
-                if (!showCountOnSingleGroupHeader) {
-                    Text(
-                        text = "Showing $countRatioText",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TextSecondary,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .testTag("workers_list_count_summary"),
-                    )
-                }
-                groupedWorkers.forEach { (typeKey, groupWorkers) ->
-                    val typeLabel = typeKey.replaceFirstChar { it.uppercase() }
-                    val groupHeaderText = if (showCountOnSingleGroupHeader) {
-                        "$typeLabel Workers ($countRatioText)"
-                    } else {
-                        "$typeLabel Workers (${groupWorkers.size})"
-                    }
-                    Text(
-                        text = groupHeaderText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HordeColors.TealSoft,
-                        modifier = if (showCountOnSingleGroupHeader) {
-                            Modifier
-                                .padding(top = 4.dp)
-                                .testTag("workers_list_count_summary")
-                        } else {
-                            Modifier.padding(top = 4.dp)
-                        },
-                    )
-                    groupWorkers.forEach { worker ->
-                        val manageable = canManageWorker(worker)
-                        WorkerListCard(
-                            worker = worker,
-                            canManage = manageable,
-                            onInspect = { onInspectWorker(worker) },
-                            onEdit = { editingWorker = worker },
-                            onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
-                        )
-                    }
+                1
+            }
+            LaunchedEffect(pageNumber, subPageCount) {
+                if (jumpToLastSubPageOnPrev) {
+                    localSubPageIndex = (subPageCount - 1).coerceAtLeast(0)
+                    jumpToLastSubPageOnPrev = false
+                } else if (localSubPageIndex >= subPageCount) {
+                    localSubPageIndex = 0
                 }
             }
+            val clampedSubPage = localSubPageIndex.coerceIn(0, (subPageCount - 1).coerceAtLeast(0))
+            val subStart = if (useLocalSubPaging) clampedSubPage * viewportPageSize else 0
+            val subEnd = if (useLocalSubPaging) (subStart + viewportPageSize).coerceAtMost(filteredWorkers.size) else filteredWorkers.size
+            val displayedWorkers = remember(filteredWorkers, subStart, subEnd) {
+                if (subStart == 0 && subEnd == filteredWorkers.size) filteredWorkers
+                else filteredWorkers.subList(subStart, subEnd)
+            }
+            val displayedGroupedWorkers = remember(displayedWorkers) {
+                displayedWorkers.groupBy { it.type.ifBlank { "other" }.lowercase() }
+            }
+            val effectiveRangeStart = if (useLocalSubPaging) pageRangeStart + subStart else pageRangeStart
+            val effectiveDisplayPageNumber = if (useLocalSubPaging && subPageCount > 1) {
+                ((pageNumber - 1) * subPageCount) + clampedSubPage + 1
+            } else {
+                pageNumber
+            }
+            val effectiveHasPrevious = clampedSubPage > 0 || hasPreviousPage
+            val effectiveHasNext = (clampedSubPage + 1 < subPageCount) || hasMorePages
 
-            if (selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult == null) {
-                if (pagedMode) {
-                    if (hasPreviousPage || hasMorePages || filteredWorkers.isNotEmpty()) {
-                        WorkersPaginationBar(
-                            pageNumber = pageNumber,
-                            rangeStart = pageRangeStart,
-                            pageItemCount = filteredWorkers.size,
-                            totalCount = displayTotalCount,
-                            hasPreviousPage = hasPreviousPage,
-                            hasNextPage = hasMorePages,
-                            loading = loading || loadingMore,
-                            onPreviousPage = onPreviousPage,
-                            onNextPage = onNextPage,
-                        )
-                    }
-                } else if (hasMorePages) {
-                    HordeOutlinedButton(
-                        tooltip = "Load next page of AI Horde workers",
-                        onClick = onLoadMore,
-                        enabled = !loading && !loadingMore,
-                        shape = RoundedCornerShape(8.dp),
+            Column(
+                modifier = (if (fillListHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .testTag("workers_list_scroll_column")
+                    .verticalScroll(listScrollState),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!loading && filteredWorkers.isEmpty()) {
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(vertical = 4.dp)
-                            .testTag("workers_load_more_button"),
+                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                     ) {
                         Text(
-                            text = if (loadingMore) "Loading more workers..." else "Load more workers",
+                            text = when {
+                                userLookupResult?.notFound == true ->
+                                    "No AI Horde account matches user #${userLookupResult.userId}."
+                                userLookupResult?.workersPrivate == true ->
+                                    "This user does not expose their workers publicly."
+                                selectedScope == WorkerDirectoryScope.ALL_WORKERS && workers.isEmpty() ->
+                                    "No workers returned from the AI Horde directory."
+                                workers.isEmpty() ->
+                                    "No workers found for your personal API key."
+                                else ->
+                                    "No workers match the active filters."
+                            },
                             fontSize = 12.sp,
+                            color = HordeColors.TextMuted,
+                            modifier = Modifier.padding(12.dp),
                         )
+                    }
+                } else {
+                    val showPagedRange = isServerDirectory && pagedMode && userLookupResult == null
+                    val countRatioText = if (showPagedRange) {
+                        val rangeEnd = effectiveRangeStart + displayedWorkers.size - 1
+                        "$effectiveRangeStart–$rangeEnd/$displayTotalCount"
+                    } else {
+                        "${displayedWorkers.size}/$displayTotalCount"
+                    }
+                    val showCountOnSingleGroupHeader = isServerDirectory &&
+                        selectedTypeFilter != WorkerTypeFilter.ALL &&
+                        displayedGroupedWorkers.size == 1
+                    if (!showCountOnSingleGroupHeader) {
+                        Text(
+                            text = "Showing $countRatioText",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = HordeColors.TextSecondary,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .testTag("workers_list_count_summary"),
+                        )
+                    }
+                    displayedGroupedWorkers.forEach { (typeKey, groupWorkers) ->
+                        val typeLabel = typeKey.replaceFirstChar { it.uppercase() }
+                        val groupHeaderText = if (showCountOnSingleGroupHeader) {
+                            "$typeLabel Workers ($countRatioText)"
+                        } else {
+                            "$typeLabel Workers (${groupWorkers.size})"
+                        }
+                        Text(
+                            text = groupHeaderText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.TealSoft,
+                            modifier = if (showCountOnSingleGroupHeader) {
+                                Modifier
+                                    .padding(top = 4.dp)
+                                    .testTag("workers_list_count_summary")
+                            } else {
+                                Modifier.padding(top = 4.dp)
+                            },
+                        )
+                        groupWorkers.forEach { worker ->
+                            val manageable = canManageWorker(worker)
+                            WorkerListCard(
+                                worker = worker,
+                                canManage = manageable,
+                                onInspect = { onInspectWorker(worker) },
+                                onEdit = { editingWorker = worker },
+                                onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
+                            )
+                        }
+                    }
+                }
+
+                if (selectedScope == WorkerDirectoryScope.ALL_WORKERS && userLookupResult == null) {
+                    if (pagedMode) {
+                        if (effectiveHasPrevious || effectiveHasNext || displayedWorkers.isNotEmpty()) {
+                            WorkersPaginationBar(
+                                pageNumber = effectiveDisplayPageNumber,
+                                rangeStart = effectiveRangeStart,
+                                pageItemCount = displayedWorkers.size,
+                                totalCount = displayTotalCount,
+                                hasPreviousPage = effectiveHasPrevious,
+                                hasNextPage = effectiveHasNext,
+                                loading = loading || loadingMore,
+                                onPreviousPage = {
+                                    if (clampedSubPage > 0) {
+                                        localSubPageIndex = clampedSubPage - 1
+                                        listCoroutineScope.launch { listScrollState.scrollTo(0) }
+                                    } else {
+                                        jumpToLastSubPageOnPrev = true
+                                        onPreviousPage()
+                                    }
+                                },
+                                onNextPage = {
+                                    if (clampedSubPage + 1 < subPageCount) {
+                                        localSubPageIndex = clampedSubPage + 1
+                                        listCoroutineScope.launch { listScrollState.scrollTo(0) }
+                                    } else {
+                                        jumpToLastSubPageOnPrev = false
+                                        onNextPage()
+                                    }
+                                },
+                            )
+                        }
+                    } else if (hasMorePages) {
+                        if (loadingMore) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                                    .testTag("workers_auto_load_progress"),
+                                color = HordeColors.TealPrimary,
+                                trackColor = HordeColors.SubCardSurface,
+                            )
+                        }
+                        HordeOutlinedButton(
+                            tooltip = "Load next page of AI Horde workers",
+                            onClick = {
+                                autoLoadSuppressedAtCount = -1
+                                onLoadMore()
+                            },
+                            enabled = !loading && !loadingMore,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 4.dp)
+                                .testTag("workers_load_more_button"),
+                        ) {
+                            Text(
+                                text = when {
+                                    loadingMore -> "Loading more workers..."
+                                    autoLoadSuppressedAtCount == workers.size -> "Retry loading more workers"
+                                    else -> "Load more workers"
+                                },
+                                fontSize = 12.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -1394,6 +1526,20 @@ fun WorkersBrowserContent(
             onDismiss = { deletingWorker = null },
         )
     }
+}
+
+internal fun computeWorkersViewportPageSize(
+    maxWidth: Dp,
+    maxHeight: Dp,
+): Int {
+    val isWide = maxWidth >= 600.dp
+    val columns = if (isWide) (maxWidth.value / 320f).toInt().coerceAtLeast(2) else 1
+    if (!maxHeight.value.isFinite() || maxHeight.value <= 0f) {
+        return if (isWide) 24 else 12
+    }
+    val rows = ((maxHeight.value - 72f) / 112f).toInt().coerceAtLeast(3)
+    val raw = rows * columns
+    return if (isWide) raw.coerceIn(20, 30) else raw.coerceIn(10, 15)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
