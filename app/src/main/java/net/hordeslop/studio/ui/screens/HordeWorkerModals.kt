@@ -1300,6 +1300,9 @@ fun WorkersBrowserContent(
                 .fillMaxWidth()
                 .weight(1f, fill = fillListHeight),
         ) {
+            val gridColumns = remember(maxWidth) {
+                computeWorkersGridColumns(maxWidth = maxWidth)
+            }
             val viewportPageSize = remember(maxWidth, maxHeight) {
                 computeWorkersViewportPageSize(maxWidth = maxWidth, maxHeight = maxHeight)
             }
@@ -1410,15 +1413,56 @@ fun WorkersBrowserContent(
                                 Modifier.padding(top = 4.dp)
                             },
                         )
-                        groupWorkers.forEach { worker ->
-                            val manageable = canManageWorker(worker)
-                            WorkerListCard(
-                                worker = worker,
-                                canManage = manageable,
-                                onInspect = { onInspectWorker(worker) },
-                                onEdit = { editingWorker = worker },
-                                onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
-                            )
+                        if (gridColumns <= 1) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("workers_group_${typeKey}_cols_1"),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                groupWorkers.forEach { worker ->
+                                    val manageable = canManageWorker(worker)
+                                    WorkerListCard(
+                                        worker = worker,
+                                        canManage = manageable,
+                                        onInspect = { onInspectWorker(worker) },
+                                        onEdit = { editingWorker = worker },
+                                        onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("workers_group_${typeKey}_cols_$gridColumns"),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                groupWorkers.chunked(gridColumns).forEach { rowWorkers ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        rowWorkers.forEach { worker ->
+                                            val manageable = canManageWorker(worker)
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                WorkerListCard(
+                                                    worker = worker,
+                                                    canManage = manageable,
+                                                    onInspect = { onInspectWorker(worker) },
+                                                    onEdit = { editingWorker = worker },
+                                                    onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
+                                                )
+                                            }
+                                        }
+                                        val emptySlots = gridColumns - rowWorkers.size
+                                        repeat(emptySlots) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1528,12 +1572,19 @@ fun WorkersBrowserContent(
     }
 }
 
+internal fun computeWorkersGridColumns(
+    maxWidth: Dp,
+): Int {
+    if (maxWidth < 600.dp) return 1
+    // Fit as many >= 300.dp columns as available width allows without cramping worker names.
+    return ((maxWidth.value + 8f) / 308f).toInt().coerceIn(2, 4)
+}
 internal fun computeWorkersViewportPageSize(
     maxWidth: Dp,
     maxHeight: Dp,
 ): Int {
-    val isWide = maxWidth >= 600.dp
-    val columns = if (isWide) (maxWidth.value / 320f).toInt().coerceAtLeast(2) else 1
+    val columns = computeWorkersGridColumns(maxWidth)
+    val isWide = columns > 1
     if (!maxHeight.value.isFinite() || maxHeight.value <= 0f) {
         return if (isWide) 24 else 12
     }
@@ -1566,7 +1617,7 @@ private fun WorkerListCard(
             .clickable(onClick = onInspect)
             .testTag("worker_card_${worker.id}"),
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
