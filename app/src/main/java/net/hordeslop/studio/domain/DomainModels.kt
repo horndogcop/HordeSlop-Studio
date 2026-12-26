@@ -1395,19 +1395,42 @@ object HordeManagementPolicy {
         return candidate.toLongOrNull()?.takeIf { it > 0L }
     }
 
-    fun canManageWorker(
+    fun isModeratorCapable(userStats: UserStatsSummary): Boolean =
+        userStats.authMode == AuthMode.USER_KEY && userStats.moderator
+
+    fun isWorkerOwnedByUser(
         worker: HordeWorker,
         userStats: UserStatsSummary,
         myWorkerIds: Set<String> = emptySet(),
     ): Boolean {
         if (userStats.authMode != AuthMode.USER_KEY) return false
-        if (userStats.moderator) return true
         if (worker.id in userStats.workerIds || worker.id in myWorkerIds) return true
         if (userStats.userId > 0L) {
             val ownerId = worker.owner?.trim()?.substringAfterLast('#')?.toLongOrNull()
             if (ownerId != null && ownerId == userStats.userId) return true
         }
         return false
+    }
+
+    fun canManageWorker(
+        worker: HordeWorker,
+        userStats: UserStatsSummary,
+        myWorkerIds: Set<String> = emptySet(),
+        moderatorModeActive: Boolean = false,
+    ): Boolean {
+        if (userStats.authMode != AuthMode.USER_KEY) return false
+        if (isWorkerOwnedByUser(worker, userStats, myWorkerIds)) return true
+        return userStats.moderator && moderatorModeActive
+    }
+
+    fun canManageTeam(
+        team: HordeTeam,
+        userStats: UserStatsSummary,
+        moderatorModeActive: Boolean = false,
+    ): Boolean {
+        if (userStats.authMode != AuthMode.USER_KEY) return false
+        if (isTeamOwnedByUser(team, userStats)) return true
+        return userStats.moderator && moderatorModeActive
     }
 
     fun formatDurationSeconds(seconds: Long): String {

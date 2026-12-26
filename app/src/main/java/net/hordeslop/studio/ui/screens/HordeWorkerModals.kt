@@ -109,6 +109,8 @@ import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.ManagementLoadingBar
 import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
+import net.hordeslop.studio.ui.components.ModeratorModeActiveBanner
+import net.hordeslop.studio.ui.components.ModeratorModeToggleButton
 import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeSwitch
@@ -119,6 +121,7 @@ import net.hordeslop.studio.ui.components.PagedScrollToggleChip
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.theme.HordeColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkersHeaderRow(
     titleText: String,
@@ -128,13 +131,16 @@ private fun WorkersHeaderRow(
     onTogglePagedMode: (Boolean) -> Unit,
     onOpenTeams: () -> Unit,
     onRefresh: () -> Unit,
+    isModerator: Boolean = false,
+    moderatorModeEnabled: Boolean = false,
+    onModeratorModeChange: (Boolean) -> Unit = {},
     titleTestTag: String? = null,
     onOpenFullscreen: (() -> Unit)? = null,
 ) {
     val actionsContent: @Composable () -> Unit = {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
             if (showPagedToggle) {
                 PagedScrollToggleChip(
@@ -158,6 +164,13 @@ private fun WorkersHeaderRow(
                 Spacer(Modifier.size(4.dp))
                 Text("Teams", fontSize = 11.sp, maxLines = 1)
             }
+            ModeratorModeToggleButton(
+                isModerator = isModerator,
+                active = moderatorModeEnabled,
+                onActiveChange = onModeratorModeChange,
+                screenLabel = "Workers",
+                testTagPrefix = "workers_mod_mode",
+            )
             if (onOpenFullscreen != null) {
                 HordeIconButton(
                     tooltip = "Open Workers in full screen",
@@ -355,6 +368,9 @@ fun WorkersManagementModal(
             .sorted()
     }
 
+    var moderatorModeEnabled by remember { mutableStateOf(false) }
+    val isModerator = HordeManagementPolicy.isModeratorCapable(studio.userStats)
+
     WorkersManagementModalContent(
         workers = activeWorkers,
         teams = studio.teamsList,
@@ -415,8 +431,19 @@ fun WorkersManagementModal(
         onTogglePagedMode = vm::setWorkersPagedMode,
         onPreviousPage = vm::goToPreviousWorkersPage,
         onNextPage = vm::goToNextWorkersPage,
+        isModerator = isModerator,
+        moderatorModeEnabled = moderatorModeEnabled,
+        onModeratorModeChange = { moderatorModeEnabled = it },
+        isWorkerOwned = { worker ->
+            HordeManagementPolicy.isWorkerOwnedByUser(worker, studio.userStats, myWorkerIds)
+        },
         canManageWorker = { worker ->
-            HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+            HordeManagementPolicy.canManageWorker(
+                worker = worker,
+                userStats = studio.userStats,
+                myWorkerIds = myWorkerIds,
+                moderatorModeActive = moderatorModeEnabled,
+            )
         },
         onOpenFullscreen = onOpenFullscreen,
     )
@@ -485,10 +512,20 @@ fun WorkersManagementModalContent(
     onTogglePagedMode: (Boolean) -> Unit = {},
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
+    isModerator: Boolean = false,
+    moderatorModeEnabled: Boolean? = null,
+    onModeratorModeChange: ((Boolean) -> Unit)? = null,
     canManageWorker: (HordeWorker) -> Boolean = { true },
+    isWorkerOwned: (HordeWorker) -> Boolean = canManageWorker,
     onOpenFullscreen: (() -> Unit)? = null,
 ) {
     val displayTotalCount = totalCount ?: workers.size
+    var internalModeratorMode by remember { mutableStateOf(false) }
+    val effectiveModeratorMode = moderatorModeEnabled ?: internalModeratorMode
+    val updateModeratorMode: (Boolean) -> Unit = { next ->
+        if (onModeratorModeChange != null) onModeratorModeChange(next) else internalModeratorMode = next
+    }
+    val effectiveIsModerator = isModerator && authMode == AuthMode.USER_KEY
 
     HordeModalDialog(
         onDismiss = onDismiss,
@@ -504,8 +541,11 @@ fun WorkersManagementModalContent(
                     showPagedToggle = userLookupResult == null,
                     onTogglePagedMode = onTogglePagedMode,
                     onOpenTeams = onOpenTeams,
-                    onOpenFullscreen = onOpenFullscreen,
                     onRefresh = onRefresh,
+                    isModerator = effectiveIsModerator,
+                    moderatorModeEnabled = effectiveModeratorMode,
+                    onModeratorModeChange = updateModeratorMode,
+                    onOpenFullscreen = onOpenFullscreen,
                 )
             }
         },
@@ -574,6 +614,10 @@ fun WorkersManagementModalContent(
             onTogglePagedMode = onTogglePagedMode,
             onPreviousPage = onPreviousPage,
             onNextPage = onNextPage,
+            isModerator = effectiveIsModerator,
+            moderatorModeEnabled = effectiveModeratorMode,
+            onModeratorModeChange = updateModeratorMode,
+            isWorkerOwned = isWorkerOwned,
             canManageWorker = canManageWorker,
             showHeader = false,
             fillListHeight = false,
@@ -645,13 +689,26 @@ fun WorkersBrowserContent(
     onTogglePagedMode: (Boolean) -> Unit = {},
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
+    isModerator: Boolean = false,
+    moderatorModeEnabled: Boolean? = null,
+    onModeratorModeChange: ((Boolean) -> Unit)? = null,
     canManageWorker: (HordeWorker) -> Boolean = { true },
+    isWorkerOwned: (HordeWorker) -> Boolean = canManageWorker,
     showHeader: Boolean = true,
     fillListHeight: Boolean = true,
     listScrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    var internalModeratorMode by remember { mutableStateOf(false) }
+    val effectiveModeratorMode = moderatorModeEnabled ?: internalModeratorMode
+    val updateModeratorMode: (Boolean) -> Unit = { next ->
+        if (onModeratorModeChange != null) onModeratorModeChange(next) else internalModeratorMode = next
+    }
+    val effectiveIsModerator = isModerator && authMode == AuthMode.USER_KEY
+    val effectiveCanManageWorker: (HordeWorker) -> Boolean = { worker ->
+        canManageWorker(worker) || (effectiveIsModerator && effectiveModeratorMode)
+    }
     var editingWorker by remember { mutableStateOf<HordeWorker?>(null) }
     var deletingWorker by remember { mutableStateOf<HordeWorker?>(null) }
     var filtersCollapsed by remember { mutableStateOf(true) }
@@ -707,7 +764,8 @@ fun WorkersBrowserContent(
             onPostMessage = { msg, expiryHours -> onPostMessage(selectedInspectionWorker.id, msg, expiryHours) },
             onDeleteMessage = { msgId -> onDeleteMessage(msgId, selectedInspectionWorker.id) },
             onCopyText = onCopyText,
-            canManage = canManageWorker(selectedInspectionWorker),
+            canManage = isWorkerOwned(selectedInspectionWorker),
+            isModerator = effectiveIsModerator,
             fillHeight = fillListHeight,
             modifier = if (fillListHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
         )
@@ -725,6 +783,9 @@ fun WorkersBrowserContent(
                 onTogglePagedMode = onTogglePagedMode,
                 onOpenTeams = onOpenTeams,
                 onRefresh = onRefresh,
+                isModerator = effectiveIsModerator,
+                moderatorModeEnabled = effectiveModeratorMode,
+                onModeratorModeChange = updateModeratorMode,
             )
         }
 
@@ -733,6 +794,13 @@ fun WorkersBrowserContent(
             onClear = onDismissToast,
             autoDismissMillis = null,
             showDismissButton = true,
+        )
+
+        ModeratorModeActiveBanner(
+            visible = effectiveIsModerator && effectiveModeratorMode,
+            screenLabel = "Workers",
+            onDeactivate = { updateModeratorMode(false) },
+            testTag = "workers_mod_mode_active_banner",
         )
 
         WorkersFilterGroupsBar(
@@ -1218,7 +1286,7 @@ fun WorkersBrowserContent(
 
         if (selectedScope == WorkerDirectoryScope.MY_WORKERS &&
             authMode == AuthMode.USER_KEY &&
-            workers.any(canManageWorker)
+            workers.any(isWorkerOwned)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1421,7 +1489,7 @@ fun WorkersBrowserContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 groupWorkers.forEach { worker ->
-                                    val manageable = canManageWorker(worker)
+                                    val manageable = effectiveCanManageWorker(worker)
                                     WorkerListCard(
                                         worker = worker,
                                         canManage = manageable,
@@ -1445,7 +1513,7 @@ fun WorkersBrowserContent(
                                         verticalAlignment = Alignment.Top,
                                     ) {
                                         rowWorkers.forEach { worker ->
-                                            val manageable = canManageWorker(worker)
+                                            val manageable = effectiveCanManageWorker(worker)
                                             Box(modifier = Modifier.weight(1f)) {
                                                 WorkerListCard(
                                                     worker = worker,
@@ -1556,9 +1624,14 @@ fun WorkersBrowserContent(
     }
 
     deletingWorker?.let { worker ->
+        val isOwned = isWorkerOwned(worker)
         ConfirmDeleteDialog(
-            title = "Delete Worker?",
-            message = "Delete worker '${worker.name}' (${worker.id})? Make sure the worker is offline and remove it cleanly from AI Horde.",
+            title = if (isOwned) "Delete Worker?" else "Moderator Delete Worker?",
+            message = if (isOwned) {
+                "Delete worker '${worker.name}' (${worker.id})? Make sure the worker is offline and remove it cleanly from AI Horde."
+            } else {
+                "Moderator action: Delete third-party worker '${worker.name}' (${worker.id}) owned by ${worker.owner ?: "Unknown"}? Make sure the worker is offline and remove it cleanly from AI Horde."
+            },
             confirmTooltip = "Confirm deleting this worker",
             dismissTooltip = "Cancel worker deletion",
             dialogTestTag = "worker_delete_confirm_dialog",
@@ -1716,7 +1789,8 @@ fun WorkerInspectionFromModalHost(
     val myWorkerIds = remember(studio.workersList) {
         studio.workersList.map { it.id }.toSet()
     }
-    val canManage = HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+    val isOwned = HordeManagementPolicy.isWorkerOwnedByUser(worker, studio.userStats, myWorkerIds)
+    val isModerator = HordeManagementPolicy.isModeratorCapable(studio.userStats)
 
     WorkerInspectionSubView(
         worker = worker,
@@ -1730,7 +1804,8 @@ fun WorkerInspectionFromModalHost(
         onPostMessage = { msg, expiryHours -> vm.postWorkerMessage(worker.id, msg, expiryHours) },
         onDeleteMessage = { msgId -> vm.deleteWorkerMessage(msgId, worker.id) },
         onCopyText = vm::copyText,
-        canManage = canManage,
+        canManage = isOwned,
+        isModerator = isModerator,
         fillHeight = true,
         modifier = Modifier.fillMaxSize(),
     )
@@ -1753,9 +1828,14 @@ fun WorkerInspectionFromModalHost(
     }
 
     deletingWorker?.let { target ->
+        val targetOwned = HordeManagementPolicy.isWorkerOwnedByUser(target, studio.userStats, myWorkerIds)
         ConfirmDeleteDialog(
-            title = "Delete Worker?",
-            message = "Delete worker '${target.name}' (${target.id})? Make sure the worker is offline and remove it cleanly from AI Horde.",
+            title = if (targetOwned) "Delete Worker?" else "Moderator Delete Worker?",
+            message = if (targetOwned) {
+                "Delete worker '${target.name}' (${target.id})? Make sure the worker is offline and remove it cleanly from AI Horde."
+            } else {
+                "Moderator action: Delete third-party worker '${target.name}' (${target.id}) owned by ${target.owner ?: "Unknown"}? Make sure the worker is offline and remove it cleanly from AI Horde."
+            },
             confirmTooltip = "Confirm deleting this worker",
             dismissTooltip = "Cancel worker deletion",
             dialogTestTag = "worker_delete_confirm_dialog",
@@ -1784,9 +1864,12 @@ fun WorkerInspectionSubView(
     onDeleteMessage: (messageId: String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     canManage: Boolean = true,
+    isModerator: Boolean = false,
     fillHeight: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    var moderatorModeEnabled by remember(worker.id) { mutableStateOf(false) }
+    val effectiveCanManage = canManage || (isModerator && moderatorModeEnabled)
     var newMessageText by remember(worker.id) { mutableStateOf("") }
     var messageExpiryInput by remember(worker.id) { mutableStateOf("12") }
     var performanceCollapsed by remember(worker.id) { mutableStateOf(false) }
@@ -1808,78 +1891,113 @@ fun WorkerInspectionSubView(
                     .fillMaxWidth()
                     .testTag("worker_inspection_topbar"),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                val titleBlock: @Composable (Modifier) -> Unit = { titleModifier ->
+                    Row(
+                        modifier = titleModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        HordeIconButton(
+                            tooltip = "Back to workers list",
+                            onClick = onBack,
+                            modifier = Modifier.testTag("worker_inspection_back_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = HordeColors.TextPrimary)
+                        }
+                        Column {
+                            Text(
+                                text = worker.name,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HordeColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${worker.type} · ${if (worker.online) "Online" else "Offline"}${if (worker.maintenanceMode) " · Maintenance" else ""}",
+                                fontSize = 11.sp,
+                                color = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TealSoft,
+                            )
+                        }
+                    }
+                }
+                val actionsBlock: @Composable () -> Unit = {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    ) {
+                        ModeratorModeToggleButton(
+                            isModerator = isModerator,
+                            active = moderatorModeEnabled,
+                            onActiveChange = { moderatorModeEnabled = it },
+                            screenLabel = "Worker Inspection",
+                            testTagPrefix = "worker_inspection_mod_mode",
+                        )
+                        HordeIconButton(
+                            tooltip = "Refresh worker metadata and messages",
+                            onClick = onRefresh,
+                        ) {
+                            Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary)
+                        }
+                        if (effectiveCanManage) {
+                            HordeIconButton(
+                                tooltip = "Edit worker settings",
+                                onClick = onEdit,
+                                modifier = Modifier.testTag("worker_inspection_edit_button"),
                             ) {
-                                HordeIconButton(
-                                    tooltip = "Back to workers list",
-                                    onClick = onBack,
-                                    modifier = Modifier.testTag("worker_inspection_back_button"),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = HordeColors.TextPrimary)
-                                }
-                                Column {
-                                    Text(
-                                        text = worker.name,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = HordeColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${worker.type} · ${if (worker.online) "Online" else "Offline"}${if (worker.maintenanceMode) " · Maintenance" else ""}",
-                                        fontSize = 11.sp,
-                                        color = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TealSoft,
-                                    )
-                                }
+                                Icon(Icons.Outlined.Edit, "Edit", tint = HordeColors.TextSecondary)
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                HordeIconButton(
-                                    tooltip = "Refresh worker metadata and messages",
-                                    onClick = onRefresh,
-                                ) {
-                                    Icon(Icons.Outlined.Refresh, "Refresh", tint = HordeColors.TextSecondary)
-                                }
-                                if (canManage) {
-                                    HordeIconButton(
-                                        tooltip = "Edit worker settings",
-                                        onClick = onEdit,
-                                        modifier = Modifier.testTag("worker_inspection_edit_button"),
-                                    ) {
-                                        Icon(Icons.Outlined.Edit, "Edit", tint = HordeColors.TextSecondary)
-                                    }
-                                    HordeIconButton(
-                                        tooltip = if (worker.maintenanceMode) "Resume worker from maintenance" else "Put worker in maintenance",
-                                        onClick = { onToggleMaintenance(!worker.maintenanceMode) },
-                                        modifier = Modifier.testTag("worker_inspection_maintenance_button"),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Build,
-                                            "Toggle maintenance",
-                                            tint = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TextSecondary,
-                                        )
-                                    }
-                                    HordeIconButton(
-                                        tooltip = "Delete this worker",
-                                        onClick = onDelete,
-                                        modifier = Modifier.testTag("worker_inspection_delete_button"),
-                                    ) {
-                                        Icon(Icons.Outlined.Delete, "Delete", tint = HordeColors.RoseText)
-                                    }
-                                }
+                            HordeIconButton(
+                                tooltip = if (worker.maintenanceMode) "Resume worker from maintenance" else "Put worker in maintenance",
+                                onClick = { onToggleMaintenance(!worker.maintenanceMode) },
+                                modifier = Modifier.testTag("worker_inspection_maintenance_button"),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Build,
+                                    "Toggle maintenance",
+                                    tint = if (worker.maintenanceMode) HordeColors.AmberText else HordeColors.TextSecondary,
+                                )
+                            }
+                            HordeIconButton(
+                                tooltip = "Delete this worker",
+                                onClick = onDelete,
+                                modifier = Modifier.testTag("worker_inspection_delete_button"),
+                            ) {
+                                Icon(Icons.Outlined.Delete, "Delete", tint = HordeColors.RoseText)
                             }
                         }
                     }
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    if (isModerator && maxWidth < 480.dp) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            titleBlock(Modifier.fillMaxWidth())
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                actionsBlock()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            titleBlock(Modifier.weight(1f))
+                            actionsBlock()
+                        }
+                    }
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1896,6 +2014,12 @@ fun WorkerInspectionSubView(
                         onClear = onDismissToast,
                         autoDismissMillis = null,
                         showDismissButton = true,
+                    )
+                    ModeratorModeActiveBanner(
+                        visible = isModerator && moderatorModeEnabled,
+                        screenLabel = "Worker Inspection",
+                        onDeactivate = { moderatorModeEnabled = false },
+                        testTag = "worker_inspection_mod_mode_active_banner",
                     )
 
                     // 1. Metadata & Identity (tabular key-value layout)
@@ -2159,7 +2283,7 @@ fun WorkerInspectionSubView(
                             fontWeight = FontWeight.SemiBold,
                             color = HordeColors.TextPrimary,
                         )
-                        if (!canManage) {
+                        if (!effectiveCanManage) {
                             Text(
                                 text = "Read-only: only the worker owner or a moderator can manage, edit, or send messages to this worker.",
                                 fontSize = 11.sp,
@@ -2313,7 +2437,7 @@ fun WorkerInspectionSubView(
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
-                                        if (canManage && msg.id.isNotBlank()) {
+                                        if (effectiveCanManage && msg.id.isNotBlank()) {
                                             HordeIconButton(
                                                 tooltip = "Delete worker message",
                                                 onClick = { onDeleteMessage(msg.id) },
@@ -2701,6 +2825,8 @@ fun TeamsManagementModalContent(
     var showCreateTeamDialog by remember { mutableStateOf(false) }
     var editingTeam by remember { mutableStateOf<HordeTeam?>(null) }
     var deletingTeam by remember { mutableStateOf<HordeTeam?>(null) }
+    var moderatorModeEnabled by remember { mutableStateOf(false) }
+    val isModerator = HordeManagementPolicy.isModeratorCapable(userStats)
 
     HordeModalDialog(
         onDismiss = onDismiss,
@@ -2708,10 +2834,12 @@ fun TeamsManagementModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("teams_management_modal"),
         header = {
-            ManagementModalHeaderRow(
-                icon = Icons.Outlined.Groups,
-                title = if (selectedTeam != null) selectedTeam.name else "Teams (${teams.size})",
-            ) {
+            val headerTitle = if (selectedTeam != null) selectedTeam.name else "Teams (${teams.size})"
+            val headerActions: @Composable () -> Unit = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                ) {
                     if (selectedTeam != null) {
                         HordeOutlinedButton(
                             tooltip = "Back to all teams",
@@ -2735,6 +2863,13 @@ fun TeamsManagementModalContent(
                             Text("New Team", fontSize = 11.sp, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    ModeratorModeToggleButton(
+                        isModerator = isModerator,
+                        active = moderatorModeEnabled,
+                        onActiveChange = { moderatorModeEnabled = it },
+                        screenLabel = "Teams",
+                        testTagPrefix = "teams_mod_mode",
+                    )
                     HordeIconButton(
                         tooltip = "Refresh teams",
                         onClick = onRefresh,
@@ -2743,6 +2878,52 @@ fun TeamsManagementModalContent(
                         Icon(Icons.Outlined.Refresh, "Refresh teams", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
                     }
                 }
+            }
+            if (!isModerator) {
+                ManagementModalHeaderRow(
+                    icon = Icons.Outlined.Groups,
+                    title = headerTitle,
+                ) {
+                    headerActions()
+                }
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 420.dp) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Outlined.Groups, contentDescription = null, tint = HordeColors.TealSoft)
+                                Text(
+                                    text = headerTitle,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                headerActions()
+                            }
+                        }
+                    } else {
+                        ManagementModalHeaderRow(
+                            icon = Icons.Outlined.Groups,
+                            title = headerTitle,
+                        ) {
+                            headerActions()
+                        }
+                    }
+                }
+            }
         },
         footer = {
             HordeTextButton(
@@ -2762,6 +2943,13 @@ fun TeamsManagementModalContent(
         )
 
         ManagementLoadingBar(visible = loading)
+
+        ModeratorModeActiveBanner(
+            visible = isModerator && moderatorModeEnabled,
+            screenLabel = "Teams",
+            onDeactivate = { moderatorModeEnabled = false },
+            testTag = "teams_mod_mode_active_banner",
+        )
 
         Column(
             modifier = Modifier
@@ -2790,7 +2978,11 @@ fun TeamsManagementModalContent(
                             StatTile("Uptime", HordeManagementPolicy.formatDurationSeconds(selectedTeam.uptimeSeconds), Modifier.weight(1f))
                         }
 
-                        val canManageTeam = HordeManagementPolicy.isTeamOwnedByUser(selectedTeam, userStats)
+                        val canManageTeam = HordeManagementPolicy.canManageTeam(
+                            team = selectedTeam,
+                            userStats = userStats,
+                            moderatorModeActive = moderatorModeEnabled,
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             HordeOutlinedButton(
                                 tooltip = "Copy team UUID for worker assignment",
@@ -2832,7 +3024,7 @@ fun TeamsManagementModalContent(
                         }
                         if (!canManageTeam) {
                             Text(
-                                text = "Read-only: only the team creator (${selectedTeam.creator ?: "unknown"}) can edit or delete this team.",
+                                text = "Read-only: only the team creator (${selectedTeam.creator ?: "unknown"}) or a moderator can edit or delete this team.",
                                 fontSize = 11.sp,
                                 color = HordeColors.TextMuted,
                                 modifier = Modifier.testTag("team_read_only_notice"),
@@ -2935,11 +3127,18 @@ fun TeamsManagementModalContent(
     }
 
     deletingTeam?.let { team ->
+        val isOwnedTeam = HordeManagementPolicy.isTeamOwnedByUser(team, userStats)
         ConfirmDeleteDialog(
-            title = "Delete Team?",
-            message = "Delete team '${team.name}' (${team.id})? Only the creator can delete a team.",
+            title = if (isOwnedTeam) "Delete Team?" else "Moderator Delete Team?",
+            message = if (isOwnedTeam) {
+                "Delete team '${team.name}' (${team.id})? Only the creator can delete a team."
+            } else {
+                "Moderator action: Delete third-party team '${team.name}' (${team.id}) created by ${team.creator ?: "Unknown"}? This permanently removes the team from AI Horde."
+            },
             confirmTooltip = "Confirm deleting this team",
             dismissTooltip = "Cancel team deletion",
+            dialogTestTag = "team_delete_confirm_dialog",
+            confirmButtonTestTag = "team_delete_confirm_button",
             onConfirm = {
                 onDeleteTeam(team)
                 deletingTeam = null
