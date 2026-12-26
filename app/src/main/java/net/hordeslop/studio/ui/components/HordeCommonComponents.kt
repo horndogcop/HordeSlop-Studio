@@ -10,6 +10,11 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.ViewStream
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,31 +101,35 @@ fun PagedScrollToggleChip(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = if (paged) HordeColors.AmberText else HordeColors.TealSoft
+    val borderColor = if (paged) HordeColors.AmberZone else HordeColors.BorderSubtle
     HordeTooltipBox(
         tooltip = if (paged) pagedTooltip else scrollTooltip,
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onToggle),
+        OutlinedButton(
+            onClick = onToggle,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, borderColor),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = if (paged) HordeColors.AmberZone.copy(alpha = 0.14f) else HordeColors.CardSurface,
+                contentColor = accentColor,
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = modifier.heightIn(min = 48.dp),
         ) {
+            Icon(
+                imageVector = if (paged) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewStream,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.size(4.dp))
             Text(
                 text = if (paged) "Paged" else "Scroll",
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = if (paged) HordeColors.AmberText else HordeColors.TealSoft,
+                fontWeight = FontWeight.Medium,
+                color = accentColor,
                 maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(HordeColors.CardSurface)
-                    .border(
-                        1.dp,
-                        if (paged) HordeColors.AmberZone else HordeColors.BorderSubtle,
-                        RoundedCornerShape(6.dp),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
     }
