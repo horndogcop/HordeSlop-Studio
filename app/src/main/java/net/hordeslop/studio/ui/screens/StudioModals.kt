@@ -17,6 +17,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,7 +91,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import net.hordeslop.studio.ui.components.ConfigureEdgeToEdgeDialogWindow
 import net.hordeslop.studio.ui.components.HordeAdaptiveModalDialog
+import net.hordeslop.studio.ui.components.rememberActivitySystemBarInsets
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
@@ -118,6 +129,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -131,6 +143,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
 import net.hordeslop.studio.domain.NumberFormatters
 import kotlin.math.roundToInt
@@ -4993,10 +5006,37 @@ fun CivitaiPreviewDetailDialog(
         CivitaiModelHelper.imagePageUrl(resolvedPreview, target.modelId, target.modelVersionId)
     }
 
+    val activitySystemBarInsets = rememberActivitySystemBarInsets()
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val view = LocalView.current
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        ConfigureEdgeToEdgeDialogWindow(
+            dialogWindow = dialogWindow,
+            view = view,
+            fillWindowBounds = useFullScreen,
+        )
+        val safeSystemInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(activitySystemBarInsets)
+
+        Box(
+            modifier = if (useFullScreen) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .windowInsetsPadding(safeSystemInsets)
+                    .consumeWindowInsets(safeSystemInsets)
+                    .imePadding()
+            },
+            contentAlignment = Alignment.Center,
+        ) {
         Surface(
             color = HordeColors.CardSurface,
             shape = if (useFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
@@ -5013,13 +5053,24 @@ fun CivitaiPreviewDetailDialog(
             ).testTag("civitai_preview_detail_dialog"),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
+                modifier = if (useFullScreen) {
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(safeSystemInsets)
+                        .consumeWindowInsets(safeSystemInsets)
+                        .imePadding()
+                        .padding(14.dp)
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(14.dp)
+                },
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preview_detail_topbar"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -5055,7 +5106,10 @@ fun CivitaiPreviewDetailDialog(
                         Spacer(Modifier.width(4.dp))
                         Text("Open on Civitai", fontSize = 11.sp)
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("preview_detail_close_button"),
+                    ) {
                         Icon(Icons.Outlined.Close, "Close")
                     }
                 }
@@ -5385,6 +5439,7 @@ fun CivitaiPreviewDetailDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -5439,6 +5494,7 @@ fun CivitaiLinkChooserDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CivitaiWebViewDialog(
     url: String,
@@ -5446,10 +5502,29 @@ fun CivitaiWebViewDialog(
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val activitySystemBarInsets = rememberActivitySystemBarInsets()
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val view = LocalView.current
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        ConfigureEdgeToEdgeDialogWindow(
+            dialogWindow = dialogWindow,
+            view = view,
+            fillWindowBounds = true,
+        )
+        val safeSystemInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(activitySystemBarInsets)
+        val bottomAndHorizontalInsets = safeSystemInsets.only(
+            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+        )
+
         Surface(
             color = HordeColors.CardSurface,
             modifier = Modifier
@@ -5461,7 +5536,11 @@ fun CivitaiWebViewDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(HordeColors.BarSurface)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .windowInsetsPadding(
+                            safeSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("civitai_webview_topbar"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -5471,7 +5550,12 @@ fun CivitaiWebViewDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = HordeColors.TextPrimary,
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("civitai_webview_close_button"),
+                    ) {
                         Icon(Icons.Outlined.Close, "Close")
                     }
                 }
@@ -5481,7 +5565,12 @@ fun CivitaiWebViewDialog(
                     initialUrl = url,
                     homeContentDescription = "Civitai Home",
                     restrictToHordeDomains = false,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .windowInsetsPadding(bottomAndHorizontalInsets)
+                        .consumeWindowInsets(bottomAndHorizontalInsets)
+                        .imePadding()
+                        .testTag("civitai_webview_pane"),
                 )
             }
         }
