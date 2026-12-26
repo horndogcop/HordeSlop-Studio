@@ -1592,6 +1592,10 @@ fun WorkerInspectionSubView(
 ) {
     var newMessageText by remember(worker.id) { mutableStateOf("") }
     var messageExpiryInput by remember(worker.id) { mutableStateOf("12") }
+    var performanceCollapsed by remember(worker.id) { mutableStateOf(false) }
+    var modelsCollapsed by remember(worker.id) { mutableStateOf(false) }
+    var modelSearchQuery by remember(worker.id) { mutableStateOf("") }
+    var bridgeAgentExpanded by remember(worker.id) { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
     Surface(
@@ -1697,8 +1701,8 @@ fun WorkerInspectionSubView(
                         showDismissButton = true,
                     )
 
-                    // 1. Metadata & Identity
-                    StudioCard {
+                    // 1. Metadata & Identity (tabular key-value layout)
+                    StudioCard(modifier = Modifier.testTag("worker_metadata_table")) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1709,7 +1713,8 @@ fun WorkerInspectionSubView(
                                 tooltip = "Copy worker UUID to clipboard",
                                 onClick = { onCopyText("worker ID", worker.id) },
                                 shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("worker_copy_id_button"),
                             ) {
                                 Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.size(4.dp))
@@ -1717,119 +1722,239 @@ fun WorkerInspectionSubView(
                             }
                         }
 
-                        DetailRow("Worker ID", worker.id, monospace = true)
-                        DetailRow("Owner", worker.owner ?: "Unknown")
-                        DetailRow("Bridge Agent", worker.bridgeAgent.ifBlank { "Unknown" }, monospace = true)
-                        DetailRow(
-                            "Team",
-                            if (worker.teamId != null) "${worker.teamName ?: "Team"} (${worker.teamId})" else "None",
-                            monospace = worker.teamId != null,
-                        )
-                        DetailRow("Info", worker.info?.ifBlank { "None" } ?: "None")
+                        val parsedBridge = remember(worker.bridgeAgent) { parseBridgeAgent(worker.bridgeAgent) }
+                        val teamLabel = if (worker.teamId != null) {
+                            "${worker.teamName ?: "Team"} (${worker.teamId})"
+                        } else {
+                            "None"
+                        }
+                        val capabilities = remember(worker) { workerCapabilityPills(worker) }
 
-                        StatusFlagPillRow(
-                            flags = listOf(
-                                "Online" to worker.online,
-                                "Maintenance" to worker.maintenanceMode,
-                                "Paused" to worker.paused,
-                                "NSFW" to worker.nsfw,
-                                "Trusted" to worker.trusted,
-                            ),
-                            inactiveContainerColor = HordeColors.SubCardSurface,
-                        )
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Performance", worker.performance.ifBlank { "-" }, Modifier.weight(1f))
-                            StatTile("Threads", "${worker.threads}", Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Uptime", HordeManagementPolicy.formatDurationSeconds(worker.uptimeSeconds), Modifier.weight(1f))
-                            StatTile("Fulfilled", "${worker.requestsFulfilled}", Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Kudos Rewards", HordeFormatters.formatWhole(worker.kudosRewards), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
-                            StatTile("Generated Kudos", HordeFormatters.formatWhole(worker.kudosGenerated), Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Uptime Kudos", "${worker.kudosUptime}", Modifier.weight(1f))
-                            StatTile("Uncompleted / Bad", "${worker.uncompletedJobs} / ${worker.nonconformantReplies}", Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Max Pixels", worker.maxPixels?.toString() ?: "-", Modifier.weight(1f))
-                            StatTile("MPsteps Gen", worker.megapixelstepsGenerated?.let { HordeFormatters.formatDecimal1(it) } ?: "-", Modifier.weight(1f))
-                        }
-                        if (worker.maxLength != null || worker.maxContextLength != null || worker.tokensGenerated != null) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Max Len / Context", "${worker.maxLength ?: "-"} / ${worker.maxContextLength ?: "-"}", Modifier.weight(1f))
-                                StatTile("Tokens Gen", worker.tokensGenerated?.let { HordeFormatters.formatWhole(it) } ?: "-", Modifier.weight(1f))
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            WorkerMetadataTableRow("Worker ID", worker.id, monospace = true)
+                            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                            WorkerMetadataTableRow("Owner", worker.owner ?: "Unknown")
+                            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                            WorkerMetadataTableSlotRow("Bridge Agent") {
+                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                    val showFullDirectly = parsedBridge.extra != null && maxWidth >= 280.dp
+                                    if (parsedBridge.extra == null || showFullDirectly) {
+                                        Text(
+                                            text = parsedBridge.full,
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = HordeColors.TextPrimary,
+                                            modifier = Modifier.testTag("worker_bridge_agent_value"),
+                                        )
+                                    } else {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .clickable { bridgeAgentExpanded = !bridgeAgentExpanded }
+                                                .padding(vertical = 4.dp)
+                                                .testTag("worker_bridge_agent_toggle"),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = parsedBridge.primary,
+                                                fontSize = 12.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = HordeColors.TextPrimary,
+                                                modifier = Modifier.testTag("worker_bridge_agent_value"),
+                                            )
+                                            if (bridgeAgentExpanded) {
+                                                Text(
+                                                    text = parsedBridge.extra,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = HordeColors.TealSoft,
+                                                    modifier = Modifier.testTag("worker_bridge_agent_extra"),
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "Tap to show details",
+                                                    fontSize = 10.sp,
+                                                    color = HordeColors.TealSoft,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
-
-                        val capabilities = listOfNotNull(
-                            worker.img2img?.let { "img2img=$it" },
-                            worker.painting?.let { "painting=$it" },
-                            worker.postProcessing?.let { "post_processing=$it" },
-                            worker.lora?.let { "lora=$it" },
-                            worker.controlnet?.let { "controlnet=$it" },
-                            worker.extendedControlnet?.let { "ext_controlnet=$it" },
-                            worker.sdxlControlnet?.let { "sdxl_controlnet=$it" },
-                            worker.acceptsChatJobs?.let { "chat_jobs=$it" },
-                            worker.acceptsPromptJobs?.let { "prompt_jobs=$it" },
-                        )
-                        if (capabilities.isNotEmpty()) {
-                            DetailRow("Capabilities", capabilities.joinToString(" · "), monospace = true)
-                        }
-                        if (worker.forms.isNotEmpty()) {
-                            DetailRow("Interrogation Forms", worker.forms.joinToString(", "), monospace = true)
-                        }
-                        if (worker.annotationTypes.isNotEmpty()) {
-                            DetailRow("Annotation Types", worker.annotationTypes.joinToString(", "), monospace = true)
-                        }
-                        worker.chatConfig?.let { chat ->
-                            DetailRow(
-                                label = "Chat Config",
-                                value = "Model: ${chat.modelId} · Context: ${chat.maxContextLength ?: "-"} · MaxLen: ${chat.maxLength ?: "-"} · Temp: ${chat.toolsMaxTemperature ?: "-"} · Features: ${chat.features.joinToString(", ").ifBlank { "none" }} · Transports: ${chat.imageTransports.joinToString(", ").ifBlank { "none" }}",
-                                monospace = true,
-                            )
+                            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                            WorkerMetadataTableRow("Team", teamLabel, monospace = worker.teamId != null)
+                            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                            WorkerMetadataTableRow("Info", worker.info?.ifBlank { "None" } ?: "None")
+                            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                            WorkerMetadataTableSlotRow("Status") {
+                                StatusFlagPillRow(
+                                    flags = listOf(
+                                        "Online" to worker.online,
+                                        "Maintenance" to worker.maintenanceMode,
+                                        "Paused" to worker.paused,
+                                        "NSFW" to worker.nsfw,
+                                        "Trusted" to worker.trusted,
+                                    ),
+                                    inactiveContainerColor = HordeColors.SubCardSurface,
+                                )
+                            }
+                            if (capabilities.isNotEmpty()) {
+                                HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                                WorkerMetadataTableSlotRow("Capabilities") {
+                                    StatusFlagPillRow(
+                                        flags = capabilities,
+                                        inactiveContainerColor = HordeColors.SubCardSurface,
+                                        modifier = Modifier.testTag("worker_capabilities_section"),
+                                    )
+                                }
+                            }
+                            if (worker.forms.isNotEmpty()) {
+                                HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                                WorkerMetadataTableRow("Forms", worker.forms.joinToString(", "), monospace = true)
+                            }
+                            if (worker.annotationTypes.isNotEmpty()) {
+                                HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                                WorkerMetadataTableRow("Annotations", worker.annotationTypes.joinToString(", "), monospace = true)
+                            }
+                            worker.chatConfig?.let { chat ->
+                                HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
+                                WorkerMetadataTableRow(
+                                    label = "Chat Config",
+                                    value = "Model: ${chat.modelId} · Context: ${chat.maxContextLength ?: "-"} · MaxLen: ${chat.maxLength ?: "-"} · Temp: ${chat.toolsMaxTemperature ?: "-"} · Features: ${chat.features.joinToString(", ").ifBlank { "none" }} · Transports: ${chat.imageTransports.joinToString(", ").ifBlank { "none" }}",
+                                    monospace = true,
+                                )
+                            }
                         }
                     }
 
-                    // 2. Loaded Models (read-only stats)
+                    // 2. Collapsible Performance Metrics
                     StudioCard {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.Memory, null, tint = HordeColors.TealSoft)
-                            Text(
-                                text = "Loaded Models (${worker.models.size})",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HordeColors.TextPrimary,
-                            )
-                        }
-                        if (worker.models.isEmpty()) {
-                            Text("No loaded models reported for this worker.", fontSize = 12.sp, color = HordeColors.TextMuted)
-                        } else {
-                            worker.models.forEach { modelName ->
-                                Surface(
-                                    color = HordeColors.SubCardSurface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                        .testTag("worker_loaded_model_$modelName"),
-                                ) {
-                                    Text(
-                                        text = modelName,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = HordeColors.TextPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    )
+                        CollapsibleSectionHeader(
+                            title = "Performance",
+                            collapsed = performanceCollapsed,
+                            onToggle = { performanceCollapsed = !performanceCollapsed },
+                            headerTestTag = "worker_performance_header",
+                            iconAtEnd = true,
+                        )
+                        if (!performanceCollapsed) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("worker_performance_content"),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile("Performance", worker.performance.ifBlank { "-" }, Modifier.weight(1f))
+                                    StatTile("Threads", "${worker.threads}", Modifier.weight(1f))
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile("Uptime", HordeManagementPolicy.formatDurationSeconds(worker.uptimeSeconds), Modifier.weight(1f))
+                                    StatTile("Fulfilled", "${worker.requestsFulfilled}", Modifier.weight(1f))
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile("Kudos Rewards", HordeFormatters.formatWhole(worker.kudosRewards), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
+                                    StatTile("Generated Kudos", HordeFormatters.formatWhole(worker.kudosGenerated), Modifier.weight(1f))
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile("Uptime Kudos", "${worker.kudosUptime}", Modifier.weight(1f))
+                                    StatTile("Uncompleted / Bad", "${worker.uncompletedJobs} / ${worker.nonconformantReplies}", Modifier.weight(1f))
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatTile("Max Pixels", worker.maxPixels?.toString() ?: "-", Modifier.weight(1f))
+                                    StatTile("MPsteps Gen", worker.megapixelstepsGenerated?.let { HordeFormatters.formatDecimal1(it) } ?: "-", Modifier.weight(1f))
+                                }
+                                if (worker.maxLength != null || worker.maxContextLength != null || worker.tokensGenerated != null) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        StatTile("Max Len / Context", "${worker.maxLength ?: "-"} / ${worker.maxContextLength ?: "-"}", Modifier.weight(1f))
+                                        StatTile("Tokens Gen", worker.tokensGenerated?.let { HordeFormatters.formatWhole(it) } ?: "-", Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 3. Worker Messages
+                    // 3. Collapsible & Searchable Loaded Models (read-only stats)
+                    StudioCard {
+                        CollapsibleSectionHeader(
+                            title = "Loaded Models (${worker.models.size})",
+                            collapsed = modelsCollapsed,
+                            onToggle = { modelsCollapsed = !modelsCollapsed },
+                            headerTestTag = "worker_loaded_models_header",
+                            iconAtEnd = true,
+                        )
+                        if (!modelsCollapsed) {
+                            if (worker.models.isEmpty()) {
+                                Text("No loaded models reported for this worker.", fontSize = 12.sp, color = HordeColors.TextMuted)
+                            } else {
+                                val filteredModels = remember(worker.models, modelSearchQuery) {
+                                    filterWorkerModels(worker.models, modelSearchQuery)
+                                }
+                                OutlinedTextField(
+                                    value = modelSearchQuery,
+                                    onValueChange = { modelSearchQuery = it },
+                                    label = { Text("Search loaded models") },
+                                    placeholder = { Text("Filter by model name") },
+                                    singleLine = true,
+                                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                    trailingIcon = if (modelSearchQuery.isNotEmpty()) {
+                                        {
+                                            HordeIconButton(
+                                                tooltip = "Clear model search",
+                                                onClick = { modelSearchQuery = "" },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("worker_loaded_models_search_clear"),
+                                            ) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("worker_loaded_models_search"),
+                                )
+                                if (modelSearchQuery.isNotBlank()) {
+                                    Text(
+                                        text = "Showing ${filteredModels.size} of ${worker.models.size} models",
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TextMuted,
+                                    )
+                                }
+                                if (filteredModels.isEmpty()) {
+                                    Text(
+                                        text = "No loaded models match \"${modelSearchQuery.trim()}\".",
+                                        fontSize = 12.sp,
+                                        color = HordeColors.TextMuted,
+                                        modifier = Modifier.testTag("worker_loaded_models_empty_match"),
+                                    )
+                                } else {
+                                    filteredModels.forEach { modelName ->
+                                        Surface(
+                                            color = HordeColors.SubCardSurface,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+                                                .testTag("worker_loaded_model_$modelName"),
+                                        ) {
+                                            Text(
+                                                text = modelName,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = HordeColors.TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Worker Messages
                     StudioCard(modifier = Modifier.testTag("worker_messages_card")) {
                         Text(
                             text = "Worker Messages (${worker.messages.size})",
@@ -2006,6 +2131,91 @@ fun WorkerInspectionSubView(
                         }
                 }
             }
+        }
+    }
+}
+
+internal data class ParsedBridgeAgent(
+    val primary: String,
+    val extra: String?,
+    val full: String,
+)
+
+internal fun parseBridgeAgent(raw: String): ParsedBridgeAgent {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return ParsedBridgeAgent(primary = "Unknown", extra = null, full = "Unknown")
+    }
+    val parts = trimmed.split(':', limit = 3)
+    val name = parts[0].trim()
+    val version = parts.getOrNull(1)?.trim().orEmpty()
+    val extra = parts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
+    val primary = when {
+        parts.size >= 2 && version.isNotEmpty() -> {
+            val formattedVersion = if (version.startsWith("v", ignoreCase = true)) version else "v$version"
+            "$name $formattedVersion"
+        }
+        name.isNotEmpty() -> name
+        else -> trimmed
+    }
+    return ParsedBridgeAgent(primary = primary, extra = extra, full = trimmed)
+}
+
+internal fun workerCapabilityPills(worker: HordeWorker): List<Pair<String, Boolean>> = listOfNotNull(
+    worker.img2img?.let { "Image-to-Image" to it },
+    worker.painting?.let { "Inpainting" to it },
+    worker.postProcessing?.let { "Post-Processing" to it },
+    worker.lora?.let { "LoRA" to it },
+    worker.controlnet?.let { "ControlNet" to it },
+    worker.extendedControlnet?.let { "Extended ControlNet" to it },
+    worker.sdxlControlnet?.let { "SDXL ControlNet" to it },
+    worker.acceptsChatJobs?.let { "Chat Generation" to it },
+    worker.acceptsPromptJobs?.let { "Prompt Enhancement" to it },
+)
+
+internal fun filterWorkerModels(models: List<String>, query: String): List<String> {
+    val cleanQuery = query.trim()
+    if (cleanQuery.isEmpty()) return models
+    return models.filter { it.contains(cleanQuery, ignoreCase = true) }
+}
+
+@Composable
+private fun WorkerMetadataTableRow(
+    label: String,
+    value: String,
+    monospace: Boolean = false,
+) {
+    WorkerMetadataTableSlotRow(label = label) {
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+            color = HordeColors.TextPrimary,
+        )
+    }
+}
+
+@Composable
+private fun WorkerMetadataTableSlotRow(
+    label: String,
+    valueContent: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HordeColors.TextMuted,
+            modifier = Modifier.width(100.dp),
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            valueContent()
         }
     }
 }
