@@ -184,10 +184,44 @@ class HordeManagementPolicyTest {
         assertFalse(HordeManagementPolicy.canManageWorker(otherWorker, ownerUser))
 
         val modUser = ownerUser.copy(moderator = true)
-        assertTrue(HordeManagementPolicy.canManageWorker(otherWorker, modUser))
+        assertTrue(HordeManagementPolicy.isModeratorCapable(modUser))
+        assertFalse(HordeManagementPolicy.isModeratorCapable(ownerUser))
+        // Default OFF moderator mode does NOT grant management of third-party workers
+        assertFalse(HordeManagementPolicy.canManageWorker(otherWorker, modUser))
+        assertTrue(HordeManagementPolicy.canManageWorker(ownWorker, modUser))
+        // Explicit active moderator mode unlocks third-party workers
+        assertTrue(HordeManagementPolicy.canManageWorker(otherWorker, modUser, moderatorModeActive = true))
+        assertTrue(HordeManagementPolicy.isWorkerOwnedByUser(ownWorker, modUser))
+        assertFalse(HordeManagementPolicy.isWorkerOwnedByUser(otherWorker, modUser))
 
         val anonUser = UserStatsSummary(authMode = AuthMode.ANONYMOUS, moderator = true, workerIds = listOf("w-own"))
+        assertFalse(HordeManagementPolicy.isModeratorCapable(anonUser))
         assertFalse(HordeManagementPolicy.canManageWorker(ownWorker, anonUser))
+        assertFalse(HordeManagementPolicy.canManageWorker(otherWorker, anonUser, moderatorModeActive = true))
+
+        val sharedUser = UserStatsSummary(authMode = AuthMode.SHARED_KEY, moderator = true, workerIds = listOf("w-own"))
+        assertFalse(HordeManagementPolicy.isModeratorCapable(sharedUser))
+        assertFalse(HordeManagementPolicy.canManageWorker(otherWorker, sharedUser, moderatorModeActive = true))
+    }
+
+    @Test
+    fun canManageTeamRequiresExplicitModeratorActivationForUnownedTeams() {
+        val ownTeam = HordeTeam(id = "t-own", name = "Mine", creator = "horndog#77")
+        val otherTeam = HordeTeam(id = "t-other", name = "Community", creator = "someone#999")
+        val modUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            moderator = true,
+        )
+        assertTrue(HordeManagementPolicy.canManageTeam(ownTeam, modUser))
+        assertFalse(HordeManagementPolicy.canManageTeam(otherTeam, modUser))
+        assertTrue(HordeManagementPolicy.canManageTeam(otherTeam, modUser, moderatorModeActive = true))
+
+        val regularUser = modUser.copy(moderator = false)
+        assertFalse(HordeManagementPolicy.canManageTeam(otherTeam, regularUser, moderatorModeActive = true))
+        val anonUser = modUser.copy(authMode = AuthMode.ANONYMOUS)
+        assertFalse(HordeManagementPolicy.canManageTeam(otherTeam, anonUser, moderatorModeActive = true))
     }
 
     @Test
