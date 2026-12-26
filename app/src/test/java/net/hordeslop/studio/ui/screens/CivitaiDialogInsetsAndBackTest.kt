@@ -60,12 +60,17 @@ class CivitaiDialogInsetsAndBackTest {
             .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
             .build()
 
-    private fun dispatchBackOnLatestDialog() {
-        val dialog = ShadowDialog.getLatestDialog()
-        assertNotNull("Expected an active Dialog window", dialog)
+    private fun dispatchBackOnTopShowingDialog() {
+        val dialog = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
+        assertNotNull("Expected an active showing Dialog window", dialog)
         composeTestRule.runOnUiThread {
-            (dialog as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher?.onBackPressed()
-                ?: dialog.onBackPressed()
+            val owner = dialog as? OnBackPressedDispatcherOwner
+            if (owner != null) {
+                owner.onBackPressedDispatcher.onBackPressed()
+            } else {
+                @Suppress("DEPRECATION")
+                dialog!!.onBackPressed()
+            }
         }
         composeTestRule.waitForIdle()
     }
@@ -101,8 +106,8 @@ class CivitaiDialogInsetsAndBackTest {
             .assertIsDisplayed()
             .fetchSemanticsNode()
             .boundsInRoot
-        val dialogBounds = composeTestRule
-            .onNodeWithTag("civitai_preview_detail_dialog", useUnmergedTree = true)
+        val contentBounds = composeTestRule
+            .onNodeWithTag("preview_detail_content_column", useUnmergedTree = true)
             .assertIsDisplayed()
             .fetchSemanticsNode()
             .boundsInRoot
@@ -111,8 +116,8 @@ class CivitaiDialogInsetsAndBackTest {
             topBarBounds.top >= statusTopPx - 1f && closeBounds.top >= statusTopPx - 1f,
         )
         assertTrue(
-            "Preview detail bottom overlapped phone 3-button navbar: dialog=$dialogBounds rootHeight=$rootHeightPx navBottomPx=$navBottomPx",
-            dialogBounds.bottom <= rootHeightPx - navBottomPx + 1f,
+            "Preview detail content overlapped phone 3-button navbar: content=$contentBounds rootHeight=$rootHeightPx navBottomPx=$navBottomPx",
+            contentBounds.bottom <= rootHeightPx - navBottomPx + 1f,
         )
     }
 
@@ -224,7 +229,7 @@ class CivitaiDialogInsetsAndBackTest {
         composeTestRule.waitForIdle()
 
         // 1. Back dismisses WebView -> Preview Detail
-        dispatchBackOnLatestDialog()
+        dispatchBackOnTopShowingDialog()
         assertFalse(showWebView)
         assertTrue(showPreviewDetail)
         assertTrue(showLoraDetail)
@@ -232,19 +237,19 @@ class CivitaiDialogInsetsAndBackTest {
         assertEquals("anime style", searchQuery)
 
         // 2. Back dismisses Preview Detail -> LoRA Detail
-        dispatchBackOnLatestDialog()
+        dispatchBackOnTopShowingDialog()
         assertFalse(showPreviewDetail)
         assertTrue(showLoraDetail)
         assertTrue(showSearch)
 
         // 3. Back dismisses LoRA Detail -> Search List (searchQuery preserved)
-        dispatchBackOnLatestDialog()
+        dispatchBackOnTopShowingDialog()
         assertFalse(showLoraDetail)
         assertTrue(showSearch)
         assertEquals("anime style", searchQuery)
 
         // 4. Back dismisses Search List -> Studio
-        dispatchBackOnLatestDialog()
+        dispatchBackOnTopShowingDialog()
         assertFalse(showSearch)
         composeTestRule.onNodeWithTag("studio_root_marker").assertIsDisplayed()
     }

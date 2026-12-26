@@ -5053,18 +5053,20 @@ fun CivitaiPreviewDetailDialog(
             ).testTag("civitai_preview_detail_dialog"),
         ) {
             Column(
-                modifier = if (useFullScreen) {
-                    Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(safeSystemInsets)
-                        .consumeWindowInsets(safeSystemInsets)
-                        .imePadding()
-                        .padding(14.dp)
-                } else {
-                    Modifier
-                        .fillMaxSize()
-                        .padding(14.dp)
-                },
+                modifier = (
+                    if (useFullScreen) {
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(safeSystemInsets)
+                            .consumeWindowInsets(safeSystemInsets)
+                            .imePadding()
+                            .padding(14.dp)
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .padding(14.dp)
+                    }
+                ).testTag("preview_detail_content_column"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
