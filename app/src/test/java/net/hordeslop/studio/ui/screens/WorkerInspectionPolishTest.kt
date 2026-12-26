@@ -130,9 +130,10 @@ class WorkerInspectionPolishTest {
 
         // Adaptive bridge agent hides extra URL initially on narrow viewport and reveals on tap
         composeTestRule.onNodeWithTag("worker_bridge_agent_toggle").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("worker_bridge_agent_extra").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("worker_bridge_agent_extra", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("worker_bridge_agent_toggle").performClick()
-        composeTestRule.onNodeWithTag("worker_bridge_agent_extra").assertIsDisplayed()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_bridge_agent_extra", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
         // Performance section starts expanded and collapses cleanly
         composeTestRule.onNodeWithTag("worker_performance_content").performScrollTo().assertIsDisplayed()
