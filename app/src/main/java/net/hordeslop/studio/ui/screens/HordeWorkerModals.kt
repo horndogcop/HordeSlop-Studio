@@ -1679,8 +1679,6 @@ fun WorkerInspectionSubView(
                             }
                         }
                     }
-                }
-            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2009,6 +2007,8 @@ fun WorkerInspectionSubView(
                 }
             }
         }
+    }
+}
 
 @Composable
 internal fun WorkerEditDialog(
