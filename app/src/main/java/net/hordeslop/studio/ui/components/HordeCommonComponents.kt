@@ -12,6 +12,7 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.OutlinedButton
@@ -131,6 +132,199 @@ fun PagedScrollToggleChip(
                 color = accentColor,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+fun ModeratorModeToggleButton(
+    isModerator: Boolean,
+    active: Boolean,
+    onActiveChange: (Boolean) -> Unit,
+    screenLabel: String = "this screen",
+    modifier: Modifier = Modifier,
+    testTagPrefix: String = "moderator_mode",
+) {
+    if (!isModerator) return
+    var showConfirmDialog by remember { mutableStateOf(false) }
+
+    val accentColor = if (active) HordeColors.AmberText else HordeColors.TextSecondary
+    val borderColor = if (active) HordeColors.AmberZone else HordeColors.BorderSubtle
+    val containerColor = if (active) HordeColors.AmberZone.copy(alpha = 0.16f) else HordeColors.CardSurface
+    val tooltip = if (active) {
+        "Moderator Mode is active on $screenLabel — tap to deactivate"
+    } else {
+        "Temporarily unlock moderator actions on $screenLabel (resets when leaving)"
+    }
+
+    HordeTooltipBox(tooltip = tooltip) {
+        OutlinedButton(
+            onClick = {
+                if (active) {
+                    onActiveChange(false)
+                } else {
+                    showConfirmDialog = true
+                }
+            },
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, borderColor),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = containerColor,
+                contentColor = accentColor,
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .testTag("${testTagPrefix}_toggle_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Shield,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = if (active) "Mod ON" else "Mod Mode",
+                fontSize = 11.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = accentColor,
+                maxLines = 1,
+            )
+        }
+    }
+
+    if (showConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDialog = false },
+            containerColor = HordeColors.CardSurface,
+            modifier = Modifier.testTag("${testTagPrefix}_confirm_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Warning,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                )
+            },
+            title = {
+                Text(
+                    text = "Enable Moderator Mode?",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = "Activating Moderator Mode on $screenLabel unlocks privileged actions on third-party workers or teams you do not own. This applies only to $screenLabel and resets automatically when you leave or close it.",
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                HordeButton(
+                    tooltip = "Unlock moderator actions on $screenLabel",
+                    onClick = {
+                        showConfirmDialog = false
+                        onActiveChange(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
+                    modifier = Modifier.testTag("${testTagPrefix}_confirm_enable_button"),
+                ) {
+                    Text(
+                        text = "Enable Mod Mode",
+                        color = HordeColors.OnPrimaryInk,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            dismissButton = {
+                HordeTextButton(
+                    tooltip = "Stay in safe non-moderator view",
+                    onClick = { showConfirmDialog = false },
+                    modifier = Modifier.testTag("${testTagPrefix}_cancel_enable_button"),
+                ) {
+                    Text("Cancel", color = HordeColors.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun ModeratorModeActiveBanner(
+    visible: Boolean,
+    screenLabel: String,
+    onDeactivate: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "moderator_mode_active_banner",
+) {
+    if (!visible) return
+    val shape = RoundedCornerShape(8.dp)
+    Surface(
+        color = HordeColors.AmberZone.copy(alpha = 0.14f),
+        shape = shape,
+        border = BorderStroke(1.dp, HordeColors.AmberZone),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Mod Mode Active",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.AmberText,
+                    )
+                    Text(
+                        text = "Third-party management unlocked on $screenLabel",
+                        fontSize = 11.sp,
+                        color = HordeColors.TextSecondary,
+                    )
+                }
+            }
+            HordeTooltipBox(tooltip = "Deactivate Moderator Mode on $screenLabel") {
+                OutlinedButton(
+                    onClick = onDeactivate,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, HordeColors.AmberZone),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = HordeColors.CardSurface,
+                        contentColor = HordeColors.AmberText,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTag}_deactivate_button"),
+                ) {
+                    Text(
+                        text = "Turn Off",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.AmberText,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

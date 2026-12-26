@@ -1567,6 +1567,8 @@ fun WorkersScreen(
     }
 
     val workersListScrollState = rememberScrollState()
+    var moderatorModeEnabled by remember { mutableStateOf(false) }
+    val isModerator = HordeManagementPolicy.isModeratorCapable(studio.userStats)
     WorkersBrowserContent(
         workers = activeWorkers,
         teams = studio.teamsList,
@@ -1626,8 +1628,19 @@ fun WorkersScreen(
         onTogglePagedMode = vm::setWorkersPagedMode,
         onPreviousPage = vm::goToPreviousWorkersPage,
         onNextPage = vm::goToNextWorkersPage,
+        isModerator = isModerator,
+        moderatorModeEnabled = moderatorModeEnabled,
+        onModeratorModeChange = { moderatorModeEnabled = it },
+        isWorkerOwned = { worker ->
+            HordeManagementPolicy.isWorkerOwnedByUser(worker, studio.userStats, myWorkerIds)
+        },
         canManageWorker = { worker ->
-            HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+            HordeManagementPolicy.canManageWorker(
+                worker = worker,
+                userStats = studio.userStats,
+                myWorkerIds = myWorkerIds,
+                moderatorModeActive = moderatorModeEnabled,
+            )
         },
         showHeader = true,
         fillListHeight = true,
