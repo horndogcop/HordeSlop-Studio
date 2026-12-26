@@ -299,14 +299,14 @@ class ModelsAiHordeApiTest {
         assertEquals(2, baselineCalls.get())
         assertEquals("W/\"image-baselines-2\"", seenIfNoneMatch.last())
 
-        // Verify mergeModels applies canonical metadata for unrecognized baselines.
+        // Verify mergeModels overrides default 1024 with canonical native_resolution for unrecognized baselines.
         val merged = repo.mergeModels(
             activeModels = listOf(ActiveModelDto(name = "MysteryModel", count = 2, type = "image")),
             referenceMap = mapOf(
                 "MysteryModel" to ModelRefEntry(
                     baseline = "future_arch_v1",
-                    suggestedWidth = 1536,
-                    suggestedHeight = 1536,
+                    suggestedWidth = 1024,
+                    suggestedHeight = 1024,
                     homepage = "https://example.com/mystery",
                     version = "1.2",
                     nsfw = true,

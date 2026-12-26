@@ -261,8 +261,9 @@ class ModelReferenceRepository(
                     ConditionalFetch.Failure -> Unit
                 }
 
-                // Fallback to legacy GitHub raw JSON when models.aihorde.net is unreachable/fails.
-                if (legacyModelRefUrl.isNotBlank() && legacyModelRefUrl != modelRefUrl) {
+                // Fallback to legacy GitHub raw JSON only when we have no cached v2 catalog,
+                // so a transient outage never downgrades richer v2 metadata in memory.
+                if (knownRef == null && legacyModelRefUrl.isNotBlank() && legacyModelRefUrl != modelRefUrl) {
                     when (val fallback = fetchRawTextFromUrl(legacyModelRefUrl)) {
                         is ConditionalFetch.Success -> {
                             val parsed = runCatching { parseModelReferenceJson(fallback.data) }.getOrNull().orEmpty()
@@ -727,8 +728,13 @@ class ModelReferenceRepository(
             } else {
                 baselineKind.defaultDimension
             }
-            val defWidth = ref?.suggestedWidth ?: defDim
-            val defHeight = ref?.suggestedHeight ?: defDim
+            val overrideNativeRes = if (baselineKind == ModelBaselineKind.OTHER) {
+                baselineInfo?.nativeResolution
+            } else {
+                null
+            }
+            val defWidth = overrideNativeRes ?: ref?.suggestedWidth ?: defDim
+            val defHeight = overrideNativeRes ?: ref?.suggestedHeight ?: defDim
             return HordeModel(
                 name = name,
                 baseline = resolvedBaselineLabel,
