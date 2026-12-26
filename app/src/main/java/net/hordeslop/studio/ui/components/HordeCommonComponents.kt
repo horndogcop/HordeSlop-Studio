@@ -348,8 +348,10 @@ fun ConfigureEdgeToEdgeDialogWindow(
     dialogWindow: Window?,
     view: View,
     fillWindowBounds: Boolean = true,
+    hideSystemBars: Boolean = false,
+    restoreSystemBarsOnDispose: Boolean = false,
 ) {
-    DisposableEffect(dialogWindow, view, fillWindowBounds) {
+    DisposableEffect(dialogWindow, view, fillWindowBounds, hideSystemBars, restoreSystemBarsOnDispose) {
         if (dialogWindow != null) {
             WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
             if (fillWindowBounds) {
@@ -384,9 +386,24 @@ fun ConfigureEdgeToEdgeDialogWindow(
             val controller = WindowInsetsControllerCompat(dialogWindow, view)
             controller.isAppearanceLightStatusBars = false
             controller.isAppearanceLightNavigationBars = false
+            if (hideSystemBars || restoreSystemBarsOnDispose) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            if (hideSystemBars) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else if (restoreSystemBarsOnDispose) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
             ViewCompat.requestApplyInsets(dialogWindow.decorView)
+            onDispose {
+                if (restoreSystemBarsOnDispose) {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        } else {
+            onDispose {}
         }
-        onDispose {}
     }
 }
 

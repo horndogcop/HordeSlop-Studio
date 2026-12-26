@@ -5,13 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +21,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,10 +37,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -106,7 +107,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import net.hordeslop.studio.ui.components.ConfigureEdgeToEdgeDialogWindow
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
+import net.hordeslop.studio.ui.components.rememberActivitySystemBarInsets
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -151,6 +154,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -2247,6 +2251,8 @@ internal fun GalleryViewerModal(
         }
     }
 
+    val activitySystemBarInsets = rememberActivitySystemBarInsets()
+
     Dialog(
         onDismissRequest = if (effectiveFullscreen) onExitFullscreen else onDismiss,
         properties = DialogProperties(
@@ -2256,31 +2262,16 @@ internal fun GalleryViewerModal(
     ) {
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow, view, effectiveFullscreen) {
-            if (dialogWindow != null) {
-                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = dialogWindow.attributes
-                    if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
-                        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        dialogWindow.attributes = lp
-                    }
-                }
-                val controller = WindowInsetsControllerCompat(dialogWindow, view)
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (effectiveFullscreen) {
-                    controller.hide(WindowInsetsCompat.Type.systemBars())
-                } else {
-                    controller.show(WindowInsetsCompat.Type.systemBars())
-                }
-                onDispose {
-                    controller.show(WindowInsetsCompat.Type.systemBars())
-                }
-            } else {
-                onDispose {}
-            }
-        }
+        ConfigureEdgeToEdgeDialogWindow(
+            dialogWindow = dialogWindow,
+            view = view,
+            fillWindowBounds = true,
+            hideSystemBars = effectiveFullscreen,
+            restoreSystemBarsOnDispose = true,
+        )
+        val safeSystemInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(activitySystemBarInsets)
 
         Box(modifier = Modifier.fillMaxSize()) {
             if (effectiveFullscreen) {
@@ -2372,9 +2363,11 @@ internal fun GalleryViewerModal(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
-                                .statusBarsPadding()
-                                .displayCutoutPadding()
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .windowInsetsPadding(
+                                    safeSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                                )
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .testTag("gallery_viewer_fullscreen_topbar"),
                         )
 
                         if (visibleItems.size > 1) {
@@ -2388,6 +2381,7 @@ internal fun GalleryViewerModal(
                                 },
                                 wrapperModifier = Modifier
                                     .align(Alignment.CenterStart)
+                                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
                                     .padding(start = 8.dp),
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -2405,6 +2399,7 @@ internal fun GalleryViewerModal(
                                 },
                                 wrapperModifier = Modifier
                                     .align(Alignment.CenterEnd)
+                                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
                                     .padding(end = 8.dp),
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -2418,33 +2413,39 @@ internal fun GalleryViewerModal(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                                .navigationBarsPadding()
-                                .displayCutoutPadding()
-                                .padding(12.dp),
+                                .windowInsetsPadding(
+                                    safeSystemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                                )
+                                .padding(12.dp)
+                                .testTag("gallery_viewer_fullscreen_bottom_metadata"),
                         )
                     }
                 }
             } else {
-                val modalLayout = computeModalDialogLayout(
-                    availableWidth = config.screenWidthDp.dp,
-                    availableHeight = config.screenHeightDp.dp,
-                    maxWidth = 620.dp,
-                    maxHeightFraction = 0.88f,
-                )
-                val maxModalHeight = modalLayout.maxDialogHeight
-                val maxPagerHeight = minOf(
-                    maxModalHeight,
-                    (modalLayout.metrics.availableHeight * 0.56f).coerceAtLeast(180.dp),
-                )
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.72f))
-                        .systemBarsPadding()
                         .clickable(onClick = onDismiss)
+                        .windowInsetsPadding(safeSystemInsets)
+                        .consumeWindowInsets(safeSystemInsets)
+                        .imePadding()
                         .padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val availableWidth = if (this.maxWidth != Dp.Infinity) this.maxWidth else config.screenWidthDp.dp
+                    val availableHeight = if (this.maxHeight != Dp.Infinity) this.maxHeight else config.screenHeightDp.dp
+                    val modalLayout = computeModalDialogLayout(
+                        availableWidth = availableWidth,
+                        availableHeight = availableHeight,
+                        maxWidth = 620.dp,
+                        maxHeightFraction = 0.88f,
+                    )
+                    val maxModalHeight = modalLayout.maxDialogHeight
+                    val maxPagerHeight = minOf(
+                        maxModalHeight,
+                        (modalLayout.metrics.availableHeight * 0.56f).coerceAtLeast(180.dp),
+                    )
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = HordeColors.CardSurface,
