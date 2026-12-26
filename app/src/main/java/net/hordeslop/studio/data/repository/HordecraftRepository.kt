@@ -131,10 +131,11 @@ class HordecraftRepository(
         val models: List<HordeModel>,
         val fromLiveStatus: Boolean,
         val fromLiveWorkers: Boolean,
+        val fromLiveStats: Boolean = false,
         val savedDefaults: Map<String, ModelDefaultsEntity> = emptyMap(),
         val errorMessage: String? = null,
     ) {
-        val hasLiveAvailability: Boolean get() = fromLiveStatus || fromLiveWorkers
+        val hasLiveAvailability: Boolean get() = fromLiveStatus || fromLiveWorkers || fromLiveStats
     }
 
     suspend fun loadCachedModelsSnapshot(): List<HordeModel>? = withContext(Dispatchers.IO) {
@@ -147,10 +148,11 @@ class HordecraftRepository(
             val extras = buildSavedDefaultsExtraModels(savedDefaults, cachedKeys)
             return@withContext cachedCatalog + extras
         }
-        if (savedDefaults.isEmpty()) return@withContext null
+        val diskRefMap = runCatchingCancellable { modelRefRepo.loadCachedReferenceFromDisk() }.getOrNull().orEmpty()
+        if (savedDefaults.isEmpty() && diskRefMap.isEmpty()) return@withContext null
         val base = modelRefRepo.mergeModels(
             activeModels = emptyList(),
-            referenceMap = emptyMap(),
+            referenceMap = diskRefMap,
             savedDefaults = savedDefaults,
             availabilityKnown = false,
         )
@@ -211,7 +213,20 @@ class HordecraftRepository(
 
     suspend fun fetchModelsOutcome(): ModelsFetchOutcome {
         val savedDefaults = modelDefaultsFlow.first()
-        val refMap = modelRefRepo.loadModelReference()
+        val (primaryRefMap, pendingRefMap, baselines, statsResult) = coroutineScope {
+            val refDef = async { modelRefRepo.loadModelReference() }
+            val pendingDef = async { modelRefRepo.loadPendingModels() }
+            val baselinesDef = async { modelRefRepo.loadBaselines() }
+            val statsDef = async { modelRefRepo.fetchModelStatsResult() }
+            ModelFetchSources(
+                refMap = refDef.await(),
+                pendingMap = pendingDef.await(),
+                baselines = baselinesDef.await(),
+                statsResult = statsDef.await(),
+            )
+        }
+        val refMap = ModelReferenceRepository.mergeReferenceAndPending(primaryRefMap, pendingRefMap)
+        val statsByNorm = statsResult.getOrNull().orEmpty()
         val statusResult = runCatchingCancellable {
             if (modelStatusService != null) {
                 runCatchingCancellable {
@@ -232,9 +247,10 @@ class HordecraftRepository(
         val workerCounts = fetchActiveImageWorkerModelCounts()
 
         val hasStatusSuccess = statusResult.isSuccess
+        val hasStatsSuccess = statsResult.isSuccess && statsByNorm.isNotEmpty()
         val hasWorkerCounts = workerCounts.isNotEmpty()
 
-        if (!hasStatusSuccess && !hasWorkerCounts) {
+        if (!hasStatusSuccess && !hasWorkerCounts && !hasStatsSuccess) {
             val cached = runCatchingCancellable { loadCachedModelsSnapshot() }.getOrNull()
             val errorMsg = statusResult.exceptionOrNull()?.let { classifyApiFailure("fetch models", it).userMessage }
             val fallbackList = if (!cached.isNullOrEmpty()) {
@@ -245,12 +261,14 @@ class HordecraftRepository(
                     referenceMap = refMap,
                     savedDefaults = savedDefaults,
                     availabilityKnown = false,
+                    baselines = baselines,
                 )
             }
             return ModelsFetchOutcome(
                 models = fallbackList,
                 fromLiveStatus = false,
                 fromLiveWorkers = false,
+                fromLiveStats = false,
                 savedDefaults = savedDefaults,
                 errorMessage = errorMsg,
             )
@@ -263,16 +281,46 @@ class HordecraftRepository(
             if (!isImageType || cleanName.isEmpty()) continue
             val norm = HordeModelAvailability.normalizeModelKey(cleanName)
             val workerEntry = workerCounts[norm]
-            val mergedCount = maxOf(dto.count.coerceAtLeast(0), workerEntry?.count ?: 0)
+            val statEntry = statsByNorm[norm]
+            val mergedCount = maxOf(
+                dto.count.coerceAtLeast(0),
+                workerEntry?.count ?: 0,
+                statEntry?.workerCount ?: 0,
+            )
+            val mergedQueued = maxOf(dto.queued, statEntry?.queued ?: 0.0)
+            val mergedEta = when {
+                dto.eta > 0 && (statEntry?.etaSeconds ?: 0) > 0 -> minOf(dto.eta, statEntry!!.etaSeconds)
+                else -> maxOf(dto.eta, statEntry?.etaSeconds ?: 0)
+            }
+            val mergedPerf = maxOf(dto.performance, statEntry?.performance ?: 0.0)
             val existing = combinedByNorm[norm]
             if (existing == null) {
-                combinedByNorm[norm] = dto.copy(name = cleanName, count = mergedCount)
+                combinedByNorm[norm] = dto.copy(
+                    name = cleanName,
+                    count = mergedCount,
+                    queued = mergedQueued,
+                    eta = mergedEta,
+                    performance = mergedPerf,
+                )
             } else {
                 combinedByNorm[norm] = existing.copy(
                     count = maxOf(existing.count, mergedCount),
-                    queued = maxOf(existing.queued, dto.queued),
-                    eta = if (existing.eta > 0 && dto.eta > 0) minOf(existing.eta, dto.eta) else maxOf(existing.eta, dto.eta),
-                    performance = maxOf(existing.performance, dto.performance),
+                    queued = maxOf(existing.queued, mergedQueued),
+                    eta = if (existing.eta > 0 && mergedEta > 0) minOf(existing.eta, mergedEta) else maxOf(existing.eta, mergedEta),
+                    performance = maxOf(existing.performance, mergedPerf),
+                )
+            }
+        }
+        for ((norm, statEntry) in statsByNorm) {
+            if (norm !in combinedByNorm) {
+                val workerEntry = workerCounts[norm]
+                combinedByNorm[norm] = ActiveModelDto(
+                    name = statEntry.name,
+                    count = maxOf(statEntry.workerCount, workerEntry?.count ?: 0),
+                    queued = statEntry.queued,
+                    eta = statEntry.etaSeconds,
+                    performance = statEntry.performance,
+                    type = "image",
                 )
             }
         }
@@ -289,13 +337,15 @@ class HordecraftRepository(
             }
         }
 
-        val mergedModels = if (hasStatusSuccess) {
+        val hasFullAvailability = hasStatusSuccess || hasStatsSuccess
+        val mergedModels = if (hasFullAvailability) {
             val availabilityKnownForList = combinedByNorm.isNotEmpty() || refMap.isNotEmpty()
             modelRefRepo.mergeModels(
                 activeModels = combinedByNorm.values.toList(),
                 referenceMap = refMap,
                 savedDefaults = savedDefaults,
                 availabilityKnown = availabilityKnownForList,
+                baselines = baselines,
             )
         } else {
             val workerMerged = modelRefRepo.mergeModels(
@@ -303,6 +353,7 @@ class HordecraftRepository(
                 referenceMap = refMap,
                 savedDefaults = savedDefaults,
                 availabilityKnown = true,
+                baselines = baselines,
             ).map { model ->
                 if (HordeModelAvailability.normalizeModelKey(model.name) in workerCounts) {
                     model
@@ -323,7 +374,7 @@ class HordecraftRepository(
             modelCacheManager.saveCachedModels(mergedModels)
         }
 
-        val errorMsg = if (!hasStatusSuccess) {
+        val errorMsg = if (!hasFullAvailability) {
             statusResult.exceptionOrNull()?.let { classifyApiFailure("fetch models", it).userMessage }
         } else {
             null
@@ -332,10 +383,18 @@ class HordecraftRepository(
             models = mergedModels,
             fromLiveStatus = hasStatusSuccess,
             fromLiveWorkers = hasWorkerCounts,
+            fromLiveStats = hasStatsSuccess,
             savedDefaults = savedDefaults,
             errorMessage = errorMsg,
         )
     }
+
+    private data class ModelFetchSources(
+        val refMap: Map<String, net.hordeslop.studio.data.remote.ModelRefEntry>,
+        val pendingMap: Map<String, net.hordeslop.studio.data.remote.ModelRefEntry>,
+        val baselines: Map<String, net.hordeslop.studio.data.remote.ModelBaselineInfo>,
+        val statsResult: Result<Map<String, net.hordeslop.studio.data.remote.ModelStatsEntry>>,
+    )
 
     private data class WorkerModelCount(
         val canonicalName: String,

@@ -593,7 +593,13 @@ class AppContainer(
     val modelStatusService: HordeModelStatusService =
         hordeRetrofit.create(HordeModelStatusService::class.java)
     val civitaiApi: CivitaiApiService = civitaiRetrofit.create(CivitaiApiService::class.java)
-    val modelReferenceRepo = ModelReferenceRepository(rawOkHttp, json)
+    val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
+    val modelCacheManager = net.hordeslop.studio.data.local.ModelCacheManager(context, json)
+    val modelReferenceRepo = ModelReferenceRepository(
+        rawOkHttpClient = rawOkHttp,
+        json = json,
+        modelCacheManager = modelCacheManager,
+    )
     val sharedKeyManager = SharedKeyManager(
         settingsStore = settingsStore,
         hordeApi = hordeApi,
@@ -607,13 +613,11 @@ class AppContainer(
         ),
         onInvalidateCacheCategory = { category -> hordeRateLimiter.invalidateCacheCategory(category) },
     )
-        val newsRepository = NewsRepository(
+    val newsRepository = NewsRepository(
         hordeApi = hordeApi,
         rawOkHttpClient = rawOkHttp,
         json = json,
     )
-    val styleCacheManager = net.hordeslop.studio.data.local.StyleCacheManager(context, json)
-    val modelCacheManager = net.hordeslop.studio.data.local.ModelCacheManager(context, json)
     val sharedStudioState = MutableStateFlow(StudioUiState())
     val pendingGallerySearchQuery = MutableStateFlow<String?>(null)
     val pendingOpenNewsModal = MutableStateFlow(false)

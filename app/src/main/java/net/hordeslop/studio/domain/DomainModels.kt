@@ -339,6 +339,12 @@ data class HordeModel(
     val modelStyle: String = "",
     val tags: List<String> = emptyList(),
     val availabilityKnown: Boolean = true,
+    val homepage: String = "",
+    val version: String = "",
+    val nsfw: Boolean = false,
+    val inpainting: Boolean = false,
+    val triggers: List<String> = emptyList(),
+    val isPending: Boolean = false,
 )
 
 data class HordeStyle(

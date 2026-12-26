@@ -35,6 +35,12 @@ data class CachedModelDto(
     @SerialName("description") val description: String = "",
     @SerialName("model_style") val modelStyle: String = "",
     @SerialName("tags") val tags: List<String> = emptyList(),
+    @SerialName("homepage") val homepage: String = "",
+    @SerialName("version") val version: String = "",
+    @SerialName("nsfw") val nsfw: Boolean = false,
+    @SerialName("inpainting") val inpainting: Boolean = false,
+    @SerialName("triggers") val triggers: List<String> = emptyList(),
+    @SerialName("is_pending") val isPending: Boolean = false,
 ) {
     fun toHordeModel(availabilityKnown: Boolean = false): HordeModel = HordeModel(
         name = name,
@@ -58,6 +64,12 @@ data class CachedModelDto(
         modelStyle = modelStyle,
         tags = tags,
         availabilityKnown = availabilityKnown,
+        homepage = homepage,
+        version = version,
+        nsfw = nsfw,
+        inpainting = inpainting,
+        triggers = triggers,
+        isPending = isPending,
     )
 
     companion object {
@@ -82,6 +94,12 @@ data class CachedModelDto(
             description = model.description,
             modelStyle = model.modelStyle,
             tags = model.tags,
+            homepage = model.homepage,
+            version = model.version,
+            nsfw = model.nsfw,
+            inpainting = model.inpainting,
+            triggers = model.triggers,
+            isPending = model.isPending,
         )
     }
 }
@@ -91,6 +109,20 @@ data class ModelCacheBundleDto(
     @SerialName("schema_version") val schemaVersion: Int = ModelCacheManager.SCHEMA_VERSION,
     @SerialName("fetched_at") val fetchedAt: Long = System.currentTimeMillis(),
     @SerialName("models") val models: List<CachedModelDto> = emptyList(),
+)
+
+@Serializable
+data class ModelRefCacheSnapshot(
+    @SerialName("schema_version") val schemaVersion: Int = ModelCacheManager.REF_SCHEMA_VERSION,
+    @SerialName("ref_fetched_at") val refFetchedAt: Long = 0L,
+    @SerialName("ref_last_updated") val refLastUpdated: Long? = null,
+    @SerialName("ref_etag") val refEtag: String? = null,
+    @SerialName("ref_json") val refJson: String = "",
+    @SerialName("baselines_fetched_at") val baselinesFetchedAt: Long = 0L,
+    @SerialName("baselines_etag") val baselinesEtag: String? = null,
+    @SerialName("baselines_json") val baselinesJson: String = "",
+    @SerialName("pending_fetched_at") val pendingFetchedAt: Long = 0L,
+    @SerialName("pending_json") val pendingJson: String = "",
 )
 
 class ModelCacheManager(
@@ -107,6 +139,9 @@ class ModelCacheManager(
 
     @Volatile
     private var memoryBundle: ModelCacheBundleDto? = null
+
+    @Volatile
+    private var memoryRefSnapshot: ModelRefCacheSnapshot? = null
 
     suspend fun getCachedModels(
         savedDefaults: Map<String, ModelDefaultsEntity> = emptyMap(),
@@ -154,15 +189,34 @@ class ModelCacheManager(
         )
         writeMutex.withLock {
             memoryBundle = bundle
-            runCatching {
-                cacheDir.mkdirs()
-                val target = File(cacheDir, CATALOG_FILENAME)
-                val temp = File(cacheDir, "$CATALOG_FILENAME.tmp")
-                temp.writeText(json.encodeToString(bundle), Charsets.UTF_8)
-                if (!temp.renameTo(target)) {
-                    target.writeText(temp.readText(Charsets.UTF_8), Charsets.UTF_8)
-                    temp.delete()
-                }
+            writeAtomically(CATALOG_FILENAME, json.encodeToString(bundle))
+        }
+    }
+
+    suspend fun getReferenceSnapshot(): ModelRefCacheSnapshot? = withContext(Dispatchers.IO) {
+        memoryRefSnapshot ?: readReferenceSnapshotFromDisk()?.also { memoryRefSnapshot = it }
+    }
+
+    suspend fun saveReferenceSnapshot(
+        updater: (ModelRefCacheSnapshot) -> ModelRefCacheSnapshot,
+    ) = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val current = memoryRefSnapshot ?: readReferenceSnapshotFromDisk() ?: ModelRefCacheSnapshot()
+            val updated = updater(current).copy(schemaVersion = REF_SCHEMA_VERSION)
+            memoryRefSnapshot = updated
+            writeAtomically(REFERENCE_FILENAME, json.encodeToString(updated))
+        }
+    }
+
+    private fun writeAtomically(filename: String, content: String) {
+        runCatching {
+            cacheDir.mkdirs()
+            val target = File(cacheDir, filename)
+            val temp = File(cacheDir, "$filename.tmp")
+            temp.writeText(content, Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.writeText(temp.readText(Charsets.UTF_8), Charsets.UTF_8)
+                temp.delete()
             }
         }
     }
@@ -176,8 +230,19 @@ class ModelCacheManager(
         }.getOrNull()
     }
 
+    private fun readReferenceSnapshotFromDisk(): ModelRefCacheSnapshot? {
+        val file = File(cacheDir, REFERENCE_FILENAME)
+        if (!file.isFile) return null
+        return runCatching {
+            val parsed = json.decodeFromString<ModelRefCacheSnapshot>(file.readText(Charsets.UTF_8))
+            parsed.takeIf { it.schemaVersion == REF_SCHEMA_VERSION }
+        }.getOrNull()
+    }
+
     companion object {
         const val SCHEMA_VERSION = 1
+        const val REF_SCHEMA_VERSION = 1
         const val CATALOG_FILENAME = "models_catalog.json"
+        const val REFERENCE_FILENAME = "models_reference_cache.json"
     }
 }

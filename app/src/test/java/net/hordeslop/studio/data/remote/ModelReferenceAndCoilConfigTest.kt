@@ -95,7 +95,7 @@ class ModelReferenceAndCoilConfigTest {
             }
             .build()
 
-        val repo = ModelReferenceRepository(client, json)
+        val repo = ModelReferenceRepository(client, json, legacyModelRefUrl = "")
         val first = repo.loadModelReference()
         assertTrue(first.isEmpty())
 

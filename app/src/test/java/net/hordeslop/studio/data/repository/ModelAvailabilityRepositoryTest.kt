@@ -15,6 +15,7 @@ import net.hordeslop.studio.data.remote.ModelRefEntry
 import net.hordeslop.studio.testing.FakeHordeApiService
 import net.hordeslop.studio.testing.TestRepositoryHarness
 import net.hordeslop.studio.ui.MainViewModel
+import java.io.IOException
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -69,6 +70,20 @@ class ModelAvailabilityRepositoryTest {
         assertEquals("Dreamshaper", second.name)
         assertEquals(0, second.count)
         assertEquals("image", second.type)
+    }
+
+    private fun offlineModelRefRepo(): ModelReferenceRepository {
+        val offlineClient = OkHttpClient.Builder()
+            .addInterceptor { throw IOException("Offline in unit test") }
+            .build()
+        return ModelReferenceRepository(
+            rawOkHttpClient = offlineClient,
+            json = json,
+            legacyModelRefUrl = "",
+            lastUpdatedUrl = "",
+            baselinesUrl = "",
+            pendingUrl = "",
+        )
     }
 
     @Test
@@ -203,6 +218,7 @@ class ModelAvailabilityRepositoryTest {
         val repo = harness.createRepository(
             hordeApi = apiService,
             modelStatusService = statusService,
+            modelRefRepo = offlineModelRefRepo(),
         )
 
         val outcome = repo.fetchModelsOutcome()
@@ -258,6 +274,7 @@ class ModelAvailabilityRepositoryTest {
                 override suspend fun getModels(type: String, modelState: String): List<ActiveModelDto> =
                     throw RuntimeException("Model status down")
             },
+            modelRefRepo = offlineModelRefRepo(),
         )
 
         val outcome = failingRepo.fetchModelsOutcome()
@@ -303,7 +320,7 @@ class ModelAvailabilityRepositoryTest {
                 sort: String?,
             ): WorkerPageDto = throw RuntimeException("Temporary timeout")
         }
-        val failingRepo = harness.createRepository(hordeApi = failingApi)
+        val failingRepo = harness.createRepository(hordeApi = failingApi, modelRefRepo = offlineModelRefRepo())
 
         // Outcome on failure preserves cached/existing models and marks availability stale
         val outcome = failingRepo.fetchModelsOutcome()
