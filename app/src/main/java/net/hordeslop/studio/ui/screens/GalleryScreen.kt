@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -392,6 +394,12 @@ fun GalleryScreen(
         } else {
             inspectedJobId = job.id
         }
+    }
+    val openSettingsInStudio: () -> Unit = {
+        viewerStartIndex = null
+        viewerItemsSnapshot = null
+        isFullscreen = false
+        launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
     }
     suspend fun launchImageShare(image: SavedImage, action: ShareMetadataAction) {
         val intent = vm.buildShareIntent(image, action)
@@ -772,19 +780,17 @@ fun GalleryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                itemsIndexed(gridEntries, key = { _, entry -> entry.stableKey }) { _, entry ->
-                    GalleryGridCard(
-                        entry = entry,
-                        settings = settings,
-                        nsfwDisplayMode = nsfwDisplayMode,
-                        isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
-                        isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
-                        onRevealNsfw = onRevealGalleryNsfw,
-                        onImageClick = onGalleryImageClick,
-                        onToggleFavorite = onGalleryToggleFavorite,
-                        onJobClick = onGalleryJobClick,
-                    )
-                }
+                galleryGridEntries(
+                    entries = gridEntries,
+                    settings = settings,
+                    nsfwDisplayMode = nsfwDisplayMode,
+                    revealedNsfwIds = revealedNsfwIds,
+                    unreadableImageIds = unreadableImageIds,
+                    onRevealNsfw = onRevealGalleryNsfw,
+                    onImageClick = onGalleryImageClick,
+                    onToggleFavorite = onGalleryToggleFavorite,
+                    onJobClick = onGalleryJobClick,
+                )
             }
         } else {
             val density = LocalDensity.current
@@ -824,19 +830,17 @@ fun GalleryScreen(
                             .fillMaxWidth(),
                         userScrollEnabled = false,
                     ) {
-                        itemsIndexed(pageResult.items, key = { _, entry -> entry.stableKey }) { _, entry ->
-                            GalleryGridCard(
-                                entry = entry,
-                                settings = settings,
-                                nsfwDisplayMode = nsfwDisplayMode,
-                                isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
-                                isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
-                                onRevealNsfw = onRevealGalleryNsfw,
-                                onImageClick = onGalleryImageClick,
-                                onToggleFavorite = onGalleryToggleFavorite,
-                                onJobClick = onGalleryJobClick,
-                            )
-                        }
+                        galleryGridEntries(
+                            entries = pageResult.items,
+                            settings = settings,
+                            nsfwDisplayMode = nsfwDisplayMode,
+                            revealedNsfwIds = revealedNsfwIds,
+                            unreadableImageIds = unreadableImageIds,
+                            onRevealNsfw = onRevealGalleryNsfw,
+                            onImageClick = onGalleryImageClick,
+                            onToggleFavorite = onGalleryToggleFavorite,
+                            onJobClick = onGalleryJobClick,
+                        )
                     }
 
                     Row(
@@ -958,7 +962,7 @@ fun GalleryScreen(
                 onSendToStudio = {
                     vm.applyJobParametersToStudio(currentJob)
                     inspectedJobId = null
-                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                    openSettingsInStudio()
                 },
             )
         }
@@ -1040,27 +1044,18 @@ fun GalleryScreen(
                 },
                 onUseSettings = { img ->
                     vm.applySavedImageParameters(img)
-                    viewerStartIndex = null
-                    viewerItemsSnapshot = null
-                    isFullscreen = false
-                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                    openSettingsInStudio()
                 },
                 onUseErrorSettings = { job ->
                     vm.applyJobParametersToStudio(job)
-                    viewerStartIndex = null
-                    viewerItemsSnapshot = null
-                    isFullscreen = false
-                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                    openSettingsInStudio()
                 },
                 onRerollToggledNsfw = { job, keepSameSeed ->
                     vm.resubmitJobWithNsfwToggled(job, keepSameSeed)
                 },
                 onUseErrorSettingsToggledNsfw = { job ->
                     vm.applyJobParametersToStudioWithNsfwToggled(job)
-                    viewerStartIndex = null
-                    viewerItemsSnapshot = null
-                    isFullscreen = false
-                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                    openSettingsInStudio()
                 },
                 onRerunClipSkip2 = { job ->
                     vm.rerunJobWithClipSkip2(job)
@@ -1193,10 +1188,7 @@ fun GalleryScreen(
                 vm.applyParsedImageMetadata(meta)
                 inspectedMetadata = null
                 inspectedImageUri = null
-                viewerStartIndex = null
-                viewerItemsSnapshot = null
-                isFullscreen = false
-                launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                openSettingsInStudio()
             },
             onImportToGallery = { uri, meta ->
                 vm.importExternalImage(uri, meta)
@@ -1220,7 +1212,7 @@ fun GalleryScreen(
                     toastOverride = "Applied settings from ${meta.generatorSource} link",
                 )
                 showPasteUrlDialog = false
-                launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                openSettingsInStudio()
             },
             onDismiss = { showPasteUrlDialog = false },
         )
@@ -2251,6 +2243,131 @@ internal fun GalleryViewerModal(
         }
     }
 
+    @Composable
+    fun ViewerPagerContent(
+        previewTestTag: String,
+        errorBorderModifier: Modifier = Modifier,
+        onNonBlurredClick: () -> Unit,
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            key = { page -> visibleItems.getOrNull(page)?.stableId ?: page },
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            when (val item = visibleItems.getOrNull(page) ?: return@HorizontalPager) {
+                is GalleryViewerItem.ImageResult -> {
+                    val img = item.image
+                    val isBlurred = img.effectiveIsNsfw &&
+                        viewerNsfwMode == GalleryNsfwDisplayMode.BLUR &&
+                        img.id !in effectiveRevealedNsfwIds
+                    val blurModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur(28.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    } else {
+                        Modifier
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable {
+                                if (isBlurred) {
+                                    revealNsfwImage(img)
+                                } else {
+                                    onNonBlurredClick()
+                                }
+                            }
+                            .then(
+                                if (page == clampedPage) {
+                                    Modifier.testTag(previewTestTag)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GalleryManagedAsyncImage(
+                            model = Uri.parse(img.fileUri),
+                            contentDescription = if (isBlurred) "Blurred NSFW image" else img.prompt,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                            imageModifier = blurModifier,
+                            isMissing = img.id in unreadableImageIds,
+                            missingLabel = "File missing",
+                            missingDetail = "This image could not be read from storage.",
+                            compact = false,
+                            missingTestTag = GalleryMissingImageTags.viewerPlaceholder(img.id),
+                        )
+                        if (isBlurred) {
+                            NsfwBlurOverlay(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag(GalleryNsfwTags.viewerOverlay(img.id)),
+                            )
+                        }
+                    }
+                }
+                is GalleryViewerItem.ErrorResult -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(onClick = onNonBlurredClick)
+                            .then(errorBorderModifier)
+                            .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ErrorResultPreviewContent(
+                            job = item.job,
+                            onRerollToggledNsfwSameSeed = { job -> onRerollToggledNsfw(job, true) },
+                            onRerollToggledNsfwNewSeed = { job -> onRerollToggledNsfw(job, false) },
+                            onSendToStudioToggledNsfw = onUseErrorSettingsToggledNsfw,
+                            onRerunClipSkip2 = onRerunClipSkip2,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun BoxScope.ViewerPagerChevrons(
+        prevWrapperModifier: Modifier = Modifier,
+        nextWrapperModifier: Modifier = Modifier,
+        buttonModifier: Modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+    ) {
+        if (visibleItems.size <= 1) return
+        HordeIconButton(
+            tooltip = "Previous image",
+            onClick = {
+                scope.launch {
+                    val prev = if (clampedPage <= 0) visibleItems.lastIndex else clampedPage - 1
+                    pagerState.animateScrollToPage(prev)
+                }
+            },
+            wrapperModifier = Modifier
+                .align(Alignment.CenterStart)
+                .then(prevWrapperModifier),
+            modifier = buttonModifier,
+        ) {
+            Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
+        }
+        HordeIconButton(
+            tooltip = "Next image",
+            onClick = {
+                scope.launch {
+                    val next = (clampedPage + 1) % visibleItems.size
+                    pagerState.animateScrollToPage(next)
+                }
+            },
+            wrapperModifier = Modifier
+                .align(Alignment.CenterEnd)
+                .then(nextWrapperModifier),
+            modifier = buttonModifier,
+        ) {
+            Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
+        }
+    }
+
     val activitySystemBarInsets = rememberActivitySystemBarInsets()
 
     Dialog(
@@ -2281,81 +2398,10 @@ internal fun GalleryViewerModal(
                         .background(Color.Black)
                         .testTag("gallery_viewer_fullscreen_container"),
                 ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        key = { page -> visibleItems.getOrNull(page)?.stableId ?: page },
-                        modifier = Modifier.fillMaxSize(),
-                    ) { page ->
-                        when (val item = visibleItems.getOrNull(page) ?: return@HorizontalPager) {
-                            is GalleryViewerItem.ImageResult -> {
-                                val img = item.image
-                                val isBlurred = img.effectiveIsNsfw &&
-                                    viewerNsfwMode == GalleryNsfwDisplayMode.BLUR &&
-                                    img.id !in effectiveRevealedNsfwIds
-                                val blurModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(28.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                                } else {
-                                    Modifier
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable {
-                                            if (isBlurred) {
-                                                revealNsfwImage(img)
-                                            } else {
-                                                onToggleHudVisibility()
-                                            }
-                                        }
-                                        .then(
-                                            if (page == clampedPage) {
-                                                Modifier.testTag("gallery_viewer_fullscreen_image_preview")
-                                            } else {
-                                                Modifier
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    GalleryManagedAsyncImage(
-                                        model = Uri.parse(img.fileUri),
-                                        contentDescription = if (isBlurred) "Blurred NSFW image" else img.prompt,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize(),
-                                        imageModifier = blurModifier,
-                                        isMissing = img.id in unreadableImageIds,
-                                        missingLabel = "File missing",
-                                        missingDetail = "This image could not be read from storage.",
-                                        compact = false,
-                                        missingTestTag = GalleryMissingImageTags.viewerPlaceholder(img.id),
-                                    )
-                                    if (isBlurred) {
-                                        NsfwBlurOverlay(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .testTag(GalleryNsfwTags.viewerOverlay(img.id)),
-                                        )
-                                    }
-                                }
-                            }
-                            is GalleryViewerItem.ErrorResult -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable(onClick = onToggleHudVisibility)
-                                        .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ErrorResultPreviewContent(
-                                        job = item.job,
-                                        onRerollToggledNsfwSameSeed = { job -> onRerollToggledNsfw(job, true) },
-                                        onRerollToggledNsfwNewSeed = { job -> onRerollToggledNsfw(job, false) },
-                                        onSendToStudioToggledNsfw = onUseErrorSettingsToggledNsfw,
-                                        onRerunClipSkip2 = onRerunClipSkip2,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    ViewerPagerContent(
+                        previewTestTag = "gallery_viewer_fullscreen_image_preview",
+                        onNonBlurredClick = onToggleHudVisibility,
+                    )
 
                     if (fullscreenHudVisible) {
                         TopActionBar(
@@ -2370,44 +2416,14 @@ internal fun GalleryViewerModal(
                                 .testTag("gallery_viewer_fullscreen_topbar"),
                         )
 
-                        if (visibleItems.size > 1) {
-                            HordeIconButton(
-                                tooltip = "Previous image",
-                                onClick = {
-                                    scope.launch {
-                                        val prev = if (clampedPage <= 0) visibleItems.lastIndex else clampedPage - 1
-                                        pagerState.animateScrollToPage(prev)
-                                    }
-                                },
-                                wrapperModifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
-                                    .padding(start = 8.dp),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                            ) {
-                                Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
-                            }
-                            HordeIconButton(
-                                tooltip = "Next image",
-                                onClick = {
-                                    scope.launch {
-                                        val next = (clampedPage + 1) % visibleItems.size
-                                        pagerState.animateScrollToPage(next)
-                                    }
-                                },
-                                wrapperModifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
-                                    .padding(end = 8.dp),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                            ) {
-                                Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
-                            }
-                        }
+                        ViewerPagerChevrons(
+                            prevWrapperModifier = Modifier
+                                .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
+                                .padding(start = 8.dp),
+                            nextWrapperModifier = Modifier
+                                .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
+                                .padding(end = 8.dp),
+                        )
 
                         BottomMetadataSection(
                             modifier = Modifier
@@ -2526,124 +2542,23 @@ internal fun GalleryViewerModal(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (activeErrorJob != null) HordeColors.SubCardSurface else Color.Black),
                                 ) {
-                                    HorizontalPager(
-                                        state = pagerState,
-                                        key = { page -> visibleItems.getOrNull(page)?.stableId ?: page },
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) { page ->
-                                        when (val item = visibleItems.getOrNull(page) ?: return@HorizontalPager) {
-                                            is GalleryViewerItem.ImageResult -> {
-                                                val img = item.image
-                                                val isBlurred = img.effectiveIsNsfw &&
-                                                    viewerNsfwMode == GalleryNsfwDisplayMode.BLUR &&
-                                                    img.id !in effectiveRevealedNsfwIds
-                                                val blurModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                    Modifier.blur(28.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                                                } else {
-                                                    Modifier
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clickable {
-                                                            if (isBlurred) {
-                                                                revealNsfwImage(img)
-                                                            } else {
-                                                                onEnterFullscreen()
-                                                            }
-                                                        }
-                                                        .then(
-                                                            if (page == clampedPage) {
-                                                                Modifier.testTag("gallery_viewer_modal_image_preview")
-                                                            } else {
-                                                                Modifier
-                                                            },
-                                                        ),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    GalleryManagedAsyncImage(
-                                                        model = Uri.parse(img.fileUri),
-                                                        contentDescription = if (isBlurred) "Blurred NSFW image" else img.prompt,
-                                                        contentScale = ContentScale.Fit,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        imageModifier = blurModifier,
-                                                        isMissing = img.id in unreadableImageIds,
-                                                        missingLabel = "File missing",
-                                                        missingDetail = "This image could not be read from storage.",
-                                                        compact = false,
-                                                        missingTestTag = GalleryMissingImageTags.viewerPlaceholder(img.id),
-                                                    )
-                                                    if (isBlurred) {
-                                                        NsfwBlurOverlay(
-                                                            modifier = Modifier
-                                                                .fillMaxSize()
-                                                                .testTag(GalleryNsfwTags.viewerOverlay(img.id)),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            is GalleryViewerItem.ErrorResult -> {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clickable(onClick = onEnterFullscreen)
-                                                        .border(
-                                                            1.dp,
-                                                            HordeColors.RoseZone.copy(alpha = 0.45f),
-                                                            RoundedCornerShape(12.dp),
-                                                        )
-                                                        .testTag(GalleryErrorViewerTags.ERROR_PREVIEW_BOX),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    ErrorResultPreviewContent(
-                                                        job = item.job,
-                                                        onRerollToggledNsfwSameSeed = { job -> onRerollToggledNsfw(job, true) },
-                                                        onRerollToggledNsfwNewSeed = { job -> onRerollToggledNsfw(job, false) },
-                                                        onSendToStudioToggledNsfw = onUseErrorSettingsToggledNsfw,
-                                                        onRerunClipSkip2 = onRerunClipSkip2,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (visibleItems.size > 1) {
-                                        HordeIconButton(
-                                            tooltip = "Previous image",
-                                            onClick = {
-                                                scope.launch {
-                                                    val prev = if (clampedPage <= 0) visibleItems.lastIndex else clampedPage - 1
-                                                    pagerState.animateScrollToPage(prev)
-                                                }
-                                            },
-                                            wrapperModifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .padding(start = 6.dp),
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.55f)),
-                                        ) {
-                                            Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
-                                        }
-                                        HordeIconButton(
-                                            tooltip = "Next image",
-                                            onClick = {
-                                                scope.launch {
-                                                    val next = (clampedPage + 1) % visibleItems.size
-                                                    pagerState.animateScrollToPage(next)
-                                                }
-                                            },
-                                            wrapperModifier = Modifier
-                                                .align(Alignment.CenterEnd)
-                                                .padding(end = 6.dp),
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.55f)),
-                                        ) {
-                                            Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
-                                        }
-                                    }
+                                    ViewerPagerContent(
+                                        previewTestTag = "gallery_viewer_modal_image_preview",
+                                        errorBorderModifier = Modifier.border(
+                                            1.dp,
+                                            HordeColors.RoseZone.copy(alpha = 0.45f),
+                                            RoundedCornerShape(12.dp),
+                                        ),
+                                        onNonBlurredClick = onEnterFullscreen,
+                                    )
+                                    ViewerPagerChevrons(
+                                        prevWrapperModifier = Modifier.padding(start = 6.dp),
+                                        nextWrapperModifier = Modifier.padding(end = 6.dp),
+                                        buttonModifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                    )
                                 }
                             }
 
@@ -3358,6 +3273,32 @@ private fun PaginationNavButton(
             contentDescription = contentDescription,
             tint = if (enabled) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
             modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+private fun LazyGridScope.galleryGridEntries(
+    entries: List<GalleryGridEntry>,
+    settings: AppSettings,
+    nsfwDisplayMode: GalleryNsfwDisplayMode,
+    revealedNsfwIds: Set<String>,
+    unreadableImageIds: Set<String>,
+    onRevealNsfw: (SavedImage) -> Unit,
+    onImageClick: (SavedImage) -> Unit,
+    onToggleFavorite: (SavedImage) -> Unit,
+    onJobClick: (HordeJob) -> Unit,
+) {
+    itemsIndexed(entries, key = { _, entry -> entry.stableKey }) { _, entry ->
+        GalleryGridCard(
+            entry = entry,
+            settings = settings,
+            nsfwDisplayMode = nsfwDisplayMode,
+            isNsfwRevealed = entry is GalleryGridEntry.Completed && entry.image.id in revealedNsfwIds,
+            isMissing = entry is GalleryGridEntry.Completed && entry.image.id in unreadableImageIds,
+            onRevealNsfw = onRevealNsfw,
+            onImageClick = onImageClick,
+            onToggleFavorite = onToggleFavorite,
+            onJobClick = onJobClick,
         )
     }
 }
