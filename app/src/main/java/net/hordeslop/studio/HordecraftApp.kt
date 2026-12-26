@@ -634,6 +634,12 @@ class AppContainer(
             }
             singleActivityHistory.value = history
             singleActivityDestination.value = destination
+            if (sharedStudioState.value.workerInspectionFromModal) {
+                sharedStudioState.value = sharedStudioState.value.copy(
+                    selectedInspectionWorker = null,
+                    workerInspectionFromModal = false,
+                )
+            }
         }
     }
 

@@ -13,23 +13,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -62,7 +54,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -75,7 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -84,10 +74,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeFormatters
@@ -104,9 +91,7 @@ import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
-import net.hordeslop.studio.ui.components.ConfigureEdgeToEdgeDialogWindow
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
-import net.hordeslop.studio.ui.components.rememberActivitySystemBarInsets
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
@@ -372,7 +357,7 @@ fun WorkersManagementModal(
         onOpenTeams = { vm.setTeamsModalVisible(true) },
         onBulkMaintenance = vm::bulkWorkerMaintenance,
         onToggleMaintenance = vm::toggleWorkerMaintenance,
-        onInspectWorker = vm::setSelectedInspectionWorker,
+        onInspectWorker = { worker -> if (worker != null) vm.inspectWorkerFromModal(worker) else vm.dismissWorkerInspection() },
         onRefreshWorkerDetail = vm::refreshWorkerDetail,
         onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
             vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
@@ -500,24 +485,28 @@ fun WorkersManagementModalContent(
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("workers_management_modal"),
         header = {
-            WorkersHeaderRow(
-                titleText = "Workers ($displayTotalCount)",
-                compactTitle = true,
-                pagedMode = pagedMode,
-                showPagedToggle = userLookupResult == null,
-                onTogglePagedMode = onTogglePagedMode,
-                onOpenTeams = onOpenTeams,
-                onOpenFullscreen = onOpenFullscreen,
-                onRefresh = onRefresh,
-            )
+            if (selectedInspectionWorker == null) {
+                WorkersHeaderRow(
+                    titleText = "Workers ($displayTotalCount)",
+                    compactTitle = true,
+                    pagedMode = pagedMode,
+                    showPagedToggle = userLookupResult == null,
+                    onTogglePagedMode = onTogglePagedMode,
+                    onOpenTeams = onOpenTeams,
+                    onOpenFullscreen = onOpenFullscreen,
+                    onRefresh = onRefresh,
+                )
+            }
         },
         footer = {
-            HordeTextButton(
-                tooltip = "Close workers manager",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("workers_close_button"),
-            ) {
-                Text("Close", color = HordeColors.TealSoft)
+            if (selectedInspectionWorker == null) {
+                HordeTextButton(
+                    tooltip = "Close workers manager",
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("workers_close_button"),
+                ) {
+                    Text("Close", color = HordeColors.TealSoft)
+                }
             }
         },
     ) {
@@ -648,6 +637,7 @@ fun WorkersBrowserContent(
     canManageWorker: (HordeWorker) -> Boolean = { true },
     showHeader: Boolean = true,
     fillListHeight: Boolean = true,
+    listScrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -693,7 +683,24 @@ fun WorkersBrowserContent(
     }
     val displayTotalCount = totalCount ?: workers.size
 
-    Column(
+    if (selectedInspectionWorker != null) {
+        WorkerInspectionSubView(
+            worker = selectedInspectionWorker,
+            toastMessage = toastMessage,
+            onDismissToast = onDismissToast,
+            onBack = { onInspectWorker(null) },
+            onRefresh = { onRefreshWorkerDetail(selectedInspectionWorker.id) },
+            onEdit = { editingWorker = selectedInspectionWorker },
+            onToggleMaintenance = { next -> onToggleMaintenance(selectedInspectionWorker, next) },
+            onDelete = { deletingWorker = selectedInspectionWorker },
+            onPostMessage = { msg, expiryHours -> onPostMessage(selectedInspectionWorker.id, msg, expiryHours) },
+            onDeleteMessage = { msgId -> onDeleteMessage(msgId, selectedInspectionWorker.id) },
+            onCopyText = onCopyText,
+            canManage = canManageWorker(selectedInspectionWorker),
+            fillHeight = fillListHeight,
+            modifier = if (fillListHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+        )
+    } else Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1233,9 +1240,8 @@ fun WorkersBrowserContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = fillListHeight)
-                .navigationBarsPadding()
                 .testTag("workers_list_scroll_column")
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(listScrollState),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!loading && filteredWorkers.isEmpty()) {
@@ -1354,23 +1360,6 @@ fun WorkersBrowserContent(
                 }
             }
         }
-    }
-
-    selectedInspectionWorker?.let { inspected ->
-        WorkerInspectionSubView(
-            worker = inspected,
-            toastMessage = toastMessage,
-            onDismissToast = onDismissToast,
-            onBack = { onInspectWorker(null) },
-            onRefresh = { onRefreshWorkerDetail(inspected.id) },
-            onEdit = { editingWorker = inspected },
-            onToggleMaintenance = { next -> onToggleMaintenance(inspected, next) },
-            onDelete = { deletingWorker = inspected },
-            onPostMessage = { msg, expiryHours -> onPostMessage(inspected.id, msg, expiryHours) },
-            onDeleteMessage = { msgId -> onDeleteMessage(msgId, inspected.id) },
-            onCopyText = onCopyText,
-            canManage = canManageWorker(inspected),
-        )
     }
 
     editingWorker?.let { worker ->
@@ -1519,6 +1508,70 @@ private fun WorkerListCard(
     }
 }
 
+@Composable
+fun WorkerInspectionFromModalHost(
+    worker: HordeWorker,
+    studio: StudioUiState,
+    vm: MainViewModel,
+) {
+    var editingWorker by remember(worker.id) { mutableStateOf<HordeWorker?>(null) }
+    var deletingWorker by remember(worker.id) { mutableStateOf<HordeWorker?>(null) }
+    val myWorkerIds = remember(studio.workersList) {
+        studio.workersList.map { it.id }.toSet()
+    }
+    val canManage = HordeManagementPolicy.canManageWorker(worker, studio.userStats, myWorkerIds)
+
+    WorkerInspectionSubView(
+        worker = worker,
+        toastMessage = studio.toastMessage,
+        onDismissToast = vm::clearToast,
+        onBack = vm::dismissWorkerInspection,
+        onRefresh = { vm.refreshWorkerDetail(worker.id) },
+        onEdit = { editingWorker = worker },
+        onToggleMaintenance = { next -> vm.toggleWorkerMaintenance(worker, next) },
+        onDelete = { deletingWorker = worker },
+        onPostMessage = { msg, expiryHours -> vm.postWorkerMessage(worker.id, msg, expiryHours) },
+        onDeleteMessage = { msgId -> vm.deleteWorkerMessage(msgId, worker.id) },
+        onCopyText = vm::copyText,
+        canManage = canManage,
+        fillHeight = true,
+        modifier = Modifier.fillMaxSize(),
+    )
+
+    editingWorker?.let { target ->
+        WorkerEditDialog(
+            worker = target,
+            teams = studio.teamsList,
+            onDismiss = { editingWorker = null },
+            onSave = { newName, maint, msg, teamId, info ->
+                vm.updateWorkerSettings(target, newName, maint, msg, teamId, info) {
+                    editingWorker = null
+                }
+            },
+            onRequestDelete = {
+                editingWorker = null
+                deletingWorker = target
+            },
+        )
+    }
+
+    deletingWorker?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Worker?",
+            message = "Delete worker '${target.name}' (${target.id})? Make sure the worker is offline and remove it cleanly from AI Horde.",
+            confirmTooltip = "Confirm deleting this worker",
+            dismissTooltip = "Cancel worker deletion",
+            dialogTestTag = "worker_delete_confirm_dialog",
+            confirmButtonTestTag = "worker_delete_confirm_button",
+            onConfirm = {
+                vm.deleteWorker(target)
+                deletingWorker = null
+            },
+            onDismiss = { deletingWorker = null },
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkerInspectionSubView(
@@ -1533,60 +1586,34 @@ fun WorkerInspectionSubView(
     onPostMessage: (message: String, expiryHours: Int?) -> Unit,
     onDeleteMessage: (messageId: String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
-    systemBarInsetsOverride: WindowInsets? = null,
     canManage: Boolean = true,
+    fillHeight: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     var newMessageText by remember(worker.id) { mutableStateOf("") }
     var messageExpiryInput by remember(worker.id) { mutableStateOf("12") }
-    val activitySystemBarInsets = rememberActivitySystemBarInsets()
 
-    Dialog(
-        onDismissRequest = onBack,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = onBack)
+    Surface(
+        color = HordeColors.BgCanvas,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("worker_inspection_subview"),
     ) {
-        val view = LocalView.current
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        ConfigureEdgeToEdgeDialogWindow(
-            dialogWindow = dialogWindow,
-            view = view,
-            fillWindowBounds = true,
-        )
-
-        val safeSystemInsets = systemBarInsetsOverride
-            ?: WindowInsets.systemBars
-                .union(WindowInsets.displayCutout)
-                .union(activitySystemBarInsets)
-
-        BackHandler(onBack = onBack)
-        Surface(
-            color = HordeColors.BgCanvas,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("worker_inspection_subview"),
-        ) {
-            Scaffold(
-                containerColor = HordeColors.BgCanvas,
-                contentWindowInsets = safeSystemInsets,
-                topBar = {
-                    Surface(
-                        color = HordeColors.BarSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("worker_inspection_topbar"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(
-                                    safeSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+        Column(modifier = if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+            Surface(
+                color = HordeColors.BarSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("worker_inspection_topbar"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1652,20 +1679,19 @@ fun WorkerInspectionSubView(
                             }
                         }
                     }
-                },
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .consumeWindowInsets(innerPadding)
-                        .imePadding()
-                        .clipToBounds()
-                        .testTag("worker_inspection_scroll_column")
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = fillHeight)
+                    .imePadding()
+                    .clipToBounds()
+                    .testTag("worker_inspection_scroll_column")
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                     HordeToastBanner(
                         message = toastMessage,
                         onClear = onDismissToast,
@@ -1980,12 +2006,9 @@ fun WorkerInspectionSubView(
                                 }
                             }
                         }
-                    }
                 }
             }
         }
-    }
-}
 
 @Composable
 internal fun WorkerEditDialog(

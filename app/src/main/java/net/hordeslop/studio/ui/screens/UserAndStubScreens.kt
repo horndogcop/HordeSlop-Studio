@@ -1566,6 +1566,7 @@ fun WorkersScreen(
             .sorted()
     }
 
+    val workersListScrollState = rememberScrollState()
     WorkersBrowserContent(
         workers = activeWorkers,
         teams = studio.teamsList,
@@ -1630,6 +1631,7 @@ fun WorkersScreen(
         },
         showHeader = true,
         fillListHeight = true,
+        listScrollState = workersListScrollState,
         modifier = Modifier
             .fillMaxSize()
             .padding(12.dp)

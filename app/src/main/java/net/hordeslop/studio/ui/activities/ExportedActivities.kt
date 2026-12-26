@@ -28,6 +28,7 @@ import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.screens.StudioScreen
 import net.hordeslop.studio.ui.screens.StylesScreen
 import net.hordeslop.studio.ui.screens.UserScreen
+import net.hordeslop.studio.ui.screens.WorkerInspectionFromModalHost
 import net.hordeslop.studio.ui.screens.WorkersScreen
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 
@@ -184,7 +185,14 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             vm.refreshNews(force = false)
                         }
                     }
-                    when (activeDestination) {
+                    val modalInspectedWorker = studio.selectedInspectionWorker?.takeIf { studio.workerInspectionFromModal }
+                    if (modalInspectedWorker != null) {
+                        WorkerInspectionFromModalHost(
+                            worker = modalInspectedWorker,
+                            studio = studio,
+                            vm = vm,
+                        )
+                    } else when (activeDestination) {
                         ActivityDestination.MAIN -> MainHubScreen(
                             userStats = studio.userStats,
                             activeJobs = activeJobs,

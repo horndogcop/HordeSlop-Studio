@@ -122,6 +122,7 @@ data class StudioUiState(
     val workersLoadingMore: Boolean = false,
     val workersUserLookupResult: UserWorkersLookupResult? = null,
     val selectedInspectionWorker: HordeWorker? = null,
+    val workerInspectionFromModal: Boolean = false,
     val sharedKeysList: List<HordeSharedKey> = emptyList(),
     val sharedKeysLoading: Boolean = false,
     val createdSharedKeyBanner: HordeSharedKey? = null,
@@ -3241,7 +3242,8 @@ class MainViewModel internal constructor(
                 workersScope = effectiveScope,
                 workersTypeFilter = effectiveType,
                 workersUserLookupResult = if (effectiveScope == WorkerDirectoryScope.MY_WORKERS) null else it.workersUserLookupResult,
-                selectedInspectionWorker = if (visible) it.selectedInspectionWorker else null,
+                selectedInspectionWorker = if (visible || it.workerInspectionFromModal) it.selectedInspectionWorker else null,
+                workerInspectionFromModal = if (visible) false else it.workerInspectionFromModal,
             )
         }
         if (visible) {
@@ -3361,9 +3363,36 @@ class MainViewModel internal constructor(
     }
 
     fun setSelectedInspectionWorker(worker: HordeWorker?) {
-        _studio.update { it.copy(selectedInspectionWorker = worker) }
+        _studio.update {
+            it.copy(
+                selectedInspectionWorker = worker,
+                workerInspectionFromModal = if (worker == null) false else it.workerInspectionFromModal,
+            )
+        }
         if (worker != null) {
             refreshWorkerDetail(worker.id)
+        }
+    }
+
+    fun inspectWorkerFromModal(worker: HordeWorker) {
+        _studio.update {
+            it.copy(
+                showWorkersModal = false,
+                selectedInspectionWorker = worker,
+                workerInspectionFromModal = true,
+            )
+        }
+        refreshWorkerDetail(worker.id)
+    }
+
+    fun dismissWorkerInspection() {
+        val restoreModal = _studio.value.workerInspectionFromModal
+        _studio.update {
+            it.copy(
+                selectedInspectionWorker = null,
+                workerInspectionFromModal = false,
+                showWorkersModal = if (restoreModal) true else it.showWorkersModal,
+            )
         }
     }
 
@@ -3706,6 +3735,8 @@ class MainViewModel internal constructor(
         val workersDirectoryList: List<HordeWorker>,
         val workersUserLookupResult: UserWorkersLookupResult?,
         val selectedInspectionWorker: HordeWorker?,
+        val workerInspectionFromModal: Boolean,
+        val showWorkersModal: Boolean,
     )
 
     private fun captureWorkerSnapshot(): WorkerStateSnapshot {
@@ -3715,6 +3746,8 @@ class MainViewModel internal constructor(
             workersDirectoryList = snapshot.workersDirectoryList,
             workersUserLookupResult = snapshot.workersUserLookupResult,
             selectedInspectionWorker = snapshot.selectedInspectionWorker,
+            workerInspectionFromModal = snapshot.workerInspectionFromModal,
+            showWorkersModal = snapshot.showWorkersModal,
         )
     }
 
@@ -3724,6 +3757,8 @@ class MainViewModel internal constructor(
             workersDirectoryList = snapshot.workersDirectoryList,
             workersUserLookupResult = snapshot.workersUserLookupResult,
             selectedInspectionWorker = snapshot.selectedInspectionWorker,
+            workerInspectionFromModal = snapshot.workerInspectionFromModal,
+            showWorkersModal = snapshot.showWorkersModal,
         )
 
     private fun <S> runOptimisticMutation(
@@ -3772,11 +3807,16 @@ class MainViewModel internal constructor(
         val nextSelected = state.selectedInspectionWorker?.let { sel ->
             if (sel.id == workerId) transform(sel) else sel
         }
+        val clearedFromModal = state.selectedInspectionWorker != null &&
+            nextSelected == null &&
+            state.workerInspectionFromModal
         return state.copy(
             workersList = nextMy,
             workersDirectoryList = nextDir,
             workersUserLookupResult = nextLookup,
             selectedInspectionWorker = nextSelected,
+            workerInspectionFromModal = if (clearedFromModal) false else state.workerInspectionFromModal,
+            showWorkersModal = if (clearedFromModal) true else state.showWorkersModal,
         )
     }
 
