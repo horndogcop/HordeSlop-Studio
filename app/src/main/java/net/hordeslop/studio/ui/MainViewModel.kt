@@ -91,6 +91,7 @@ data class StudioUiState(
     val hasManualWidthOverride: Boolean = false,
     val hasManualHeightOverride: Boolean = false,
     val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
+    val hasUserCustomizedSize: Boolean = false,
     val sizeLockEnabled: Boolean = false,
     val aspectRatioLocked: Boolean = false,
     val targetResolutionLocked: Boolean = false,
@@ -907,6 +908,8 @@ data class StudioUiState(
             hasManualWidthOverride = manualWidthOverride,
             hasManualHeightOverride = manualHeightOverride,
             hasManualSizeOverride = manualWidthOverride || manualHeightOverride,
+            hasUserCustomizedSize = (rawWidth != null || rawHeight != null) ||
+                (if (hasPayloadBody || resetMissingFlags) false else hasUserCustomizedSize),
             imageCount = rawCount?.coerceIn(1, 100) ?: imageCount,
             hiresFix = rawHires ?: if (hasPayloadBody || resetMissingFlags) false else hiresFix,
             transparent = rawTransparent ?: if (hasPayloadBody || resetMissingFlags) false else transparent,
@@ -975,6 +978,7 @@ data class StudioUiState(
             hasManualWidthOverride = nextWOverride,
             hasManualHeightOverride = nextHOverride,
             hasManualSizeOverride = nextWOverride || nextHOverride,
+            hasUserCustomizedSize = if (!isWidthLocked && !isHeightLocked) false else lockBase.hasUserCustomizedSize,
         ).withResolvedStyleSize(previousState = previousStateForSize).withRecomputedClipSkipLocation()
     }
 
@@ -1592,6 +1596,7 @@ class MainViewModel internal constructor(
                 hasManualWidthOverride = nextWOverride,
                 hasManualHeightOverride = nextHOverride,
                 hasManualSizeOverride = nextWOverride || nextHOverride,
+                hasUserCustomizedSize = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1606,6 +1611,7 @@ class MainViewModel internal constructor(
                 manualWidth = snappedW,
                 hasManualWidthOverride = hasNonEmptyStyle,
                 hasManualSizeOverride = hasNonEmptyStyle || state.hasManualHeightOverride,
+                hasUserCustomizedSize = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1620,6 +1626,7 @@ class MainViewModel internal constructor(
                 manualHeight = snappedH,
                 hasManualHeightOverride = hasNonEmptyStyle,
                 hasManualSizeOverride = state.hasManualWidthOverride || hasNonEmptyStyle,
+                hasUserCustomizedSize = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1647,11 +1654,12 @@ class MainViewModel internal constructor(
                 .ifEmpty { listOf("none") }
             val currentRealModels = state.selectedModels.filterNot { PseudoModels.isPseudoModelName(it) }
             if (!state.multiModelEnabled) {
-                return@update state.copy(
+                val updated = state.copy(
                     selectedModels = listOf(modelName),
                     selectedStyleId = cleanedStyleId,
                     selectedStyleIds = cleanedStyleIds,
                 ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+                return@update withAutoSuggestedModelSize(previousState = state, nextState = updated)
             }
             val exists = modelName in currentRealModels
             val next = if (exists) {
@@ -1659,11 +1667,12 @@ class MainViewModel internal constructor(
             } else {
                 currentRealModels + modelName
             }
-            state.copy(
+            val updated = state.copy(
                 selectedModels = next,
                 selectedStyleId = cleanedStyleId,
                 selectedStyleIds = cleanedStyleIds,
             ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+            withAutoSuggestedModelSize(previousState = state, nextState = updated)
         }
     }
 
@@ -3067,6 +3076,39 @@ class MainViewModel internal constructor(
     }
 
     companion object {
+        internal fun withAutoSuggestedModelSize(
+            previousState: StudioUiState,
+            nextState: StudioUiState,
+        ): StudioUiState {
+            if (nextState.hasUserCustomizedSize ||
+                nextState.hasManualSizeOverride ||
+                nextState.hasManualWidthOverride ||
+                nextState.hasManualHeightOverride ||
+                nextState.aspectRatioLocked ||
+                nextState.targetResolutionLocked
+            ) {
+                return nextState
+            }
+            val sizeRes = nextState.resolveSize()
+            if (sizeRes.isLocked || sizeRes.isWidthLocked || sizeRes.isHeightLocked ||
+                sizeRes.hasStyleWidth || sizeRes.hasStyleHeight
+            ) {
+                return nextState
+            }
+            val prevModel = previousState.primaryModel ?: return nextState
+            val nextModel = nextState.primaryModel ?: return nextState
+            if (nextModel.suggestedWidth <= 0 || nextModel.suggestedHeight <= 0) return nextState
+            if (prevModel.suggestedWidth == nextModel.suggestedWidth &&
+                prevModel.suggestedHeight == nextModel.suggestedHeight
+            ) {
+                return nextState
+            }
+            return nextState.copy(
+                manualWidth = SizeMathEngine.snapTo64(nextModel.suggestedWidth),
+                manualHeight = SizeMathEngine.snapTo64(nextModel.suggestedHeight),
+            ).withResolvedStyleSize(previousState = previousState)
+        }
+
         internal fun applyPseudoModelToState(state: StudioUiState, pseudo: PseudoModel): StudioUiState {
             val cleanedStyleIds = state.selectedStyleIds
                 .filterNot { PseudoModels.isPseudoStyleId(it) }
