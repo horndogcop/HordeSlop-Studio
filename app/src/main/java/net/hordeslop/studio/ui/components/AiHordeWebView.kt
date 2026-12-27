@@ -1061,7 +1061,13 @@ fun AiHordeWebViewPane(
             },
             update = { view ->
                 webViewRef = view
-                view.visibility = if (isActive) View.VISIBLE else View.GONE
+                val targetVisibility = if (isActive) View.VISIBLE else View.GONE
+                if (view.visibility != targetVisibility) {
+                    view.visibility = targetVisibility
+                    if (targetVisibility == View.VISIBLE) {
+                        view.requestLayout()
+                    }
+                }
                 if (isActive) {
                     injectApiKeyIfNeeded(view)
                 }

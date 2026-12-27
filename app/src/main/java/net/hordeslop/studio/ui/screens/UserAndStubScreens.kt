@@ -85,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.layout
@@ -537,7 +538,8 @@ fun UserScreen(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clipToBounds(),
         ) {
             if (selectedTab == 0) {
                 Column(
@@ -805,26 +807,36 @@ fun UserScreen(
             }
             }
             if (webViewVisited) {
-                AiHordeWebViewPane(
-                    onApplyParsedMetadata = { meta, msg ->
-                        vm.applyParsedImageMetadata(meta, toastOverride = msg)
-                        launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
-                    },
-                    onShowMessage = vm::showToast,
-                    apiKey = settings.hordeApiKey,
-                    isActive = selectedTab == 1,
-                    onBackAtRoot = { selectedTab = 0 },
-                    modifier = if (selectedTab == 1) {
-                        Modifier.fillMaxSize()
-                    } else {
-                        Modifier
-                            .fillMaxSize()
-                            .layout { measurable, constraints ->
-                                measurable.measure(constraints)
-                                layout(0, 0) {}
+                val isWebTabActive = selectedTab == 1
+                Box(
+                    modifier = Modifier
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            if (isWebTabActive) {
+                                layout(placeable.width, placeable.height) {
+                                    placeable.placeRelative(0, 0)
+                                }
+                            } else {
+                                layout(0, 0) {
+                                    // Keep placeable placed offscreen so AndroidViewHolder remains attached across tab switches.
+                                    placeable.placeRelative(-placeable.width - 100, 0)
+                                }
                             }
-                    },
-                )
+                        },
+                ) {
+                    AiHordeWebViewPane(
+                        onApplyParsedMetadata = { meta, msg ->
+                            vm.applyParsedImageMetadata(meta, toastOverride = msg)
+                            launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                        },
+                        onShowMessage = vm::showToast,
+                        apiKey = settings.hordeApiKey,
+                        isActive = isWebTabActive,
+                        onBackAtRoot = { selectedTab = 0 },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
