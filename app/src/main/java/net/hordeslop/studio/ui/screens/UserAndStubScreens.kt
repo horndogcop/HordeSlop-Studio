@@ -87,6 +87,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -466,6 +467,8 @@ fun UserScreen(
         vm.setBackgroundCollectorEnabled(enabled)
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var webViewVisited by rememberSaveable { mutableStateOf(selectedTab == 1) }
+    val hordeTabScrollState = rememberScrollState()
     var inspectedItem by remember { mutableStateOf<LiveRemoteGeneration?>(null) }
     var showSharedKeyDialog by remember { mutableStateOf(false) }
 
@@ -477,6 +480,12 @@ fun UserScreen(
 
     LaunchedEffect(settings.hordeApiKey) {
         vm.refreshLiveRemoteGenerations()
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1) {
+            webViewVisited = true
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -493,8 +502,16 @@ fun UserScreen(
         ) {
             listOf("Horde & Live", "aihorde.net").forEachIndexed { index, title ->
                 Tab(
+                    modifier = Modifier.testTag(
+                        if (index == 0) "user_tab_horde_live" else "user_tab_aihorde_web",
+                    ),
                     selected = selectedTab == index,
-                    onClick = { selectedTab = index },
+                    onClick = {
+                        if (index == 1) {
+                            webViewVisited = true
+                        }
+                        selectedTab = index
+                    },
                     text = {
                         HordeTooltipBox(tooltip = "Switch to $title tab") {
                             Text(
@@ -517,13 +534,17 @@ fun UserScreen(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
 
-        if (selectedTab == 0) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            if (selectedTab == 0) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(hordeTabScrollState)
+                        .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val eligibleStylesCount = studio.styles.count { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
@@ -782,18 +803,29 @@ fun UserScreen(
                     }
                 }
             }
-        } else {
-            AiHordeWebViewPane(
-                onApplyParsedMetadata = { meta, msg ->
-                    vm.applyParsedImageMetadata(meta, toastOverride = msg)
-                    launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
-                },
-                onShowMessage = vm::showToast,
-                apiKey = settings.hordeApiKey,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
+            }
+            if (webViewVisited) {
+                AiHordeWebViewPane(
+                    onApplyParsedMetadata = { meta, msg ->
+                        vm.applyParsedImageMetadata(meta, toastOverride = msg)
+                        launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+                    },
+                    onShowMessage = vm::showToast,
+                    apiKey = settings.hordeApiKey,
+                    isActive = selectedTab == 1,
+                    onBackAtRoot = { selectedTab = 0 },
+                    modifier = if (selectedTab == 1) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .layout { measurable, constraints ->
+                                measurable.measure(constraints)
+                                layout(0, 0) {}
+                            }
+                    },
+                )
+            }
         }
     }
 

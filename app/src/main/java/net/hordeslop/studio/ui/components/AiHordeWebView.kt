@@ -13,6 +13,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
@@ -657,6 +658,8 @@ fun AiHordeWebViewPane(
     apiKey: String? = null,
     restrictToHordeDomains: Boolean = true,
     onUrlChange: ((String) -> Unit)? = null,
+    isActive: Boolean = true,
+    onBackAtRoot: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -669,8 +672,12 @@ fun AiHordeWebViewPane(
     val parsedUrl = remember(currentUrl) { GenerationUrlParser.parseString(currentUrl) }
     val hasStudioParams = parsedUrl?.hasMetadata == true
 
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
+    BackHandler(enabled = isActive && (canGoBack || onBackAtRoot != null)) {
+        if (canGoBack) {
+            webViewRef?.goBack()
+        } else {
+            onBackAtRoot?.invoke()
+        }
     }
 
     DisposableEffect(Unit) {
@@ -700,9 +707,20 @@ fun AiHordeWebViewPane(
         }
     }
 
-    LaunchedEffect(apiKey, currentUrl) {
-        webViewRef?.let { view ->
-            injectApiKeyIfNeeded(view)
+    LaunchedEffect(isActive, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (isActive) {
+            view.onResume()
+        } else {
+            view.onPause()
+        }
+    }
+
+    LaunchedEffect(apiKey, currentUrl, isActive) {
+        if (isActive) {
+            webViewRef?.let { view ->
+                injectApiKeyIfNeeded(view)
+            }
         }
     }
 
@@ -896,6 +914,7 @@ fun AiHordeWebViewPane(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
+                    visibility = if (isActive) View.VISIBLE else View.GONE
                     setBackgroundColor(android.graphics.Color.parseColor("#0F131A"))
                     settings.apply {
                         javaScriptEnabled = true
@@ -1042,7 +1061,10 @@ fun AiHordeWebViewPane(
             },
             update = { view ->
                 webViewRef = view
-                injectApiKeyIfNeeded(view)
+                view.visibility = if (isActive) View.VISIBLE else View.GONE
+                if (isActive) {
+                    injectApiKeyIfNeeded(view)
+                }
             },
         )
     }
