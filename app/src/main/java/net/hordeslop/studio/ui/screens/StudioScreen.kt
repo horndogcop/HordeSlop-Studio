@@ -142,6 +142,7 @@ import net.hordeslop.studio.domain.SharedKeyPolicy
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.SliderZone
+import net.hordeslop.studio.domain.StudioSectionSummaryFormatter
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
@@ -712,6 +713,39 @@ fun StudioScreen(
 
                     HorizontalDivider(color = HordeColors.BorderSubtle)
 
+                    val supportsHiresFix = remember(studio.primaryModel) {
+                        HordeConstants.supportsHiresFix(studio.primaryModel)
+                    }
+                    val supportsTransparent = remember(studio.primaryModel) {
+                        HordeConstants.supportsTransparentGeneration(studio.primaryModel)
+                    }
+                    val advancedSummary = remember(
+                        studio.seed,
+                        studio.scheduler,
+                        studio.clipSkip,
+                        supportsClipSkip,
+                        studio.clipSkipInAdvanced,
+                        studio.nsfw,
+                        studio.censorNsfw,
+                        studio.hiresFix,
+                        supportsHiresFix,
+                        studio.transparent,
+                        supportsTransparent,
+                    ) {
+                        StudioSectionSummaryFormatter.formatAdvanced(
+                            seed = studio.seed,
+                            scheduler = studio.scheduler,
+                            clipSkip = studio.clipSkip,
+                            supportsClipSkip = supportsClipSkip,
+                            clipSkipInAdvanced = studio.clipSkipInAdvanced,
+                            nsfw = studio.nsfw,
+                            censorNsfw = studio.censorNsfw,
+                            hiresFix = studio.hiresFix,
+                            supportsHiresFix = supportsHiresFix,
+                            transparent = studio.transparent,
+                            supportsTransparent = supportsTransparent,
+                        )
+                    }
                     // Collapsible Advanced Section (shared & optionally persisted state)
                     CollapsibleSectionHeader(
                         title = "Advanced",
@@ -723,6 +757,7 @@ fun StudioScreen(
                         },
                         headerTestTag = "studio_header_advanced",
                         iconAtEnd = true,
+                        collapsedSummary = advancedSummary,
                     )
 
                     if (!sections.studioAdvancedCollapsed) {
@@ -789,12 +824,6 @@ fun StudioScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        val supportsHiresFix = remember(studio.primaryModel) {
-                            HordeConstants.supportsHiresFix(studio.primaryModel)
-                        }
-                        val supportsTransparent = remember(studio.primaryModel) {
-                            HordeConstants.supportsTransparentGeneration(studio.primaryModel)
-                        }
                         if (supportsHiresFix || supportsTransparent) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -832,6 +861,19 @@ fun StudioScreen(
                         }
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
+                    val postProcessingSummary = remember(
+                        studio.faceFixer,
+                        studio.faceFixerStrength,
+                        studio.upscaler,
+                        studio.stripBackground,
+                    ) {
+                        StudioSectionSummaryFormatter.formatPostProcessing(
+                            faceFixer = studio.faceFixer,
+                            faceFixerStrength = studio.faceFixerStrength,
+                            upscaler = studio.upscaler,
+                            stripBackground = studio.stripBackground,
+                        )
+                    }
                     // Collapsible Post-Processing Section
                     CollapsibleSectionHeader(
                         title = "Post-Processing",
@@ -843,6 +885,7 @@ fun StudioScreen(
                         },
                         headerTestTag = "studio_header_post_processing",
                         iconAtEnd = true,
+                        collapsedSummary = postProcessingSummary,
                     )
                     if (!sections.studioPostProcessingCollapsed) {
                         DropdownFieldRow(
@@ -883,6 +926,21 @@ fun StudioScreen(
                         )
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
+                    val hordeSettingsSummary = remember(
+                        studio.trustedWorkers,
+                        studio.slowWorkers,
+                        studio.extraSlowWorkers,
+                        studio.allowDowngrade,
+                        studio.replacementFilter,
+                    ) {
+                        StudioSectionSummaryFormatter.formatHordeSettings(
+                            trustedWorkers = studio.trustedWorkers,
+                            slowWorkers = studio.slowWorkers,
+                            extraSlowWorkers = studio.extraSlowWorkers,
+                            allowDowngrade = studio.allowDowngrade,
+                            replacementFilter = studio.replacementFilter,
+                        )
+                    }
                     // Collapsible Horde Settings Section
                     CollapsibleSectionHeader(
                         title = "Horde Settings",
@@ -894,6 +952,7 @@ fun StudioScreen(
                         },
                         headerTestTag = "studio_header_horde_settings",
                         iconAtEnd = true,
+                        collapsedSummary = hordeSettingsSummary,
                     )
                     if (!sections.studioHordeSettingsCollapsed) {
                         Row(
@@ -948,7 +1007,7 @@ fun StudioScreen(
             // 4. Ordered LoRAs & Embeddings
             StudioCard {
                 CollapsibleSectionHeader(
-                    title = "LoRAs & Embeddings (${studio.loras.size}/${HordeConstants.MAX_ATTACHED_LORAS} · ${studio.tis.size}/${HordeConstants.MAX_ATTACHED_TIS})",
+                    title = StudioSectionSummaryFormatter.formatLorasTitle(studio.loras.size, HordeConstants.MAX_ATTACHED_LORAS, studio.tis.size, HordeConstants.MAX_ATTACHED_TIS),
                     collapsed = sections.studioLorasCollapsed,
                     onToggle = {
                         vm.updateCollapsibleSections { it.copy(studioLorasCollapsed = !it.studioLorasCollapsed) }

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -71,13 +72,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -92,6 +100,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
+import net.hordeslop.studio.domain.StudioSectionSummaryFormatter
+import net.hordeslop.studio.domain.SummaryIndicator
+import net.hordeslop.studio.domain.SummaryIndicatorTone
 import net.hordeslop.studio.ui.theme.HordeColors
 
 @Composable
@@ -1084,6 +1095,74 @@ fun HordeCheckboxRow(
 }
 
 @Composable
+private fun CollapsedSummaryIndicators(
+    indicators: List<SummaryIndicator>,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val summaryDescription = remember(indicators) {
+        StudioSectionSummaryFormatter.accessibilityDescription(indicators)
+    }
+    BoxWithConstraints(
+        modifier = modifier.let { if (testTag != null) it.testTag(testTag) else it },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        val availableWidthDp = maxWidth.value
+        val fullTextLength = indicators.sumOf { it.label(compact = false).length } + (indicators.size - 1) * 3
+        val compactTextLength = indicators.sumOf { it.label(compact = true).length } + (indicators.size - 1) * 3
+        // Conservative width estimate so summaries never clip or collide across font scales.
+        val dpPerChar = 6.2f * fontScale
+        val mode = when {
+            availableWidthDp >= fullTextLength * dpPerChar -> "full"
+            availableWidthDp >= compactTextLength * dpPerChar -> "compact"
+            else -> "icon"
+        }
+        if (mode == "icon") {
+            Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = summaryDescription,
+                tint = HordeColors.TealSoft,
+                modifier = Modifier.size(14.dp),
+            )
+        } else {
+            val useCompact = mode == "compact"
+            val annotated = buildAnnotatedString {
+                indicators.forEachIndexed { index, indicator ->
+                    if (index > 0) {
+                        withStyle(SpanStyle(color = HordeColors.TextMuted)) {
+                            append(" · ")
+                        }
+                    }
+                    val style = when (indicator.tone) {
+                        SummaryIndicatorTone.ENABLED -> SpanStyle(color = HordeColors.TealSoft)
+                        SummaryIndicatorTone.DISABLED -> SpanStyle(
+                            color = HordeColors.RoseText,
+                            textDecoration = TextDecoration.LineThrough,
+                        )
+                        SummaryIndicatorTone.NEUTRAL -> SpanStyle(color = HordeColors.TextSecondary)
+                    }
+                    withStyle(style) {
+                        append(indicator.label(compact = useCompact))
+                    }
+                }
+            }
+            Text(
+                text = annotated,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics {
+                    // Preserve semantic meaning (e.g., "Slow off") when strikethrough is used.
+                    contentDescription = summaryDescription
+                },
+            )
+        }
+    }
+}
+
+@Composable
 fun CollapsibleSectionHeader(
     title: String,
     collapsed: Boolean,
@@ -1092,8 +1171,10 @@ fun CollapsibleSectionHeader(
     headerTestTag: String? = null,
     iconAtEnd: Boolean = false,
     fontSize: TextUnit = 14.sp,
+    collapsedSummary: List<SummaryIndicator> = emptyList(),
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val showSummary = collapsed && collapsedSummary.isNotEmpty()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1105,17 +1186,34 @@ fun CollapsibleSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val toggleDescription = if (collapsed) "Expand $title" else "Collapse $title"
+        val chevronTint = if (showSummary) {
+            HordeColors.TealSoft
+        } else if (iconAtEnd && trailing == null) {
+            HordeColors.TextSecondary
+        } else {
+            HordeColors.TextMuted
+        }
         if (iconAtEnd && trailing == null) {
             Text(
                 text = title,
                 fontSize = fontSize,
                 fontWeight = FontWeight.SemiBold,
                 color = HordeColors.TextPrimary,
+                maxLines = 1,
             )
+            if (showSummary) {
+                CollapsedSummaryIndicators(
+                    indicators = collapsedSummary,
+                    testTag = headerTestTag?.let { "${it}_summary" },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                )
+            }
             Icon(
                 imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
                 contentDescription = toggleDescription,
-                tint = HordeColors.TextSecondary,
+                tint = chevronTint,
                 modifier = Modifier.size(18.dp),
             )
         } else {
@@ -1132,11 +1230,21 @@ fun CollapsibleSectionHeader(
                 Icon(
                     imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
                     contentDescription = toggleDescription,
-                    tint = HordeColors.TextMuted,
+                    tint = chevronTint,
                     modifier = Modifier.size(18.dp),
                 )
             }
-            trailing?.invoke()
+            if (showSummary && trailing == null) {
+                CollapsedSummaryIndicators(
+                    indicators = collapsedSummary,
+                    testTag = headerTestTag?.let { "${it}_summary" },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
+                )
+            } else {
+                trailing?.invoke()
+            }
         }
     }
 }
