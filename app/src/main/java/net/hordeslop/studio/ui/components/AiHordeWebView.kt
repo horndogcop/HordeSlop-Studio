@@ -667,12 +667,16 @@ private fun OpenInExternalBrowserButton(
     }
 }
 
-internal fun configureWebViewCookies(webView: WebView) {
+internal fun configureWebViewCookies(
+    webView: WebView,
+    onSetAcceptCookie: (Boolean) -> Unit = { CookieManager.getInstance().setAcceptCookie(it) },
+    onSetAcceptThirdPartyCookies: (WebView, Boolean) -> Unit = { view, accept ->
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, accept)
+    },
+) {
     runCatching {
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
-        }
+        onSetAcceptCookie(true)
+        onSetAcceptThirdPartyCookies(webView, true)
     }
 }
 

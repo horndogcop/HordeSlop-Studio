@@ -97,12 +97,26 @@ class AiHordeWebViewTest {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(false)
         val webView = WebView(context)
-        cookieManager.setAcceptThirdPartyCookies(webView, false)
 
         configureWebViewCookies(webView)
-
         assertTrue(cookieManager.acceptCookie())
-        assertTrue(cookieManager.acceptThirdPartyCookies(webView))
+
+        // Robolectric's ShadowCookieManager does not track per-WebView third-party cookie state,
+        // so also verify both CookieManager calls are invoked with true.
+        var acceptFirstParty: Boolean? = null
+        var acceptThirdParty: Boolean? = null
+        var thirdPartyView: WebView? = null
+        configureWebViewCookies(
+            webView = webView,
+            onSetAcceptCookie = { acceptFirstParty = it },
+            onSetAcceptThirdPartyCookies = { view, accept ->
+                thirdPartyView = view
+                acceptThirdParty = accept
+            },
+        )
+        assertEquals(true, acceptFirstParty)
+        assertEquals(true, acceptThirdParty)
+        assertEquals(webView, thirdPartyView)
     }
 
     @Test
