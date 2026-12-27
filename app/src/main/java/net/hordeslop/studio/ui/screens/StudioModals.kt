@@ -156,6 +156,7 @@ import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
+import net.hordeslop.studio.domain.CivitaiBaseModelGroup
 import net.hordeslop.studio.domain.CivitaiImageMetadata
 import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelHelper
@@ -3244,6 +3245,211 @@ data class PreviewDetailTarget(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun PromptInjectionTriad(
+    apiActive: Boolean,
+    promptSelected: Boolean,
+    negSelected: Boolean,
+    onToggleApi: () -> Unit,
+    onSelectPrompt: () -> Unit,
+    onSelectNeg: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = 6.dp,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToggleChipButton(
+            text = "API",
+            selected = apiActive,
+            onClick = onToggleApi,
+        )
+        ToggleChipButton(
+            text = if (apiActive) "Prompt" else "+ Prompt",
+            selected = promptSelected,
+            onClick = onSelectPrompt,
+        )
+        ToggleChipButton(
+            text = if (apiActive) "Neg" else "+ Neg",
+            selected = negSelected,
+            onClick = onSelectNeg,
+        )
+    }
+}
+
+@Composable
+private fun CivitaiModelGroupDropdown(
+    expanded: Boolean,
+    label: String,
+    allModels: Boolean,
+    selectedGroupIds: Set<String>,
+    groups: List<CivitaiBaseModelGroup>,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onToggleAllModels: (Boolean) -> Unit,
+    onToggleGroup: (String) -> Unit,
+) {
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(HordeColors.SubCardSurface)
+                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag("civitai_model_filter_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = HordeColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+            DropdownMenuItem(
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = allModels,
+                            onCheckedChange = onToggleAllModels,
+                        )
+                        Text("All models (disable filter)")
+                    }
+                },
+                onClick = { onToggleAllModels(!allModels) },
+            )
+            HorizontalDivider()
+            groups.forEach { g ->
+                val checked = g.id in selectedGroupIds
+                DropdownMenuItem(
+                    enabled = !allModels,
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = checked && !allModels,
+                                enabled = !allModels,
+                                onCheckedChange = {
+                                    if (!allModels) onToggleGroup(g.id)
+                                },
+                            )
+                            Text(g.label, fontSize = 12.sp)
+                        }
+                    },
+                    onClick = {
+                        if (!allModels) onToggleGroup(g.id)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CivitaiSearchResultCard(
+    name: String,
+    subtitle: String,
+    highlightBorder: Boolean,
+    isFavorite: Boolean,
+    openButtonTestTag: String,
+    thumbTagPrefix: String,
+    thumbs: List<CivitaiPreview>,
+    onSelect: () -> Unit,
+    onOpenCivitaiUrl: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenPreview: (CivitaiPreview) -> Unit,
+    extraMetadata: (@Composable () -> Unit)? = null,
+) {
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                if (highlightBorder) HordeColors.AmberZone.copy(alpha = 0.5f) else HordeColors.BorderSubtle,
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onSelect),
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextMuted,
+                    )
+                    extraMetadata?.invoke()
+                }
+                HordeIconButton(
+                    tooltip = "Open $name on Civitai",
+                    onClick = onOpenCivitaiUrl,
+                    modifier = Modifier.testTag(openButtonTestTag),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = "Open $name on Civitai",
+                        tint = HordeColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                HordeIconButton(
+                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
+                    onClick = onToggleFavorite,
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
+                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
+                    )
+                }
+            }
+
+            if (thumbs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    thumbs.forEachIndexed { idx, p ->
+                        AsyncImage(
+                            model = p.url,
+                            contentDescription = "Preview for $name",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 64.dp, height = 80.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
+                                .testTag("${thumbTagPrefix}_$idx")
+                                .clickable { onOpenPreview(p) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun CivitaiSearchDialog(
     tab: String,
     loras: List<AttachedLora>,
@@ -3465,87 +3671,31 @@ fun CivitaiSearchDialog(
             }
         } else {
             // Multi-select base model filter dropdown with "All models" bypass checkbox
-            Box {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(HordeColors.SubCardSurface)
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .clickable { dropdownOpen = true }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .testTag("civitai_model_filter_button"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = activeModelFilterLabel,
-                        fontSize = 12.sp,
-                        color = HordeColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+            CivitaiModelGroupDropdown(
+                expanded = dropdownOpen,
+                label = activeModelFilterLabel,
+                allModels = currentFilter.allModels,
+                selectedGroupIds = currentFilter.groupIds,
+                groups = groups,
+                onOpen = { dropdownOpen = true },
+                onDismiss = { dropdownOpen = false },
+                onToggleAllModels = { checked ->
+                    val updated = currentFilter.copy(
+                        allModels = checked,
+                        groupIds = if (checked) emptySet() else currentFilter.groupIds,
                     )
-                    Icon(Icons.Outlined.ArrowDropDown, null, tint = HordeColors.TextMuted)
-                }
-                DropdownMenu(expanded = dropdownOpen, onDismissRequest = { dropdownOpen = false }) {
-                    DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = currentFilter.allModels,
-                                    onCheckedChange = { checked ->
-                                        val updated = currentFilter.copy(
-                                            allModels = checked,
-                                            groupIds = if (checked) emptySet() else currentFilter.groupIds,
-                                        )
-                                        if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                                    },
-                                )
-                                Text("All models (disable filter)")
-                            }
-                        },
-                        onClick = {
-                            val next = !currentFilter.allModels
-                            val updated = currentFilter.copy(
-                                allModels = next,
-                                groupIds = if (next) emptySet() else currentFilter.groupIds,
-                            )
-                            if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                        },
-                    )
-                    HorizontalDivider()
-                    groups.forEach { g ->
-                        val checked = g.id in currentFilter.groupIds
-                        DropdownMenuItem(
-                            enabled = !currentFilter.allModels,
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = checked && !currentFilter.allModels,
-                                        enabled = !currentFilter.allModels,
-                                        onCheckedChange = {
-                                            if (!currentFilter.allModels) {
-                                                val nextGroups = if (checked) currentFilter.groupIds - g.id else currentFilter.groupIds + g.id
-                                                val updated = currentFilter.copy(groupIds = nextGroups)
-                                                if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                                            }
-                                        },
-                                    )
-                                    Text(g.label, fontSize = 12.sp)
-                                }
-                            },
-                            onClick = {
-                                if (!currentFilter.allModels) {
-                                    val nextGroups = if (checked) currentFilter.groupIds - g.id else currentFilter.groupIds + g.id
-                                    val updated = currentFilter.copy(groupIds = nextGroups)
-                                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                                }
-                            },
-                        )
+                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
+                },
+                onToggleGroup = { groupId ->
+                    val nextGroups = if (groupId in currentFilter.groupIds) {
+                        currentFilter.groupIds - groupId
+                    } else {
+                        currentFilter.groupIds + groupId
                     }
-                }
-            }
+                    val updated = currentFilter.copy(groupIds = nextGroups)
+                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
+                },
+            )
 
             // Tri-state NSFW filter chips
             Row(
@@ -3780,126 +3930,62 @@ fun CivitaiSearchDialog(
                                 .filter { showMatureInThumb || !it.isMature }
                                 .take(3)
 
-                            Surface(
-                                color = HordeColors.SubCardSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(
-                                        1.dp,
-                                        if (hasOversized) HordeColors.AmberZone.copy(alpha = 0.5f) else HordeColors.BorderSubtle,
-                                        RoundedCornerShape(10.dp),
+                            CivitaiSearchResultCard(
+                                name = item.name,
+                                subtitle = "${item.baseModel} · #${item.modelId} · v${item.modelVersionId}",
+                                highlightBorder = hasOversized,
+                                isFavorite = isFav,
+                                openButtonTestTag = "civitai_open_lora_${item.modelId}",
+                                thumbTagPrefix = "civitai_preview_thumb_${item.modelId}",
+                                thumbs = thumbs,
+                                onSelect = { onSelectLora(item) },
+                                onOpenCivitaiUrl = {
+                                    onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId, item.modelVersionId))
+                                },
+                                onToggleFavorite = { onToggleFavoriteLora(item) },
+                                onOpenPreview = { p ->
+                                    onOpenPreview(
+                                        PreviewDetailTarget(
+                                            preview = p,
+                                            modelId = item.modelId,
+                                            modelVersionId = item.modelVersionId,
+                                            assetName = item.name,
+                                            versionLabel = item.versionName,
+                                            modelDescription = item.description,
+                                            versionDescription = item.selectedVersion?.description.orEmpty(),
+                                        ),
                                     )
-                                    .clickable { onSelectLora(item) },
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = item.name,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = HordeColors.TextPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "${item.baseModel} · #${item.modelId} · v${item.modelVersionId}",
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = HordeColors.TextMuted,
-                                            )
-                                            if (sizeRange != null || hasOversized) {
-                                                FlowRow(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    if (sizeRange != null) {
-                                                        Text(
-                                                            text = "Size: $sizeRange",
-                                                            fontSize = 10.sp,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            color = if (hasOversized) HordeColors.AmberText else HordeColors.TextSecondary,
-                                                        )
-                                                    }
-                                                    if (hasOversized) {
-                                                        Text(
-                                                            text = ">400 MB",
-                                                            fontSize = 10.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = HordeColors.AmberText,
-                                                            modifier = Modifier
-                                                                .clip(RoundedCornerShape(4.dp))
-                                                                .background(HordeColors.AmberZone.copy(alpha = 0.16f))
-                                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        HordeIconButton(
-                                            tooltip = "Open ${item.name} on Civitai",
-                                            onClick = {
-                                                onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId, item.modelVersionId))
-                                            },
-                                            modifier = Modifier.testTag("civitai_open_lora_${item.modelId}"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                                contentDescription = "Open ${item.name} on Civitai",
-                                                tint = HordeColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        HordeIconButton(
-                                            tooltip = if (isFav) "Remove favorite" else "Add to favorites",
-                                            onClick = { onToggleFavoriteLora(item) },
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                                contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
-                                                tint = if (isFav) HordeColors.TealPrimary else HordeColors.TextMuted,
-                                            )
-                                        }
-                                    }
-
-                                    if (thumbs.isNotEmpty()) {
-                                        Row(
-                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                },
+                                extraMetadata = if (sizeRange != null || hasOversized) {
+                                    @Composable {
+                                        FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            thumbs.forEachIndexed { idx, p ->
-                                                AsyncImage(
-                                                    model = p.url,
-                                                    contentDescription = "Preview for ${item.name}",
-                                                    contentScale = ContentScale.Crop,
+                                            if (sizeRange != null) {
+                                                Text(
+                                                    text = "Size: $sizeRange",
+                                                    fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = if (hasOversized) HordeColors.AmberText else HordeColors.TextSecondary,
+                                                )
+                                            }
+                                            if (hasOversized) {
+                                                Text(
+                                                    text = ">400 MB",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = HordeColors.AmberText,
                                                     modifier = Modifier
-                                                        .size(width = 64.dp, height = 80.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                                        .testTag("civitai_preview_thumb_${item.modelId}_$idx")
-                                                        .clickable {
-                                                            onOpenPreview(
-                                                                PreviewDetailTarget(
-                                                                    preview = p,
-                                                                    modelId = item.modelId,
-                                                                    modelVersionId = item.modelVersionId,
-                                                                    assetName = item.name,
-                                                                    versionLabel = item.versionName,
-                                                                    modelDescription = item.description,
-                                                                    versionDescription = item.selectedVersion?.description.orEmpty(),
-                                                                ),
-                                                            )
-                                                        },
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(HordeColors.AmberZone.copy(alpha = 0.16f))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
                                                 )
                                             }
                                         }
                                     }
-                                }
-                            }
+                                } else null,
+                            )
                         }
                     }
                     else -> {
@@ -3915,100 +4001,42 @@ fun CivitaiSearchDialog(
                                 .filter { showMatureInThumb || !it.isMature }
                                 .take(3)
 
-                            Surface(
-                                color = HordeColors.SubCardSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                    .clickable { onSelectTi(item) },
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = item.name,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = HordeColors.TextPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "${item.baseModel} · #${item.modelId}",
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = HordeColors.TextMuted,
-                                            )
-                                            if (item.versions.size > 1) {
-                                                Text(
-                                                    text = "${item.versions.size} versions on Civitai · AI Horde uses model ID",
-                                                    fontSize = 10.sp,
-                                                    color = HordeColors.TealSoft,
-                                                )
-                                            }
-                                        }
-                                        HordeIconButton(
-                                            tooltip = "Open ${item.name} on Civitai",
-                                            onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId)) },
-                                            modifier = Modifier.testTag("civitai_open_ti_${item.modelId}"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                                contentDescription = "Open ${item.name} on Civitai",
-                                                tint = HordeColors.TextSecondary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        HordeIconButton(
-                                            tooltip = if (isFav) "Remove favorite" else "Add to favorites",
-                                            onClick = { onToggleFavoriteTi(item) },
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                                contentDescription = if (isFav) "Remove favorite" else "Add to favorites",
-                                                tint = if (isFav) HordeColors.TealPrimary else HordeColors.TextMuted,
-                                            )
-                                        }
+                            CivitaiSearchResultCard(
+                                name = item.name,
+                                subtitle = "${item.baseModel} · #${item.modelId}",
+                                highlightBorder = false,
+                                isFavorite = isFav,
+                                openButtonTestTag = "civitai_open_ti_${item.modelId}",
+                                thumbTagPrefix = "civitai_ti_preview_thumb_${item.modelId}",
+                                thumbs = thumbs,
+                                onSelect = { onSelectTi(item) },
+                                onOpenCivitaiUrl = {
+                                    onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId))
+                                },
+                                onToggleFavorite = { onToggleFavoriteTi(item) },
+                                onOpenPreview = { p ->
+                                    onOpenPreview(
+                                        PreviewDetailTarget(
+                                            preview = p,
+                                            modelId = item.modelId,
+                                            modelVersionId = item.modelVersionId,
+                                            assetName = item.name,
+                                            versionLabel = item.versionLabel,
+                                            modelDescription = item.description,
+                                            versionDescription = item.selectedVersion?.description.orEmpty(),
+                                        ),
+                                    )
+                                },
+                                extraMetadata = if (item.versions.size > 1) {
+                                    @Composable {
+                                        Text(
+                                            text = "${item.versions.size} versions on Civitai · AI Horde uses model ID",
+                                            fontSize = 10.sp,
+                                            color = HordeColors.TealSoft,
+                                        )
                                     }
-
-                                    if (thumbs.isNotEmpty()) {
-                                        Row(
-                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            thumbs.forEachIndexed { idx, p ->
-                                                AsyncImage(
-                                                    model = p.url,
-                                                    contentDescription = "Preview for ${item.name}",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(width = 64.dp, height = 80.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
-                                                        .testTag("civitai_ti_preview_thumb_${item.modelId}_$idx")
-                                                        .clickable {
-                                                            onOpenPreview(
-                                                                PreviewDetailTarget(
-                                                                    preview = p,
-                                                                    modelId = item.modelId,
-                                                                    modelVersionId = item.modelVersionId,
-                                                                    assetName = item.name,
-                                                                    versionLabel = item.versionLabel,
-                                                                    modelDescription = item.description,
-                                                                    versionDescription = item.selectedVersion?.description.orEmpty(),
-                                                                ),
-                                                            )
-                                                        },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                                } else null,
+                            )
                         }
                     }
                 }
@@ -4322,6 +4350,207 @@ internal fun AssetDescriptionCard(
     }
 }
 
+private sealed interface PendingOversizedLoraConfirmation {
+    data class VersionSwitch(val version: CivitaiVersion) : PendingOversizedLoraConfirmation
+    data object Submit : PendingOversizedLoraConfirmation
+}
+
+@Composable
+private fun OversizedLoraConfirmDialog(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HordeColors.CardSurface,
+        title = { Text(title, color = HordeColors.AmberText) },
+        text = {
+            Text(
+                text = message,
+                fontSize = 13.sp,
+                color = HordeColors.TextSecondary,
+            )
+        },
+        dismissButton = {
+            HordeTextButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            HordeButton(
+                tooltip = "Select version anyway",
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
+                modifier = Modifier.testTag("lora_oversized_confirm_button"),
+                onClick = onConfirm,
+            ) {
+                Text("Select anyway", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
+}
+
+@Composable
+private fun CivitaiStrengthSliderRow(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+) {
+    LogFloatSliderRow(
+        label = label,
+        value = value,
+        sliderPosition = SliderMath.strengthToSlider(
+            value = value,
+            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+        ),
+        onSliderChange = { pos ->
+            onValueChange(
+                SliderMath.sliderToStrength(
+                    t = pos,
+                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+                ),
+            )
+        },
+        onManualChange = onValueChange,
+        decimals = 2,
+        zone = SliderMath.strengthZone(
+            value = value,
+            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
+            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
+        ),
+        enabled = true,
+    )
+}
+
+@Composable
+private fun CivitaiAssetDetailScaffold(
+    assetName: String,
+    isFavorite: Boolean,
+    openCivitaiTestTag: String,
+    confirmLabel: String,
+    confirmTooltip: String,
+    confirmTestTag: String,
+    previews: List<CivitaiPreview>,
+    includeMaturePreviews: Boolean,
+    onToggleIncludeMature: (Boolean) -> Unit,
+    previewTagPrefix: String,
+    emptyPreviewsMessage: String? = null,
+    onOpenCivitaiUrl: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenPreview: (CivitaiPreview) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        header = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = assetName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                HordeIconButton(
+                    tooltip = "Open $assetName on Civitai",
+                    onClick = onOpenCivitaiUrl,
+                    modifier = Modifier.testTag(openCivitaiTestTag),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = "Open $assetName on Civitai",
+                        tint = HordeColors.TextSecondary,
+                    )
+                }
+                HordeIconButton(
+                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
+                    onClick = onToggleFavorite,
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
+                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
+                    )
+                }
+                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+            }
+        },
+        footer = {
+            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
+            Spacer(Modifier.width(8.dp))
+            HordeButton(
+                tooltip = confirmTooltip,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                modifier = Modifier.testTag(confirmTestTag),
+                onClick = onConfirm,
+            ) {
+                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Previews (${previews.size})", fontSize = 12.sp, color = HordeColors.TextMuted)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onToggleIncludeMature(!includeMaturePreviews) },
+                ) {
+                    Checkbox(checked = includeMaturePreviews, onCheckedChange = onToggleIncludeMature)
+                    Text("Include mature previews", fontSize = 11.sp, color = HordeColors.TextSecondary)
+                }
+            }
+
+            if (previews.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    previews.forEachIndexed { idx, p ->
+                        AsyncImage(
+                            model = p.url,
+                            contentDescription = "Preview for $assetName",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 120.dp, height = 150.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                                .testTag("${previewTagPrefix}_$idx")
+                                .clickable { onOpenPreview(p) },
+                        )
+                    }
+                }
+            } else if (emptyPreviewsMessage != null) {
+                Text(
+                    text = emptyPreviewsMessage,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextMuted,
+                )
+            }
+
+            content()
+        }
+    }
+}
+
 @Composable
 fun LoraDetailDialog(
     lora: AttachedLora,
@@ -4372,8 +4601,7 @@ fun LoraDetailDialog(
     }
     var versionMenuOpen by remember { mutableStateOf(false) }
     var acknowledgedOversizedVersionId by remember(lora.id, lora.modelId) { mutableStateOf<Long?>(null) }
-    var pendingOversizedVersion by remember { mutableStateOf<CivitaiVersion?>(null) }
-    var confirmSubmitOversized by remember { mutableStateOf(false) }
+    var pendingOversized by remember { mutableStateOf<PendingOversizedLoraConfirmation?>(null) }
 
     val selectedVersion = draft.selectedVersion
     val activeVersionSizeLabel = CivitaiModelHelper.formatFileSize(selectedVersion?.sizeKb)
@@ -4398,126 +4626,42 @@ fun LoraDetailDialog(
         )
     }
 
-    HordeModalDialog(
-        onDismiss = onDismiss,
-        header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = draft.name,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = HordeColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                HordeIconButton(
-                    tooltip = "Open ${draft.name} on Civitai",
-                    onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId, draft.modelVersionId)) },
-                    modifier = Modifier.testTag("lora_detail_open_civitai"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "Open ${draft.name} on Civitai",
-                        tint = HordeColors.TextSecondary,
-                    )
-                }
-                HordeIconButton(
-                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
-                    onClick = { onToggleFavorite(draft) },
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
-                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
-                    )
-                }
-                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
+    CivitaiAssetDetailScaffold(
+        assetName = draft.name,
+        isFavorite = isFavorite,
+        openCivitaiTestTag = "lora_detail_open_civitai",
+        confirmLabel = confirmLabel,
+        confirmTooltip = "Confirm LoRA settings",
+        confirmTestTag = "lora_detail_confirm_button",
+        previews = visiblePreviews,
+        includeMaturePreviews = includeMaturePreviews,
+        onToggleIncludeMature = { includeMaturePreviews = it },
+        previewTagPrefix = "lora_detail_preview",
+        emptyPreviewsMessage = "No previews available for this version.",
+        onOpenCivitaiUrl = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId, draft.modelVersionId)) },
+        onToggleFavorite = { onToggleFavorite(draft) },
+        onConfirm = {
+            if (activeIsOversized && acknowledgedOversizedVersionId != draft.modelVersionId) {
+                pendingOversized = PendingOversizedLoraConfirmation.Submit
+            } else {
+                onAttachOrSave(draft)
             }
         },
-        footer = {
-            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            HordeButton(
-                tooltip = "Confirm LoRA settings",
-                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                modifier = Modifier.testTag("lora_detail_confirm_button"),
-                onClick = {
-                    if (activeIsOversized && acknowledgedOversizedVersionId != draft.modelVersionId) {
-                        confirmSubmitOversized = true
-                    } else {
-                        onAttachOrSave(draft)
-                    }
-                },
-            ) {
-                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-            }
+        onDismiss = onDismiss,
+        onOpenPreview = { p ->
+            onOpenPreview(
+                PreviewDetailTarget(
+                    preview = p,
+                    modelId = draft.modelId,
+                    modelVersionId = draft.modelVersionId,
+                    assetName = draft.name,
+                    versionLabel = draft.versionName,
+                    modelDescription = draft.description,
+                    versionDescription = selectedVersion?.description.orEmpty(),
+                ),
+            )
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Previews (${visiblePreviews.size})", fontSize = 12.sp, color = HordeColors.TextMuted)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { includeMaturePreviews = !includeMaturePreviews },
-                ) {
-                    Checkbox(checked = includeMaturePreviews, onCheckedChange = { includeMaturePreviews = it })
-                    Text("Include mature previews", fontSize = 11.sp, color = HordeColors.TextSecondary)
-                }
-            }
-
-            if (visiblePreviews.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    visiblePreviews.forEachIndexed { idx, p ->
-                        AsyncImage(
-                            model = p.url,
-                            contentDescription = "Preview for ${draft.name}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 120.dp, height = 150.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                .testTag("lora_detail_preview_$idx")
-                                .clickable {
-                                    onOpenPreview(
-                                        PreviewDetailTarget(
-                                            preview = p,
-                                            modelId = draft.modelId,
-                                            modelVersionId = draft.modelVersionId,
-                                            assetName = draft.name,
-                                            versionLabel = draft.versionName,
-                                            modelDescription = draft.description,
-                                            versionDescription = selectedVersion?.description.orEmpty(),
-                                        ),
-                                    )
-                                },
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = "No previews available for this version.",
-                    fontSize = 11.sp,
-                    color = HordeColors.TextMuted,
-                )
-            }
 
             // Active version summary + size
             val sizeSuffix = activeVersionSizeLabel?.let { " · $it" } ?: ""
@@ -4597,7 +4741,7 @@ fun LoraDetailDialog(
                                 onClick = {
                                     versionMenuOpen = false
                                     if (vOversized && acknowledgedOversizedVersionId != v.id) {
-                                        pendingOversizedVersion = v
+                                        pendingOversized = PendingOversizedLoraConfirmation.VersionSwitch(v)
                                     } else {
                                         applyVersionSelection(v)
                                     }
@@ -4614,58 +4758,16 @@ fun LoraDetailDialog(
                 testTag = "lora_detail_description",
             )
 
-            LogFloatSliderRow(
+            CivitaiStrengthSliderRow(
                 label = "Model weight",
                 value = draft.strengthModel,
-                sliderPosition = SliderMath.strengthToSlider(
-                    value = draft.strengthModel,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                onSliderChange = { pos ->
-                    draft = draft.copy(
-                        strengthModel = SliderMath.sliderToStrength(
-                            t = pos,
-                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                        ),
-                    )
-                },
-                onManualChange = { v -> draft = draft.copy(strengthModel = v) },
-                decimals = 2,
-                zone = SliderMath.strengthZone(
-                    value = draft.strengthModel,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                enabled = true,
+                onValueChange = { v -> draft = draft.copy(strengthModel = v) },
             )
 
-            LogFloatSliderRow(
+            CivitaiStrengthSliderRow(
                 label = "Clip weight",
                 value = draft.strengthClip,
-                sliderPosition = SliderMath.strengthToSlider(
-                    value = draft.strengthClip,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                onSliderChange = { pos ->
-                    draft = draft.copy(
-                        strengthClip = SliderMath.sliderToStrength(
-                            t = pos,
-                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                        ),
-                    )
-                },
-                onManualChange = { v -> draft = draft.copy(strengthClip = v) },
-                decimals = 2,
-                zone = SliderMath.strengthZone(
-                    value = draft.strengthClip,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                enabled = true,
+                onValueChange = { v -> draft = draft.copy(strengthClip = v) },
             )
 
             if (draft.trainedWords.isNotEmpty()) {
@@ -4677,73 +4779,37 @@ fun LoraDetailDialog(
                     onInsertNegative = onInsertNegative,
                 )
             }
+    }
+
+    when (val action = pendingOversized) {
+        is PendingOversizedLoraConfirmation.VersionSwitch -> {
+            val v = action.version
+            val sizeText = CivitaiModelHelper.formatFileSize(v.sizeKb) ?: ">400 MB"
+            OversizedLoraConfirmDialog(
+                title = "LoRA version over 400 MB",
+                message = "${v.name} (v${v.id}) is $sizeText. Official AI Horde workers may not download LoRAs larger than 400 MB. Select this version anyway?",
+                onDismiss = { pendingOversized = null },
+                onConfirm = {
+                    acknowledgedOversizedVersionId = v.id
+                    applyVersionSelection(v)
+                    pendingOversized = null
+                },
+            )
         }
-    }
-
-    pendingOversizedVersion?.let { v ->
-        val sizeText = CivitaiModelHelper.formatFileSize(v.sizeKb) ?: ">400 MB"
-        AlertDialog(
-            onDismissRequest = { pendingOversizedVersion = null },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("LoRA version over 400 MB", color = HordeColors.AmberText) },
-            text = {
-                Text(
-                    text = "${v.name} (v${v.id}) is $sizeText. Official AI Horde workers may not download LoRAs larger than 400 MB. Select this version anyway?",
-                    fontSize = 13.sp,
-                    color = HordeColors.TextSecondary,
-                )
-            },
-            dismissButton = {
-                HordeTextButton(tooltip = "Cancel", onClick = { pendingOversizedVersion = null }) { Text("Cancel") }
-            },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Select version anyway",
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
-                    modifier = Modifier.testTag("lora_oversized_confirm_button"),
-                    onClick = {
-                        acknowledgedOversizedVersionId = v.id
-                        applyVersionSelection(v)
-                        pendingOversizedVersion = null
-                    },
-                ) {
-                    Text("Select anyway", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            },
-        )
-    }
-
-    if (confirmSubmitOversized) {
-        val sizeText = activeVersionSizeLabel ?: ">400 MB"
-        AlertDialog(
-            onDismissRequest = { confirmSubmitOversized = false },
-            containerColor = HordeColors.CardSurface,
-            title = { Text("LoRA over 400 MB", color = HordeColors.AmberText) },
-            text = {
-                Text(
-                    text = "This LoRA version (${draft.versionName}) is $sizeText. Official AI Horde workers may not download LoRAs larger than 400 MB. Add it anyway?",
-                    fontSize = 13.sp,
-                    color = HordeColors.TextSecondary,
-                )
-            },
-            dismissButton = {
-                HordeTextButton(tooltip = "Cancel", onClick = { confirmSubmitOversized = false }) { Text("Cancel") }
-            },
-            confirmButton = {
-                HordeButton(
-                    tooltip = "Select version anyway",
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
-                    modifier = Modifier.testTag("lora_oversized_confirm_button"),
-                    onClick = {
-                        acknowledgedOversizedVersionId = draft.modelVersionId
-                        confirmSubmitOversized = false
-                        onAttachOrSave(draft)
-                    },
-                ) {
-                    Text("Select anyway", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            },
-        )
+        PendingOversizedLoraConfirmation.Submit -> {
+            val sizeText = activeVersionSizeLabel ?: ">400 MB"
+            OversizedLoraConfirmDialog(
+                title = "LoRA over 400 MB",
+                message = "This LoRA version (${draft.versionName}) is $sizeText. Official AI Horde workers may not download LoRAs larger than 400 MB. Add it anyway?",
+                onDismiss = { pendingOversized = null },
+                onConfirm = {
+                    acknowledgedOversizedVersionId = draft.modelVersionId
+                    pendingOversized = null
+                    onAttachOrSave(draft)
+                },
+            )
+        }
+        null -> Unit
     }
 }
 
@@ -4803,114 +4869,35 @@ fun TiDetailDialog(
     val snippet = "(embedding:${draft.modelId}:${NumberFormatters.formatFixed(draft.strength, 2)})"
     val apiActive = draft.injectTi != TiInjectMode.NONE
 
-    HordeModalDialog(
+    CivitaiAssetDetailScaffold(
+        assetName = draft.name,
+        isFavorite = isFavorite,
+        openCivitaiTestTag = "ti_detail_open_civitai",
+        confirmLabel = confirmLabel,
+        confirmTooltip = "Confirm embedding settings",
+        confirmTestTag = "ti_detail_confirm_button",
+        previews = previews,
+        includeMaturePreviews = includeMaturePreviews,
+        onToggleIncludeMature = { includeMaturePreviews = it },
+        previewTagPrefix = "ti_detail_preview",
+        onOpenCivitaiUrl = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId)) },
+        onToggleFavorite = { onToggleFavorite(draft) },
+        onConfirm = { onAttachOrSave(draft) },
         onDismiss = onDismiss,
-        header = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = draft.name,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = HordeColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                HordeIconButton(
-                    tooltip = "Open ${draft.name} on Civitai",
-                    onClick = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId)) },
-                    modifier = Modifier.testTag("ti_detail_open_civitai"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "Open ${draft.name} on Civitai",
-                        tint = HordeColors.TextSecondary,
-                    )
-                }
-                HordeIconButton(
-                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
-                    onClick = { onToggleFavorite(draft) },
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
-                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
-                    )
-                }
-                HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
-            }
-        },
-        footer = {
-            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            HordeButton(
-                tooltip = "Confirm embedding settings",
-                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                modifier = Modifier.testTag("ti_detail_confirm_button"),
-                onClick = { onAttachOrSave(draft) },
-            ) {
-                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-            }
+        onOpenPreview = { p ->
+            onOpenPreview(
+                PreviewDetailTarget(
+                    preview = p,
+                    modelId = draft.modelId,
+                    modelVersionId = draft.modelVersionId,
+                    assetName = draft.name,
+                    versionLabel = draft.versionLabel,
+                    modelDescription = draft.description,
+                    versionDescription = draft.selectedVersion?.description.orEmpty(),
+                ),
+            )
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Previews (${previews.size})", fontSize = 12.sp, color = HordeColors.TextMuted)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { includeMaturePreviews = !includeMaturePreviews },
-                ) {
-                    Checkbox(checked = includeMaturePreviews, onCheckedChange = { includeMaturePreviews = it })
-                    Text("Include mature previews", fontSize = 11.sp, color = HordeColors.TextSecondary)
-                }
-            }
-
-            if (previews.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    previews.forEachIndexed { idx, p ->
-                        AsyncImage(
-                            model = p.url,
-                            contentDescription = "Preview for ${draft.name}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 120.dp, height = 150.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
-                                .testTag("ti_detail_preview_$idx")
-                                .clickable {
-                                    onOpenPreview(
-                                        PreviewDetailTarget(
-                                            preview = p,
-                                            modelId = draft.modelId,
-                                            modelVersionId = draft.modelVersionId,
-                                            assetName = draft.name,
-                                            versionLabel = draft.versionLabel,
-                                            modelDescription = draft.description,
-                                            versionDescription = draft.selectedVersion?.description.orEmpty(),
-                                        ),
-                                    )
-                                },
-                        )
-                    }
-                }
-            }
 
             Text(
                 text = "${draft.baseModel} · Model #${draft.modelId}",
@@ -4955,74 +4942,40 @@ fun TiDetailDialog(
                 testTag = "ti_detail_description",
             )
 
-            LogFloatSliderRow(
+            CivitaiStrengthSliderRow(
                 label = "Weight",
                 value = draft.strength,
-                sliderPosition = SliderMath.strengthToSlider(
-                    value = draft.strength,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                onSliderChange = { pos ->
-                    draft = draft.copy(
-                        strength = SliderMath.sliderToStrength(
-                            t = pos,
-                            suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                            suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                        ),
-                    )
-                },
-                onManualChange = { v -> draft = draft.copy(strength = v) },
-                decimals = 2,
-                zone = SliderMath.strengthZone(
-                    value = draft.strength,
-                    suggestedMin = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MIN,
-                    suggestedMax = SliderMath.DEFAULT_SUGGESTED_STRENGTH_MAX,
-                ),
-                enabled = true,
+                onValueChange = { v -> draft = draft.copy(strength = v) },
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ToggleChipButton(
-                    text = "API",
-                    selected = apiActive,
-                    onClick = {
-                        draft = if (draft.injectTi == TiInjectMode.NONE) {
-                            draft.copy(
-                                injectTi = if (draft.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
-                            )
-                        } else {
-                            draft.copy(injectTi = TiInjectMode.NONE)
-                        }
-                    },
-                )
-                ToggleChipButton(
-                    text = if (apiActive) "Prompt" else "+ Prompt",
-                    selected = apiActive && draft.injectTi == TiInjectMode.PROMPT,
-                    onClick = {
-                        if (apiActive) {
-                            draft = draft.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT)
-                        } else {
-                            onInsertPrompt(snippet)
-                        }
-                    },
-                )
-                ToggleChipButton(
-                    text = if (apiActive) "Neg" else "+ Neg",
-                    selected = apiActive && draft.injectTi == TiInjectMode.NEGPROMPT,
-                    onClick = {
-                        if (apiActive) {
-                            draft = draft.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT)
-                        } else {
-                            onInsertNegative(snippet)
-                        }
-                    },
-                )
-            }
-        }
+            PromptInjectionTriad(
+                apiActive = apiActive,
+                promptSelected = apiActive && draft.injectTi == TiInjectMode.PROMPT,
+                negSelected = apiActive && draft.injectTi == TiInjectMode.NEGPROMPT,
+                onToggleApi = {
+                    draft = if (draft.injectTi == TiInjectMode.NONE) {
+                        draft.copy(
+                            injectTi = if (draft.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
+                        )
+                    } else {
+                        draft.copy(injectTi = TiInjectMode.NONE)
+                    }
+                },
+                onSelectPrompt = {
+                    if (apiActive) {
+                        draft = draft.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT)
+                    } else {
+                        onInsertPrompt(snippet)
+                    }
+                },
+                onSelectNeg = {
+                    if (apiActive) {
+                        draft = draft.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT)
+                    } else {
+                        onInsertNegative(snippet)
+                    }
+                },
+            )
     }
 }
 

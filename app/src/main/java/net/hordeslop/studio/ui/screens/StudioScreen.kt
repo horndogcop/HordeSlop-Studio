@@ -1517,50 +1517,38 @@ fun StudioScreen(
                                     )
 
                                     val apiActive = ti.injectTi != TiInjectMode.NONE
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        ToggleChipButton(
-                                            text = "API",
-                                            selected = apiActive,
-                                            onClick = {
-                                                vm.updateTiItem(ti.id) {
-                                                    if (it.injectTi == TiInjectMode.NONE) {
-                                                        it.copy(
-                                                            injectTi = if (it.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
-                                                        )
-                                                    } else {
-                                                        it.copy(injectTi = TiInjectMode.NONE)
-                                                    }
-                                                }
-                                            },
-                                        )
-                                        ToggleChipButton(
-                                            text = if (apiActive) "Prompt" else "+ Prompt",
-                                            selected = apiActive && ti.injectTi == TiInjectMode.PROMPT,
-                                            onClick = {
-                                                if (apiActive) {
-                                                    vm.updateTiItem(ti.id) { it.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT) }
+                                    PromptInjectionTriad(
+                                        apiActive = apiActive,
+                                        promptSelected = apiActive && ti.injectTi == TiInjectMode.PROMPT,
+                                        negSelected = apiActive && ti.injectTi == TiInjectMode.NEGPROMPT,
+                                        onToggleApi = {
+                                            vm.updateTiItem(ti.id) {
+                                                if (it.injectTi == TiInjectMode.NONE) {
+                                                    it.copy(
+                                                        injectTi = if (it.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
+                                                    )
                                                 } else {
-                                                    vm.updatePrompt(TemplatePrompts.appendToken(studio.prompt, snippet))
-                                                    vm.showToast("Added embedding to prompt")
+                                                    it.copy(injectTi = TiInjectMode.NONE)
                                                 }
-                                            },
-                                        )
-                                        ToggleChipButton(
-                                            text = if (apiActive) "Neg" else "+ Neg",
-                                            selected = apiActive && ti.injectTi == TiInjectMode.NEGPROMPT,
-                                            onClick = {
-                                                if (apiActive) {
-                                                    vm.updateTiItem(ti.id) { it.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT) }
-                                                } else {
-                                                    vm.updateNegativePrompt(TemplatePrompts.appendToken(studio.negativePrompt, snippet))
-                                                    vm.showToast("Added embedding to negative")
-                                                }
-                                            },
-                                        )
-                                    }
+                                            }
+                                        },
+                                        onSelectPrompt = {
+                                            if (apiActive) {
+                                                vm.updateTiItem(ti.id) { it.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT) }
+                                            } else {
+                                                vm.updatePrompt(TemplatePrompts.appendToken(studio.prompt, snippet))
+                                                vm.showToast("Added embedding to prompt")
+                                            }
+                                        },
+                                        onSelectNeg = {
+                                            if (apiActive) {
+                                                vm.updateTiItem(ti.id) { it.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT) }
+                                            } else {
+                                                vm.updateNegativePrompt(TemplatePrompts.appendToken(studio.negativePrompt, snippet))
+                                                vm.showToast("Added embedding to negative")
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -2147,51 +2135,40 @@ fun LoraTriggerControls(
     val plain = TemplatePrompts.shouldUsePlainTrigger(selectedModels, lora.baseModel)
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
+        PromptInjectionTriad(
+            apiActive = useApi,
+            promptSelected = useApi && lora.triggerTarget == PromptTarget.PROMPT,
+            negSelected = useApi && lora.triggerTarget == PromptTarget.NEGPROMPT,
+            horizontalSpacing = 4.dp,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ToggleChipButton(
-                text = "API",
-                selected = useApi,
-                onClick = { onUpdateLora { it.copy(useApiTrigger = !useApi) } },
-            )
-            ToggleChipButton(
-                text = if (useApi) "Prompt" else "+ Prompt",
-                selected = useApi && lora.triggerTarget == PromptTarget.PROMPT,
-                onClick = {
-                    if (useApi) {
-                        onUpdateLora { it.copy(triggerTarget = PromptTarget.PROMPT) }
-                    } else {
-                        val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
-                            lora.trainedWords,
-                            lora.triggerMode,
-                            picked,
-                            plain,
-                        )
-                        if (tokens.isNotEmpty()) onInsertPrompt(tokens)
-                    }
-                },
-            )
-            ToggleChipButton(
-                text = if (useApi) "Neg" else "+ Neg",
-                selected = useApi && lora.triggerTarget == PromptTarget.NEGPROMPT,
-                onClick = {
-                    if (useApi) {
-                        onUpdateLora { it.copy(triggerTarget = PromptTarget.NEGPROMPT) }
-                    } else {
-                        val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
-                            lora.trainedWords,
-                            lora.triggerMode,
-                            picked,
-                            plain,
-                        )
-                        if (tokens.isNotEmpty()) onInsertNegative(tokens)
-                    }
-                },
-            )
-        }
+            onToggleApi = { onUpdateLora { it.copy(useApiTrigger = !useApi) } },
+            onSelectPrompt = {
+                if (useApi) {
+                    onUpdateLora { it.copy(triggerTarget = PromptTarget.PROMPT) }
+                } else {
+                    val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
+                        lora.trainedWords,
+                        lora.triggerMode,
+                        picked,
+                        plain,
+                    )
+                    if (tokens.isNotEmpty()) onInsertPrompt(tokens)
+                }
+            },
+            onSelectNeg = {
+                if (useApi) {
+                    onUpdateLora { it.copy(triggerTarget = PromptTarget.NEGPROMPT) }
+                } else {
+                    val tokens = TemplatePrompts.resolveLoraPromptInsertTokens(
+                        lora.trainedWords,
+                        lora.triggerMode,
+                        picked,
+                        plain,
+                    )
+                    if (tokens.isNotEmpty()) onInsertNegative(tokens)
+                }
+            },
+        )
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
