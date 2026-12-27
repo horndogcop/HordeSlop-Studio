@@ -610,6 +610,305 @@ fun FullscreenPromptDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun <T> rememberSyncedFilterState(
+    defaultValue: () -> T,
+    externalState: T?,
+    onExternalStateChange: ((T) -> Unit)?,
+): Pair<T, ((T) -> T) -> Unit> {
+    var localFilter by remember { mutableStateOf(externalState ?: defaultValue()) }
+    val activeFilter = externalState ?: localFilter
+    val latestFilter by rememberUpdatedState(activeFilter)
+    val latestOnChange by rememberUpdatedState(onExternalStateChange)
+    val updateFilter: ((T) -> T) -> Unit = remember {
+        { transform ->
+            val next = transform(latestFilter)
+            localFilter = next
+            latestOnChange?.invoke(next)
+        }
+    }
+    return activeFilter to updateFilter
+}
+
+@Composable
+private fun PreviewOverlayCard(
+    selected: Boolean,
+    cornerRadius: Dp,
+    minPreviewHeight: Dp,
+    previewUrl: String?,
+    previewContentDescription: String,
+    cardTestTag: String,
+    previewBgTestTag: String,
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val hasPreview = previewUrl != null
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
+                shape,
+            )
+            .clip(shape)
+            .clickable(onClickLabel = onClickLabel, onClick = onClick)
+            .testTag(cardTestTag),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (hasPreview) minPreviewHeight else Dp.Unspecified),
+        ) {
+            if (previewUrl != null) {
+                AsyncImage(
+                    model = previewUrl,
+                    contentDescription = previewContentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(shape)
+                        .testTag(previewBgTestTag),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.52f),
+                                    Color.Black.copy(alpha = 0.75f),
+                                ),
+                            ),
+                        ),
+                )
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AssetPreviewStrip(
+    assetName: String,
+    previewUrls: List<String>,
+    thumbnailWidth: Dp,
+    thumbnailHeight: Dp,
+    rowTestTag: String,
+    thumbnailTagPrefix: String,
+    onPreviewClick: (String) -> Unit,
+) {
+    if (previewUrls.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag(rowTestTag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        previewUrls.forEachIndexed { idx, url ->
+            AsyncImage(
+                model = url,
+                contentDescription = "$assetName preview $idx",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = thumbnailWidth, height = thumbnailHeight)
+                    .clip(RoundedCornerShape(10.dp))
+                    .testTag("${thumbnailTagPrefix}_$idx")
+                    .clickable { onPreviewClick(url) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssetInfoModalScaffold(
+    title: String,
+    subtitle: String,
+    subtitleColor: Color,
+    dialogTestTag: String,
+    closeTooltip: String,
+    closeTestTag: String,
+    previewUrls: List<String>,
+    thumbnailWidth: Dp,
+    thumbnailHeight: Dp,
+    previewRowTestTag: String,
+    previewTagPrefix: String,
+    onDismiss: () -> Unit,
+    extraFooterAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
+
+    enlargedPreviewUrl?.let { url ->
+        EnlargedPreviewDialog(
+            title = title,
+            previewUrl = url,
+            onDismiss = { enlargedPreviewUrl = null },
+        )
+    }
+
+    HordeModalDialog(
+        modifier = Modifier.testTag(dialogTestTag),
+        onDismiss = onDismiss,
+        maxWidth = 600.dp,
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    color = HordeColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    color = subtitleColor,
+                    fontSize = 11.sp,
+                )
+            }
+        },
+        footer = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                extraFooterAction?.invoke()
+                HordeTextButton(
+                    tooltip = closeTooltip,
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag(closeTestTag),
+                ) {
+                    Text("Close", color = HordeColors.TealSoft)
+                }
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AssetPreviewStrip(
+                assetName = title,
+                previewUrls = previewUrls,
+                thumbnailWidth = thumbnailWidth,
+                thumbnailHeight = thumbnailHeight,
+                rowTestTag = previewRowTestTag,
+                thumbnailTagPrefix = previewTagPrefix,
+                onPreviewClick = { enlargedPreviewUrl = it },
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AxisDimensionControl(
+    label: String,
+    draftValue: String,
+    parsedValue: Int,
+    isHardLocked: Boolean,
+    isSoftLocked: Boolean,
+    alpha: Float,
+    stateDescriptionText: String,
+    fieldTestTag: String,
+    lockIconTestTag: String,
+    minusTestTag: String,
+    plusTestTag: String,
+    onValueChange: (String) -> Unit,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lowerLabel = label.lowercase()
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            value = draftValue,
+            onValueChange = { raw ->
+                if (!isHardLocked) {
+                    onValueChange(raw)
+                }
+            },
+            readOnly = isHardLocked,
+            enabled = !isHardLocked,
+            label = { Text(label) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            trailingIcon = if (isHardLocked) {
+                {
+                    Icon(
+                        Icons.Outlined.Lock,
+                        contentDescription = "$label locked",
+                        tint = HordeColors.TextMuted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .testTag(lockIconTestTag),
+                    )
+                }
+            } else null,
+            colors = if (isSoftLocked) {
+                OutlinedTextFieldDefaults.colors(
+                    unfocusedTextColor = HordeColors.TextSecondary,
+                    focusedTextColor = HordeColors.TextPrimary,
+                    unfocusedBorderColor = HordeColors.BorderSubtle,
+                )
+            } else {
+                OutlinedTextFieldDefaults.colors()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(alpha)
+                .testTag(fieldTestTag)
+                .semantics {
+                    stateDescription = stateDescriptionText
+                },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OutlinedButton(
+                onClick = { onStep(-1) },
+                enabled = !isHardLocked && parsedValue > SizeMathEngine.MIN_DIMENSION,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .testTag(minusTestTag),
+            ) {
+                Icon(
+                    Icons.Outlined.Remove,
+                    contentDescription = "Decrease $lowerLabel",
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            OutlinedButton(
+                onClick = { onStep(1) },
+                enabled = !isHardLocked && parsedValue < SizeMathEngine.MAX_STEP_DIMENSION,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .testTag(plusTestTag),
+            ) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = "Increase $lowerLabel",
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun SizePickerDialog(
     width: Int,
     height: Int,
@@ -792,19 +1091,17 @@ fun SizePickerDialog(
         return nextW
     }
 
-    fun stepWidth(deltaSteps: Int) {
-        if (isWidthHardLocked) return
-        val nextW = SizeMathEngine.stepDimension(parsedW, deltaSteps)
-        draftW = nextW.toString()
-        val nextH = syncPartnerForWidth(nextW)
-        syncUnlockedPresetsForDimensions(nextW, nextH)
-    }
-
-    fun stepHeight(deltaSteps: Int) {
-        if (isHeightHardLocked) return
-        val nextH = SizeMathEngine.stepDimension(parsedH, deltaSteps)
-        draftH = nextH.toString()
-        val nextW = syncPartnerForHeight(nextH)
+    fun stepAxis(
+        isHardLocked: Boolean,
+        current: Int,
+        deltaSteps: Int,
+        applyPrimary: (Int) -> Unit,
+        syncPartner: (Int) -> Pair<Int, Int>,
+    ) {
+        if (isHardLocked) return
+        val next = SizeMathEngine.stepDimension(current, deltaSteps)
+        applyPrimary(next)
+        val (nextW, nextH) = syncPartner(next)
         syncUnlockedPresetsForDimensions(nextW, nextH)
     }
 
@@ -845,93 +1142,38 @@ fun SizePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Column(
+                AxisDimensionControl(
+                    label = "Width",
+                    draftValue = draftW,
+                    parsedValue = parsedW,
+                    isHardLocked = isWidthHardLocked,
+                    isSoftLocked = isWidthSoftLocked,
+                    alpha = widthAlpha,
+                    stateDescriptionText = widthStateDesc,
+                    fieldTestTag = "size_picker_width_field",
+                    lockIconTestTag = "size_picker_width_lock_icon",
+                    minusTestTag = "size_picker_width_minus",
+                    plusTestTag = "size_picker_width_plus",
+                    onValueChange = { raw ->
+                        draftW = raw
+                        raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedW ->
+                            val snappedW = SizeMathEngine.snapTo64(typedW)
+                                .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
+                            val nextH = syncPartnerForWidth(snappedW)
+                            syncUnlockedPresetsForDimensions(snappedW, nextH)
+                        }
+                    },
+                    onStep = { delta ->
+                        stepAxis(
+                            isHardLocked = isWidthHardLocked,
+                            current = parsedW,
+                            deltaSteps = delta,
+                            applyPrimary = { draftW = it.toString() },
+                            syncPartner = { nextW -> nextW to syncPartnerForWidth(nextW) },
+                        )
+                    },
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draftW,
-                        onValueChange = { raw ->
-                            if (!isWidthHardLocked) {
-                                draftW = raw
-                                raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedW ->
-                                    val snappedW = SizeMathEngine.snapTo64(typedW)
-                                        .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    val nextH = syncPartnerForWidth(snappedW)
-                                    syncUnlockedPresetsForDimensions(snappedW, nextH)
-                                }
-                            }
-                        },
-                        readOnly = isWidthHardLocked,
-                        enabled = !isWidthHardLocked,
-                        label = { Text("Width") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        trailingIcon = if (isWidthHardLocked) {
-                            {
-                                Icon(
-                                    Icons.Outlined.Lock,
-                                    contentDescription = "Width locked",
-                                    tint = HordeColors.TextMuted,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .testTag("size_picker_width_lock_icon"),
-                                )
-                            }
-                        } else null,
-                        colors = if (isWidthSoftLocked) {
-                            OutlinedTextFieldDefaults.colors(
-                                unfocusedTextColor = HordeColors.TextSecondary,
-                                focusedTextColor = HordeColors.TextPrimary,
-                                unfocusedBorderColor = HordeColors.BorderSubtle,
-                            )
-                        } else {
-                            OutlinedTextFieldDefaults.colors()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(widthAlpha)
-                            .testTag("size_picker_width_field")
-                            .semantics {
-                                stateDescription = widthStateDesc
-                            },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { stepWidth(-1) },
-                            enabled = !isWidthHardLocked && parsedW > SizeMathEngine.MIN_DIMENSION,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .testTag("size_picker_width_minus"),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Remove,
-                                contentDescription = "Decrease width",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { stepWidth(1) },
-                            enabled = !isWidthHardLocked && parsedW < SizeMathEngine.MAX_STEP_DIMENSION,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .testTag("size_picker_width_plus"),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = "Increase width",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
+                )
                 HordeIconButton(
                     tooltip = if (swapEnabled) "Swap width and height" else "Swap disabled (dimension locked)",
                     enabled = swapEnabled,
@@ -967,93 +1209,38 @@ fun SizePickerDialog(
                         tint = if (swapEnabled) HordeColors.TealSoft else HordeColors.TextMuted.copy(alpha = 0.5f),
                     )
                 }
-                Column(
+                AxisDimensionControl(
+                    label = "Height",
+                    draftValue = draftH,
+                    parsedValue = parsedH,
+                    isHardLocked = isHeightHardLocked,
+                    isSoftLocked = isHeightSoftLocked,
+                    alpha = heightAlpha,
+                    stateDescriptionText = heightStateDesc,
+                    fieldTestTag = "size_picker_height_field",
+                    lockIconTestTag = "size_picker_height_lock_icon",
+                    minusTestTag = "size_picker_height_minus",
+                    plusTestTag = "size_picker_height_plus",
+                    onValueChange = { raw ->
+                        draftH = raw
+                        raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedH ->
+                            val snappedH = SizeMathEngine.snapTo64(typedH)
+                                .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
+                            val nextW = syncPartnerForHeight(snappedH)
+                            syncUnlockedPresetsForDimensions(nextW, snappedH)
+                        }
+                    },
+                    onStep = { delta ->
+                        stepAxis(
+                            isHardLocked = isHeightHardLocked,
+                            current = parsedH,
+                            deltaSteps = delta,
+                            applyPrimary = { draftH = it.toString() },
+                            syncPartner = { nextH -> syncPartnerForHeight(nextH) to nextH },
+                        )
+                    },
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draftH,
-                        onValueChange = { raw ->
-                            if (!isHeightHardLocked) {
-                                draftH = raw
-                                raw.toIntOrNull()?.takeIf { it > 0 }?.let { typedH ->
-                                    val snappedH = SizeMathEngine.snapTo64(typedH)
-                                        .coerceAtMost(SizeMathEngine.MAX_STEP_DIMENSION)
-                                    val nextW = syncPartnerForHeight(snappedH)
-                                    syncUnlockedPresetsForDimensions(nextW, snappedH)
-                                }
-                            }
-                        },
-                        readOnly = isHeightHardLocked,
-                        enabled = !isHeightHardLocked,
-                        label = { Text("Height") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        trailingIcon = if (isHeightHardLocked) {
-                            {
-                                Icon(
-                                    Icons.Outlined.Lock,
-                                    contentDescription = "Height locked",
-                                    tint = HordeColors.TextMuted,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .testTag("size_picker_height_lock_icon"),
-                                )
-                            }
-                        } else null,
-                        colors = if (isHeightSoftLocked) {
-                            OutlinedTextFieldDefaults.colors(
-                                unfocusedTextColor = HordeColors.TextSecondary,
-                                focusedTextColor = HordeColors.TextPrimary,
-                                unfocusedBorderColor = HordeColors.BorderSubtle,
-                            )
-                        } else {
-                            OutlinedTextFieldDefaults.colors()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(heightAlpha)
-                            .testTag("size_picker_height_field")
-                            .semantics {
-                                stateDescription = heightStateDesc
-                            },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { stepHeight(-1) },
-                            enabled = !isHeightHardLocked && parsedH > SizeMathEngine.MIN_DIMENSION,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .testTag("size_picker_height_minus"),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Remove,
-                                contentDescription = "Decrease height",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { stepHeight(1) },
-                            enabled = !isHeightHardLocked && parsedH < SizeMathEngine.MAX_STEP_DIMENSION,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .testTag("size_picker_height_plus"),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = "Increase height",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             Text(
@@ -1472,15 +1659,11 @@ fun ModelPickerDialog(
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
 ) {
-    var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
-    val activeFilter = filterState ?: localFilter
-    val latestFilter by rememberUpdatedState(activeFilter)
-    val latestOnFilterStateChange by rememberUpdatedState(onFilterStateChange)
-    val updateFilter: ((ModelsPickerFilterState) -> ModelsPickerFilterState) -> Unit = { transform ->
-        val next = transform(latestFilter)
-        localFilter = next
-        latestOnFilterStateChange?.invoke(next)
-    }
+    val (activeFilter, updateFilter) = rememberSyncedFilterState(
+        defaultValue = { ModelsPickerFilterState() },
+        externalState = filterState,
+        onExternalStateChange = onFilterStateChange,
+    )
 
     val effectiveFilter = remember(activeFilter) {
         if (!activeFilter.filterPseudo &&
@@ -1606,15 +1789,11 @@ fun ModelBrowserContent(
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
 ) {
-    var localFilter by remember { mutableStateOf(filterState ?: ModelsPickerFilterState()) }
-    val activeFilter = filterState ?: localFilter
-    val latestFilter by rememberUpdatedState(activeFilter)
-    val latestOnFilterStateChange by rememberUpdatedState(onFilterStateChange)
-    val updateFilter: ((ModelsPickerFilterState) -> ModelsPickerFilterState) -> Unit = { transform ->
-        val next = transform(latestFilter)
-        localFilter = next
-        latestOnFilterStateChange?.invoke(next)
-    }
+    val (activeFilter, updateFilter) = rememberSyncedFilterState(
+        defaultValue = { ModelsPickerFilterState() },
+        externalState = filterState,
+        onExternalStateChange = onFilterStateChange,
+    )
 
     val effectiveFilter = remember(activeFilter) {
         if (!activeFilter.filterPseudo &&
@@ -2127,62 +2306,28 @@ private fun ModelBrowserBody(
             val hasPreview = showModelPreviews && model.previewImageUrls.isNotEmpty()
             val previewUrl = model.previewImageUrls.firstOrNull()
 
-            Surface(
-                color = HordeColors.SubCardSurface,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        if (selected) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(
-                        onClickLabel = if (selectable) {
-                            if (selected) "Deselect ${model.name}" else "Select ${model.name}"
-                        } else {
-                            "Inspect ${model.name} details"
-                        },
-                    ) {
-                        if (selectable) {
-                            onToggleModel(model.name)
-                        } else {
-                            onTapModel(model)
-                        }
+            PreviewOverlayCard(
+                selected = selected,
+                cornerRadius = 12.dp,
+                minPreviewHeight = 96.dp,
+                previewUrl = if (hasPreview) previewUrl else null,
+                previewContentDescription = model.name,
+                cardTestTag = "model_card_${model.name}",
+                previewBgTestTag = "model_card_preview_bg_${model.name}",
+                onClickLabel = if (selectable) {
+                    if (selected) "Deselect ${model.name}" else "Select ${model.name}"
+                } else {
+                    "Inspect ${model.name} details"
+                },
+                onClick = {
+                    if (selectable) {
+                        onToggleModel(model.name)
+                    } else {
+                        onTapModel(model)
                     }
-                    .testTag("model_card_${model.name}"),
+                },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = if (hasPreview) 96.dp else Dp.Unspecified),
-                ) {
-                    if (hasPreview && previewUrl != null) {
-                        AsyncImage(
-                            model = previewUrl,
-                            contentDescription = model.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .testTag("model_card_preview_bg_${model.name}"),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.52f),
-                                            Color.Black.copy(alpha = 0.75f),
-                                        ),
-                                    ),
-                                ),
-                        )
-                    }
-
-                    Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2337,7 +2482,6 @@ private fun ModelBrowserBody(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -2350,95 +2494,41 @@ fun ModelInfoDialog(
     modelsAvailabilityStale: Boolean = false,
 ) {
     val fullDescription = model.description.ifBlank { model.showcaseText }
-    var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
-
-    enlargedPreviewUrl?.let { url ->
-        EnlargedPreviewDialog(
-            title = model.name,
-            previewUrl = url,
-            onDismiss = { enlargedPreviewUrl = null },
-        )
-    }
-
-    HordeModalDialog(
-        modifier = Modifier.testTag("model_info_dialog"),
+    AssetInfoModalScaffold(
+        title = model.name,
+        subtitle = HordeModelAvailability.formatCardSubtitle(
+            model = model,
+            isStale = modelsAvailabilityStale,
+        ),
+        subtitleColor = if (model.workers <= 0 && model.availabilityKnown) HordeColors.AmberText else HordeColors.TextMuted,
+        dialogTestTag = "model_info_dialog",
+        closeTooltip = "Close model info",
+        closeTestTag = "model_info_close_button",
+        previewUrls = model.previewImageUrls,
+        thumbnailWidth = 180.dp,
+        thumbnailHeight = 140.dp,
+        previewRowTestTag = "model_previews_horizontal_row",
+        previewTagPrefix = "model_preview_thumbnail",
         onDismiss = onDismiss,
-        maxWidth = 600.dp,
-        header = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = model.name,
-                    color = HordeColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = HordeModelAvailability.formatCardSubtitle(
-                        model = model,
-                        isStale = modelsAvailabilityStale,
-                    ),
-                    color = if (model.workers <= 0 && model.availabilityKnown) HordeColors.AmberText else HordeColors.TextMuted,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-        footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onViewModelWorkers != null) {
-                    HordeOutlinedButton(
-                        tooltip = "View AI Horde workers currently serving this model",
-                        onClick = {
-                            onDismiss()
-                            onViewModelWorkers(model)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("model_info_view_workers_button"),
-                    ) {
-                        Text("View Workers", fontSize = 12.sp)
-                    }
-                }
-                HordeTextButton(
-                    tooltip = "Close model info",
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("model_info_close_button"),
+        extraFooterAction = onViewModelWorkers?.let { viewWorkers ->
+            @Composable {
+                HordeOutlinedButton(
+                    tooltip = "View AI Horde workers currently serving this model",
+                    onClick = {
+                        onDismiss()
+                        viewWorkers(model)
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("model_info_view_workers_button"),
                 ) {
-                    Text("Close", color = HordeColors.TealSoft)
+                    Text("View Workers", fontSize = 12.sp)
                 }
             }
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (model.previewImageUrls.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("model_previews_horizontal_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    model.previewImageUrls.forEachIndexed { idx, url ->
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "${model.name} preview $idx",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 180.dp, height = 140.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .testTag("model_preview_thumbnail_$idx")
-                                .clickable { enlargedPreviewUrl = url },
-                        )
-                    }
-                }
-            }
-
-            if (fullDescription.isNotBlank()) {
+        if (fullDescription.isNotBlank()) {
                 DetailRow(label = "Description", value = fullDescription)
             }
             DetailRow(label = "Baseline", value = model.baseline)
@@ -2483,7 +2573,6 @@ fun ModelInfoDialog(
                 value = "${model.suggestedWidth} × ${model.suggestedHeight}",
                 monospace = true,
             )
-        }
     }
 }
 
@@ -2572,15 +2661,11 @@ fun StylesPickerDialog(
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
 ) {
-    var localFilter by remember { mutableStateOf(filterState ?: StylesPickerFilterState()) }
-    val activeFilter = filterState ?: localFilter
-    val latestFilter by rememberUpdatedState(activeFilter)
-    val latestOnFilterStateChange by rememberUpdatedState(onFilterStateChange)
-    val updateFilter: ((StylesPickerFilterState) -> StylesPickerFilterState) -> Unit = { transform ->
-        val next = transform(latestFilter)
-        localFilter = next
-        latestOnFilterStateChange?.invoke(next)
-    }
+    val (activeFilter, updateFilter) = rememberSyncedFilterState(
+        defaultValue = { StylesPickerFilterState() },
+        externalState = filterState,
+        onExternalStateChange = onFilterStateChange,
+    )
 
     val effectiveFilter = remember(activeFilter) {
         if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
@@ -2668,15 +2753,11 @@ fun StylesBrowserContent(
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
 ) {
-    var localFilter by remember { mutableStateOf(filterState ?: StylesPickerFilterState()) }
-    val activeFilter = filterState ?: localFilter
-    val latestFilter by rememberUpdatedState(activeFilter)
-    val latestOnFilterStateChange by rememberUpdatedState(onFilterStateChange)
-    val updateFilter: ((StylesPickerFilterState) -> StylesPickerFilterState) -> Unit = { transform ->
-        val next = transform(latestFilter)
-        localFilter = next
-        latestOnFilterStateChange?.invoke(next)
-    }
+    val (activeFilter, updateFilter) = rememberSyncedFilterState(
+        defaultValue = { StylesPickerFilterState() },
+        externalState = filterState,
+        onExternalStateChange = onFilterStateChange,
+    )
 
     val effectiveFilter = remember(activeFilter) {
         if (activeFilter.selectedCategory.equals(PseudoModels.STYLE_CATEGORY, ignoreCase = true)) {
@@ -2944,65 +3025,31 @@ private fun StylesBrowserBody(
             }.joinToString(" · ")
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
 
-            Surface(
-                color = HordeColors.SubCardSurface,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        if (active) HordeColors.TealPrimary else HordeColors.BorderSubtle,
-                        RoundedCornerShape(10.dp),
-                    )
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(
-                        onClickLabel = when {
-                            selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
-                            selectable -> "Select ${style.name}"
-                            else -> "Inspect ${style.name} details"
-                        },
-                    ) {
-                        if (selectable) {
-                            onSelect(style)
-                        } else if (style.id != "none") {
-                            onTapStyle(style)
-                        }
+            PreviewOverlayCard(
+                selected = active,
+                cornerRadius = 10.dp,
+                minPreviewHeight = 80.dp,
+                previewUrl = if (hasPreview) previewUrl else null,
+                previewContentDescription = style.name,
+                cardTestTag = "style_card_${style.id}",
+                previewBgTestTag = "style_card_preview_bg_${style.id}",
+                onClickLabel = when {
+                    selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
+                    selectable -> "Select ${style.name}"
+                    else -> "Inspect ${style.name} details"
+                },
+                onClick = {
+                    if (selectable) {
+                        onSelect(style)
+                    } else if (style.id != "none") {
+                        onTapStyle(style)
                     }
-                    .testTag("style_card_${style.id}"),
+                },
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (hasPreview) 80.dp else Dp.Unspecified),
-                ) {
-                    if (hasPreview && previewUrl != null) {
-                        AsyncImage(
-                            model = previewUrl,
-                            contentDescription = style.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .testTag("style_card_preview_bg_${style.id}"),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.52f),
-                                            Color.Black.copy(alpha = 0.75f),
-                                        ),
-                                    ),
-                                ),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(cardPadding),
+                        .padding(cardPadding),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -3100,23 +3147,12 @@ private fun StylesBrowserBody(
             }
         }
     }
-}
 
 @Composable
 fun StyleInfoDialog(
     style: HordeStyle,
     onDismiss: () -> Unit,
 ) {
-    var enlargedPreviewUrl by remember { mutableStateOf<String?>(null) }
-
-    enlargedPreviewUrl?.let { url ->
-        EnlargedPreviewDialog(
-            title = style.name,
-            previewUrl = url,
-            onDismiss = { enlargedPreviewUrl = null },
-        )
-    }
-
     val sourceLabel = when {
         PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
         style.inApi && style.inRepo -> "Styles API · Repo"
@@ -3140,65 +3176,21 @@ fun StyleInfoDialog(
         }
     }
 
-    HordeModalDialog(
-        modifier = Modifier.testTag("style_info_dialog"),
+    AssetInfoModalScaffold(
+        title = style.name,
+        subtitle = sourceLabel,
+        subtitleColor = HordeColors.TextMuted,
+        dialogTestTag = "style_info_dialog",
+        closeTooltip = "Close style info",
+        closeTestTag = "style_info_close_button",
+        previewUrls = if (style.id != "none") previews else emptyList(),
+        thumbnailWidth = 160.dp,
+        thumbnailHeight = 130.dp,
+        previewRowTestTag = "style_previews_horizontal_row",
+        previewTagPrefix = "style_preview_thumbnail",
         onDismiss = onDismiss,
-        maxWidth = 600.dp,
-        header = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = style.name,
-                    color = HordeColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = sourceLabel,
-                    color = HordeColors.TextMuted,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-        footer = {
-            HordeTextButton(
-                tooltip = "Close style info",
-                onClick = onDismiss,
-                modifier = Modifier.testTag("style_info_close_button"),
-            ) {
-                Text("Close", color = HordeColors.TealSoft)
-            }
-        },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (previews.isNotEmpty() && style.id != "none") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("style_previews_horizontal_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    previews.forEachIndexed { idx, url ->
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "${style.name} preview $idx",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 160.dp, height = 130.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .testTag("style_preview_thumbnail_$idx")
-                                .clickable { enlargedPreviewUrl = url },
-                        )
-                    }
-                }
-            }
-
-            DetailRow(label = "Source", value = sourceLabel)
+        DetailRow(label = "Source", value = sourceLabel)
             style.creator?.takeIf { it.isNotBlank() }?.let {
                 DetailRow(label = "Creator", value = it)
             }
@@ -3230,7 +3222,6 @@ fun StyleInfoDialog(
                     value = style.lockedFields.joinToString(", ") { it.name },
                 )
             }
-        }
     }
 }
 
