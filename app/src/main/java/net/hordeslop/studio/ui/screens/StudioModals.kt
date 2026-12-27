@@ -59,6 +59,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -107,6 +109,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -167,6 +170,7 @@ import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.ParsedImageMetadata
+import net.hordeslop.studio.domain.PromptHistoryGrouper
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.domain.PromptTarget
@@ -182,6 +186,113 @@ import net.hordeslop.studio.ui.components.ModalDialogMetrics
 import net.hordeslop.studio.ui.theme.HordeColors
 
 @Composable
+private fun PromptHistoryRecordCard(
+    rec: PromptRecord,
+    isFavoriteDisplay: Boolean,
+    exactDuplicateCount: Int = 1,
+    variantCount: Int = 0,
+    variantsExpanded: Boolean = false,
+    onToggleVariants: (() -> Unit)? = null,
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val displayPrompt = PromptHistoryGrouper.effectivePrompt(rec)
+    val displayNegative = PromptHistoryGrouper.effectiveNegative(rec).trim()
+    val cardShape = RoundedCornerShape(10.dp)
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = cardShape,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .border(1.dp, HordeColors.BorderSubtle, cardShape)
+            .testTag("history_record_${rec.id}")
+            .clickable(onClick = onSelect),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = if (variantCount > 0) 4.dp else 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!rec.title.isNullOrBlank()) {
+                        Text(
+                            text = "Style: ${rec.title}",
+                            fontSize = 10.sp,
+                            color = HordeColors.TealSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = displayPrompt,
+                        fontSize = 12.sp,
+                        color = HordeColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (displayNegative.isNotBlank()) {
+                        Text(
+                            text = "Neg: $displayNegative",
+                            fontSize = 11.sp,
+                            color = HordeColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val countSuffix = if (exactDuplicateCount > 1) " · ×$exactDuplicateCount" else ""
+                    Text(
+                        text = "${rec.model} · ${rec.steps} steps$countSuffix",
+                        fontSize = 11.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+                HordeIconButton(
+                    tooltip = if (isFavoriteDisplay) "Remove from favorites" else "Add to favorites",
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.testTag("history_favorite_toggle_${rec.id}"),
+                ) {
+                    Icon(
+                        if (isFavoriteDisplay) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavoriteDisplay) "Remove from favorites" else "Add to favorites",
+                        tint = if (isFavoriteDisplay) HordeColors.AmberZone else HordeColors.TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (variantCount > 0 && onToggleVariants != null) {
+                val label = if (variantCount == 1) "1 variant" else "$variantCount variants"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onToggleVariants)
+                        .padding(horizontal = 10.dp)
+                        .testTag("history_variants_toggle_${rec.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        if (variantsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = HordeColors.TealSoft,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (variantsExpanded) "Hide $label" else "Show $label",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TealSoft,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun HistoryFavoritesDialog(
     mode: String,
     records: List<PromptRecord>,
@@ -190,16 +301,13 @@ fun HistoryFavoritesDialog(
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = records.filter { rec ->
-        if (mode == "favorites" && !rec.isFavorite) return@filter false
-        if (query.isBlank()) return@filter true
-        val q = query.trim().lowercase()
-        rec.prompt.lowercase().contains(q) ||
-            (rec.rawPrompt?.lowercase()?.contains(q) == true) ||
-            rec.negativePrompt.lowercase().contains(q) ||
-            (rec.rawNegativePrompt?.lowercase()?.contains(q) == true) ||
-            rec.model.lowercase().contains(q) ||
-            (rec.title?.lowercase()?.contains(q) == true)
+    val expandedGroups = remember(mode, query) { mutableStateMapOf<String, Boolean>() }
+    val grouped = remember(mode, records, query) {
+        PromptHistoryGrouper.groupRecords(
+            records = records,
+            favoritesOnly = mode == "favorites",
+            query = query,
+        )
     }
 
     HordeModalDialog(
@@ -226,7 +334,7 @@ fun HistoryFavoritesDialog(
                 .fillMaxWidth()
                 .testTag("history_favorites_search_input"),
         )
-        if (filtered.isEmpty()) {
+        if (grouped.isEmpty()) {
             Text(
                 text = if (mode == "favorites") "No favorite prompts yet." else "No prompt history yet.",
                 fontSize = 12.sp,
@@ -240,67 +348,41 @@ fun HistoryFavoritesDialog(
                     .weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(filtered, key = { it.id }) { rec ->
-                    val displayPrompt = rec.rawPrompt?.takeIf { it.isNotBlank() } ?: rec.prompt
-                    val displayNegative = (rec.rawNegativePrompt ?: rec.negativePrompt).trim()
-                    val cardShape = RoundedCornerShape(10.dp)
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = cardShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .border(1.dp, HordeColors.BorderSubtle, cardShape)
-                            .testTag("history_record_${rec.id}")
-                            .clickable { onSelect(rec) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (!rec.title.isNullOrBlank()) {
-                                    Text(
-                                        text = "Style: ${rec.title}",
-                                        fontSize = 10.sp,
-                                        color = HordeColors.TealSoft,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                items(grouped, key = { it.id }) { group ->
+                    val rec = group.representative
+                    val isExpanded = expandedGroups[group.id] ?: group.autoExpandVariants
+                    val primaryFav = group.exactDuplicates.any { it.isFavorite }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PromptHistoryRecordCard(
+                            rec = rec,
+                            isFavoriteDisplay = primaryFav,
+                            exactDuplicateCount = group.exactDuplicates.size,
+                            variantCount = group.variants.size,
+                            variantsExpanded = isExpanded,
+                            onToggleVariants = if (group.variants.isNotEmpty()) {
+                                { expandedGroups[group.id] = !isExpanded }
+                            } else {
+                                null
+                            },
+                            onSelect = { onSelect(rec) },
+                            onToggleFavorite = {
+                                if (primaryFav) {
+                                    group.exactDuplicates
+                                        .filter { it.isFavorite }
+                                        .forEach { dup -> onToggleFavorite(dup.id, true) }
+                                } else {
+                                    onToggleFavorite(rec.id, false)
                                 }
-                                Text(
-                                    text = displayPrompt,
-                                    fontSize = 12.sp,
-                                    color = HordeColors.TextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (displayNegative.isNotBlank()) {
-                                    Text(
-                                        text = "Neg: $displayNegative",
-                                        fontSize = 11.sp,
-                                        color = HordeColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Text(
-                                    text = "${rec.model} · ${rec.steps} steps",
-                                    fontSize = 11.sp,
-                                    color = HordeColors.TextMuted,
-                                )
-                            }
-                            HordeIconButton(
-                                tooltip = if (rec.isFavorite) "Remove from favorites" else "Add to favorites",
-                                onClick = { onToggleFavorite(rec.id, rec.isFavorite) },
-                                modifier = Modifier.testTag("history_favorite_toggle_${rec.id}"),
-                            ) {
-                                Icon(
-                                    if (rec.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                    contentDescription = if (rec.isFavorite) "Remove from favorites" else "Add to favorites",
-                                    tint = if (rec.isFavorite) HordeColors.AmberZone else HordeColors.TextMuted,
-                                    modifier = Modifier.size(18.dp),
+                            },
+                        )
+                        if (isExpanded && group.variants.isNotEmpty()) {
+                            group.variants.forEach { variant ->
+                                PromptHistoryRecordCard(
+                                    rec = variant,
+                                    isFavoriteDisplay = variant.isFavorite,
+                                    onSelect = { onSelect(variant) },
+                                    onToggleFavorite = { onToggleFavorite(variant.id, variant.isFavorite) },
+                                    modifier = Modifier.padding(start = 16.dp),
                                 )
                             }
                         }
