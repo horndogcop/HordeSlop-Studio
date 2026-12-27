@@ -198,6 +198,9 @@ class AiHordeWebViewSecurityTest {
         assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl("about:blank", restrictToHordeDomains = true))
         assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl("https://civitai.com/", restrictToHordeDomains = true))
         assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl("https://aihorde.net.attacker.org/", restrictToHordeDomains = true))
+        assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl("https://challenges.cloudflare.com/", restrictToHordeDomains = true))
+        assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl("https://static.cloudflareinsights.com/", restrictToHordeDomains = true))
+        assertFalse(AiHordeDomainValidator.isAllowedHordeDomain("https://challenges.cloudflare.com/"))
         assertFalse(AiHordeDomainValidator.isTrustedJsBridgeUrl(null, restrictToHordeDomains = true))
     }
 

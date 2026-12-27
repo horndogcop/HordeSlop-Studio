@@ -3,6 +3,8 @@ package net.hordeslop.studio.ui.components
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.webkit.CookieManager
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -67,6 +69,40 @@ class AiHordeWebViewTest {
         assertFalse(AiHordeDomainValidator.isAllowedHordeDomain(""))
         assertFalse(AiHordeDomainValidator.isAllowedHordeDomain("   "))
         assertFalse(AiHordeDomainValidator.isAllowedHordeDomain("invalid-uri"))
+    }
+
+    @Test
+    fun testDomainValidatorAllowsHttpsCloudflareChallengeDomainsForNavigation() {
+        assertTrue(AiHordeDomainValidator.isAllowedChallengeDomain("https://challenges.cloudflare.com/turnstile/v0/api.js"))
+        assertTrue(AiHordeDomainValidator.isAllowedChallengeDomain("https://sub.challenges.cloudflare.com/"))
+        assertTrue(AiHordeDomainValidator.isAllowedChallengeDomain("https://cloudflareinsights.com/"))
+        assertTrue(AiHordeDomainValidator.isAllowedChallengeDomain("https://static.cloudflareinsights.com/beacon.min.js"))
+
+        assertTrue(AiHordeDomainValidator.isAllowedInAppNavigationUrl("https://aihorde.net/"))
+        assertTrue(AiHordeDomainValidator.isAllowedInAppNavigationUrl("https://challenges.cloudflare.com/"))
+        assertTrue(AiHordeDomainValidator.isAllowedInAppNavigationUrl("https://static.cloudflareinsights.com/beacon.min.js"))
+
+        assertFalse(AiHordeDomainValidator.isAllowedChallengeDomain("http://challenges.cloudflare.com/"))
+        assertFalse(AiHordeDomainValidator.isAllowedChallengeDomain("https://challenges.cloudflare.com.attacker.org/"))
+        assertFalse(AiHordeDomainValidator.isAllowedChallengeDomain("https://evil-challenges.cloudflare.com/"))
+        assertFalse(AiHordeDomainValidator.isAllowedChallengeDomain("https://cloudflareinsights.com.attacker.org/"))
+        assertFalse(AiHordeDomainValidator.isAllowedChallengeDomain("https://discord.gg/"))
+        assertFalse(AiHordeDomainValidator.isAllowedInAppNavigationUrl("https://discord.gg/"))
+        assertFalse(AiHordeDomainValidator.isAllowedInAppNavigationUrl("https://google.com/"))
+    }
+
+    @Test
+    fun testConfigureWebViewCookiesEnablesFirstAndThirdPartyCookies() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(false)
+        val webView = WebView(context)
+        cookieManager.setAcceptThirdPartyCookies(webView, false)
+
+        configureWebViewCookies(webView)
+
+        assertTrue(cookieManager.acceptCookie())
+        assertTrue(cookieManager.acceptThirdPartyCookies(webView))
     }
 
     @Test

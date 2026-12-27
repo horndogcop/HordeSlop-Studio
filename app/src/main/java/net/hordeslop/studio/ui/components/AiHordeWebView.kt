@@ -15,6 +15,7 @@ import android.os.Looper
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -85,6 +86,10 @@ const val AI_HORDE_HOME_URL = "https://aihorde.net"
 
 object AiHordeDomainValidator {
     private val ALLOWED_DOMAINS = listOf("aihorde.net", "haidra.net")
+    private val ALLOWED_CHALLENGE_DOMAINS = listOf(
+        "challenges.cloudflare.com",
+        "cloudflareinsights.com",
+    )
 
     fun isAllowedHordeDomain(url: String): Boolean {
         if (url.isBlank()) return false
@@ -93,6 +98,20 @@ object AiHordeDomainValidator {
         return ALLOWED_DOMAINS.any { domain ->
             host == domain || host.endsWith(".$domain")
         }
+    }
+
+    fun isAllowedChallengeDomain(url: String): Boolean {
+        if (url.isBlank()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return ALLOWED_CHALLENGE_DOMAINS.any { domain ->
+            host == domain || host.endsWith(".$domain")
+        }
+    }
+
+    fun isAllowedInAppNavigationUrl(url: String): Boolean {
+        return isAllowedHordeDomain(url) || isAllowedChallengeDomain(url)
     }
 
     fun shouldAttachJsBridge(restrictToHordeDomains: Boolean): Boolean = restrictToHordeDomains
@@ -648,6 +667,15 @@ private fun OpenInExternalBrowserButton(
     }
 }
 
+internal fun configureWebViewCookies(webView: WebView) {
+    runCatching {
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+        }
+    }
+}
+
 @Composable
 fun AiHordeWebViewPane(
     onApplyParsedMetadata: (ParsedImageMetadata, String) -> Unit,
@@ -664,6 +692,7 @@ fun AiHordeWebViewPane(
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var lastHordeUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -682,6 +711,7 @@ fun AiHordeWebViewPane(
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { CookieManager.getInstance().flush() }
             webViewRef?.apply {
                 stopLoading()
                 destroy()
@@ -712,6 +742,7 @@ fun AiHordeWebViewPane(
         if (isActive) {
             view.onResume()
         } else {
+            runCatching { CookieManager.getInstance().flush() }
             view.onPause()
         }
     }
@@ -727,6 +758,9 @@ fun AiHordeWebViewPane(
     fun syncWebViewState(view: WebView?, url: String?, nextIsLoading: Boolean? = null) {
         if (!url.isNullOrBlank()) {
             currentUrl = url
+            if (AiHordeDomainValidator.isAllowedHordeDomain(url)) {
+                lastHordeUrl = url
+            }
             onUrlChange?.invoke(url)
         }
         canGoBack = view?.canGoBack() == true
@@ -745,7 +779,7 @@ fun AiHordeWebViewPane(
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return true
 
         if (restrictToHordeDomains) {
-            val isAllowed = AiHordeDomainValidator.isAllowedHordeDomain(rawUrl)
+            val isAllowed = AiHordeDomainValidator.isAllowedInAppNavigationUrl(rawUrl)
             if (!isAllowed) {
                 GenerationUrlParser.forwardToBrowser(context, rawUrl)
                 onShowMessage("Opening external link in default browser")
@@ -933,6 +967,8 @@ fun AiHordeWebViewPane(
                         setSupportMultipleWindows(false)
                     }
 
+                    configureWebViewCookies(this)
+
                     configureHordeJsBridge(
                         webView = this,
                         context = ctx,
@@ -1020,7 +1056,7 @@ fun AiHordeWebViewPane(
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             if (restrictToHordeDomains && !url.isNullOrBlank() &&
                                 url != "about:blank" && !url.startsWith("data:") && !url.startsWith("blob:") &&
-                                !AiHordeDomainValidator.isAllowedHordeDomain(url)
+                                !AiHordeDomainValidator.isAllowedInAppNavigationUrl(url)
                             ) {
                                 view?.stopLoading()
                                 GenerationUrlParser.forwardToBrowser(ctx, url)
@@ -1028,7 +1064,10 @@ fun AiHordeWebViewPane(
                                 if (view?.canGoBack() == true) {
                                     view.goBack()
                                 } else {
-                                    view?.loadUrl(initialUrl)
+                                    val fallbackUrl = lastHordeUrl.takeIf {
+                                        it.isNotBlank() && AiHordeDomainValidator.isAllowedHordeDomain(it)
+                                    } ?: initialUrl
+                                    view?.loadUrl(fallbackUrl)
                                 }
                                 return
                             }
@@ -1041,6 +1080,7 @@ fun AiHordeWebViewPane(
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            runCatching { CookieManager.getInstance().flush() }
                             syncWebViewState(view, url, nextIsLoading = false)
 
                             val activeUrl = url ?: view?.url
