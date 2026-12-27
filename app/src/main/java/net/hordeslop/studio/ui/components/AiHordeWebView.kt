@@ -139,6 +139,7 @@ object AiHordeScriptInjector {
                 try {
                     if (typeof window !== 'undefined' && window.localStorage) {
                         window.localStorage.setItem('api_key', $safeKey);
+                        window.localStorage.setItem('apiKey', $safeKey);
                     }
                 } catch(e) {
                     console.error('Failed to set api_key in localStorage', e);
@@ -667,6 +668,27 @@ private fun OpenInExternalBrowserButton(
     }
 }
 
+internal fun configureWebViewSettings(settings: WebSettings) {
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        @Suppress("DEPRECATION")
+        databaseEnabled = true
+        useWideViewPort = true
+        loadWithOverviewMode = true
+        builtInZoomControls = true
+        displayZoomControls = false
+        allowFileAccess = false
+        allowContentAccess = false
+        @Suppress("DEPRECATION")
+        allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        allowUniversalAccessFromFileURLs = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        setSupportMultipleWindows(false)
+    }
+}
+
 internal fun configureWebViewCookies(
     webView: WebView,
     onSetAcceptCookie: (Boolean) -> Unit = { CookieManager.getInstance().setAcceptCookie(it) },
@@ -954,22 +976,7 @@ fun AiHordeWebViewPane(
                     )
                     visibility = if (isActive) View.VISIBLE else View.GONE
                     setBackgroundColor(android.graphics.Color.parseColor("#0F131A"))
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        allowFileAccess = false
-                        allowContentAccess = false
-                        @Suppress("DEPRECATION")
-                        allowFileAccessFromFileURLs = false
-                        @Suppress("DEPRECATION")
-                        allowUniversalAccessFromFileURLs = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        setSupportMultipleWindows(false)
-                    }
+                    configureWebViewSettings(settings)
 
                     configureWebViewCookies(this)
 
@@ -1096,6 +1103,9 @@ fun AiHordeWebViewPane(
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                             syncWebViewState(view, url)
+                            if (isActive && AiHordeDomainValidator.isTrustedJsBridgeUrl(url, restrictToHordeDomains)) {
+                                injectApiKeyIfNeeded(view, url)
+                            }
                         }
                     }
 

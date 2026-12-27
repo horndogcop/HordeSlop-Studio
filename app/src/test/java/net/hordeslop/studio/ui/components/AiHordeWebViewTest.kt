@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -120,12 +121,31 @@ class AiHordeWebViewTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun testConfigureWebViewSettingsEnablesStorageAndKeepsHardeningFlags() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val webView = WebView(context)
+
+        configureWebViewSettings(webView.settings)
+
+        assertTrue(webView.settings.javaScriptEnabled)
+        assertTrue(webView.settings.domStorageEnabled)
+        assertTrue(webView.settings.databaseEnabled)
+        assertFalse(webView.settings.allowFileAccess)
+        assertFalse(webView.settings.allowContentAccess)
+        assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, webView.settings.mixedContentMode)
+        assertFalse(webView.settings.supportMultipleWindows())
+    }
+
+    @Test
     fun testScriptInjectorBuildsValidLocalStorageScript() {
         val script = AiHordeScriptInjector.buildLocalStorageApiKeyScript("0000000000")
         assertTrue(script.contains("localStorage.setItem('api_key', \"0000000000\")"))
+        assertTrue(script.contains("localStorage.setItem('apiKey', \"0000000000\")"))
 
         val scriptWithSpecialChars = AiHordeScriptInjector.buildLocalStorageApiKeyScript("key\"with\\special")
         assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('api_key',"))
+        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('apiKey',"))
         assertTrue(scriptWithSpecialChars.contains("key\\\"with\\\\special"))
 
         assertTrue(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT.contains("navigator.clipboard.writeText"))
