@@ -1104,64 +1104,68 @@ private fun CollapsedSummaryIndicators(
     val summaryDescription = remember(indicators) {
         StudioSectionSummaryFormatter.accessibilityDescription(indicators)
     }
-    BoxWithConstraints(
+    Box(
         modifier = modifier.let { if (testTag != null) it.testTag(testTag) else it },
         contentAlignment = Alignment.CenterEnd,
     ) {
-        val availableWidthDp = maxWidth.value
-        val fullTextLength = indicators.sumOf { it.label(compact = false).length } + (indicators.size - 1) * 3
-        val compactTextLength = indicators.sumOf { it.label(compact = true).length } + (indicators.size - 1) * 3
-        // Conservative width estimate so summaries never clip or collide across font scales.
-        val dpPerChar = 6.2f * fontScale
-        val mode = when {
-            availableWidthDp >= fullTextLength * dpPerChar -> "full"
-            availableWidthDp >= compactTextLength * dpPerChar -> "compact"
-            else -> "icon"
-        }
-        if (mode == "icon") {
-            Icon(
-                imageVector = Icons.Outlined.Tune,
-                contentDescription = summaryDescription,
-                tint = HordeColors.TealSoft,
-                modifier = Modifier.size(14.dp),
-            )
-        } else {
-            val useCompact = mode == "compact"
-            val annotated = buildAnnotatedString {
-                indicators.forEachIndexed { index, indicator ->
-                    if (index > 0) {
-                        withStyle(SpanStyle(color = HordeColors.TextMuted)) {
-                            append(" · ")
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            val availableWidthDp = maxWidth.value
+            val fullTextLength = indicators.sumOf { it.label(compact = false).length } + (indicators.size - 1) * 3
+            val compactTextLength = indicators.sumOf { it.label(compact = true).length } + (indicators.size - 1) * 3
+            // Conservative width estimate so summaries never clip or collide across font scales.
+            val dpPerChar = 6.2f * fontScale
+            val mode = when {
+                availableWidthDp >= fullTextLength * dpPerChar -> "full"
+                availableWidthDp >= compactTextLength * dpPerChar -> "compact"
+                else -> "icon"
+            }
+            if (mode == "icon") {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = summaryDescription,
+                    tint = HordeColors.TealSoft,
+                    modifier = Modifier.size(14.dp),
+                )
+            } else {
+                val useCompact = mode == "compact"
+                val annotated = buildAnnotatedString {
+                    indicators.forEachIndexed { index, indicator ->
+                        if (index > 0) {
+                            withStyle(SpanStyle(color = HordeColors.TextMuted)) {
+                                append(" · ")
+                            }
+                        }
+                        val style = when (indicator.tone) {
+                            SummaryIndicatorTone.ENABLED -> SpanStyle(color = HordeColors.TealSoft)
+                            SummaryIndicatorTone.DISABLED -> SpanStyle(
+                                color = HordeColors.RoseText,
+                                textDecoration = TextDecoration.LineThrough,
+                            )
+                            SummaryIndicatorTone.NEUTRAL -> SpanStyle(color = HordeColors.TextSecondary)
+                        }
+                        withStyle(style) {
+                            append(indicator.label(compact = useCompact))
                         }
                     }
-                    val style = when (indicator.tone) {
-                        SummaryIndicatorTone.ENABLED -> SpanStyle(color = HordeColors.TealSoft)
-                        SummaryIndicatorTone.DISABLED -> SpanStyle(
-                            color = HordeColors.RoseText,
-                            textDecoration = TextDecoration.LineThrough,
-                        )
-                        SummaryIndicatorTone.NEUTRAL -> SpanStyle(color = HordeColors.TextSecondary)
-                    }
-                    withStyle(style) {
-                        append(indicator.label(compact = useCompact))
-                    }
                 }
+                Text(
+                    text = annotated,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics {
+                        // Preserve semantic meaning (e.g., "Slow off") when strikethrough is used.
+                        contentDescription = summaryDescription
+                    },
+                )
             }
-            Text(
-                text = annotated,
-                fontSize = 11.sp,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics {
-                    // Preserve semantic meaning (e.g., "Slow off") when strikethrough is used.
-                    contentDescription = summaryDescription
-                },
-            )
         }
     }
 }
-
 @Composable
 fun CollapsibleSectionHeader(
     title: String,

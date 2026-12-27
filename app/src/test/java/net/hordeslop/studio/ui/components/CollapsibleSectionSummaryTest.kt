@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w720dp-h1280dp-mdpi")
+@Config(sdk = [34], qualifiers = "w800dp-h1600dp-mdpi")
 class CollapsibleSectionSummaryTest {
 
     @get:Rule
@@ -33,20 +34,22 @@ class CollapsibleSectionSummaryTest {
 
         composeTestRule.setContent {
             HordecraftTheme {
-                CollapsibleSectionHeader(
-                    title = "Post-Processing",
-                    collapsed = true,
-                    onToggle = {},
-                    headerTestTag = "pp_header",
-                    iconAtEnd = true,
-                    collapsedSummary = indicators,
-                    modifier = Modifier.width(600.dp),
-                )
+                Box(modifier = Modifier.width(600.dp)) {
+                    CollapsibleSectionHeader(
+                        title = "Post-Processing",
+                        collapsed = true,
+                        onToggle = {},
+                        headerTestTag = "pp_header",
+                        iconAtEnd = true,
+                        collapsedSummary = indicators,
+                    )
+                }
             }
         }
+        composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("pp_header_summary").assertIsDisplayed()
-        composeTestRule.onNodeWithText("GFP 0.6 · 4xNomos2_realplksr_dysample").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pp_header_summary", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("GFP 0.6 · 4xNomos2_realplksr_dysample", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -57,19 +60,21 @@ class CollapsibleSectionSummaryTest {
 
         composeTestRule.setContent {
             HordecraftTheme {
-                CollapsibleSectionHeader(
-                    title = "Horde Settings",
-                    collapsed = false,
-                    onToggle = {},
-                    headerTestTag = "hs_header",
-                    iconAtEnd = true,
-                    collapsedSummary = indicators,
-                    modifier = Modifier.width(600.dp),
-                )
+                Box(modifier = Modifier.width(600.dp)) {
+                    CollapsibleSectionHeader(
+                        title = "Horde Settings",
+                        collapsed = false,
+                        onToggle = {},
+                        headerTestTag = "hs_header",
+                        iconAtEnd = true,
+                        collapsedSummary = indicators,
+                    )
+                }
             }
         }
+        composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("hs_header_summary").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("hs_header_summary", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -82,18 +87,22 @@ class CollapsibleSectionSummaryTest {
         // Very narrow width should show icon with full semantic contentDescription instead of clipping text.
         composeTestRule.setContent {
             HordecraftTheme {
-                CollapsibleSectionHeader(
-                    title = "Post-Processing",
-                    collapsed = true,
-                    onToggle = {},
-                    headerTestTag = "pp_narrow",
-                    iconAtEnd = true,
-                    collapsedSummary = indicators,
-                    modifier = Modifier.width(180.dp),
-                )
+                Box(modifier = Modifier.width(180.dp)) {
+                    CollapsibleSectionHeader(
+                        title = "Post-Processing",
+                        collapsed = true,
+                        onToggle = {},
+                        headerTestTag = "pp_narrow",
+                        iconAtEnd = true,
+                        collapsedSummary = indicators,
+                    )
+                }
             }
         }
+        composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithContentDescription("GFP 0.6, 4xNomos2_realplksr_dysample").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pp_narrow_summary", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("GFP 0.6, 4xNomos2_realplksr_dysample", useUnmergedTree = true)
+            .assertIsDisplayed()
     }
 }
