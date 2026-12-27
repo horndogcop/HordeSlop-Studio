@@ -7,6 +7,31 @@ import org.junit.Test
 class StudioSectionSummaryFormatterTest {
 
     @Test
+    fun narrowFallbackTonePreservesNegativeIndicatorColor() {
+        assertEquals(
+            SummaryIndicatorTone.DISABLED,
+            StudioSectionSummaryFormatter.fallbackTone(
+                listOf(SummaryIndicator("Slow", SummaryIndicatorTone.DISABLED)),
+            ),
+        )
+        assertEquals(
+            SummaryIndicatorTone.DISABLED,
+            StudioSectionSummaryFormatter.fallbackTone(
+                listOf(
+                    SummaryIndicator("Trusted", SummaryIndicatorTone.ENABLED),
+                    SummaryIndicator("Slow", SummaryIndicatorTone.DISABLED),
+                ),
+            ),
+        )
+        assertEquals(
+            SummaryIndicatorTone.NEUTRAL,
+            StudioSectionSummaryFormatter.fallbackTone(
+                listOf(SummaryIndicator("Seed", SummaryIndicatorTone.NEUTRAL)),
+            ),
+        )
+    }
+
+    @Test
     fun defaultsProduceEmptySummaries() {
         assertTrue(
             StudioSectionSummaryFormatter.formatPostProcessing(

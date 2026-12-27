@@ -1123,10 +1123,15 @@ private fun CollapsedSummaryIndicators(
                 else -> "icon"
             }
             if (mode == "icon") {
+                val iconTint = when (StudioSectionSummaryFormatter.fallbackTone(indicators)) {
+                    SummaryIndicatorTone.ENABLED -> HordeColors.TealSoft
+                    SummaryIndicatorTone.DISABLED -> HordeColors.RoseText
+                    SummaryIndicatorTone.NEUTRAL -> HordeColors.TextSecondary
+                }
                 Icon(
                     imageVector = Icons.Outlined.Tune,
                     contentDescription = summaryDescription,
-                    tint = HordeColors.TealSoft,
+                    tint = iconTint,
                     modifier = Modifier.size(14.dp),
                 )
             } else {

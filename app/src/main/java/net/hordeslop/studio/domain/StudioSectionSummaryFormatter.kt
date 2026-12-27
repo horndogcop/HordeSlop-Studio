@@ -21,6 +21,12 @@ object StudioSectionSummaryFormatter {
 
     private const val STRENGTH_EPSILON = 0.001f
 
+    fun fallbackTone(indicators: List<SummaryIndicator>): SummaryIndicatorTone = when {
+        indicators.any { it.tone == SummaryIndicatorTone.DISABLED } -> SummaryIndicatorTone.DISABLED
+        indicators.any { it.tone == SummaryIndicatorTone.ENABLED } -> SummaryIndicatorTone.ENABLED
+        else -> SummaryIndicatorTone.NEUTRAL
+    }
+
     fun abbreviateFaceFixer(faceFixer: String): String = when (faceFixer) {
         "GFPGAN" -> "GFP"
         "CodeFormers" -> "CF"
