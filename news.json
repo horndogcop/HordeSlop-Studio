@@ -1,5 +1,17 @@
 [
   {
+    "date_published": "2026-12-27",
+    "importance": "Information",
+    "title": "HordeSlop Studio v1.1.0-beta.4 (Negative Weight) Released",
+    "newspiece": "A new beta release (v1.1.0) is now available! Download the signed APK and view release notes on the [GitHub Releases page](https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0-beta.3). This release is a bunch of refactoring, some bugfixes, visual improvements, and adds style search by userid, and adds worker counts for models (incomplete), update (only unchanged) image sizes when selecting a different model, fix the aihorde.net webview, gate moderator actions do I don't mistakenly pause someone because Gemini chose a stupid icon, and add more multicolumn layouts\nDid you know: You can subscribe to notifications of AIHorde (and HordeSlop Studio) notifications in settings?",
+    "tags": [
+      "release"
+    ],
+    "more_info_urls": [
+      "https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0-beta.3"
+    ]
+  },
+  {
     "date_published": "2026-12-23",
     "importance": "Information",
     "title": "HordeSlop Studio v1.0.0 (Extra Fingers) Released",
