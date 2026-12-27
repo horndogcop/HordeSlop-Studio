@@ -3243,7 +3243,6 @@ data class PreviewDetailTarget(
     val versionDescription: String = "",
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PromptInjectionTriad(
     apiActive: Boolean,
@@ -3449,6 +3448,7 @@ private fun CivitaiSearchResultCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CivitaiSearchDialog(
     tab: String,
