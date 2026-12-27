@@ -608,7 +608,6 @@ fun FullscreenPromptDialog(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> rememberSyncedFilterState(
     defaultValue: () -> T,
@@ -908,6 +907,7 @@ private fun AxisDimensionControl(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SizePickerDialog(
     width: Int,
