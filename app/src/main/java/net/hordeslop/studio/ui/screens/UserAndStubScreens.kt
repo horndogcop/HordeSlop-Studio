@@ -1593,6 +1593,7 @@ fun WorkersScreen(
     studio: StudioUiState,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
         vm.ensureWorkersLoadedForFullscreen()
     }
