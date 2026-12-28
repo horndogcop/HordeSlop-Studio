@@ -1752,14 +1752,13 @@ class HordeManagementUiTest {
             HordecraftTheme {
                 WorkerInspectionSubView(
                     worker = workerWithOwner,
-                    messages = emptyList(),
-                    messagesLoading = false,
-                    teams = emptyList(),
+                    toastMessage = null,
+                    onDismissToast = {},
                     onBack = {},
-                    onRefreshDetail = {},
+                    onRefresh = {},
+                    onEdit = {},
                     onToggleMaintenance = {},
-                    onEditSettings = {},
-                    onDeleteWorker = {},
+                    onDelete = {},
                     onPostMessage = { _, _ -> },
                     onDeleteMessage = {},
                     onCopyText = { _, _ -> },
@@ -1769,7 +1768,7 @@ class HordeManagementUiTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("worker_owner_lookup_button").performClick()
+        composeTestRule.onNodeWithTag("worker_owner_lookup_button").performScrollTo().performClick()
         assertEquals("zefexi5090#547884", inspectedOwner)
     }
 }
