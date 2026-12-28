@@ -83,6 +83,10 @@ enum class NavItemStyle(override val storageKey: String, val label: String) : St
 
 data class ParsedStudioJsonEdits(
     val prompt: String? = null,
+    val negativePrompt: String? = null,
+    val models: List<String>? = null,
+    val width: Int? = null,
+    val height: Int? = null,
     val steps: Int? = null,
     val cfg: Float? = null,
     val sampler: String? = null,
@@ -103,8 +107,9 @@ data class ParsedStudioJsonEdits(
 
 object StudioJsonSync {
     val TRACKED_PARAMS = setOf(
-        "steps", "cfg_scale", "sampler_name", "karras", "clip_skip",
-        "seed", "hires_fix", "post_processing", "nsfw", "censor_nsfw",
+        "steps", "cfg_scale", "sampler_name", "scheduler", "karras", "clip_skip",
+        "width", "height", "seed", "hires_fix", "post_processing", "facefixer_strength",
+        "nsfw", "censor_nsfw", "models",
     )
 
     fun parseEdits(rawJson: String): Result<ParsedStudioJsonEdits> = runCatching {
@@ -113,10 +118,24 @@ object StudioJsonSync {
         val params = root["params"] as? kotlinx.serialization.json.JsonObject
         val omitted = mutableSetOf<String>()
 
-        val prompt = (root["prompt"] as? kotlinx.serialization.json.JsonPrimitive)
+        val rawPrompt = (root["prompt"] as? kotlinx.serialization.json.JsonPrimitive)
             ?.takeIf { it.isString }
             ?.content
-        if (!root.containsKey("prompt")) omitted.add("prompt")
+        if (!root.containsKey("prompt") || rawPrompt == null) omitted.add("prompt")
+        val (prompt, negativePrompt) = if (rawPrompt != null) {
+            val (pos, neg) = HordePromptFormat.splitCombinedPrompt(rawPrompt)
+            pos to (if (rawPrompt.contains(HordePromptFormat.DELIMITER)) neg else "")
+        } else {
+            null to null
+        }
+
+        val models = if (root.containsKey("models")) {
+            (root["models"] as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf(String::isNotEmpty) }
+        } else {
+            omitted.add("models")
+            null
+        }
 
         fun intParam(key: String): Int? {
             if (params == null || !params.containsKey(key)) { omitted.add(key); return null }
@@ -135,13 +154,32 @@ object StudioJsonSync {
             return (params[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
         }
 
+        val width = intParam("width")
+        val height = intParam("height")
         val steps = intParam("steps")
         val cfg = floatParam("cfg_scale")
         val sampler = stringParam("sampler_name")
         val clipSkip = intParam("clip_skip")
         val seed = stringParam("seed")
         val hiresFix = boolParam("hires_fix")
-        val karras = boolParam("karras")
+        val scheduler = when {
+            params != null && params.containsKey("scheduler") -> {
+                (params["scheduler"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.content
+            }
+            params != null && params.containsKey("karras") -> {
+                (params["karras"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.content
+                    ?.toBooleanStrictOrNull()
+                    ?.let { if (it) "karras" else "normal" }
+            }
+            else -> {
+                omitted.add("scheduler")
+                omitted.add("karras")
+                null
+            }
+        }
         val nsfw = if (root.containsKey("nsfw")) {
             (root["nsfw"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
         } else {
@@ -166,16 +204,20 @@ object StudioJsonSync {
             hasUpscaler = true
             upscaler = items.firstOrNull { it in HordeConstants.UPSCALER_POST_PROCESSORS }
             stripBg = "strip_background" in items
-        } else if (params != null && !params.containsKey("post_processing")) {
+        } else if (params == null || !params.containsKey("post_processing")) {
             omitted.add("post_processing")
         }
 
         ParsedStudioJsonEdits(
             prompt = prompt,
+            negativePrompt = negativePrompt,
+            models = models,
+            width = width,
+            height = height,
             steps = steps,
             cfg = cfg,
             sampler = sampler,
-            scheduler = if (karras != null) (if (karras) "karras" else "normal") else null,
+            scheduler = scheduler,
             clipSkip = clipSkip,
             seed = seed,
             nsfw = nsfw,

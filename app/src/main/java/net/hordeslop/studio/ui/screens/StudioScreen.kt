@@ -547,7 +547,7 @@ fun StudioScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (studio.cfg <= 1f) 0.45f else 1f),
+                            .alpha((if (studio.cfg <= 1f) 0.45f else 1f) * fieldAlpha("prompt", 1f)),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
@@ -557,7 +557,7 @@ fun StudioScreen(
                             minLines = 2,
                             maxLines = 3,
                             label = { Text("Negative", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).testTag("studio_negative_prompt_input"),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             TinySquareAction(Icons.Outlined.ContentCopy, "Copy") {
@@ -587,7 +587,7 @@ fun StudioScreen(
                     )
                 }
                 val renderModelsPicker: @Composable () -> Unit = {
-                    Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.MODEL)) 1.0f else 0.55f)) {
+                    Box(modifier = Modifier.alpha(fieldAlpha("models", if (!studio.isFieldLocked(StyleFieldLock.MODEL)) 1.0f else 0.55f))) {
                         PickerRowButton(
                             label = "Models",
                             value = if (studio.selectedModels.size == 1) studio.selectedModels.first()
@@ -599,12 +599,14 @@ fun StudioScreen(
                     }
                 }
                 val renderSizePicker: @Composable () -> Unit = {
-                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
+                    val sizeOmittedAlpha = if ("width" in studio.omittedRequestFields || "height" in studio.omittedRequestFields) 0.45f else 1f
+                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha * sizeOmittedAlpha).testTag("studio_size_picker_box")) {
                         PickerRowButton(
                             label = "Size",
                             value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
                             locked = sizeLocked,
                             lockIcon = sizeResolution.isAnyLocked,
+                            modifier = Modifier.testTag("studio_size_picker_button"),
                             onClick = { if (!sizeLocked) showSizeModal = true },
                         )
                     }
@@ -790,7 +792,7 @@ fun StudioScreen(
                         }
                     }
                     val renderSchedulerDropdown: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(fieldAlpha("karras", if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) 0.7f else enabledParamAlpha))) {
+                        Box(modifier = Modifier.alpha(fieldAlpha("scheduler", if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) 0.7f else enabledParamAlpha))) {
                             DropdownFieldRow(
                                 label = "Scheduler",
                                 selected = studio.scheduler,
@@ -937,14 +939,14 @@ fun StudioScreen(
                                 checked = studio.nsfw,
                                 onCheckedChange = vm::updateNsfw,
                                 testTag = "studio_allow_nsfw_checkbox",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).alpha(fieldAlpha("nsfw", 1f)),
                             )
                             HordeCheckboxRow(
                                 label = "Censor NSFW",
                                 checked = studio.censorNsfw,
                                 onCheckedChange = vm::updateCensorNsfw,
                                 testTag = "studio_censor_nsfw_checkbox",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).alpha(fieldAlpha("censor_nsfw", 1f)),
                             )
                         }
                         if (supportsHiresFix || supportsTransparent) {
@@ -957,7 +959,8 @@ fun StudioScreen(
                                         label = "Hires-Fix",
                                         checked = studio.hiresFix,
                                         onCheckedChange = vm::updateHiresFix,
-                                        modifier = Modifier.weight(1f),
+                                        testTag = "studio_hires_fix_checkbox",
+                                        modifier = Modifier.weight(1f).alpha(fieldAlpha("hires_fix", 1f)),
                                     )
                                 }
                                 // TODO: Move Transparent generation to a dedicated Workflows section with QR codes.
@@ -2155,15 +2158,29 @@ fun StudioScreen(
             isInspectMode = true,
             onCopyJson = { text -> vm.copyText("request JSON", text) },
             onCopyCurl = vm::copyJsonRequestAsCurl,
-            onConfirmSend = { editedChunks ->
-                val first = editedChunks.firstOrNull().orEmpty()
-                val err = vm.applyEditedRequestJson(first)
-                if (err == null) {
+            onConfirmSend = { _ -> },
+            onApplyInspectEdits = { editedChunks, activeIdx ->
+                val modifiedChunks = editedChunks.indices
+                    .filter { idx -> editedChunks[idx] != currentChunks.getOrNull(idx) }
+                    .map { editedChunks[it] }
+                val targets = if (modifiedChunks.isNotEmpty()) {
+                    modifiedChunks
+                } else {
+                    listOfNotNull(editedChunks.getOrNull(activeIdx))
+                }
+                var firstError: String? = null
+                for (chunk in targets) {
+                    val err = vm.applyEditedRequestJson(chunk)
+                    if (err != null) {
+                        firstError = err
+                        break
+                    }
+                }
+                if (firstError == null) {
                     viewOnlyRawJsonPayloads = null
                     vm.showToast("Applied request JSON edits to Studio")
-                } else {
-                    vm.showToast(err)
                 }
+                firstError
             },
             onDismiss = { viewOnlyRawJsonPayloads = null },
         )
@@ -2177,6 +2194,7 @@ private fun RawRequestReviewDialog(
     onCopyJson: (String) -> Unit,
     onCopyCurl: (String) -> Unit,
     onConfirmSend: (List<String>) -> Unit,
+    onApplyInspectEdits: ((List<String>, Int) -> String?)? = null,
     onDismiss: () -> Unit,
 ) {
     var drafts by remember(initialPayloads) { mutableStateOf(initialPayloads) }
@@ -2260,6 +2278,11 @@ private fun RawRequestReviewDialog(
                                 if (invalidIdx >= 0) {
                                     activeIdx = invalidIdx
                                     errorMessage = "Request ${invalidIdx + 1} must be valid JSON object"
+                                } else if (isInspectMode && onApplyInspectEdits != null) {
+                                    val applyErr = onApplyInspectEdits(drafts, safeIdx)
+                                    if (applyErr != null) {
+                                        errorMessage = applyErr
+                                    }
                                 } else {
                                     onConfirmSend(drafts)
                                 }
@@ -2527,7 +2550,8 @@ private fun GenerateActionBar(
                 .size(44.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(HordeColors.CardSurface)
-                .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(12.dp)),
+                .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(12.dp))
+                .testTag("studio_view_json_button"),
         ) {
             Icon(Icons.Outlined.Code, "View request JSON", tint = HordeColors.TextSecondary)
         }

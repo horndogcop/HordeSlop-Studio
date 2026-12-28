@@ -29,25 +29,32 @@ class StudioLayoutAndJsonSyncTest {
     }
 
     @Test
-    fun studioJsonSyncParsesPresentFieldsAndTracksOmittedFields() {
+    fun studioJsonSyncParsesPresentFieldsIncludingWidthHeightSchedulerAndNegativePrompt() {
         val raw = """{
-          "prompt": "a quiet forest",
+          "prompt": "a quiet forest ### blurry, low quality",
+          "models": ["Juggernaut XL", "Pony Diffusion V6 XL"],
           "nsfw": false,
           "params": {
             "steps": 32,
             "cfg_scale": 5.5,
             "sampler_name": "k_euler_a",
-            "karras": true,
+            "scheduler": "simple",
+            "width": 832,
+            "height": 1216,
             "post_processing": ["strip_background"]
           }
         }"""
 
         val edits = StudioJsonSync.parseEdits(raw).getOrThrow()
         assertEquals("a quiet forest", edits.prompt)
+        assertEquals("blurry, low quality", edits.negativePrompt)
+        assertEquals(listOf("Juggernaut XL", "Pony Diffusion V6 XL"), edits.models)
         assertEquals(32, edits.steps)
         assertEquals(5.5f, edits.cfg!!, 0.001f)
         assertEquals("k_euler_a", edits.sampler)
-        assertEquals("karras", edits.scheduler)
+        assertEquals("simple", edits.scheduler)
+        assertEquals(832, edits.width)
+        assertEquals(1216, edits.height)
         assertEquals(false, edits.nsfw)
         assertTrue(edits.hasFaceFixer)
         assertNull(edits.faceFixer)
@@ -58,8 +65,39 @@ class StudioLayoutAndJsonSyncTest {
         assertTrue("seed" in edits.omittedFields)
         assertTrue("hires_fix" in edits.omittedFields)
         assertTrue("censor_nsfw" in edits.omittedFields)
+        assertFalse("scheduler" in edits.omittedFields)
+        assertFalse("karras" in edits.omittedFields)
+        assertFalse("width" in edits.omittedFields)
+        assertFalse("height" in edits.omittedFields)
+        assertFalse("models" in edits.omittedFields)
         assertFalse("steps" in edits.omittedFields)
         assertFalse("prompt" in edits.omittedFields)
+    }
+
+    @Test
+    fun studioJsonSyncSupportsLegacyKarrasAndMarksOmittedWhenParamsMissing() {
+        val legacy = """{
+          "prompt": "sunlit lake",
+          "params": {
+            "karras": true
+          }
+        }"""
+        val legacyEdits = StudioJsonSync.parseEdits(legacy).getOrThrow()
+        assertEquals("sunlit lake", legacyEdits.prompt)
+        assertEquals("", legacyEdits.negativePrompt)
+        assertEquals("karras", legacyEdits.scheduler)
+        assertFalse("scheduler" in legacyEdits.omittedFields)
+        assertFalse("karras" in legacyEdits.omittedFields)
+
+        val noParams = """{
+          "prompt": "no params object"
+        }"""
+        val noParamsEdits = StudioJsonSync.parseEdits(noParams).getOrThrow()
+        assertTrue("post_processing" in noParamsEdits.omittedFields)
+        assertTrue("width" in noParamsEdits.omittedFields)
+        assertTrue("height" in noParamsEdits.omittedFields)
+        assertTrue("scheduler" in noParamsEdits.omittedFields)
+        assertTrue("models" in noParamsEdits.omittedFields)
     }
 
     @Test

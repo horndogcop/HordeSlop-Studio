@@ -1,0 +1,192 @@
+package net.hordeslop.studio.ui.screens
+
+import android.os.Looper
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import net.hordeslop.studio.HordecraftApp
+import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.CollapsibleSectionsState
+import net.hordeslop.studio.domain.HordeModel
+import net.hordeslop.studio.domain.PromptExpandMode
+import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.testing.createCleanComposeRule
+import net.hordeslop.studio.ui.MainViewModel
+import net.hordeslop.studio.ui.components.HordeModeScaffold
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w1000dp-h5000dp-mdpi")
+class StudioModularLayoutUiTest {
+
+    @get:Rule
+    val composeTestRule = createCleanComposeRule()
+
+    private lateinit var app: HordecraftApp
+
+    @Before
+    fun setUp() = runBlocking {
+        app = ApplicationProvider.getApplicationContext()
+        app.container.updateCollapsibleSections {
+            CollapsibleSectionsState(studioAdvancedCollapsed = false)
+        }
+        app.container.settingsStore.setPromptExpandMode(PromptExpandMode.WHEN_FOCUSED)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun topBarShowsImageGenerationWhileNavLabelRemainsImage() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                HordeModeScaffold(
+                    currentDestination = ActivityDestination.IMAGE_GEN,
+                    settings = AppSettings(),
+                    userStats = UserStatsSummary(),
+                    activeJobs = emptyList(),
+                    queuePaused = false,
+                    onDismissOnboarding = {},
+                ) {
+                    Text("Studio body")
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Image Generation").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Image").assertIsDisplayed()
+    }
+
+    @Test
+    fun wideScreenLayoutPairsPickersSamplerAndPostProcessingAndRemovesCurlButton() {
+        val vm = MainViewModel(app)
+        var usePony by mutableStateOf(false)
+        val ponyModel = HordeModel(name = "Pony Diffusion V6 XL", baseline = "pony", workers = 10)
+        composeTestRule.setContent {
+            val studio by vm.studio.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val history by vm.history.collectAsStateWithLifecycle()
+            val jobs by vm.studioJobs.collectAsStateWithLifecycle()
+            val displayStudio = if (usePony) {
+                studio.copy(
+                    models = listOf(ponyModel),
+                    selectedModels = listOf(ponyModel.name),
+                )
+            } else {
+                studio
+            }
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = displayStudio,
+                    settings = settings,
+                    history = history,
+                    jobs = jobs,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNodeWithTag("studio_wide_pickers_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_wide_sampler_pair_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_wide_post_processing_row").performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Copy API request as curl").assertCountEquals(0)
+
+        // Pony baseline swaps Clip Skip beside Sampler inside studio_wide_sampler_pair_row
+        usePony = true
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNode(
+            hasText("Clip Skip") and hasAnyAncestor(hasTestTag("studio_wide_sampler_pair_row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun inspectJsonModalSplitsCloseIntoCancelApplyAndSyncsEdits() {
+        val vm = MainViewModel(app)
+        composeTestRule.setContent {
+            val studio by vm.studio.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val history by vm.history.collectAsStateWithLifecycle()
+            val jobs by vm.studioJobs.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studio,
+                    settings = settings,
+                    history = history,
+                    jobs = jobs,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // Cycle tri-state expand toggle inside positive prompt box
+        composeTestRule.onNodeWithTag("studio_prompt_expand_mode_button").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PromptExpandMode.ALWAYS, vm.settings.value.promptExpandMode)
+        assertTrue(vm.settings.value.promptExpandTipShown)
+
+        // Open Request JSON inspect modal from GenerateActionBar
+        composeTestRule.onNodeWithTag("studio_view_json_button").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNodeWithTag("raw_request_review_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("raw_json_close_button").assertIsDisplayed()
+
+        // Edit JSON and verify Close splits into Cancel + Apply
+        composeTestRule.onNodeWithTag("raw_json_editor_input").performTextReplacement(
+            """{
+              "prompt": "neon alleyway ### ugly, blurry",
+              "models": ["Juggernaut XL"],
+              "nsfw": false,
+              "params": {
+                "steps": 40,
+                "width": 768,
+                "height": 1024,
+                "scheduler": "simple"
+              }
+            }""",
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNodeWithTag("raw_json_cancel_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("raw_json_apply_button").assertIsDisplayed().performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val updated = vm.studio.value
+        assertEquals("neon alleyway", updated.prompt)
+        assertEquals("ugly, blurry", updated.negativePrompt)
+        assertEquals(40, updated.steps)
+        assertEquals(768, updated.manualWidth)
+        assertEquals(1024, updated.manualHeight)
+        assertEquals("simple", updated.scheduler)
+        assertTrue("cfg_scale" in updated.omittedRequestFields)
+        composeTestRule.onNodeWithTag("studio_prompt_input").assertTextContains("neon alleyway")
+    }
+}

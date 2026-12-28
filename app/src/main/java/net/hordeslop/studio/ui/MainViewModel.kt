@@ -1549,7 +1549,10 @@ class MainViewModel internal constructor(
             .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
     }
     fun updateNegativePrompt(value: String) = _studio.update { state ->
-        state.copy(negativePrompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+        state.copy(
+            negativePrompt = value,
+            omittedRequestFields = state.omittedRequestFields - "prompt",
+        ).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
     }
     fun updateSeed(value: String) = _studio.update {
         it.copy(seed = value, omittedRequestFields = it.omittedRequestFields - "seed")
@@ -1567,7 +1570,11 @@ class MainViewModel internal constructor(
         it.copy(sampler = value, hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "sampler_name")
     }
     fun updateScheduler(value: String) = _studio.update {
-        it.copy(scheduler = value, hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "karras")
+        it.copy(
+            scheduler = value,
+            hasManualGenerationOverrides = true,
+            omittedRequestFields = it.omittedRequestFields - "karras" - "scheduler",
+        )
     }
     fun toggleAllSamplers() = _studio.update { it.copy(showAllSamplers = !it.showAllSamplers) }
     fun updateNsfw(value: Boolean) = _studio.update {
@@ -1612,8 +1619,23 @@ class MainViewModel internal constructor(
     fun applyEditedRequestJson(rawJson: String): String? {
         val parsed = StudioJsonSync.parseEdits(rawJson).getOrElse { return it.message ?: "Invalid JSON" }
         _studio.update { st ->
-            st.copy(
+            val hasNonEmptyStyle = st.activeStyles.any { it.id != "none" }
+            val nextManualW = parsed.width?.let(SizeMathEngine::snapTo64) ?: st.manualWidth
+            val nextManualH = parsed.height?.let(SizeMathEngine::snapTo64) ?: st.manualHeight
+            val nextWidthOverride = if (parsed.width != null && hasNonEmptyStyle) true else st.hasManualWidthOverride
+            val nextHeightOverride = if (parsed.height != null && hasNonEmptyStyle) true else st.hasManualHeightOverride
+            val nextModels = parsed.models?.takeIf { it.isNotEmpty() } ?: st.selectedModels
+            val updated = st.copy(
                 prompt = parsed.prompt ?: st.prompt,
+                negativePrompt = parsed.negativePrompt ?: st.negativePrompt,
+                selectedModels = nextModels,
+                multiModelEnabled = nextModels.size > 1 || st.multiModelEnabled,
+                manualWidth = nextManualW,
+                manualHeight = nextManualH,
+                hasManualWidthOverride = nextWidthOverride,
+                hasManualHeightOverride = nextHeightOverride,
+                hasManualSizeOverride = nextWidthOverride || nextHeightOverride,
+                hasUserCustomizedSize = st.hasUserCustomizedSize || parsed.width != null || parsed.height != null,
                 steps = parsed.steps?.coerceIn(1, 100) ?: st.steps,
                 cfg = parsed.cfg?.coerceIn(1f, 30f) ?: st.cfg,
                 sampler = parsed.sampler ?: st.sampler,
@@ -1630,6 +1652,11 @@ class MainViewModel internal constructor(
                 hasManualGenerationOverrides = true,
                 omittedRequestFields = parsed.omittedFields,
             )
+            if (parsed.width != null || parsed.height != null) {
+                updated.withResolvedStyleSize().withRecomputedClipSkipLocation()
+            } else {
+                updated.withRecomputedClipSkipLocation()
+            }
         }
         return null
     }
@@ -1679,6 +1706,7 @@ class MainViewModel internal constructor(
                 hasManualSizeOverride = nextWOverride || nextHOverride,
                 hasUserCustomizedSize = true,
                 hasManualGenerationOverrides = true,
+                omittedRequestFields = state.omittedRequestFields - "width" - "height",
             ).withResolvedStyleSize()
         }
     }
@@ -1695,6 +1723,7 @@ class MainViewModel internal constructor(
                 hasManualSizeOverride = hasNonEmptyStyle || state.hasManualHeightOverride,
                 hasUserCustomizedSize = true,
                 hasManualGenerationOverrides = true,
+                omittedRequestFields = state.omittedRequestFields - "width",
             ).withResolvedStyleSize()
         }
     }
@@ -1711,6 +1740,7 @@ class MainViewModel internal constructor(
                 hasManualSizeOverride = state.hasManualWidthOverride || hasNonEmptyStyle,
                 hasUserCustomizedSize = true,
                 hasManualGenerationOverrides = true,
+                omittedRequestFields = state.omittedRequestFields - "height",
             ).withResolvedStyleSize()
         }
     }
@@ -1742,6 +1772,7 @@ class MainViewModel internal constructor(
                     selectedModels = listOf(modelName),
                     selectedStyleId = cleanedStyleId,
                     selectedStyleIds = cleanedStyleIds,
+                    omittedRequestFields = state.omittedRequestFields - "models",
                 ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
                 return@update withAutoSuggestedModelSize(previousState = state, nextState = updated)
             }
@@ -1755,6 +1786,7 @@ class MainViewModel internal constructor(
                 selectedModels = next,
                 selectedStyleId = cleanedStyleId,
                 selectedStyleIds = cleanedStyleIds,
+                omittedRequestFields = state.omittedRequestFields - "models",
             ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             withAutoSuggestedModelSize(previousState = state, nextState = updated)
         }
