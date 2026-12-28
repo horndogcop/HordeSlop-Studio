@@ -58,6 +58,7 @@ import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ModelBaselineKind
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.NavItemStyle
@@ -147,6 +148,12 @@ object SettingsTestTags {
     fun navDestinationToggle(dest: ActivityDestination): String = "nav_dest_toggle_${dest.routeKey}"
     fun navItemStyleChip(style: NavItemStyle): String = "nav_item_style_chip_${style.storageKey}"
     const val MODEL_SELECTION_DISPATCH_CARD = "model_selection_dispatch_card"
+    const val MODEL_CATEGORY_PRESETS_ROW = "model_category_presets_row"
+    const val MODEL_CATEGORY_PRESETS_DIALOG = "model_category_presets_dialog"
+
+    fun categoryPresetSaveButton(kind: ModelBaselineKind): String = "category_preset_save_${kind.name}"
+    fun categoryPresetResetButton(kind: ModelBaselineKind): String = "category_preset_reset_${kind.name}"
+    fun modelPresetDeleteButton(modelName: String): String = "model_preset_delete_${modelName}"
     const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
     const val INTERFACE_GALLERY_DELETE_CARD = "interface_gallery_delete_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
@@ -236,6 +243,9 @@ data class SettingsCallbacks(
     val setShowGalleryPromptOverlay: (Boolean) -> Unit,
     val setListDisplayMode: (ListDisplayMode) -> Unit = {},
     val setModelSelectionDispatchMode: (ModelSelectionDispatchMode) -> Unit = {},
+    val saveCategoryPreset: (ModelBaselineKind) -> Unit = {},
+    val resetCategoryPreset: (ModelBaselineKind) -> Unit = {},
+    val deleteModelPreset: (String) -> Unit = {},
     val setGalleryPagedMode: (Boolean) -> Unit,
     val setGalleryNsfwDisplayMode: (GalleryNsfwDisplayMode) -> Unit = {},
     val setAutoClearCompletedQueue: (Boolean) -> Unit,
@@ -291,6 +301,9 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setShowGalleryPromptOverlay = ::setShowGalleryPromptOverlay,
     setListDisplayMode = ::setListDisplayMode,
     setModelSelectionDispatchMode = ::setModelSelectionDispatchMode,
+    saveCategoryPreset = ::saveCategoryPreset,
+    resetCategoryPreset = ::resetCategoryPreset,
+    deleteModelPreset = ::deleteModelPreset,
     setGalleryPagedMode = ::setGalleryPagedMode,
     setGalleryNsfwDisplayMode = ::setGalleryNsfwDisplayMode,
     setAutoClearCompletedQueue = ::setAutoClearCompletedQueue,

@@ -217,4 +217,41 @@ class ModelDispatchAndPresetTest {
         assertEquals(catPreset, merged.categoryPresets[ModelBaselineKind.PONY])
         assertTrue(merged.modelPresets.containsKey(modelA.name))
     }
+
+    @Test
+    fun appChosenModeAvoidsRepeatingImmediatelyPrecedingPickWhenMultipleActiveModelsExist() {
+        val candidates = listOf(modelA.name, modelB.name, offlineModel.name)
+        repeat(10) { seed ->
+            val (picked, _) = ModelPresetResolver.pickCandidateModel(
+                candidateNames = candidates,
+                availableModels = listOf(modelA, modelB, offlineModel),
+                random = Random(seed),
+                excludeModel = modelA.name,
+            )
+            assertEquals(modelB.name, picked)
+        }
+
+        // Single request honoring lastAppPickedModel
+        val nextChunks = StyleContractEngine.buildSubmissionChunks(
+            baseSpec(
+                mode = ModelSelectionDispatchMode.APP_CHOSEN,
+                selectedModels = candidates,
+            ).copy(lastAppPickedModel = modelB.name),
+            random = Random(42),
+        )
+        assertEquals(1, nextChunks.size)
+        assertEquals(listOf(modelA.name), nextChunks.first().models)
+
+        // Multi-chunk (imageCount = 25 -> chunks of 20 + 5) alternates between modelB and modelA
+        val multiChunks = StyleContractEngine.buildSubmissionChunks(
+            baseSpec(
+                mode = ModelSelectionDispatchMode.APP_CHOSEN,
+                selectedModels = candidates,
+            ).copy(imageCount = 25, lastAppPickedModel = modelA.name),
+            random = Random(0),
+        )
+        assertEquals(2, multiChunks.size)
+        assertEquals(listOf(modelB.name), multiChunks[0].models)
+        assertEquals(listOf(modelA.name), multiChunks[1].models)
+    }
 }

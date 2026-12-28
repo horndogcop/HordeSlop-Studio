@@ -56,6 +56,7 @@ data class StudioSubmissionSpec(
     val modelPresets: Map<String, UserModelPreset> = emptyMap(),
     val categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
     val legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
+    val lastAppPickedModel: String? = null,
 )
 
 data class StyleSizeResolution(
@@ -291,6 +292,7 @@ object StyleContractEngine {
         val styleTargets: List<HordeStyle?> = if (effectiveStyles.isEmpty()) listOf(null) else effectiveStyles
 
         val chunks = mutableListOf<GenerationChunk>()
+        var rollingLastPicked = spec.lastAppPickedModel
         for (styleTarget in styleTargets) {
             val isPseudoStyleTarget = styleTarget != null && PseudoModels.isPseudoStyle(styleTarget)
             val perStyleSpec = if (styleTarget == null) {
@@ -379,7 +381,11 @@ object StyleContractEngine {
                             candidateNames = resolvedGroupModels,
                             availableModels = spec.availableModels,
                             random = random,
+                            excludeModel = rollingLastPicked,
                         )
+                        if (chosenName.isNotBlank()) {
+                            rollingLastPicked = chosenName
+                        }
                         val updatedSpec = if (!spec.hasManualGenerationOverrides && chosenModel != null) {
                             val preset = ModelPresetResolver.resolvePreset(
                                 chosenModel = chosenModel,

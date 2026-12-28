@@ -359,12 +359,19 @@ object ModelPresetResolver {
         candidateNames: List<String>,
         availableModels: List<HordeModel>,
         random: kotlin.random.Random = kotlin.random.Random.Default,
+        excludeModel: String? = null,
     ): Pair<String, HordeModel?> {
         if (candidateNames.isEmpty()) return "" to null
         val byNorm = availableModels.associateBy { normalizeModelKey(it.name) }
         val candidates = candidateNames.map { name -> name to byNorm[normalizeModelKey(name)] }
         val activePool = candidates.filter { (_, model) -> (model?.workers ?: 0) > 0 }
-        val pool = activePool.ifEmpty { candidates }
+        val basePool = activePool.ifEmpty { candidates }
+        val excludedNorm = excludeModel?.trim()?.takeIf { it.isNotEmpty() }?.let(::normalizeModelKey)
+        val pool = if (excludedNorm != null && basePool.size > 1) {
+            basePool.filterNot { (name, _) -> normalizeModelKey(name) == excludedNorm }.ifEmpty { basePool }
+        } else {
+            basePool
+        }
         return pool[random.nextInt(pool.size)]
     }
 }

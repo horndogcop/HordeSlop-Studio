@@ -36,7 +36,9 @@ import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.ModelBaselineKind
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
@@ -114,6 +116,19 @@ class SettingsScreenLayoutTest {
                 )
             },
             setModelSelectionDispatchMode = { mode -> currentSettings = currentSettings.copy(modelSelectionDispatchMode = mode) },
+            saveCategoryPreset = { kind ->
+                currentSettings = currentSettings.copy(
+                    categoryPresets = currentSettings.categoryPresets + (
+                        kind to UserModelPreset(steps = 30, cfg = 7.0f, sampler = "k_euler", scheduler = "normal", clipSkip = 2, width = 1024, height = 1024)
+                    ),
+                )
+            },
+            resetCategoryPreset = { kind ->
+                currentSettings = currentSettings.copy(categoryPresets = currentSettings.categoryPresets - kind)
+            },
+            deleteModelPreset = { name ->
+                currentSettings = currentSettings.copy(modelPresets = currentSettings.modelPresets - name)
+            },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
             setGalleryNsfwDisplayMode = { currentSettings = currentSettings.copy(galleryNsfwDisplayMode = it) },
             setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
@@ -898,5 +913,49 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_NAV_CUSTOMIZE_BUTTON)
             .assertIsNotEnabled()
+    }
+
+    @Test
+    fun categoryAndModelPresetsModalSavesResetsAndRemovesPresets() {
+        val recorder = RecordingCallbacks(
+            initialSettings = AppSettings(
+                modelPresets = mapOf(
+                    "Pony Diffusion V6 XL" to UserModelPreset(
+                        steps = 32,
+                        cfg = 6.0f,
+                        sampler = "k_euler_a",
+                        scheduler = "karras",
+                        clipSkip = 2,
+                        width = 832,
+                        height = 1216,
+                    ),
+                ),
+            ),
+        )
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.MODEL_CATEGORY_PRESETS_ROW)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.MODEL_CATEGORY_PRESETS_DIALOG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.categoryPresetSaveButton(ModelBaselineKind.PONY))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(recorder.currentSettings.categoryPresets.containsKey(ModelBaselineKind.PONY))
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.categoryPresetResetButton(ModelBaselineKind.PONY))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(recorder.currentSettings.categoryPresets.containsKey(ModelBaselineKind.PONY))
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.modelPresetDeleteButton("Pony Diffusion V6 XL"))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(recorder.currentSettings.modelPresets.containsKey("Pony Diffusion V6 XL"))
     }
 }

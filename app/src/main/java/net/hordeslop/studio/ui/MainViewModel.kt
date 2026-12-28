@@ -38,6 +38,7 @@ data class StudioUiState(
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
     val hasManualGenerationOverrides: Boolean = false,
+    val lastAppPickedModel: String? = null,
     val omittedRequestFields: Set<String> = emptySet(),
     val legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
     val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
@@ -987,6 +988,7 @@ data class StudioUiState(
             hasManualWidthOverride = nextWOverride,
             hasManualHeightOverride = nextHOverride,
             hasManualSizeOverride = nextWOverride || nextHOverride,
+            hasManualGenerationOverrides = false,
             hasUserCustomizedSize = if (!isWidthLocked && !isHeightLocked) false else lockBase.hasUserCustomizedSize,
         ).withResolvedStyleSize(previousState = previousStateForSize).withRecomputedClipSkipLocation()
     }
@@ -1772,6 +1774,7 @@ class MainViewModel internal constructor(
                     selectedModels = listOf(modelName),
                     selectedStyleId = cleanedStyleId,
                     selectedStyleIds = cleanedStyleIds,
+                    hasManualGenerationOverrides = false,
                     omittedRequestFields = state.omittedRequestFields - "models",
                 ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
                 return@update withAutoSuggestedModelSize(previousState = state, nextState = updated)
@@ -1786,6 +1789,7 @@ class MainViewModel internal constructor(
                 selectedModels = next,
                 selectedStyleId = cleanedStyleId,
                 selectedStyleIds = cleanedStyleIds,
+                hasManualGenerationOverrides = false,
                 omittedRequestFields = state.omittedRequestFields - "models",
             ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             withAutoSuggestedModelSize(previousState = state, nextState = updated)
@@ -1796,14 +1800,22 @@ class MainViewModel internal constructor(
         Companion.applyPseudoModelToState(state, pseudo)
 
     fun applyPrimaryModelDefaults(model: HordeModel) {
+        val s = settings.value
         _studio.update { state ->
+            val preset = ModelPresetResolver.resolvePreset(
+                chosenModel = model,
+                modelPresets = s.modelPresets,
+                categoryPresets = s.categoryPresets,
+                legacyModelDefaults = state.legacyModelDefaults,
+            )
             state.withModelDefaults(
-                steps = model.defaultSteps,
-                sampler = model.defaultSampler,
-                scheduler = model.defaultScheduler,
-                clipSkip = model.defaultClipSkip,
-                manualWidth = model.suggestedWidth,
-                manualHeight = model.suggestedHeight,
+                steps = preset?.steps ?: model.defaultSteps,
+                sampler = preset?.sampler?.ifBlank { model.defaultSampler } ?: model.defaultSampler,
+                scheduler = preset?.scheduler?.ifBlank { model.defaultScheduler } ?: model.defaultScheduler,
+                clipSkip = preset?.clipSkip ?: model.defaultClipSkip,
+                manualWidth = preset?.width ?: model.suggestedWidth,
+                manualHeight = preset?.height ?: model.suggestedHeight,
+                cfg = preset?.cfg,
             ).copy(hasManualGenerationOverrides = false)
         }
     }
@@ -1863,6 +1875,13 @@ class MainViewModel internal constructor(
         viewModelScope.launch {
             repo.settingsStore.deleteCategoryPreset(kind)
             showToast("Cleared preset for ${kind.displayLabel}")
+        }
+    }
+
+    fun deleteModelPreset(modelName: String) {
+        viewModelScope.launch {
+            repo.settingsStore.deleteModelPreset(modelName)
+            showToast("Removed preset for $modelName")
         }
     }
 
@@ -1929,6 +1948,7 @@ class MainViewModel internal constructor(
                 hasManualWidthOverride = nextWOverride,
                 hasManualHeightOverride = nextHOverride,
                 hasManualSizeOverride = nextWOverride || nextHOverride,
+                hasManualGenerationOverrides = false,
             ).withResolvedStyleSize(previousState = state)
                 .withRecomputedClipSkipLocation()
                 .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
@@ -1971,6 +1991,7 @@ class MainViewModel internal constructor(
             clipSkip = targetModel.defaultClipSkip,
             sampler = targetModel.defaultSampler,
             scheduler = targetModel.defaultScheduler,
+            hasManualGenerationOverrides = false,
         ).withResolvedStyleSize().withRecomputedClipSkipLocation()
     }
 
@@ -2010,6 +2031,7 @@ class MainViewModel internal constructor(
             hasManualWidthOverride = nextWOverride,
             hasManualHeightOverride = nextHOverride,
             hasManualSizeOverride = nextWOverride || nextHOverride,
+            hasManualGenerationOverrides = false,
         ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
     }
 
@@ -2505,6 +2527,7 @@ class MainViewModel internal constructor(
             modelPresets = s.modelPresets,
             categoryPresets = s.categoryPresets,
             legacyModelDefaults = st.legacyModelDefaults,
+            lastAppPickedModel = st.lastAppPickedModel,
         )
     }
 
@@ -2538,10 +2561,20 @@ class MainViewModel internal constructor(
 
     fun submitRawGenerationPayloads(rawJsons: List<String>) {
         val st = _studio.value
+        val spec = buildCurrentStudioSpec(st)
         viewModelScope.launch {
             runCatchingCancellable {
-                repo.submitRawGenerationPayloads(buildCurrentStudioSpec(st), rawJsons)
+                repo.submitRawGenerationPayloads(spec, rawJsons)
             }.onSuccess { jobs ->
+                if (spec.modelSelectionDispatchMode == ModelSelectionDispatchMode.APP_CHOSEN) {
+                    val lastPicked = jobs.lastOrNull()?.modelsJoined
+                        ?.split(",")
+                        ?.map { it.trim() }
+                        ?.lastOrNull { it.isNotBlank() }
+                    if (!lastPicked.isNullOrBlank()) {
+                        _studio.update { it.copy(lastAppPickedModel = lastPicked) }
+                    }
+                }
                 HordeJobService.startPolling(app)
                 showToast("Queued ${jobs.size} request(s)")
             }.onFailure { err ->
@@ -2561,6 +2594,15 @@ class MainViewModel internal constructor(
             runCatchingCancellable {
                 repo.submitGeneration(spec)
             }.onSuccess { jobs ->
+                if (spec.modelSelectionDispatchMode == ModelSelectionDispatchMode.APP_CHOSEN) {
+                    val lastPicked = jobs.lastOrNull()?.modelsJoined
+                        ?.split(",")
+                        ?.map { it.trim() }
+                        ?.lastOrNull { it.isNotBlank() }
+                    if (!lastPicked.isNullOrBlank()) {
+                        _studio.update { it.copy(lastAppPickedModel = lastPicked) }
+                    }
+                }
                 HordeJobService.startPolling(app)
                 showToast("Queued ${jobs.size} request(s)")
             }.onFailure { err ->
@@ -3312,6 +3354,7 @@ class MainViewModel internal constructor(
                         selectedModels = listOf(pseudo.displayName),
                         selectedStyleId = cleanedStyleId,
                         selectedStyleIds = cleanedStyleIds,
+                        hasManualGenerationOverrides = false,
                     ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
                 }
 

@@ -1878,6 +1878,12 @@ fun StudioScreen(
             modelsFetchError = studio.modelsFetchError,
             onRefreshModels = { vm.refreshCatalogs(force = true) },
             defaultPagedMode = settings.listDisplayMode.isPaged,
+            currentCfg = studio.cfg,
+            currentWidth = sizeResolution.width,
+            currentHeight = sizeResolution.height,
+            modelPresets = settings.modelPresets,
+            categoryPresets = settings.categoryPresets,
+            modelSelectionDispatchMode = settings.modelSelectionDispatchMode,
         )
     }
 

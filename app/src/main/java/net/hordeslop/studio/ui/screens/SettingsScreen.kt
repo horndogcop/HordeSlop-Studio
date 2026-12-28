@@ -229,6 +229,7 @@ fun SettingsScreen(
 
     var showLauncherIconModal by remember { mutableStateOf(false) }
     var showNavCustomizeModal by remember { mutableStateOf(false) }
+    var showPresetsModal by remember { mutableStateOf(false) }
     var showOssCreditsModal by remember { mutableStateOf(false) }
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
@@ -860,6 +861,15 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    },
+                    {
+                        SettingsActionRowCard(
+                            title = "Model & Category Presets",
+                            subtitle = "${settings.categoryPresets.size} category, ${settings.modelPresets.size} model presets",
+                            trailingText = "Manage",
+                            cardTestTag = SettingsTestTags.MODEL_CATEGORY_PRESETS_ROW,
+                            onClick = { showPresetsModal = true },
+                        )
                     },
                     {
                         SettingsChipGroupCard(title = "Generate Button") {
@@ -1747,6 +1757,17 @@ fun SettingsScreen(
                 showLauncherIconModal = false
             },
             onDismiss = { showLauncherIconModal = false },
+        )
+    }
+
+    if (showPresetsModal) {
+        CategoryAndModelPresetsDialog(
+            categoryPresets = settings.categoryPresets,
+            modelPresets = settings.modelPresets,
+            onSaveCategoryPreset = callbacks.saveCategoryPreset,
+            onResetCategoryPreset = callbacks.resetCategoryPreset,
+            onDeleteModelPreset = callbacks.deleteModelPreset,
+            onDismiss = { showPresetsModal = false },
         )
     }
 

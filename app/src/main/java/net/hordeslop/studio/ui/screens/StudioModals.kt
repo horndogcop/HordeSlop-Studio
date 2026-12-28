@@ -171,7 +171,11 @@ import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.MegapixelPreset
 import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.ModelsPickerFilterState
+import net.hordeslop.studio.domain.ModelBaselineKind
+import net.hordeslop.studio.domain.ModelPresetResolver
+import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.ParsedImageMetadata
 import net.hordeslop.studio.domain.PromptHistoryGrouper
 import net.hordeslop.studio.domain.PromptRecord
@@ -1594,6 +1598,12 @@ fun ModelPickerDialog(
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
     defaultPagedMode: Boolean = false,
+    currentCfg: Float = 7.0f,
+    currentWidth: Int = 1024,
+    currentHeight: Int = 1024,
+    modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
+    modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -1696,6 +1706,12 @@ fun ModelPickerDialog(
             onRefreshModels = onRefreshModels,
             pagedMode = pagedMode,
             pinNonSdModels = pinNonSdModels,
+            currentCfg = currentCfg,
+            currentWidth = currentWidth,
+            currentHeight = currentHeight,
+            modelPresets = modelPresets,
+            categoryPresets = categoryPresets,
+            modelSelectionDispatchMode = modelSelectionDispatchMode,
         )
     }
 }
@@ -1730,6 +1746,12 @@ fun ModelBrowserContent(
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
     defaultPagedMode: Boolean = false,
+    currentCfg: Float = 7.0f,
+    currentWidth: Int = 1024,
+    currentHeight: Int = 1024,
+    modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
+    modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -1861,6 +1883,12 @@ fun ModelBrowserContent(
                 onRefreshModels = onRefreshModels,
                 pagedMode = pagedMode,
                 pinNonSdModels = pinNonSdModels,
+                currentCfg = currentCfg,
+                currentWidth = currentWidth,
+                currentHeight = currentHeight,
+                modelPresets = modelPresets,
+                categoryPresets = categoryPresets,
+                modelSelectionDispatchMode = modelSelectionDispatchMode,
             )
         }
     }
@@ -2020,6 +2048,12 @@ private fun ModelBrowserBody(
     pagedMode: Boolean = false,
     pinNonSdModels: Boolean = false,
     pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
+    currentCfg: Float = 7.0f,
+    currentWidth: Int = 1024,
+    currentHeight: Int = 1024,
+    modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
+    modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
 ) {
     var currentPage by rememberSaveable(
         pagedMode,
@@ -2156,6 +2190,18 @@ private fun ModelBrowserBody(
                             onClick = { onChangeDispatchMode(mode) },
                         )
                     }
+                }
+                if (modelSelectionDispatchMode == ModelSelectionDispatchMode.APP_CHOSEN) {
+                    Text(
+                        text = if (dispatchMode == MultiModelDispatchMode.COMBINED) {
+                            "Chosen by App active: app picks 1 random model & auto-applies model/category preset"
+                        } else {
+                            "Fan-out active: sends 1 request per selected model"
+                        },
+                        fontSize = 10.sp,
+                        color = HordeColors.TealSoft,
+                        modifier = Modifier.testTag("multi_model_app_chosen_hint"),
+                    )
                 }
             }
         }
@@ -2422,6 +2468,22 @@ private fun ModelBrowserBody(
                                             .testTag("model_worker_badge_${model.name}"),
                                     )
                                 }
+                                val normKey = ModelPresetResolver.normalizeModelKey(model.name)
+                                val hasModelPreset = modelPresets.keys.any { ModelPresetResolver.normalizeModelKey(it) == normKey }
+                                val kind = ModelBaselines.classifyModel(model)
+                                val hasCategoryPreset = categoryPresets.containsKey(kind)
+                                if (hasModelPreset || hasCategoryPreset) {
+                                    OutlinedText(
+                                        text = if (hasModelPreset) "Preset saved" else "${kind.displayLabel} preset",
+                                        fontSize = 10.sp,
+                                        color = HordeColors.TealSoft,
+                                        outlineColor = Color.Black,
+                                        hasOutline = hasPreview,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .testTag("model_preset_badge_${model.name}"),
+                                    )
+                                }
                             }
                             if (selectable) {
                                 if (multiModelEnabled) {
@@ -2456,7 +2518,8 @@ private fun ModelBrowserBody(
                                             .testTag("model_use_defaults_button_${model.name}"),
                                     )
                                 }
-                                HordeTooltipBox(tooltip = "Save current settings as defaults for this model") {
+                                val cfgStr = String.format(java.util.Locale.US, "%.1f", currentCfg)
+                                HordeTooltipBox(tooltip = "Save preset (${currentSteps}s, CFG $cfgStr, $currentSampler/$currentScheduler, clip $currentClipSkip, ${currentWidth}×${currentHeight})") {
                                     OutlinedText(
                                         text = "Save ($currentSteps / $currentSampler)",
                                         fontSize = 11.sp,

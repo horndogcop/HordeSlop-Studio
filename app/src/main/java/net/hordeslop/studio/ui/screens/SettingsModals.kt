@@ -64,7 +64,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavItemStyle
+import net.hordeslop.studio.domain.ModelBaselineKind
 import net.hordeslop.studio.domain.NavigationBarPolicy
+import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
@@ -954,6 +956,181 @@ internal fun NavigationCustomizationDialog(
                                 fontSize = 10.sp,
                                 color = HordeColors.TextMuted,
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+internal fun CategoryAndModelPresetsDialog(
+    categoryPresets: Map<ModelBaselineKind, UserModelPreset>,
+    modelPresets: Map<String, UserModelPreset>,
+    onSaveCategoryPreset: (ModelBaselineKind) -> Unit,
+    onResetCategoryPreset: (ModelBaselineKind) -> Unit,
+    onDeleteModelPreset: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    fun formatPresetSummary(preset: UserModelPreset): String {
+        val cfgText = preset.cfg?.let { " · CFG ${String.format(java.util.Locale.US, "%.1f", it)}" }.orEmpty()
+        val sizeText = if (preset.width != null && preset.height != null) {
+            " · ${preset.width}×${preset.height}"
+        } else {
+            ""
+        }
+        return "${preset.steps} steps$cfgText · ${preset.sampler}/${preset.scheduler} · clip ${preset.clipSkip}$sizeText"
+    }
+
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 620.dp,
+        minVerticalMargin = 28.dp,
+        modifier = Modifier.testTag(SettingsTestTags.MODEL_CATEGORY_PRESETS_DIALOG),
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Model & Category Presets",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                Text(
+                    "When Model selection is Chosen by App and Studio settings haven't been manually edited, exact model presets take priority, then category/baseline presets.",
+                    fontSize = 11.sp,
+                    color = HordeColors.TextSecondary,
+                )
+            }
+        },
+        footer = {
+            HordeButton(
+                tooltip = "Done managing presets",
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+            ) {
+                Text("Done", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Category / Baseline Presets",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextSecondary,
+            )
+            ModelBaselineKind.entries.forEach { kind ->
+                val saved = categoryPresets[kind]
+                Surface(
+                    color = HordeColors.SubCardSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    kind.displayLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                )
+                                Text(
+                                    saved?.let(::formatPresetSummary) ?: "No custom preset (uses model defaults)",
+                                    fontSize = 11.sp,
+                                    color = if (saved != null) HordeColors.TealSoft else HordeColors.TextMuted,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                HordeOutlinedButton(
+                                    tooltip = "Save current Studio settings as preset for ${kind.displayLabel}",
+                                    onClick = { onSaveCategoryPreset(kind) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.categoryPresetSaveButton(kind)),
+                                ) {
+                                    Text("Save current", fontSize = 11.sp)
+                                }
+                                if (saved != null) {
+                                    HordeTextButton(
+                                        tooltip = "Clear preset for ${kind.displayLabel}",
+                                        onClick = { onResetCategoryPreset(kind) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag(SettingsTestTags.categoryPresetResetButton(kind)),
+                                    ) {
+                                        Text("Reset", fontSize = 11.sp, color = HordeColors.RoseText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = HordeColors.BorderSubtle)
+            Text(
+                "Saved Per-Model Presets",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextSecondary,
+            )
+            if (modelPresets.isEmpty()) {
+                Text(
+                    "No per-model presets saved yet. Save presets from any model card in Image Generation -> Models.",
+                    fontSize = 11.sp,
+                    color = HordeColors.TextMuted,
+                )
+            } else {
+                modelPresets.entries.sortedBy { it.key.lowercase() }.forEach { (modelName, preset) ->
+                    Surface(
+                        color = HordeColors.SubCardSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    modelName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                )
+                                Text(
+                                    formatPresetSummary(preset),
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TealSoft,
+                                )
+                            }
+                            HordeTextButton(
+                                tooltip = "Remove saved preset for $modelName",
+                                onClick = { onDeleteModelPreset(modelName) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag(SettingsTestTags.modelPresetDeleteButton(modelName)),
+                            ) {
+                                Text("Remove", fontSize = 11.sp, color = HordeColors.RoseText)
+                            }
                         }
                     }
                 }
