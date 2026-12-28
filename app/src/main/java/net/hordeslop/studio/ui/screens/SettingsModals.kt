@@ -854,10 +854,18 @@ internal fun NavigationCustomizationDialog(
             )
         },
         footer = {
-            HordeTextButton(tooltip = "Restore default navigation items and style", onClick = onResetDefaults) {
+            HordeTextButton(
+                tooltip = "Restore default navigation items and style",
+                onClick = onResetDefaults,
+                modifier = Modifier.testTag(SettingsTestTags.NAV_CUSTOMIZE_RESET_BUTTON),
+            ) {
                 Text("Reset", color = HordeColors.TextSecondary)
             }
-            HordeTextButton(tooltip = "Close navigation customization", onClick = onDismiss) {
+            HordeTextButton(
+                tooltip = "Close navigation customization",
+                onClick = onDismiss,
+                modifier = Modifier.testTag(SettingsTestTags.NAV_CUSTOMIZE_DONE_BUTTON),
+            ) {
                 Text("Done", color = HordeColors.TealSoft)
             }
         },

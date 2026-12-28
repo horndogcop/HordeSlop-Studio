@@ -140,6 +140,8 @@ object SettingsTestTags {
     const val INTERFACE_NAV_CARD = "interface_nav_card"
     const val INTERFACE_NAV_CUSTOMIZE_BUTTON = "interface_nav_customize_button"
     const val NAV_CUSTOMIZE_DIALOG = "nav_customize_dialog"
+    const val NAV_CUSTOMIZE_RESET_BUTTON = "nav_customize_reset_button"
+    const val NAV_CUSTOMIZE_DONE_BUTTON = "nav_customize_done_button"
     const val INTERFACE_LIST_DISPLAY_CARD = "interface_list_display_card"
 
     fun navDestinationToggle(dest: ActivityDestination): String = "nav_dest_toggle_${dest.routeKey}"

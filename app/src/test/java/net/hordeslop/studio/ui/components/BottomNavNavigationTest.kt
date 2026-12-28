@@ -249,8 +249,8 @@ class BottomNavNavigationTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Models").assertIsDisplayed()
-        composeTestRule.onNodeWithText("User Lookup").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Home").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Models").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("User Lookup").performScrollTo().assertIsDisplayed()
     }
 }

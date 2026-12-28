@@ -879,7 +879,7 @@ class SettingsScreenLayoutTest {
         assertEquals(NavItemStyle.TEXT_ONLY, recorder.currentSettings.navItemStyle)
         assertTrue(ActivityDestination.MODELS in recorder.currentSettings.navDestinations)
 
-        composeTestRule.onNodeWithText("Reset").performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.NAV_CUSTOMIZE_RESET_BUTTON).performClick()
         composeTestRule.waitForIdle()
         assertEquals(NavItemStyle.IMAGES_AND_TEXT, recorder.currentSettings.navItemStyle)
         assertFalse(ActivityDestination.MODELS in recorder.currentSettings.navDestinations)
@@ -893,7 +893,7 @@ class SettingsScreenLayoutTest {
             .performScrollTo()
             .assertIsNotEnabled()
 
-        composeTestRule.onNodeWithText("Done").performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.NAV_CUSTOMIZE_DONE_BUTTON).performClick()
         composeTestRule.onNodeWithText("Drawer").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_NAV_CUSTOMIZE_BUTTON)
