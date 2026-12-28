@@ -55,7 +55,10 @@ class StudioModularLayoutUiTest {
     fun setUp() = runBlocking {
         app = ApplicationProvider.getApplicationContext()
         app.container.updateCollapsibleSections {
-            CollapsibleSectionsState(studioAdvancedCollapsed = false)
+            CollapsibleSectionsState(
+                studioAdvancedCollapsed = false,
+                studioPostProcessingCollapsed = false,
+            )
         }
         app.container.settingsStore.setPromptExpandMode(PromptExpandMode.WHEN_FOCUSED)
         shadowOf(Looper.getMainLooper()).idle()
@@ -112,6 +115,11 @@ class StudioModularLayoutUiTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
 
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            !vm.collapsibleSections.value.studioPostProcessingCollapsed
+        }
+
         composeTestRule.onNodeWithTag("studio_wide_pickers_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_sampler_pair_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_post_processing_row").performScrollTo().assertIsDisplayed()
@@ -149,7 +157,10 @@ class StudioModularLayoutUiTest {
 
         // Cycle tri-state expand toggle inside positive prompt box
         composeTestRule.onNodeWithTag("studio_prompt_expand_mode_button").performClick()
-        shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.settings.value.promptExpandMode == PromptExpandMode.ALWAYS && vm.settings.value.promptExpandTipShown
+        }
         assertEquals(PromptExpandMode.ALWAYS, vm.settings.value.promptExpandMode)
         assertTrue(vm.settings.value.promptExpandTipShown)
 
