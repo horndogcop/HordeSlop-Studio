@@ -370,6 +370,14 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ui.activities.UserLookupActivity"
+            android:exported="true"
+            android:label="@string/title_activity_user_lookup"
+            android:launchMode="singleTask"
+            android:taskAffinity="net.hordeslop.studio.task.user_lookup"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.activities.TextStylesActivity"
             android:exported="true"
             android:label="@string/title_activity_text_styles"

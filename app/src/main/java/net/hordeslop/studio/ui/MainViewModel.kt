@@ -100,7 +100,13 @@ data class StudioUiState(
     val lockedAspectRatio: Pair<Int, Int>? = null,
     val lockedTargetMp: Double? = null,
     val showKudosModal: Boolean = false,
+    val kudosTransferInitialRecipient: String? = null,
     val showProfileModal: Boolean = false,
+    val showUserLookupModal: Boolean = false,
+    val inspectedUserLookupQuery: String = "",
+    val inspectedUserLookupLoading: Boolean = false,
+    val inspectedUserLookupError: String? = null,
+    val inspectedUserProfile: UserStatsSummary? = null,
     val showWorkersModal: Boolean = false,
     val showSharedKeysModal: Boolean = false,
     val showTeamsModal: Boolean = false,
@@ -3328,19 +3334,126 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun setKudosModalVisible(visible: Boolean) {
+    fun setKudosModalVisible(visible: Boolean, initialRecipient: String? = null) {
         _studio.update {
             it.copy(
                 showKudosModal = visible,
+                kudosTransferInitialRecipient = if (visible) initialRecipient else null,
                 kudosTransferConfirmData = null,
                 kudosTransferBusy = false,
             )
         }
     }
 
+    fun openKudosTransferFor(recipient: String) {
+        setKudosModalVisible(visible = true, initialRecipient = recipient)
+    }
+
     fun setProfileModalVisible(visible: Boolean) {
         _studio.update { it.copy(showProfileModal = visible) }
         if (visible) refreshUserStats()
+    }
+
+    fun setUserLookupModalVisible(visible: Boolean) {
+        _studio.update {
+            it.copy(
+                showUserLookupModal = visible,
+                inspectedUserLookupError = if (!visible) null else it.inspectedUserLookupError,
+            )
+        }
+    }
+
+    fun setInspectedUserLookupQuery(query: String) {
+        _studio.update { it.copy(inspectedUserLookupQuery = query, inspectedUserLookupError = null) }
+    }
+
+    fun clearInspectedUserProfile() {
+        _studio.update {
+            it.copy(
+                inspectedUserLookupQuery = "",
+                inspectedUserLookupError = null,
+                inspectedUserProfile = null,
+                inspectedUserLookupLoading = false,
+            )
+        }
+    }
+
+    fun lookupUserProfileByQuery(rawQuery: String) {
+        val trimmed = rawQuery.trim()
+        val parsedId = HordeManagementPolicy.parseUserIdLookupQuery(trimmed)
+        if (parsedId == null || parsedId <= 0L) {
+            _studio.update {
+                it.copy(
+                    inspectedUserLookupQuery = rawQuery,
+                    inspectedUserLookupLoading = false,
+                    inspectedUserLookupError = "Enter a valid numeric user ID or username#id",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val viewerAuth = _studio.value.userStats.authMode
+            val ownId = _studio.value.userStats.userId
+            _studio.update {
+                it.copy(
+                    inspectedUserLookupQuery = trimmed,
+                    inspectedUserLookupLoading = true,
+                    inspectedUserLookupError = null,
+                )
+            }
+            try {
+                val profile = repo.lookupUserProfile(
+                    userId = parsedId,
+                    viewerAuthMode = viewerAuth,
+                    ownUserId = ownId,
+                )
+                _studio.update {
+                    it.copy(
+                        inspectedUserProfile = profile,
+                        inspectedUserLookupLoading = false,
+                        inspectedUserLookupError = null,
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _studio.update {
+                    it.copy(
+                        inspectedUserLookupLoading = false,
+                        inspectedUserLookupError = t.message?.takeIf { msg -> msg.isNotBlank() }
+                            ?: "Could not load user #$parsedId",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openUserProfileByOwner(owner: String) {
+        val parsedId = HordeManagementPolicy.parseUserIdLookupQuery(owner) ?: return
+        _studio.update {
+            it.copy(
+                showUserLookupModal = true,
+                inspectedUserLookupQuery = owner.ifBlank { parsedId.toString() },
+            )
+        }
+        lookupUserProfileByQuery(owner.ifBlank { parsedId.toString() })
+    }
+
+    fun openWorkersForUser(userId: Long, openModal: Boolean = true) {
+        if (userId <= 0L) return
+        _studio.update {
+            it.copy(
+                showUserLookupModal = false,
+                showProfileModal = false,
+                workerInspectionFromModal = false,
+                selectedInspectionWorker = null,
+            )
+        }
+        prepareWorkersBrowser(
+            scope = WorkerDirectoryScope.ALL_WORKERS,
+            typeFilter = WorkerTypeFilter.ALL,
+            openModal = openModal,
+        )
+        lookupWorkersByUserId(userId)
     }
 
     fun setWorkersModalVisible(

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
@@ -117,6 +118,7 @@ import net.hordeslop.studio.ui.activities.StylesActivity
 import net.hordeslop.studio.ui.activities.TextGenActivity
 import net.hordeslop.studio.ui.activities.TextStylesActivity
 import net.hordeslop.studio.ui.activities.UserActivity
+import net.hordeslop.studio.ui.activities.UserLookupActivity
 import net.hordeslop.studio.ui.activities.WorkersActivity
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -135,6 +137,7 @@ private val NAV_ENTRIES = listOf(
     NavEntry(ActivityDestination.MODELS, Icons.Outlined.Memory, false),
     NavEntry(ActivityDestination.STYLES, Icons.Outlined.Palette, false),
     NavEntry(ActivityDestination.WORKERS, Icons.Outlined.Dns, false),
+    NavEntry(ActivityDestination.USER_LOOKUP, Icons.Outlined.PersonSearch, false),
 )
 
 const val EXTRA_SINGLE_ACTIVITY_DEST = "single_activity_dest"
@@ -164,6 +167,7 @@ fun buildIntentForDestination(context: Context, destination: ActivityDestination
         ActivityDestination.MODELS -> ModelsActivity::class.java
         ActivityDestination.STYLES -> StylesActivity::class.java
         ActivityDestination.WORKERS -> WorkersActivity::class.java
+        ActivityDestination.USER_LOOKUP -> UserLookupActivity::class.java
         ActivityDestination.TEXT_STYLES_STUB -> TextStylesActivity::class.java
         ActivityDestination.TEXT_GEN_STUB -> TextGenActivity::class.java
         ActivityDestination.ALCHEMIST_STUB -> AlchemistActivity::class.java

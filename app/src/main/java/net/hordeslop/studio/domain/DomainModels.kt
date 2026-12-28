@@ -22,6 +22,7 @@ enum class ActivityDestination(val label: String, val routeKey: String) {
     MODELS("Models", "models"),
     STYLES("Styles", "styles"),
     WORKERS("Workers", "workers"),
+    USER_LOOKUP("User Lookup", "user_lookup"),
     TEXT_STYLES_STUB("Text Styles", "text_styles_stub"),
     TEXT_GEN_STUB("Text", "text_gen_stub"),
     ALCHEMIST_STUB("Alchemist", "alchemist_stub"),
@@ -980,9 +981,39 @@ data class UserStatsSummary(
     val contributionsMegapixelsteps: Double = 0.0,
     val contributionsFulfillments: Long = 0L,
     val records: UserAllRecords? = null,
-    // Admin/privileged fields (evaluatingKudos, flagged, vpn, special, suspicious,
-    // adminComment, proxyPasskey) are intentionally omitted from normal UI and
-    // reserved for potential future admin features.
+    val evaluatingKudos: Double? = null,
+    val flagged: Boolean? = null,
+    val vpn: Boolean? = null,
+    val special: Boolean? = null,
+    val suspicious: Int? = null,
+    val adminComment: String? = null,
+    val proxyPasskey: String? = null,
+    val usageMultiplier: Double? = null,
+    val isOwnProfile: Boolean = true,
+    val workersVisible: Boolean? = null,
+    val fieldPresence: UserProfileFieldPresence = UserProfileFieldPresence(),
+)
+
+data class UserProfileFieldPresence(
+    val kudos: Boolean = true,
+    val concurrency: Boolean = true,
+    val workerInvited: Boolean = true,
+    val activeGenerations: Boolean = true,
+    val accountAge: Boolean = true,
+    val workerCount: Boolean = true,
+    val monthlyKudos: Boolean = true,
+    val trusted: Boolean = true,
+    val moderator: Boolean = true,
+    val service: Boolean = true,
+    val education: Boolean = true,
+    val customizer: Boolean = true,
+    val deleted: Boolean = true,
+    val pseudonymous: Boolean = true,
+    val sharedKeys: Boolean = true,
+    val styles: Boolean = true,
+    val usage: Boolean = true,
+    val contributions: Boolean = true,
+    val records: Boolean = true,
 )
 
 enum class WorkerFilterChip(val label: String, val onlineApiValue: Boolean? = null) {

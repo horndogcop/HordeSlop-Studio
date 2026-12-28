@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +69,7 @@ import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.BlurCommitTextField
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
+import net.hordeslop.studio.ui.components.FocusGuardedDraftState
 import net.hordeslop.studio.ui.components.rememberFocusGuardedDraftState
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
@@ -100,6 +102,7 @@ fun KudosTransferModal(
         onTransfer = { recipient, amount, forceConfirm ->
             vm.transferKudos(recipient, amount, forceConfirm)
         },
+        initialRecipient = studio.kudosTransferInitialRecipient,
     )
 }
 
@@ -113,8 +116,9 @@ fun KudosTransferModalContent(
     onDismiss: () -> Unit,
     onClearConfirm: () -> Unit,
     onTransfer: (recipient: String, amount: Long, forceConfirm: Boolean) -> Unit,
+    initialRecipient: String? = null,
 ) {
-    var recipientInput by remember { mutableStateOf("") }
+    var recipientInput by remember(initialRecipient) { mutableStateOf(initialRecipient.orEmpty()) }
     var amountInput by remember { mutableStateOf("") }
 
     val parsedAmount = amountInput.trim().toLongOrNull() ?: 0L
@@ -334,6 +338,9 @@ fun UserProfileModalContent(
     onOpenSharedKeys: () -> Unit = {},
     onOpenStyles: (creatorQuery: String?) -> Unit = {},
     onDismiss: () -> Unit,
+    isOwnProfile: Boolean = stats.isOwnProfile,
+    canTransferKudos: Boolean = false,
+    onTransferKudos: ((String) -> Unit)? = null,
 ) {
     val usernameDraft = rememberFocusGuardedDraftState(
         externalValue = stats.username ?: "",
@@ -407,9 +414,37 @@ fun UserProfileModalContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Admin-only fields (evaluating_kudos, flagged, vpn, special, suspicious,
-            // admin_comment, proxy_passkey) are intentionally omitted here for future admin tools.
-            if (stats.authMode == AuthMode.USER_KEY && stats.userId > 0L) {
+            UserProfileBodyContent(
+                stats = stats,
+                usernameDraft = usernameDraft,
+                contactDraft = contactDraft,
+                onUpdateFields = onUpdateFields,
+                onOpenWorkers = onOpenWorkers,
+                onOpenSharedKeys = onOpenSharedKeys,
+                onOpenStyles = onOpenStyles,
+                isOwnProfile = isOwnProfile,
+                canTransferKudos = canTransferKudos,
+                onTransferKudos = onTransferKudos,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UserProfileBodyContent(
+    stats: UserStatsSummary,
+    usernameDraft: FocusGuardedDraftState,
+    contactDraft: FocusGuardedDraftState,
+    onUpdateFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit,
+    onOpenWorkers: () -> Unit,
+    onOpenSharedKeys: () -> Unit,
+    onOpenStyles: (creatorQuery: String?) -> Unit,
+    isOwnProfile: Boolean,
+    canTransferKudos: Boolean,
+    onTransferKudos: ((String) -> Unit)?,
+) {
+            if (isOwnProfile && stats.authMode == AuthMode.USER_KEY && stats.userId > 0L) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -471,7 +506,7 @@ fun UserProfileModalContent(
                         }
                     }
                 }
-            } else {
+            } else if (isOwnProfile) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -495,7 +530,38 @@ fun UserProfileModalContent(
                 }
             }
 
-            if (stats.authMode == AuthMode.USER_KEY) {
+            if (!isOwnProfile && stats.userId > 0L) {
+                val formattedHandle = stats.username?.takeIf { it.isNotBlank() }?.let { "$it#${stats.userId}" } ?: "#${stats.userId}"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formattedHandle,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                        modifier = Modifier.weight(1f).testTag("inspected_user_header"),
+                    )
+                    if (canTransferKudos && onTransferKudos != null) {
+                        HordeOutlinedButton(
+                            tooltip = "Transfer kudos to $formattedHandle",
+                            onClick = { onTransferKudos(formattedHandle) },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("profile_transfer_kudos_button"),
+                        ) {
+                            Icon(Icons.Outlined.Toll, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(4.dp))
+                            Text("Transfer Kudos", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            if (stats.authMode == AuthMode.USER_KEY || !isOwnProfile) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -506,63 +572,109 @@ fun UserProfileModalContent(
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Account Overview", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
 
-                        StatusFlagPillRow(
-                            flags = listOf(
-                                "Trusted" to stats.trusted,
-                                "Moderator" to stats.moderator,
-                                "Service" to stats.service,
-                                "Education" to stats.education,
-                                "Customizer" to stats.customizer,
-                                "Pseudonymous" to stats.pseudonymous,
-                                "Deleted" to stats.deleted,
-                            ),
-                            inactiveContainerColor = HordeColors.CardSurface,
-                        )
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("User ID", "#${stats.userId}", Modifier.weight(1f))
-                            StatTile("Kudos", HordeFormatters.formatWhole(stats.kudos), Modifier.weight(1f), valueColor = HordeColors.TealSoft)
+                        val presence = stats.fieldPresence
+                        val presentFlags = buildList {
+                            if (presence.trusted) add("Trusted" to stats.trusted)
+                            if (presence.moderator) add("Moderator" to stats.moderator)
+                            if (presence.service) add("Service" to stats.service)
+                            if (presence.education) add("Education" to stats.education)
+                            if (presence.customizer) add("Customizer" to stats.customizer)
+                            if (presence.pseudonymous) add("Pseudonymous" to stats.pseudonymous)
+                            if (presence.deleted) add("Deleted" to stats.deleted)
+                            stats.flagged?.let { add("Flagged" to it) }
+                            stats.vpn?.let { add("VPN" to it) }
+                            stats.special?.let { add("Special" to it) }
+                            stats.suspicious?.let { add("Suspicious ($it)" to (it > 0)) }
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Concurrency", "${stats.concurrency}", Modifier.weight(1f))
-                            StatTile("Workers Invited", "${stats.workerInvited}", Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Active Gens", "${stats.activeGenerationsCount}", Modifier.weight(1f))
-                            StatTile("Account Age", HordeManagementPolicy.formatDurationSeconds(stats.accountAgeSeconds.toLong()), Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile(
-                                label = "Workers",
-                                value = "${stats.workerCount}",
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenWorkers,
-                                tooltip = "Manage your AI Horde workers, maintenance, and messages",
-                                surfaceModifier = Modifier.testTag("profile_workers_tile"),
+                        if (presentFlags.isNotEmpty()) {
+                            StatusFlagPillRow(
+                                flags = presentFlags,
+                                inactiveContainerColor = HordeColors.CardSurface,
                             )
-                            StatTile("Monthly Kudos", "${stats.monthlyKudosAmount}", Modifier.weight(1f))
+                        }
+
+                        val statTiles = buildList<@Composable (Modifier) -> Unit> {
+                            add { mod -> StatTile("User ID", "#${stats.userId}", mod) }
+                            if (presence.kudos) {
+                                add { mod -> StatTile("Kudos", HordeFormatters.formatWhole(stats.kudos), mod, valueColor = HordeColors.TealSoft) }
+                            }
+                            if (presence.concurrency) {
+                                add { mod -> StatTile("Concurrency", "${stats.concurrency}", mod) }
+                            }
+                            if (presence.workerInvited) {
+                                add { mod -> StatTile("Workers Invited", "${stats.workerInvited}", mod) }
+                            }
+                            if (presence.activeGenerations) {
+                                add { mod -> StatTile("Active Gens", "${stats.activeGenerationsCount}", mod) }
+                            }
+                            if (presence.accountAge) {
+                                add { mod -> StatTile("Account Age", HordeManagementPolicy.formatDurationSeconds(stats.accountAgeSeconds.toLong()), mod) }
+                            }
+                            if (presence.workerCount || isOwnProfile) {
+                                val workersClickable = isOwnProfile || (stats.workerCount > 0 && stats.workersVisible != false)
+                                add { mod ->
+                                    StatTile(
+                                        label = "Workers",
+                                        value = "${stats.workerCount}",
+                                        modifier = mod,
+                                        onClick = if (workersClickable) onOpenWorkers else null,
+                                        tooltip = when {
+                                            isOwnProfile -> "Manage your AI Horde workers, maintenance, and messages"
+                                            workersClickable -> "View workers owned by this user"
+                                            stats.workerCount == 0 -> "This user has no workers"
+                                            else -> "Workers are hidden for this user"
+                                        },
+                                        surfaceModifier = Modifier.testTag("profile_workers_tile"),
+                                    )
+                                }
+                            }
+                            if (presence.monthlyKudos) {
+                                add { mod -> StatTile("Monthly Kudos", "${stats.monthlyKudosAmount}", mod) }
+                            }
+                            stats.evaluatingKudos?.let { ev ->
+                                add { mod -> StatTile("Evaluating Kudos", HordeFormatters.formatWhole(ev), mod) }
+                            }
+                            stats.usageMultiplier?.let { mult ->
+                                add { mod -> StatTile("Usage Multiplier", HordeFormatters.formatDecimal1(mult), mod) }
+                            }
+                        }
+                        statTiles.chunked(2).forEach { pair ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { tile -> tile(Modifier.weight(1f)) }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
                         stats.monthlyKudosLastReceived?.let { lastMonthly ->
                             DetailRow("Monthly Kudos Last Received", lastMonthly, monospace = true)
                         }
-                        ClickableProfileListRow(
-                            label = "Shared Keys (${stats.sharedKeyIds.size})",
-                            value = if (stats.sharedKeyIds.isEmpty()) "None" else stats.sharedKeyIds.joinToString("\n"),
-                            tooltip = "Manage your AI Horde shared API keys",
-                            testTagValue = "profile_shared_keys_trigger",
-                            monospace = true,
-                            onClick = onOpenSharedKeys,
-                        )
-                        ClickableProfileListRow(
-                            label = "Styles (${stats.userStyles.size})",
-                            value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
-                            tooltip = "Browse AI Horde styles & templates",
-                            testTagValue = "profile_styles_trigger",
-                            onClick = {
-                                val creatorQuery = stats.userId.takeIf { it > 0L }?.let { "#$it" }
-                                onOpenStyles(creatorQuery)
-                            },
-                        )
+                        stats.adminComment?.takeIf { it.isNotBlank() }?.let { comment ->
+                            DetailRow("Admin Comment", comment)
+                        }
+                        stats.proxyPasskey?.takeIf { it.isNotBlank() }?.let { passkey ->
+                            DetailRow("Proxy Passkey", passkey, monospace = true)
+                        }
+                        if (isOwnProfile || (presence.sharedKeys && stats.sharedKeyIds.isNotEmpty())) {
+                            ClickableProfileListRow(
+                                label = "Shared Keys (${stats.sharedKeyIds.size})",
+                                value = if (stats.sharedKeyIds.isEmpty()) "None" else stats.sharedKeyIds.joinToString("\n"),
+                                tooltip = "Manage your AI Horde shared API keys",
+                                testTagValue = "profile_shared_keys_trigger",
+                                monospace = true,
+                                onClick = onOpenSharedKeys,
+                            )
+                        }
+                        if (isOwnProfile || presence.styles) {
+                            ClickableProfileListRow(
+                                label = "Styles (${stats.userStyles.size})",
+                                value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
+                                tooltip = "Browse AI Horde styles & templates",
+                                testTagValue = "profile_styles_trigger",
+                                onClick = {
+                                    val creatorQuery = stats.userId.takeIf { it > 0L }?.let { "#$it" }
+                                    onOpenStyles(creatorQuery)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -596,6 +708,8 @@ fun UserProfileModalContent(
                     }
                 }
 
+                val hasUsageSection = stats.fieldPresence.usage || stats.fieldPresence.contributions || stats.records != null
+                if (hasUsageSection) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -605,13 +719,17 @@ fun UserProfileModalContent(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Usage, Contributions & Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Usage Reqs", "${stats.usageRequests}", Modifier.weight(1f))
-                            StatTile("Usage MPsteps", HordeFormatters.formatDecimal1(stats.usageMegapixelsteps), Modifier.weight(1f))
+                        if (stats.fieldPresence.usage) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatTile("Usage Reqs", "${stats.usageRequests}", Modifier.weight(1f))
+                                StatTile("Usage MPsteps", HordeFormatters.formatDecimal1(stats.usageMegapixelsteps), Modifier.weight(1f))
+                            }
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Worker Fulfillments", "${stats.contributionsFulfillments}", Modifier.weight(1f))
-                            StatTile("Worker MPsteps", HordeFormatters.formatDecimal1(stats.contributionsMegapixelsteps), Modifier.weight(1f))
+                        if (stats.fieldPresence.contributions) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatTile("Worker Fulfillments", "${stats.contributionsFulfillments}", Modifier.weight(1f))
+                                StatTile("Worker MPsteps", HordeFormatters.formatDecimal1(stats.contributionsMegapixelsteps), Modifier.weight(1f))
+                            }
                         }
                         stats.records?.let { r ->
                             DetailRow(
@@ -642,7 +760,186 @@ fun UserProfileModalContent(
                         }
                     }
                 }
+                }
             }
+}
+
+@Composable
+fun UserLookupModal(
+    studio: StudioUiState,
+    vm: MainViewModel,
+    onOpenAppSettings: () -> Unit,
+    onOpenStyles: (creatorQuery: String?) -> Unit = {},
+    openWorkersModal: Boolean = true,
+) {
+    HordeModalDialog(
+        onDismiss = { vm.setUserLookupModalVisible(false) },
+        maxWidth = 640.dp,
+        minVerticalMargin = 32.dp,
+        modifier = Modifier.testTag("user_lookup_modal"),
+        header = {
+            ManagementModalHeaderRow(
+                icon = Icons.Outlined.Person,
+                title = "User Lookup",
+            ) {}
+        },
+        footer = {
+            HordeTextButton(
+                tooltip = "Close user lookup",
+                onClick = { vm.setUserLookupModalVisible(false) },
+                modifier = Modifier.testTag("user_lookup_close_button"),
+            ) {
+                Text("Close", color = HordeColors.TealSoft)
+            }
+        },
+    ) {
+        UserLookupPanel(
+            query = studio.inspectedUserLookupQuery,
+            loading = studio.inspectedUserLookupLoading,
+            error = studio.inspectedUserLookupError,
+            profile = studio.inspectedUserProfile,
+            viewerAuthMode = studio.userStats.authMode,
+            onQueryChange = vm::setInspectedUserLookupQuery,
+            onSubmitLookup = vm::lookupUserProfileByQuery,
+            onClear = vm::clearInspectedUserProfile,
+            onTransferKudos = { recipient ->
+                vm.setUserLookupModalVisible(false)
+                vm.openKudosTransferFor(recipient)
+            },
+            onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = openWorkersModal) },
+            onOpenStyles = { creatorQuery ->
+                vm.setUserLookupModalVisible(false)
+                onOpenStyles(creatorQuery)
+            },
+            onOpenSharedKeys = {
+                vm.setUserLookupModalVisible(false)
+                vm.setSharedKeysModalVisible(true)
+            },
+            onOpenAppSettings = {
+                vm.setUserLookupModalVisible(false)
+                onOpenAppSettings()
+            },
+            onUpdateOwnFields = vm::updateUserProfileFields,
+        )
+    }
+}
+
+@Composable
+fun UserLookupPanel(
+    query: String,
+    loading: Boolean,
+    error: String?,
+    profile: UserStatsSummary?,
+    viewerAuthMode: AuthMode,
+    onQueryChange: (String) -> Unit,
+    onSubmitLookup: (String) -> Unit,
+    onClear: () -> Unit,
+    onTransferKudos: (String) -> Unit,
+    onOpenWorkers: (UserStatsSummary) -> Unit,
+    onOpenStyles: (String?) -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenSharedKeys: () -> Unit = onOpenAppSettings,
+    onUpdateOwnFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit = { _, _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                label = { Text("User ID or username#id") },
+                placeholder = { Text("e.g. 547884 or alice#547884") },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("user_lookup_input"),
+            )
+            HordeButton(
+                tooltip = "Look up AI Horde user profile",
+                onClick = { onSubmitLookup(query) },
+                enabled = !loading && query.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("user_lookup_submit_button"),
+            ) {
+                Text("Lookup", fontSize = 12.sp)
+            }
+            if (query.isNotBlank() || profile != null) {
+                HordeTextButton(
+                    tooltip = "Clear lookup",
+                    onClick = onClear,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("user_lookup_clear_button"),
+                ) {
+                    Text("Clear", fontSize = 12.sp)
+                }
+            }
+        }
+        ManagementLoadingBar(visible = loading)
+        error?.takeIf { it.isNotBlank() }?.let { msg ->
+            Surface(
+                color = HordeColors.AmberZone.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .testTag("user_lookup_error_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(msg, fontSize = 12.sp, color = HordeColors.AmberText, modifier = Modifier.weight(1f))
+                    HordeTextButton(
+                        tooltip = "Retry user lookup",
+                        onClick = { onSubmitLookup(query) },
+                        modifier = Modifier.testTag("user_lookup_retry_button"),
+                    ) {
+                        Text("Retry", fontSize = 12.sp, color = HordeColors.AmberText)
+                    }
+                }
+            }
+        }
+        if (profile != null) {
+            val usernameDraft = rememberFocusGuardedDraftState(
+                externalValue = profile.username ?: "",
+                resetKey = profile.userId,
+            ) { draft ->
+                if (profile.isOwnProfile && draft.trim() != (profile.username ?: "")) {
+                    onUpdateOwnFields(draft, null, null)
+                }
+            }
+            val contactDraft = rememberFocusGuardedDraftState(
+                externalValue = profile.contact ?: "",
+                resetKey = profile.userId,
+            ) { draft ->
+                if (profile.isOwnProfile && draft.trim() != (profile.contact ?: "")) {
+                    onUpdateOwnFields(null, draft, null)
+                }
+            }
+            UserProfileBodyContent(
+                stats = profile,
+                usernameDraft = usernameDraft,
+                contactDraft = contactDraft,
+                onUpdateFields = onUpdateOwnFields,
+                onOpenWorkers = { onOpenWorkers(profile) },
+                onOpenSharedKeys = onOpenSharedKeys,
+                onOpenStyles = onOpenStyles,
+                isOwnProfile = profile.isOwnProfile,
+                canTransferKudos = viewerAuthMode == AuthMode.USER_KEY && !profile.isOwnProfile && profile.userId > 0L,
+                onTransferKudos = onTransferKudos,
+            )
         }
     }
 }

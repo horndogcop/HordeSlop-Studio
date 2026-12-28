@@ -7,6 +7,7 @@
     <string name="title_activity_models">HordeSlop Studio · Models</string>
     <string name="title_activity_styles">HordeSlop Studio · Styles</string>
     <string name="title_activity_workers">HordeSlop Studio · Workers</string>
+    <string name="title_activity_user_lookup">HordeSlop Studio · User Lookup</string>
     <string name="title_activity_text_styles">HordeSlop Studio · Text Styles</string>
     <string name="title_activity_text">HordeSlop Studio · Text</string>
     <string name="title_activity_alchemist">HordeSlop Studio · Alchemist</string>

@@ -686,7 +686,7 @@ class HordecraftRepository(
             }
             AuthMode.USER_KEY -> {
                 val dto = hordeApi.findUser()
-                val publicWorkerIds = if (dto.workerCount > 0 && dto.id > 0L) {
+                val publicWorkerIds = if ((dto.workerCount ?: 0) > 0 && dto.id > 0L) {
                     try {
                         hordeApi.getPublicUser(dto.id).workerIds
                     } catch (e: CancellationException) {
@@ -710,94 +710,169 @@ class HordecraftRepository(
                     currentSettings.publicWorkersUserId == dto.id -> currentSettings.publicWorkersEnabled
                     else -> false
                 }
-                val activeCount = (dto.activeGenerations?.image?.size ?: 0) +
-                    (dto.activeGenerations?.text?.size ?: 0) +
-                    (dto.activeGenerations?.alchemy?.size ?: 0)
-                UserStatsSummary(
+                mapUserDtoToSummary(
+                    dto = dto,
                     authMode = AuthMode.USER_KEY,
-                    username = dto.username,
-                    trusted = dto.trusted,
-                    kudos = dto.kudos,
-                    recordsRequests = dto.usage?.requests ?: dto.records?.request?.image ?: dto.records?.usage?.requests ?: 0L,
-                    recordsMegapixelsteps = dto.usage?.megapixelsteps ?: dto.records?.usage?.megapixelsteps ?: 0.0,
-                    workerCount = dto.workerCount,
-                    contributedMegapixelsteps = dto.contributions?.megapixelsteps ?: dto.records?.contribution?.megapixelsteps ?: 0.0,
-                    userId = dto.id,
-                    concurrency = dto.concurrency,
-                    workerInvited = dto.workerInvited,
-                    moderator = dto.moderator,
-                    kudosDetails = dto.kudosDetails?.let {
-                        UserKudosBreakdown(
-                            accumulated = it.accumulated,
-                            gifted = it.gifted,
-                            donated = it.donated,
-                            admin = it.admin,
-                            received = it.received,
-                            recurring = it.recurring,
-                            awarded = it.awarded,
-                            styled = it.styled,
-                        )
-                    },
-                    workerIds = dto.workerIds,
-                    userStyles = dto.styles.map { UserStyleRef(id = it.id, name = it.name, type = it.type) },
-                    sharedKeyIds = dto.sharedkeyIds,
-                    activeGenerationsCount = activeCount,
-                    monthlyKudosAmount = dto.monthlyKudos?.amount ?: 0,
-                    monthlyKudosLastReceived = dto.monthlyKudos?.lastReceived,
-                    service = dto.service,
-                    education = dto.education,
-                    customizer = dto.customizer,
-                    deleted = dto.deleted,
-                    pseudonymous = dto.pseudonymous,
-                    contact = dto.contact,
-                    publicWorkers = resolvedPublicWorkers,
-                    accountAgeSeconds = dto.accountAge,
-                    usageMegapixelsteps = dto.usage?.megapixelsteps ?: 0.0,
-                    usageRequests = dto.usage?.requests ?: 0L,
-                    contributionsMegapixelsteps = dto.contributions?.megapixelsteps ?: 0.0,
-                    contributionsFulfillments = dto.contributions?.fulfillments ?: 0L,
-                    records = dto.records?.let { rec ->
-                        UserAllRecords(
-                            usage = rec.usage?.let {
-                                UserThingRecord(
-                                    megapixelsteps = it.megapixelsteps ?: 0.0,
-                                    tokens = it.tokens ?: 0L,
-                                    requests = it.requests ?: 0L,
-                                )
-                            } ?: UserThingRecord(),
-                            contribution = rec.contribution?.let {
-                                UserThingRecord(
-                                    megapixelsteps = it.megapixelsteps ?: 0.0,
-                                    tokens = it.tokens ?: 0L,
-                                    requests = it.requests ?: 0L,
-                                )
-                            } ?: UserThingRecord(),
-                            fulfillment = rec.fulfillment?.let {
-                                UserAmountRecord(
-                                    image = it.image ?: 0L,
-                                    text = it.text ?: 0L,
-                                    interrogation = it.interrogation ?: 0L,
-                                )
-                            } ?: UserAmountRecord(),
-                            request = rec.request?.let {
-                                UserAmountRecord(
-                                    image = it.image ?: 0L,
-                                    text = it.text ?: 0L,
-                                    interrogation = it.interrogation ?: 0L,
-                                )
-                            } ?: UserAmountRecord(),
-                            style = rec.style?.let {
-                                UserAmountRecord(
-                                    image = it.image ?: 0L,
-                                    text = it.text ?: 0L,
-                                    interrogation = it.interrogation ?: 0L,
-                                )
-                            } ?: UserAmountRecord(),
-                        )
-                    },
+                    publicWorkersResolved = resolvedPublicWorkers,
+                    isOwnProfile = true,
                 )
             }
         }
+    }
+
+    suspend fun lookupUserProfile(
+        userId: Long,
+        viewerAuthMode: AuthMode,
+        ownUserId: Long = 0L,
+    ): UserStatsSummary = withContext(Dispatchers.IO) {
+        require(userId > 0L) { "Enter a valid numeric user ID" }
+        val dto = executeWithAdbLogging("lookup user profile #$userId") {
+            hordeApi.getUser(userId)
+        }
+        val isOwn = ownUserId > 0L && dto.id == ownUserId
+        mapUserDtoToSummary(
+            dto = dto,
+            authMode = viewerAuthMode,
+            publicWorkersResolved = dto.publicWorkers ?: !dto.workerIds.isNullOrEmpty(),
+            isOwnProfile = isOwn,
+        )
+    }
+
+    internal fun mapUserDtoToSummary(
+        dto: HordeUserDto,
+        authMode: AuthMode,
+        publicWorkersResolved: Boolean,
+        isOwnProfile: Boolean,
+    ): UserStatsSummary {
+        val activeCount = (dto.activeGenerations?.image?.size ?: 0) +
+            (dto.activeGenerations?.text?.size ?: 0) +
+            (dto.activeGenerations?.alchemy?.size ?: 0)
+        val safeWorkerIds = dto.workerIds.orEmpty()
+        val safeStyles = dto.styles.orEmpty()
+        val safeSharedKeys = dto.sharedkeyIds.orEmpty()
+        val safeWorkerCount = dto.workerCount ?: safeWorkerIds.size
+        val workersVisible = when {
+            isOwnProfile -> true
+            safeWorkerIds.isNotEmpty() -> true
+            dto.publicWorkers != null -> dto.publicWorkers
+            safeWorkerCount > 0 && dto.workerIds == null -> false
+            safeWorkerCount > 0 && safeWorkerIds.isEmpty() -> false
+            else -> true
+        }
+        return UserStatsSummary(
+            authMode = authMode,
+            username = dto.username.ifBlank { null },
+            trusted = dto.trusted ?: false,
+            kudos = dto.kudos ?: 0.0,
+            recordsRequests = dto.usage?.requests ?: dto.records?.request?.image ?: dto.records?.usage?.requests ?: 0L,
+            recordsMegapixelsteps = dto.usage?.megapixelsteps ?: dto.records?.usage?.megapixelsteps ?: 0.0,
+            workerCount = safeWorkerCount,
+            contributedMegapixelsteps = dto.contributions?.megapixelsteps ?: dto.records?.contribution?.megapixelsteps ?: 0.0,
+            userId = dto.id,
+            concurrency = dto.concurrency ?: 0,
+            workerInvited = dto.workerInvited ?: 0,
+            moderator = dto.moderator ?: false,
+            kudosDetails = dto.kudosDetails?.let {
+                UserKudosBreakdown(
+                    accumulated = it.accumulated,
+                    gifted = it.gifted,
+                    donated = it.donated,
+                    admin = it.admin,
+                    received = it.received,
+                    recurring = it.recurring,
+                    awarded = it.awarded,
+                    styled = it.styled,
+                )
+            },
+            workerIds = safeWorkerIds,
+            userStyles = safeStyles.map { UserStyleRef(id = it.id, name = it.name, type = it.type) },
+            sharedKeyIds = safeSharedKeys,
+            activeGenerationsCount = activeCount,
+            monthlyKudosAmount = dto.monthlyKudos?.amount ?: 0,
+            monthlyKudosLastReceived = dto.monthlyKudos?.lastReceived,
+            service = dto.service ?: false,
+            education = dto.education ?: false,
+            customizer = dto.customizer ?: false,
+            deleted = dto.deleted ?: false,
+            pseudonymous = dto.pseudonymous ?: false,
+            contact = dto.contact,
+            publicWorkers = publicWorkersResolved,
+            accountAgeSeconds = dto.accountAge ?: 0,
+            usageMegapixelsteps = dto.usage?.megapixelsteps ?: 0.0,
+            usageRequests = dto.usage?.requests ?: 0L,
+            contributionsMegapixelsteps = dto.contributions?.megapixelsteps ?: 0.0,
+            contributionsFulfillments = dto.contributions?.fulfillments ?: 0L,
+            records = dto.records?.let { rec ->
+                UserAllRecords(
+                    usage = rec.usage?.let {
+                        UserThingRecord(
+                            megapixelsteps = it.megapixelsteps ?: 0.0,
+                            tokens = it.tokens ?: 0L,
+                            requests = it.requests ?: 0L,
+                        )
+                    } ?: UserThingRecord(),
+                    contribution = rec.contribution?.let {
+                        UserThingRecord(
+                            megapixelsteps = it.megapixelsteps ?: 0.0,
+                            tokens = it.tokens ?: 0L,
+                            requests = it.requests ?: 0L,
+                        )
+                    } ?: UserThingRecord(),
+                    fulfillment = rec.fulfillment?.let {
+                        UserAmountRecord(
+                            image = it.image ?: 0L,
+                            text = it.text ?: 0L,
+                            interrogation = it.interrogation ?: 0L,
+                        )
+                    } ?: UserAmountRecord(),
+                    request = rec.request?.let {
+                        UserAmountRecord(
+                            image = it.image ?: 0L,
+                            text = it.text ?: 0L,
+                            interrogation = it.interrogation ?: 0L,
+                        )
+                    } ?: UserAmountRecord(),
+                    style = rec.style?.let {
+                        UserAmountRecord(
+                            image = it.image ?: 0L,
+                            text = it.text ?: 0L,
+                            interrogation = it.interrogation ?: 0L,
+                        )
+                    } ?: UserAmountRecord(),
+                )
+            },
+            evaluatingKudos = dto.evaluatingKudos,
+            flagged = dto.flagged,
+            vpn = dto.vpn,
+            special = dto.special,
+            suspicious = dto.suspicious,
+            adminComment = dto.adminComment,
+            proxyPasskey = dto.proxyPasskey,
+            usageMultiplier = dto.usageMultiplier,
+            isOwnProfile = isOwnProfile,
+            workersVisible = workersVisible,
+            fieldPresence = UserProfileFieldPresence(
+                kudos = dto.kudos != null,
+                concurrency = dto.concurrency != null,
+                workerInvited = dto.workerInvited != null,
+                activeGenerations = dto.activeGenerations != null,
+                accountAge = dto.accountAge != null,
+                workerCount = dto.workerCount != null,
+                monthlyKudos = dto.monthlyKudos != null,
+                trusted = dto.trusted != null,
+                moderator = dto.moderator != null,
+                service = dto.service != null,
+                education = dto.education != null,
+                customizer = dto.customizer != null,
+                deleted = dto.deleted != null,
+                pseudonymous = dto.pseudonymous != null,
+                sharedKeys = dto.sharedkeyIds != null,
+                styles = dto.styles != null,
+                usage = dto.usage != null,
+                contributions = dto.contributions != null,
+                records = dto.records != null,
+            ),
+        )
     }
 
     suspend fun fetchLiveRemoteGenerations(
@@ -3193,7 +3268,7 @@ class HordecraftRepository(
 
     suspend fun fetchSharedKeys(knownIds: List<String>? = null): List<HordeSharedKey> = withContext(Dispatchers.IO) {
         val ids = knownIds ?: executeWithAdbLogging("fetch user shared key IDs") {
-            hordeApi.findUser().sharedkeyIds
+            hordeApi.findUser().sharedkeyIds.orEmpty()
         }
         ids.distinct().mapNotNull { id ->
             try {
@@ -3277,7 +3352,7 @@ class HordecraftRepository(
             val http = (t.cause as? HttpException) ?: (t as? HttpException)
             if (http?.code() == 404) {
                 val user = executeWithAdbLogging("find user for workers fallback") { hordeApi.findUser() }
-                user.workerIds.distinct().mapNotNull { workerId ->
+                user.workerIds.orEmpty().distinct().mapNotNull { workerId ->
                     runCatchingCancellable { fetchWorkerDetail(workerId) }.getOrNull()
                 }
             } else {
@@ -3387,7 +3462,7 @@ class HordecraftRepository(
             throw t
         }
         val byIds = coroutineScope {
-            user.workerIds.distinct().map { workerId ->
+            user.workerIds.orEmpty().distinct().map { workerId ->
                 async {
                     runCatchingCancellable { fetchWorkerDetail(workerId) }.getOrNull()
                 }
@@ -3401,10 +3476,10 @@ class HordecraftRepository(
         UserWorkersLookupResult(
             userId = userId,
             username = resolvedName,
-            totalWorkerCount = maxOf(user.workerCount, merged.size),
+            totalWorkerCount = maxOf(user.workerCount ?: 0, merged.size),
             workers = merged,
             notFound = false,
-            workersPrivate = merged.isEmpty() && user.workerCount > 0,
+            workersPrivate = merged.isEmpty() && (user.workerCount ?: 0) > 0,
         )
     }
 

@@ -385,6 +385,7 @@ fun WorkersManagementModal(
         onBulkMaintenance = vm::bulkWorkerMaintenance,
         onToggleMaintenance = vm::toggleWorkerMaintenance,
         onInspectWorker = { worker -> if (worker != null) vm.inspectWorkerFromModal(worker) else vm.dismissWorkerInspection() },
+        onInspectOwner = { owner -> vm.openUserProfileByOwner(owner) },
         onRefreshWorkerDetail = vm::refreshWorkerDetail,
         onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
             vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
@@ -464,6 +465,7 @@ fun WorkersManagementModalContent(
     onBulkMaintenance: (Boolean) -> Unit,
     onToggleMaintenance: (HordeWorker, Boolean) -> Unit,
     onInspectWorker: (HordeWorker?) -> Unit,
+    onInspectOwner: ((String) -> Unit)? = null,
     onRefreshWorkerDetail: (String) -> Unit,
     onUpdateWorker: (
         worker: HordeWorker,
@@ -575,6 +577,7 @@ fun WorkersManagementModalContent(
             onBulkMaintenance = onBulkMaintenance,
             onToggleMaintenance = onToggleMaintenance,
             onInspectWorker = onInspectWorker,
+            onInspectOwner = onInspectOwner,
             onRefreshWorkerDetail = onRefreshWorkerDetail,
             onUpdateWorker = onUpdateWorker,
             onDeleteWorker = onDeleteWorker,
@@ -642,6 +645,7 @@ fun WorkersBrowserContent(
     onBulkMaintenance: (Boolean) -> Unit,
     onToggleMaintenance: (HordeWorker, Boolean) -> Unit,
     onInspectWorker: (HordeWorker?) -> Unit,
+    onInspectOwner: ((String) -> Unit)? = null,
     onRefreshWorkerDetail: (String) -> Unit,
     onUpdateWorker: (
         worker: HordeWorker,
@@ -764,6 +768,7 @@ fun WorkersBrowserContent(
             onPostMessage = { msg, expiryHours -> onPostMessage(selectedInspectionWorker.id, msg, expiryHours) },
             onDeleteMessage = { msgId -> onDeleteMessage(msgId, selectedInspectionWorker.id) },
             onCopyText = onCopyText,
+            onInspectOwner = onInspectOwner,
             canManage = isWorkerOwned(selectedInspectionWorker),
             isModerator = effectiveIsModerator,
             fillHeight = fillListHeight,
@@ -1804,6 +1809,7 @@ fun WorkerInspectionFromModalHost(
         onPostMessage = { msg, expiryHours -> vm.postWorkerMessage(worker.id, msg, expiryHours) },
         onDeleteMessage = { msgId -> vm.deleteWorkerMessage(msgId, worker.id) },
         onCopyText = vm::copyText,
+        onInspectOwner = { owner -> vm.openUserProfileByOwner(owner) },
         canManage = isOwned,
         isModerator = isModerator,
         fillHeight = true,
@@ -1863,6 +1869,7 @@ fun WorkerInspectionSubView(
     onPostMessage: (message: String, expiryHours: Int?) -> Unit,
     onDeleteMessage: (messageId: String) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    onInspectOwner: ((String) -> Unit)? = null,
     canManage: Boolean = true,
     isModerator: Boolean = false,
     fillHeight: Boolean = true,
@@ -2055,7 +2062,23 @@ fun WorkerInspectionSubView(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             WorkerMetadataTableRow("Worker ID", worker.id, monospace = true)
                             HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
-                            WorkerMetadataTableRow("Owner", worker.owner ?: "Unknown")
+                            val ownerRaw = worker.owner?.takeIf { it.isNotBlank() }
+                            val ownerId = ownerRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+                            if (ownerRaw != null && ownerId != null && onInspectOwner != null) {
+                                WorkerMetadataTableSlotRow(label = "Owner") {
+                                    Text(
+                                        text = ownerRaw,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = HordeColors.TealSoft,
+                                        modifier = Modifier
+                                            .clickable { onInspectOwner(ownerRaw) }
+                                            .testTag("worker_owner_lookup_button"),
+                                    )
+                                }
+                            } else {
+                                WorkerMetadataTableRow("Owner", ownerRaw ?: "Hidden")
+                            }
                             HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.5f))
                             WorkerMetadataTableSlotRow("Bridge Agent") {
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {

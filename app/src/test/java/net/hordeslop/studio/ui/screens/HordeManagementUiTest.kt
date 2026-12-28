@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +32,7 @@ import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.UserProfileFieldPresence
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.UserWorkersLookupResult
@@ -1557,5 +1559,111 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithText("18.5 MPS/s").assertIsDisplayed()
         composeTestRule.onNodeWithText("Kudos").assertIsDisplayed()
         composeTestRule.onNodeWithText(HordeFormatters.formatWhole(750.0)).assertIsDisplayed()
+    }
+
+    @Test
+    fun userProfileModalHidesOwnerControlsAndRendersResponsePresentFieldsWithoutRoleGating() {
+        var transferredTo: String? = null
+        val otherProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            username = "researcher",
+            userId = 547884L,
+            kudos = 5000.0,
+            workerCount = 2,
+            workersVisible = false,
+            isOwnProfile = false,
+            evaluatingKudos = 125.0,
+            flagged = true,
+            vpn = false,
+            special = true,
+            suspicious = 2,
+            adminComment = "Note from server",
+            proxyPasskey = "pk-abc",
+            usageMultiplier = 1.5,
+            fieldPresence = UserProfileFieldPresence(
+                kudos = true,
+                concurrency = false,
+                workerInvited = false,
+                activeGenerations = false,
+                accountAge = false,
+                workerCount = true,
+                monthlyKudos = false,
+                trusted = true,
+                moderator = false,
+                service = false,
+                education = false,
+                customizer = false,
+                deleted = false,
+                pseudonymous = false,
+                sharedKeys = false,
+                styles = false,
+                usage = false,
+                contributions = false,
+                records = false,
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = otherProfile,
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { _, _, _ -> },
+                    onOpenWorkers = {},
+                    onOpenSharedKeys = {},
+                    onOpenAppSettings = {},
+                    onDismiss = {},
+                    isOwnProfile = false,
+                    canTransferKudos = true,
+                    onTransferKudos = { transferredTo = it },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // Header shows username#id and Transfer Kudos button works
+        composeTestRule.onNodeWithTag("inspected_user_header").assertIsDisplayed()
+        composeTestRule.onNodeWithText("researcher#547884").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_transfer_kudos_button").performClick()
+        assertEquals("researcher#547884", transferredTo)
+
+        // Response-present fields render even without client-side moderator/admin role gating
+        composeTestRule.onNodeWithText("Evaluating Kudos").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Usage Multiplier").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Note from server").assertIsDisplayed()
+        composeTestRule.onNodeWithText("pk-abc").assertIsDisplayed()
+
+        // Omitted fields are hidden
+        assertTrue(composeTestRule.onAllNodesWithText("Concurrency").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("Shared Keys (0)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("Editable Account Settings").fetchSemanticsNodes().isEmpty())
+
+        // Workers tile is non-clickable when another user's workers are private
+        composeTestRule.onNodeWithTag("profile_workers_tile").assertHasNoClickAction()
+    }
+
+    @Test
+    fun kudosTransferModalPrefillsInitialRecipient() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                KudosTransferModalContent(
+                    currentKudos = 1000.0,
+                    busy = false,
+                    confirmData = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onDismiss = {},
+                    onClearConfirm = {},
+                    onTransfer = { _, _, _ -> },
+                    initialRecipient = "alice#1234",
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("alice#1234").assertIsDisplayed()
     }
 }

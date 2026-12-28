@@ -1,0 +1,101 @@
+package net.hordeslop.studio.domain
+
+import kotlinx.serialization.json.Json
+import net.hordeslop.studio.data.remote.HordeUserDto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UserProfileLookupTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun parseUserIdLookupQueryAcceptsNumericAndUsernameHashFormats() {
+        assertEquals(547884L, HordeManagementPolicy.parseUserIdLookupQuery("547884"))
+        assertEquals(547884L, HordeManagementPolicy.parseUserIdLookupQuery("  zefexi5090#547884  "))
+        assertEquals(42L, HordeManagementPolicy.parseUserIdLookupQuery("#42"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery(""))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("not-a-user-id"))
+        assertNull(HordeManagementPolicy.parseUserIdLookupQuery("Hidden"))
+    }
+
+    @Test
+    fun hordeUserDtoKeepsOmittedOptionalAndRestrictedFieldsNull() {
+        val dto = json.decodeFromString<HordeUserDto>(
+            """{
+              "id": 999,
+              "username": "someone#999",
+              "kudos": 1200.0,
+              "worker_count": 2
+            }""",
+        )
+
+        assertEquals(999L, dto.id)
+        assertEquals(1200.0, dto.kudos!!, 0.001)
+        assertEquals(2, dto.workerCount)
+        assertNull(dto.trusted)
+        assertNull(dto.moderator)
+        assertNull(dto.service)
+        assertNull(dto.education)
+        assertNull(dto.customizer)
+        assertNull(dto.deleted)
+        assertNull(dto.pseudonymous)
+        assertNull(dto.concurrency)
+        assertNull(dto.workerInvited)
+        assertNull(dto.workerIds)
+        assertNull(dto.sharedkeyIds)
+        assertNull(dto.styles)
+        assertNull(dto.accountAge)
+        assertNull(dto.evaluatingKudos)
+        assertNull(dto.flagged)
+        assertNull(dto.vpn)
+        assertNull(dto.special)
+        assertNull(dto.suspicious)
+        assertNull(dto.adminComment)
+        assertNull(dto.proxyPasskey)
+        assertNull(dto.usageMultiplier)
+        assertNull(dto.publicWorkers)
+    }
+
+    @Test
+    fun hordeUserDtoDecodesModAndAdminFieldsWhenReturnedByApi() {
+        val dto = json.decodeFromString<HordeUserDto>(
+            """{
+              "id": 500,
+              "username": "inspected#500",
+              "evaluating_kudos": 250.0,
+              "flagged": true,
+              "vpn": false,
+              "special": true,
+              "suspicious": 3,
+              "admin_comment": "Verified researcher",
+              "proxy_passkey": "pk-xyz",
+              "usage_multiplier": 1.5,
+              "public_workers": true,
+              "trusted": true,
+              "moderator": false
+            }""",
+        )
+
+        assertEquals(250.0, dto.evaluatingKudos!!, 0.001)
+        assertTrue(dto.flagged == true)
+        assertFalse(dto.vpn == true)
+        assertTrue(dto.special == true)
+        assertEquals(3, dto.suspicious)
+        assertEquals("Verified researcher", dto.adminComment)
+        assertEquals("pk-xyz", dto.proxyPasskey)
+        assertEquals(1.5, dto.usageMultiplier!!, 0.001)
+        assertTrue(dto.publicWorkers == true)
+        assertTrue(dto.trusted == true)
+        assertFalse(dto.moderator == true)
+    }
+
+    @Test
+    fun userLookupDestinationIsRegisteredWithRouteKey() {
+        assertEquals("user_lookup", ActivityDestination.USER_LOOKUP.routeKey)
+        assertEquals("User Lookup", ActivityDestination.USER_LOOKUP.label)
+    }
+}

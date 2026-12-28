@@ -44,6 +44,7 @@ import net.hordeslop.studio.domain.SharedKeyMetadata
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -176,6 +177,7 @@ fun MainHubScreen(
         Triple(ActivityDestination.MODELS, Icons.Outlined.Memory, "Browse active AI Horde models"),
         Triple(ActivityDestination.STYLES, Icons.Outlined.Palette, "Browse AI Horde styles & templates"),
         Triple(ActivityDestination.WORKERS, Icons.Outlined.Dns, "Browse & manage AI Horde workers"),
+        Triple(ActivityDestination.USER_LOOKUP, Icons.Outlined.PersonSearch, "Look up AI Horde users by ID"),
     )
     val plannedTools = listOf(
         PlannedHubTool(
@@ -892,6 +894,26 @@ fun UserScreen(
             onOpenFullscreen = {
                 vm.setWorkersModalVisible(false)
                 launchActivityForDestination(context, ActivityDestination.WORKERS)
+            },
+        )
+    }
+    if (studio.showUserLookupModal) {
+        UserLookupModal(
+            studio = studio,
+            vm = vm,
+            onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+            onOpenStyles = { creatorQuery ->
+                if (!creatorQuery.isNullOrBlank()) {
+                    vm.updateStylesPickerFilter { current ->
+                        current.copy(
+                            query = creatorQuery,
+                            filterApi = true,
+                            filterRepo = false,
+                            selectedCategory = PickerFilterState.ALL_CATEGORY,
+                        )
+                    }
+                }
+                launchActivityForDestination(context, ActivityDestination.STYLES)
             },
         )
     }
@@ -1630,6 +1652,7 @@ fun WorkersScreen(
         onBulkMaintenance = vm::bulkWorkerMaintenance,
         onToggleMaintenance = vm::toggleWorkerMaintenance,
         onInspectWorker = vm::setSelectedInspectionWorker,
+        onInspectOwner = vm::openUserProfileByOwner,
         onRefreshWorkerDetail = vm::refreshWorkerDetail,
         onUpdateWorker = { worker, newName, maint, msg, teamId, info, onDone ->
             vm.updateWorkerSettings(worker, newName, maint, msg, teamId, info, onDone)
@@ -1700,6 +1723,113 @@ fun WorkersScreen(
 
     if (studio.showTeamsModal) {
         TeamsManagementModal(studio = studio, vm = vm)
+    }
+    if (studio.showUserLookupModal) {
+        UserLookupModal(
+            studio = studio,
+            vm = vm,
+            onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+            onOpenStyles = { creatorQuery ->
+                if (!creatorQuery.isNullOrBlank()) {
+                    vm.updateStylesPickerFilter { current ->
+                        current.copy(
+                            query = creatorQuery,
+                            filterApi = true,
+                            filterRepo = false,
+                            selectedCategory = PickerFilterState.ALL_CATEGORY,
+                        )
+                    }
+                }
+                launchActivityForDestination(context, ActivityDestination.STYLES)
+            },
+            openWorkersModal = false,
+        )
+    }
+    if (studio.showKudosModal) {
+        KudosTransferModal(studio = studio, vm = vm)
+    }
+    if (studio.showSharedKeysModal) {
+        SharedKeysModal(studio = studio, vm = vm)
+    }
+}
+
+@Composable
+fun UserLookupScreen(
+    vm: MainViewModel,
+    studio: StudioUiState,
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .testTag("user_lookup_fullscreen"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PersonSearch,
+                contentDescription = null,
+                tint = HordeColors.TealSoft,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = "User Lookup",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+        }
+        UserLookupPanel(
+            query = studio.inspectedUserLookupQuery,
+            loading = studio.inspectedUserLookupLoading,
+            error = studio.inspectedUserLookupError,
+            profile = studio.inspectedUserProfile,
+            viewerAuthMode = studio.userStats.authMode,
+            onQueryChange = vm::setInspectedUserLookupQuery,
+            onSubmitLookup = vm::lookupUserProfileByQuery,
+            onClear = vm::clearInspectedUserProfile,
+            onTransferKudos = { recipient -> vm.openKudosTransferFor(recipient) },
+            onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = true) },
+            onOpenStyles = { creatorQuery ->
+                if (!creatorQuery.isNullOrBlank()) {
+                    vm.updateStylesPickerFilter { current ->
+                        current.copy(
+                            query = creatorQuery,
+                            filterApi = true,
+                            filterRepo = false,
+                            selectedCategory = PickerFilterState.ALL_CATEGORY,
+                        )
+                    }
+                }
+                launchActivityForDestination(context, ActivityDestination.STYLES)
+            },
+            onOpenSharedKeys = { vm.setSharedKeysModalVisible(true) },
+            onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+            onUpdateOwnFields = vm::updateUserProfileFields,
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    if (studio.showKudosModal) {
+        KudosTransferModal(studio = studio, vm = vm)
+    }
+    if (studio.showWorkersModal) {
+        WorkersManagementModal(
+            studio = studio,
+            vm = vm,
+            onOpenFullscreen = {
+                vm.setWorkersModalVisible(false)
+                launchActivityForDestination(context, ActivityDestination.WORKERS)
+            },
+        )
+    }
+    if (studio.showSharedKeysModal) {
+        SharedKeysModal(studio = studio, vm = vm)
     }
 }
 
