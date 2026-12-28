@@ -866,7 +866,7 @@ fun SettingsScreen(
                         SettingsActionRowCard(
                             title = "Model & Category Presets",
                             subtitle = "${settings.categoryPresets.size} category, ${settings.modelPresets.size} model presets",
-                            trailingText = "Manage",
+                            trailingText = "Configure",
                             cardTestTag = SettingsTestTags.MODEL_CATEGORY_PRESETS_ROW,
                             onClick = { showPresetsModal = true },
                         )

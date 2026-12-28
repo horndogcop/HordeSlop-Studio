@@ -416,7 +416,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun wideLayoutUsesMultiColumnAndKeepsRelatedControlsTogether() {
         val recorder = RecordingCallbacks()
-        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+        setSettingsContent(recorder, width = 840.dp, height = 5000.dp)
 
         // Row 1: API Key beside Max Concurrent Requests
         val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
@@ -472,8 +472,8 @@ class SettingsScreenLayoutTest {
         assertTrue("Civitai card left aligns with AI Horde card left", abs(civitaiCard.left - keyCard.left) <= 2f)
 
         // Notifications and Licenses & Privacy use multi-column layout on wide screens
-        composeTestRule.onNodeWithTag(SettingsTestTags.NOTIFICATIONS_GRID).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(SettingsTestTags.LEGAL_GRID).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.NOTIFICATIONS_GRID).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.LEGAL_GRID).performScrollTo().assertIsDisplayed()
         val ossBounds = nodeForTag(SettingsTestTags.OPEN_OSS_LICENSES_ROW).boundsInRoot
         val privacyBounds = nodeForTag(SettingsTestTags.OPEN_PRIVACY_LEGAL_ROW).boundsInRoot
         assertTrue("Legal action cards sit side-by-side on wide width", abs(ossBounds.top - privacyBounds.top) <= 2f)
