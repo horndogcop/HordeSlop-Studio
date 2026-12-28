@@ -374,70 +374,85 @@ fun HordeModeScaffold(
                     NavigationBar(
                         containerColor = HordeColors.BarSurface,
                         windowInsets = safeSystemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                        modifier = Modifier
-                            .let {
-                                if (barEntries.size > 5) it.horizontalScroll(rememberScrollState()) else it
-                            }
-                            .testTag("horde_bottom_navigation_bar"),
+                        modifier = Modifier.testTag("horde_bottom_navigation_bar"),
                     ) {
                         val useScroll = barEntries.size > 5
-                        barEntries.forEach { entry ->
-                            val selected = entry.dest == currentDestination
-                            val itemMod = if (useScroll) {
-                                Modifier.defaultMinSize(minWidth = 72.dp)
-                            } else {
-                                Modifier.weight(1f)
-                            }
-                            HordeTooltipBox(
-                                tooltip = "Open ${entry.dest.label}",
-                                modifier = itemMod,
-                            ) {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 64.dp)
-                                        .selectable(
-                                            selected = selected,
-                                            interactionSource = interactionSource,
-                                            indication = null,
-                                            role = Role.Tab,
-                                            onClick = {
-                                                if (!selected) launchActivityForDestination(context, entry.dest)
-                                            },
-                                        )
-                                        .padding(vertical = 8.dp, horizontal = if (useScroll) 6.dp else 0.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let {
+                                    if (useScroll) it.horizontalScroll(rememberScrollState()) else it
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            barEntries.forEach { entry ->
+                                val selected = entry.dest == currentDestination
+                                val itemMod = if (useScroll) {
+                                    Modifier.defaultMinSize(minWidth = 72.dp)
+                                } else {
+                                    Modifier.weight(1f)
+                                }
+                                HordeTooltipBox(
+                                    tooltip = "Open ${entry.dest.label}",
+                                    modifier = itemMod,
                                 ) {
-                                    if (itemStyle != NavItemStyle.TEXT_ONLY) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(56.dp)
-                                                .height(28.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(if (selected) HordeColors.TealContainer else Color.Transparent),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = entry.icon,
-                                                contentDescription = entry.dest.label,
-                                                tint = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 64.dp)
+                                            .selectable(
+                                                selected = selected,
+                                                interactionSource = interactionSource,
+                                                indication = null,
+                                                role = Role.Tab,
+                                                onClick = {
+                                                    if (!selected) launchActivityForDestination(context, entry.dest)
+                                                },
                                             )
+                                            .padding(vertical = 8.dp, horizontal = if (useScroll) 6.dp else 0.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        if (itemStyle != NavItemStyle.TEXT_ONLY) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(56.dp)
+                                                    .height(28.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(if (selected) HordeColors.TealContainer else Color.Transparent),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = entry.icon,
+                                                    contentDescription = entry.dest.label,
+                                                    tint = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
+                                                )
+                                            }
                                         }
-                                    }
-                                    if (itemStyle == NavItemStyle.IMAGES_AND_TEXT) {
-                                        Spacer(Modifier.height(4.dp))
-                                    }
-                                    if (itemStyle != NavItemStyle.IMAGES_ONLY) {
-                                        Text(
-                                            text = entry.dest.label,
-                                            fontSize = if (itemStyle == NavItemStyle.TEXT_ONLY) 12.sp else 11.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) HordeColors.TealSoft else HordeColors.TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        if (itemStyle == NavItemStyle.IMAGES_AND_TEXT) {
+                                            Spacer(Modifier.height(4.dp))
+                                        }
+                                        if (itemStyle != NavItemStyle.IMAGES_ONLY) {
+                                            val labelModifier = if (itemStyle == NavItemStyle.TEXT_ONLY) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (selected) HordeColors.TealContainer else Color.Transparent)
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            } else {
+                                                Modifier
+                                            }
+                                            Box(modifier = labelModifier, contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = entry.dest.label,
+                                                    fontSize = if (itemStyle == NavItemStyle.TEXT_ONLY) 12.sp else 11.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (selected) HordeColors.TealSoft else HordeColors.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -457,6 +472,12 @@ fun HordeModeScaffold(
                         containerColor = androidx.compose.ui.graphics.Color(0xFF131821),
                         modifier = Modifier.fillMaxHeight(),
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                         Spacer(Modifier.height(8.dp))
                         barEntries.forEach { entry ->
                             val selected = entry.dest == currentDestination
@@ -505,6 +526,8 @@ fun HordeModeScaffold(
                                     )
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         }
                     }
                 }

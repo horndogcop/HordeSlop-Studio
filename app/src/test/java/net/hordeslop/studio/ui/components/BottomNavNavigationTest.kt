@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import net.hordeslop.studio.testing.createCleanComposeRule
@@ -29,6 +30,7 @@ import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.NavItemStyle
+import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.activities.GalleryActivity
 import net.hordeslop.studio.ui.activities.ImageGenActivity
@@ -208,5 +210,47 @@ class BottomNavNavigationTest {
         // Visible text labels are omitted in IMAGES_ONLY mode
         assertTrue(composeTestRule.onAllNodesWithText("Models").fetchSemanticsNodes().isEmpty())
         assertTrue(composeTestRule.onAllNodesWithText("Workers").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun bottomNavAndRailSupportTextOnlyStyleAndMoreThanFiveDestinations() {
+        val allNine = listOf(
+            ActivityDestination.MAIN,
+            ActivityDestination.IMAGE_GEN,
+            ActivityDestination.GALLERY,
+            ActivityDestination.USER,
+            ActivityDestination.SETTINGS,
+            ActivityDestination.MODELS,
+            ActivityDestination.STYLES,
+            ActivityDestination.WORKERS,
+            ActivityDestination.USER_LOOKUP,
+        )
+        val textOnlySettings = AppSettings(
+            onboardingCompleted = true,
+            useSeparateActivities = false,
+            navLayout = NavLayoutMode.ADAPTIVE,
+            navDestinations = allNine,
+            navItemStyle = NavItemStyle.TEXT_ONLY,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(840.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.SETTINGS,
+                        settings = textOnlySettings,
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Models").assertIsDisplayed()
+        composeTestRule.onNodeWithText("User Lookup").assertIsDisplayed()
     }
 }

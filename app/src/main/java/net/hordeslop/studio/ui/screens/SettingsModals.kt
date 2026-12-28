@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -63,6 +66,7 @@ import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavigationBarPolicy
 import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -836,111 +840,116 @@ internal fun NavigationCustomizationDialog(
     onDismiss: () -> Unit,
 ) {
     val normalized = NavigationBarPolicy.normalizeDestinations(selectedDestinations)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HordeColors.CardSurface,
-        titleContentColor = HordeColors.TextPrimary,
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 540.dp,
+        minVerticalMargin = 28.dp,
         modifier = Modifier.testTag(SettingsTestTags.NAV_CUSTOMIZE_DIALOG),
-        title = { Text("Customize Navigation", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Display style",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = HordeColors.TextPrimary,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    NavItemStyle.entries.forEach { style ->
-                        ToggleChipButton(
-                            text = style.label,
-                            selected = selectedItemStyle == style,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag(SettingsTestTags.navItemStyleChip(style)),
-                            onClick = { onItemStyleChange(style) },
-                        )
-                    }
-                }
-                HorizontalDivider(color = HordeColors.BorderSubtle)
-                Text(
-                    text = "Visible destinations",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = HordeColors.TextPrimary,
-                )
-                Text(
-                    text = "Keep at least one of Home or Settings enabled so you can always access settings.",
-                    fontSize = 11.sp,
-                    color = HordeColors.TextMuted,
-                )
-                NavigationBarPolicy.CUSTOMIZABLE_DESTINATIONS.forEach { dest ->
-                    val checked = dest in normalized
-                    val removable = NavigationBarPolicy.canRemove(normalized, dest)
-                    val toggleEnabled = !checked || removable
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = toggleEnabled) {
-                                onDestinationsChange(NavigationBarPolicy.toggle(normalized, dest))
-                            }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                            .testTag(SettingsTestTags.navDestinationToggle(dest)),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Checkbox(
-                            checked = checked,
-                            enabled = toggleEnabled,
-                            onCheckedChange = {
-                                if (toggleEnabled) {
-                                    onDestinationsChange(NavigationBarPolicy.toggle(normalized, dest))
-                                }
-                            },
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = dest.label,
-                                fontSize = 13.sp,
-                                color = if (toggleEnabled) HordeColors.TextPrimary else HordeColors.TextMuted,
-                            )
-                            if (!toggleEnabled) {
-                                Text(
-                                    text = "Required: keep Home or Settings enabled",
-                                    fontSize = 10.sp,
-                                    color = HordeColors.AmberText,
-                                )
-                            } else if (dest !in NavigationBarPolicy.DEFAULT_DESTINATIONS) {
-                                Text(
-                                    text = "Optional tool",
-                                    fontSize = 10.sp,
-                                    color = HordeColors.TextMuted,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        header = {
+            Text(
+                text = "Customize Navigation",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
         },
-        confirmButton = {
+        footer = {
+            HordeTextButton(tooltip = "Restore default navigation items and style", onClick = onResetDefaults) {
+                Text("Reset", color = HordeColors.TextSecondary)
+            }
             HordeTextButton(tooltip = "Close navigation customization", onClick = onDismiss) {
                 Text("Done", color = HordeColors.TealSoft)
             }
         },
-        dismissButton = {
-            HordeTextButton(tooltip = "Restore default navigation items and style", onClick = onResetDefaults) {
-                Text("Reset", color = HordeColors.TextSecondary)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Display style",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NavItemStyle.entries.forEach { style ->
+                    ToggleChipButton(
+                        text = style.label,
+                        selected = selectedItemStyle == style,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag(SettingsTestTags.navItemStyleChip(style)),
+                        onClick = { onItemStyleChange(style) },
+                    )
+                }
             }
-        },
-    )
+            HorizontalDivider(color = HordeColors.BorderSubtle)
+            Text(
+                text = "Visible destinations",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+            )
+            Text(
+                text = "Keep at least one of Home or Settings enabled so you can always access settings.",
+                fontSize = 11.sp,
+                color = HordeColors.TextMuted,
+            )
+            NavigationBarPolicy.CUSTOMIZABLE_DESTINATIONS.forEach { dest ->
+                val checked = dest in normalized
+                val removable = NavigationBarPolicy.canRemove(normalized, dest)
+                val toggleEnabled = !checked || removable
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .toggleable(
+                            value = checked,
+                            enabled = toggleEnabled,
+                            role = Role.Checkbox,
+                            onValueChange = {
+                                onDestinationsChange(NavigationBarPolicy.toggle(normalized, dest))
+                            },
+                        )
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag(SettingsTestTags.navDestinationToggle(dest)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = checked,
+                        enabled = toggleEnabled,
+                        onCheckedChange = null,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dest.label,
+                            fontSize = 13.sp,
+                            color = if (toggleEnabled) HordeColors.TextPrimary else HordeColors.TextMuted,
+                        )
+                        if (!toggleEnabled) {
+                            Text(
+                                text = "Required: keep Home or Settings enabled",
+                                fontSize = 10.sp,
+                                color = HordeColors.AmberText,
+                            )
+                        } else if (dest !in NavigationBarPolicy.DEFAULT_DESTINATIONS) {
+                            Text(
+                                text = "Optional tool",
+                                fontSize = 10.sp,
+                                color = HordeColors.TextMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

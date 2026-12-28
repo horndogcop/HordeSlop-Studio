@@ -42,6 +42,7 @@ import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -868,13 +869,29 @@ class SettingsScreenLayoutTest {
 
         composeTestRule.onNodeWithTag(SettingsTestTags.NAV_CUSTOMIZE_DIALOG).assertIsDisplayed()
         composeTestRule.onNodeWithTag(SettingsTestTags.navItemStyleChip(NavItemStyle.TEXT_ONLY))
+            .performScrollTo()
             .performClick()
         composeTestRule.onNodeWithTag(SettingsTestTags.navDestinationToggle(ActivityDestination.MODELS))
+            .performScrollTo()
             .performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(NavItemStyle.TEXT_ONLY, recorder.currentSettings.navItemStyle)
         assertTrue(ActivityDestination.MODELS in recorder.currentSettings.navDestinations)
+
+        composeTestRule.onNodeWithText("Reset").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(NavItemStyle.IMAGES_AND_TEXT, recorder.currentSettings.navItemStyle)
+        assertFalse(ActivityDestination.MODELS in recorder.currentSettings.navDestinations)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.navDestinationToggle(ActivityDestination.MAIN))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(ActivityDestination.MAIN in recorder.currentSettings.navDestinations)
+        composeTestRule.onNodeWithTag(SettingsTestTags.navDestinationToggle(ActivityDestination.SETTINGS))
+            .performScrollTo()
+            .assertIsNotEnabled()
 
         composeTestRule.onNodeWithText("Done").performClick()
         composeTestRule.onNodeWithText("Drawer").performClick()
