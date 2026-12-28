@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -1127,5 +1128,106 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("model_picker_dialog").assertDoesNotExist()
         assertTrue(vm.studio.value.multiModelEnabled)
+    }
+
+    @Test
+    fun modelBrowserPagedModeNavigatesPagesTogglesAndResetsOnFilterChange() {
+        val manyModels = (1..25).map { idx ->
+            sampleModel.copy(
+                name = "Model %02d".format(idx),
+                workers = 26 - idx,
+            )
+        }
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ModelBrowserContent(
+                    models = manyModels,
+                    showModelPreviews = false,
+                    selectable = false,
+                    defaultPagedMode = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("models_pagination_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1–20 of 25").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_page_first").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("models_page_prev").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("models_page_next").assertIsEnabled()
+        composeTestRule.onNodeWithTag("models_page_last").assertIsEnabled()
+        composeTestRule.onNodeWithText("Model 01").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Model 21").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("models_page_next").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("21–25 of 25").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Model 21").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Model 01").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_page_next").assertIsNotEnabled()
+
+        // Search change resets back to page 1
+        composeTestRule.onNodeWithTag("models_search_input").performTextReplacement("Model 0")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Model 01").assertIsDisplayed()
+
+        // Toggle back to scroll hides pagination bar
+        composeTestRule.onNodeWithTag("models_paged_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_pagination_bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun stylesBrowserPagedModeNavigatesPagesTogglesAndResetsOnFilterChange() {
+        val manyStyles = (1..25).map { idx ->
+            sampleStyle.copy(
+                id = "style_%02d".format(idx),
+                name = "Style %02d".format(idx),
+            )
+        }
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesBrowserContent(
+                    styles = manyStyles,
+                    selectable = false,
+                    defaultPagedMode = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("styles_pagination_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1–20 of 25").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Style 01").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Style 21").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("styles_page_last").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("21–25 of 25").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Style 21").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("styles_page_first").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("styles_page_next").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+
+        // Search change resets back to page 1
+        composeTestRule.onNodeWithTag("styles_search_input").performTextReplacement("Style 0")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Page 1 of 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Style 01").assertIsDisplayed()
+
+        // Toggle back to scroll hides pagination bar
+        composeTestRule.onNodeWithTag("styles_paged_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("styles_pagination_bar").assertDoesNotExist()
     }
 }

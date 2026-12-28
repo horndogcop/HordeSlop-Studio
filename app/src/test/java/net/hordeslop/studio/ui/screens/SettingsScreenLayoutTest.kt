@@ -32,6 +32,7 @@ import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
+import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -96,6 +97,13 @@ class SettingsScreenLayoutTest {
             setPinNonSdModels = { currentSettings = currentSettings.copy(pinNonSdModels = it) },
             setSkipGalleryModalToFullscreen = { currentSettings = currentSettings.copy(skipGalleryModalToFullscreen = it) },
             setShowGalleryPromptOverlay = { currentSettings = currentSettings.copy(showGalleryPromptOverlay = it) },
+            setListDisplayMode = { mode ->
+                currentSettings = currentSettings.copy(
+                    listDisplayMode = mode,
+                    galleryPagedMode = mode.isPaged,
+                    workersPagedMode = mode.isPaged,
+                )
+            },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
             setGalleryNsfwDisplayMode = { currentSettings = currentSettings.copy(galleryNsfwDisplayMode = it) },
             setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
@@ -789,5 +797,26 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_SECTION).assertDoesNotExist()
+    }
+
+    @Test
+    fun listDisplaySelectorUpdatesUnifiedPreference() {
+        val recorder = RecordingCallbacks(
+            initialSettings = AppSettings(listDisplayMode = ListDisplayMode.SCROLL),
+        )
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_LIST_DISPLAY_CARD)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.listDisplayChip(ListDisplayMode.PAGED))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(ListDisplayMode.PAGED, recorder.currentSettings.listDisplayMode)
+        assertTrue(recorder.currentSettings.galleryPagedMode)
+        assertTrue(recorder.currentSettings.workersPagedMode)
     }
 }

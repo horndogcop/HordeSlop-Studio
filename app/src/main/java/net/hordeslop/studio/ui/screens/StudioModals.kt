@@ -113,6 +113,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,6 +152,7 @@ import coil.compose.AsyncImage
 import net.hordeslop.studio.domain.NumberFormatters
 import kotlin.math.roundToInt
 import net.hordeslop.studio.domain.AspectRatioPreset
+import net.hordeslop.studio.domain.BrowserPaginationEngine
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
@@ -182,6 +184,8 @@ import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
 import net.hordeslop.studio.ui.components.AiHordeWebViewPane
+import net.hordeslop.studio.ui.components.BrowserPaginationBar
+import net.hordeslop.studio.ui.components.PagedScrollToggleChip
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.ModalDialogMetrics
 import net.hordeslop.studio.ui.theme.HordeColors
@@ -1659,7 +1663,9 @@ fun ModelPickerDialog(
     modelsAvailabilityStale: Boolean = false,
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
+    defaultPagedMode: Boolean = false,
 ) {
+    var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
         defaultValue = { ModelsPickerFilterState() },
         externalState = filterState,
@@ -1709,11 +1715,13 @@ fun ModelPickerDialog(
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
                 twoColumns = effectiveFilter.twoColumns,
+                pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
         },
@@ -1756,6 +1764,8 @@ fun ModelPickerDialog(
             modelsAvailabilityStale = modelsAvailabilityStale,
             modelsFetchError = modelsFetchError,
             onRefreshModels = onRefreshModels,
+            pagedMode = pagedMode,
+            pinNonSdModels = pinNonSdModels,
         )
     }
 }
@@ -1789,7 +1799,9 @@ fun ModelBrowserContent(
     modelsAvailabilityStale: Boolean = false,
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
+    defaultPagedMode: Boolean = false,
 ) {
+    var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
         defaultValue = { ModelsPickerFilterState() },
         externalState = filterState,
@@ -1870,11 +1882,13 @@ fun ModelBrowserContent(
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
                 twoColumns = effectiveFilter.twoColumns,
+                pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
             ModelBrowserBody(
@@ -1915,6 +1929,8 @@ fun ModelBrowserContent(
                 modelsAvailabilityStale = modelsAvailabilityStale,
                 modelsFetchError = modelsFetchError,
                 onRefreshModels = onRefreshModels,
+                pagedMode = pagedMode,
+                pinNonSdModels = pinNonSdModels,
             )
         }
     }
@@ -1929,11 +1945,13 @@ private fun ModelBrowserHeader(
     multiModelEnabled: Boolean,
     showModelPreviews: Boolean,
     twoColumns: Boolean,
+    pagedMode: Boolean,
     hasActiveFilters: Boolean,
     supportsTwoColumns: Boolean,
     onToggleMultiModel: (Boolean) -> Unit,
     onTogglePreviews: (Boolean) -> Unit,
     onToggleTwoColumns: (Boolean) -> Unit,
+    onTogglePagedMode: () -> Unit,
     onResetFilters: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2016,6 +2034,15 @@ private fun ModelBrowserHeader(
                     Text("2 columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
+            PagedScrollToggleChip(
+                paged = pagedMode,
+                pagedTooltip = "Switch to scrolling models list",
+                scrollTooltip = "Switch to paged models list",
+                onToggle = onTogglePagedMode,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .testTag("models_paged_toggle"),
+            )
             HordeTextButton(
                 tooltip = "Reset all filters",
                 enabled = hasActiveFilters,
@@ -2060,7 +2087,44 @@ private fun ModelBrowserBody(
     modelsAvailabilityStale: Boolean = false,
     modelsFetchError: String? = null,
     onRefreshModels: (() -> Unit)? = null,
+    pagedMode: Boolean = false,
+    pinNonSdModels: Boolean = false,
+    pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
 ) {
+    var currentPage by rememberSaveable(
+        pagedMode,
+        activeFilter.filterPseudo,
+        activeFilter.query,
+        activeFilter.selectedCategory,
+        pinNonSdModels,
+    ) { mutableIntStateOf(1) }
+    val totalModelEntries = filteredPseudoModels.size + filteredModels.size
+    val pageRange = if (pagedMode) {
+        BrowserPaginationEngine.paginateRange(
+            totalItems = totalModelEntries,
+            page = currentPage,
+            pageSize = pageSize,
+        )
+    } else {
+        null
+    }
+    val displayedPseudoModels = if (pageRange != null) {
+        val pseudoEnd = filteredPseudoModels.size
+        val start = pageRange.startIndex.coerceAtMost(pseudoEnd)
+        val end = pageRange.endIndex.coerceAtMost(pseudoEnd)
+        if (start < end) filteredPseudoModels.subList(start, end) else emptyList()
+    } else {
+        filteredPseudoModels
+    }
+    val displayedModels = if (pageRange != null) {
+        val offset = filteredPseudoModels.size
+        val start = (pageRange.startIndex - offset).coerceIn(0, filteredModels.size)
+        val end = (pageRange.endIndex - offset).coerceIn(0, filteredModels.size)
+        if (start < end) filteredModels.subList(start, end) else emptyList()
+    } else {
+        filteredModels
+    }
+
     ResponsiveSearchAndFilters(
         searchField = {
             PickerSearchField(
@@ -2171,14 +2235,21 @@ private fun ModelBrowserBody(
     var lastFilterPseudo by remember { mutableStateOf(activeFilter.filterPseudo) }
     var lastQuery by remember { mutableStateOf(activeFilter.query) }
     var lastSelectedCategory by remember { mutableStateOf(activeFilter.selectedCategory) }
-    LaunchedEffect(activeFilter.filterPseudo, activeFilter.query, activeFilter.selectedCategory) {
+    var lastPagedMode by remember { mutableStateOf(pagedMode) }
+    var lastPageNumber by remember { mutableIntStateOf(pageRange?.pageNumber ?: 1) }
+    val activePageNumber = pageRange?.pageNumber ?: 1
+    LaunchedEffect(activeFilter.filterPseudo, activeFilter.query, activeFilter.selectedCategory, pagedMode, activePageNumber) {
         if (lastFilterPseudo != activeFilter.filterPseudo ||
             lastQuery != activeFilter.query ||
-            lastSelectedCategory != activeFilter.selectedCategory
+            lastSelectedCategory != activeFilter.selectedCategory ||
+            lastPagedMode != pagedMode ||
+            lastPageNumber != activePageNumber
         ) {
             lastFilterPseudo = activeFilter.filterPseudo
             lastQuery = activeFilter.query
             lastSelectedCategory = activeFilter.selectedCategory
+            lastPagedMode = pagedMode
+            lastPageNumber = activePageNumber
             gridState.scrollToItem(0)
         }
     }
@@ -2191,7 +2262,7 @@ private fun ModelBrowserBody(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        gridItems(filteredPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
+        gridItems(displayedPseudoModels, key = { "pseudo_${it.styleId}" }) { pseudo ->
             val selected = selectable && pseudo.displayName in selectedModels
             val matchedForBadge = when (pseudo) {
                 PseudoModel.LET_HORDE_DECIDE -> models
@@ -2301,7 +2372,7 @@ private fun ModelBrowserBody(
                 }
             }
         }
-        gridItems(filteredModels, key = { it.name }) { model ->
+        gridItems(displayedModels, key = { it.name }) { model ->
             val selected = selectable && model.name in selectedModels
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
             val hasPreview = showModelPreviews && model.previewImageUrls.isNotEmpty()
@@ -2485,6 +2556,20 @@ private fun ModelBrowserBody(
                 }
         }
     }
+    if (pageRange != null && pageRange.totalItems > 0) {
+        BrowserPaginationBar(
+            pageNumber = pageRange.pageNumber,
+            totalPages = pageRange.totalPages,
+            startIndex = pageRange.startIndex,
+            endIndex = pageRange.endIndex,
+            totalItems = pageRange.totalItems,
+            onFirstPage = { currentPage = 1 },
+            onPreviousPage = { currentPage = (pageRange.pageNumber - 1).coerceAtLeast(1) },
+            onNextPage = { currentPage = (pageRange.pageNumber + 1).coerceAtMost(pageRange.totalPages) },
+            onLastPage = { currentPage = pageRange.totalPages },
+            tagPrefix = "models",
+        )
+    }
 }
 
 @Composable
@@ -2661,7 +2746,9 @@ fun StylesPickerDialog(
     filterState: StylesPickerFilterState? = null,
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
+    defaultPagedMode: Boolean = false,
 ) {
+    var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
         defaultValue = { StylesPickerFilterState() },
         externalState = filterState,
@@ -2703,10 +2790,12 @@ fun StylesPickerDialog(
                 selectable = true,
                 multiStyleEnabled = multiStyleEnabled,
                 twoColumns = effectiveFilter.twoColumns,
+                pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
         },
@@ -2736,6 +2825,7 @@ fun StylesPickerDialog(
                     inspectedStyle = style
                 }
             },
+            pagedMode = pagedMode,
         )
     }
 }
@@ -2753,7 +2843,9 @@ fun StylesBrowserContent(
     filterState: StylesPickerFilterState? = null,
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
+    defaultPagedMode: Boolean = false,
 ) {
+    var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
         defaultValue = { StylesPickerFilterState() },
         externalState = filterState,
@@ -2812,10 +2904,12 @@ fun StylesBrowserContent(
                 selectable = selectable,
                 multiStyleEnabled = multiStyleEnabled,
                 twoColumns = effectiveFilter.twoColumns,
+                pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
                 onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
             StylesBrowserBody(
@@ -2840,6 +2934,7 @@ fun StylesBrowserContent(
                         inspectedStyle = style
                     }
                 },
+                pagedMode = pagedMode,
             )
         }
     }
@@ -2852,10 +2947,12 @@ private fun StylesBrowserHeader(
     selectable: Boolean,
     multiStyleEnabled: Boolean,
     twoColumns: Boolean,
+    pagedMode: Boolean,
     hasActiveFilters: Boolean,
     supportsTwoColumns: Boolean,
     onToggleMultiStyle: (Boolean) -> Unit,
     onToggleTwoColumns: (Boolean) -> Unit,
+    onTogglePagedMode: () -> Unit,
     onResetFilters: () -> Unit,
 ) {
     FlowRow(
@@ -2921,6 +3018,15 @@ private fun StylesBrowserHeader(
                     Text("Columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
+            PagedScrollToggleChip(
+                paged = pagedMode,
+                pagedTooltip = "Switch to scrolling styles list",
+                scrollTooltip = "Switch to paged styles list",
+                onToggle = onTogglePagedMode,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .testTag("styles_paged_toggle"),
+            )
             HordeIconButton(
                 tooltip = "Reset all filters",
                 enabled = hasActiveFilters,
@@ -2953,7 +3059,63 @@ private fun StylesBrowserBody(
     onUpdateFilter: ((StylesPickerFilterState) -> StylesPickerFilterState) -> Unit,
     onSelect: (HordeStyle) -> Unit,
     onTapStyle: (HordeStyle) -> Unit,
+    pagedMode: Boolean = false,
+    pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
 ) {
+    var currentPage by rememberSaveable(
+        pagedMode,
+        activeFilter.query,
+        activeFilter.filterApi,
+        activeFilter.filterRepo,
+        activeFilter.selectedCategory,
+    ) { mutableIntStateOf(1) }
+    val pageRange = if (pagedMode) {
+        BrowserPaginationEngine.paginateRange(
+            totalItems = filteredStyles.size,
+            page = currentPage,
+            pageSize = pageSize,
+        )
+    } else {
+        null
+    }
+    val displayedStyles = if (pageRange != null) {
+        if (pageRange.totalItems == 0) emptyList() else filteredStyles.subList(pageRange.startIndex, pageRange.endIndex)
+    } else {
+        filteredStyles
+    }
+    val gridState = rememberLazyGridState()
+    var lastQuery by remember { mutableStateOf(activeFilter.query) }
+    var lastFilterApi by remember { mutableStateOf(activeFilter.filterApi) }
+    var lastFilterRepo by remember { mutableStateOf(activeFilter.filterRepo) }
+    var lastCategory by remember { mutableStateOf(activeFilter.selectedCategory) }
+    var lastPagedMode by remember { mutableStateOf(pagedMode) }
+    var lastPageNumber by remember { mutableIntStateOf(pageRange?.pageNumber ?: 1) }
+    val activePageNumber = pageRange?.pageNumber ?: 1
+    LaunchedEffect(
+        activeFilter.query,
+        activeFilter.filterApi,
+        activeFilter.filterRepo,
+        activeFilter.selectedCategory,
+        pagedMode,
+        activePageNumber,
+    ) {
+        if (lastQuery != activeFilter.query ||
+            lastFilterApi != activeFilter.filterApi ||
+            lastFilterRepo != activeFilter.filterRepo ||
+            lastCategory != activeFilter.selectedCategory ||
+            lastPagedMode != pagedMode ||
+            lastPageNumber != activePageNumber
+        ) {
+            lastQuery = activeFilter.query
+            lastFilterApi = activeFilter.filterApi
+            lastFilterRepo = activeFilter.filterRepo
+            lastCategory = activeFilter.selectedCategory
+            lastPagedMode = pagedMode
+            lastPageNumber = activePageNumber
+            gridState.scrollToItem(0)
+        }
+    }
+
     ResponsiveSearchAndFilters(
         searchField = {
             PickerSearchField(
@@ -2986,9 +3148,9 @@ private fun StylesBrowserBody(
         },
     )
 
-    val styleGridKeys = remember(filteredStyles) {
-        val seen = HashMap<String, Int>(filteredStyles.size)
-        filteredStyles.map { style ->
+    val styleGridKeys = remember(displayedStyles) {
+        val seen = HashMap<String, Int>(displayedStyles.size)
+        displayedStyles.map { style ->
             val base = "${style.source}:${style.id}"
             val count = seen.getOrDefault(base, 0)
             seen[base] = count + 1
@@ -2997,14 +3159,15 @@ private fun StylesBrowserBody(
     }
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
         modifier = gridModifier
             .testTag(if (twoColumnsActive) "styles_picker_grid_2col" else "styles_picker_grid_1col"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(count = filteredStyles.size, key = { styleGridKeys[it] }) { idx ->
-            val style = filteredStyles[idx]
+        items(count = displayedStyles.size, key = { styleGridKeys[it] }) { idx ->
+            val style = displayedStyles[idx]
             val active = selectable && style.id in selectedStyleIds
             val previews = style.previewImageUrls.ifEmpty {
                 listOfNotNull(style.previewImageUrl)
@@ -3148,6 +3311,21 @@ private fun StylesBrowserBody(
             }
         }
     }
+    if (pageRange != null && pageRange.totalItems > 0) {
+        BrowserPaginationBar(
+            pageNumber = pageRange.pageNumber,
+            totalPages = pageRange.totalPages,
+            startIndex = pageRange.startIndex,
+            endIndex = pageRange.endIndex,
+            totalItems = pageRange.totalItems,
+            onFirstPage = { currentPage = 1 },
+            onPreviousPage = { currentPage = (pageRange.pageNumber - 1).coerceAtLeast(1) },
+            onNextPage = { currentPage = (pageRange.pageNumber + 1).coerceAtMost(pageRange.totalPages) },
+            onLastPage = { currentPage = pageRange.totalPages },
+            tagPrefix = "styles",
+        )
+    }
+}
 
 @Composable
 fun StyleInfoDialog(

@@ -243,6 +243,7 @@ abstract class BaseHordeActivity : ComponentActivity() {
                         ActivityDestination.STYLES -> StylesScreen(
                             vm = vm,
                             studio = studio,
+                            settings = settings,
                         )
                         ActivityDestination.WORKERS -> WorkersScreen(
                             vm = vm,

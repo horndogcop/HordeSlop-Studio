@@ -32,6 +32,7 @@ import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsPolicy
@@ -108,6 +109,7 @@ data class AppSettings(
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
+    val listDisplayMode: ListDisplayMode = ListDisplayMode.SCROLL,
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
@@ -169,6 +171,7 @@ class SettingsDataStore(private val context: Context) {
         val MAX_CONCURRENT_REQUESTS = intPreferencesKey("max_concurrent_requests")
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
+        val LIST_DISPLAY_MODE = stringPreferencesKey("list_display_mode")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
         val WORKERS_PAGED_MODE = booleanPreferencesKey("workers_paged_mode")
         val GALLERY_NSFW_DISPLAY_MODE = stringPreferencesKey("gallery_nsfw_display_mode")
@@ -267,6 +270,14 @@ class SettingsDataStore(private val context: Context) {
         if (prefs.contains(Keys.HORDE_API_KEY) || prefs.contains(Keys.CIVITAI_API_KEY)) {
             migrateLegacyCredentialsIfNeeded()
         }
+        val storedListDisplayMode = prefs[Keys.LIST_DISPLAY_MODE]?.let { ListDisplayMode.fromKey(it) }
+        val galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: (storedListDisplayMode == ListDisplayMode.PAGED)
+        val workersPagedMode = prefs[Keys.WORKERS_PAGED_MODE] ?: (storedListDisplayMode == ListDisplayMode.PAGED)
+        val resolvedListDisplayMode = storedListDisplayMode ?: if (galleryPagedMode) {
+            ListDisplayMode.PAGED
+        } else {
+            ListDisplayMode.SCROLL
+        }
         val parsedRepos = SettingsPolicy.parseStylesRepoUrls(prefs[Keys.STYLES_REPO_URLS])
         val persistCollapsedSections = prefs[Keys.PERSIST_COLLAPSED_SECTIONS] ?: true
         val legacyAdvancedCollapsed = prefs[Keys.ADVANCED_COLLAPSED] ?: true
@@ -325,8 +336,9 @@ class SettingsDataStore(private val context: Context) {
             ),
             galleryColumns = SettingsPolicy.clampGalleryColumns(prefs[Keys.GALLERY_COLUMNS] ?: SettingsPolicy.DEFAULT_GALLERY_COLUMNS),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
-            galleryPagedMode = prefs[Keys.GALLERY_PAGED_MODE] ?: false,
-            workersPagedMode = prefs[Keys.WORKERS_PAGED_MODE] ?: false,
+            listDisplayMode = resolvedListDisplayMode,
+            galleryPagedMode = galleryPagedMode,
+            workersPagedMode = workersPagedMode,
             galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(prefs[Keys.GALLERY_NSFW_DISPLAY_MODE]),
             lockStyleSize = prefs[Keys.LOCK_STYLE_SIZE] ?: false,
             backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(
@@ -574,6 +586,15 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.GALLERY_COLUMNS] = SettingsPolicy.clampGalleryColumns(columns) }
     }
 
+    suspend fun setListDisplayMode(mode: ListDisplayMode) {
+        editPrefs { prefs ->
+            prefs[Keys.LIST_DISPLAY_MODE] = mode.storageKey
+            val paged = mode.isPaged
+            prefs[Keys.GALLERY_PAGED_MODE] = paged
+            prefs[Keys.WORKERS_PAGED_MODE] = paged
+        }
+    }
+
     suspend fun setGalleryPagedMode(enabled: Boolean) {
         editPrefs { it[Keys.GALLERY_PAGED_MODE] = enabled }
     }
@@ -766,6 +787,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.MAX_CONCURRENT_REQUESTS] = ConcurrentRequestPolicy.clampLimit(merged.maxConcurrentRequests)
                     prefs[Keys.GALLERY_COLUMNS] = SettingsPolicy.clampGalleryColumns(merged.galleryColumns)
                     prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
+                    prefs[Keys.LIST_DISPLAY_MODE] = merged.listDisplayMode.storageKey
                     prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
                     prefs[Keys.WORKERS_PAGED_MODE] = merged.workersPagedMode
                     prefs[Keys.GALLERY_NSFW_DISPLAY_MODE] = merged.galleryNsfwDisplayMode.storageKey

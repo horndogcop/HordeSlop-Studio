@@ -12,6 +12,7 @@ import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
+import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -60,6 +61,7 @@ data class AppSettingsBackupDto(
     val maxConcurrentRequests: Int = ConcurrentRequestPolicy.DEFAULT_LIMIT,
     val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
+    val listDisplayMode: String? = null,
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: String = GalleryNsfwDisplayMode.BLUR.storageKey,
@@ -95,6 +97,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     maxConcurrentRequests = maxConcurrentRequests,
     galleryColumns = galleryColumns,
     showGalleryPromptOverlay = showGalleryPromptOverlay,
+    listDisplayMode = listDisplayMode.storageKey,
     galleryPagedMode = galleryPagedMode,
     workersPagedMode = workersPagedMode,
     galleryNsfwDisplayMode = galleryNsfwDisplayMode.storageKey,
@@ -206,6 +209,8 @@ object DatabaseBackupCodec {
         maxConcurrentRequests = ConcurrentRequestPolicy.clampLimit(dto.maxConcurrentRequests),
         galleryColumns = SettingsPolicy.clampGalleryColumns(dto.galleryColumns),
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
+        listDisplayMode = dto.listDisplayMode?.let { ListDisplayMode.fromKey(it) }
+            ?: if (dto.galleryPagedMode) ListDisplayMode.PAGED else ListDisplayMode.SCROLL,
         galleryPagedMode = dto.galleryPagedMode,
         workersPagedMode = dto.workersPagedMode,
         galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(dto.galleryNsfwDisplayMode),

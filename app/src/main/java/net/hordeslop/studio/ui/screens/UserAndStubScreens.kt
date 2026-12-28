@@ -1545,6 +1545,7 @@ fun ModelsScreen(
         modelsAvailabilityStale = studio.modelsAvailabilityStale,
         modelsFetchError = studio.modelsFetchError,
         onRefreshModels = { vm.refreshCatalogs(force = true) },
+        defaultPagedMode = settings.listDisplayMode.isPaged,
     )
 }
 
@@ -1552,6 +1553,7 @@ fun ModelsScreen(
 fun StylesScreen(
     vm: MainViewModel,
     studio: StudioUiState,
+    settings: AppSettings = AppSettings(),
 ) {
     val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
     StylesBrowserContent(
@@ -1559,6 +1561,7 @@ fun StylesScreen(
         selectable = false,
         filterState = stylesPickerFilter,
         onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
+        defaultPagedMode = settings.listDisplayMode.isPaged,
     )
 }
 

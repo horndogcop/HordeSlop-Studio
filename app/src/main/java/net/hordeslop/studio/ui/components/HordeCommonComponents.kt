@@ -45,7 +45,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FirstPage
+import androidx.compose.material.icons.outlined.LastPage
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Tune
@@ -84,6 +88,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -143,6 +148,134 @@ fun PagedScrollToggleChip(
                 color = accentColor,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+fun BrowserPaginationBar(
+    pageNumber: Int,
+    totalPages: Int,
+    startIndex: Int,
+    endIndex: Int,
+    totalItems: Int,
+    onFirstPage: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
+    onLastPage: () -> Unit,
+    tagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    val hasPrevious = pageNumber > 1
+    val hasNext = pageNumber < totalPages
+    val rangeText = if (totalItems > 0) {
+        "${startIndex + 1}–$endIndex of $totalItems"
+    } else {
+        "0 of 0"
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .testTag("${tagPrefix}_pagination_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HordeIconButton(
+                tooltip = "First page",
+                onClick = onFirstPage,
+                enabled = hasPrevious,
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("${tagPrefix}_page_first"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FirstPage,
+                    contentDescription = "First Page",
+                    tint = if (hasPrevious) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            HordeIconButton(
+                tooltip = "Previous page",
+                onClick = onPreviousPage,
+                enabled = hasPrevious,
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("${tagPrefix}_page_prev"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronLeft,
+                    contentDescription = "Previous Page",
+                    tint = if (hasPrevious) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+                .testTag("${tagPrefix}_page_indicator"),
+        ) {
+            Text(
+                text = "Page $pageNumber of $totalPages",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = rangeText,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = HordeColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HordeIconButton(
+                tooltip = "Next page",
+                onClick = onNextPage,
+                enabled = hasNext,
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("${tagPrefix}_page_next"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = "Next Page",
+                    tint = if (hasNext) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            HordeIconButton(
+                tooltip = "Last page",
+                onClick = onLastPage,
+                enabled = hasNext,
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("${tagPrefix}_page_last"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.LastPage,
+                    contentDescription = "Last Page",
+                    tint = if (hasNext) HordeColors.TextPrimary else HordeColors.TextMuted.copy(alpha = 0.35f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

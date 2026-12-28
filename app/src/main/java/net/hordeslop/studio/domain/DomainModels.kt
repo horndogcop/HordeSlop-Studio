@@ -27,6 +27,17 @@ enum class ActivityDestination(val label: String, val routeKey: String) {
     ALCHEMIST_STUB("Alchemist", "alchemist_stub"),
 }
 
+enum class ListDisplayMode(override val storageKey: String, val label: String) : StorageKeyed {
+    SCROLL("scroll", "Scroll"),
+    PAGED("paged", "Paged");
+
+    val isPaged: Boolean get() = this == PAGED
+
+    companion object {
+        fun fromKey(raw: String?): ListDisplayMode = enumFromStorageKey(raw, SCROLL)
+    }
+}
+
 enum class NavLayoutMode(override val storageKey: String, val label: String) : StorageKeyed {
     BOTTOM("bottom", "Bottom Bar"),
     MENU("menu", "Menu Drawer"),

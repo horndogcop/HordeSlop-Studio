@@ -110,6 +110,7 @@ import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
@@ -800,6 +801,24 @@ fun SettingsScreen(
                         }
                     },
                     {
+                        SettingsChipGroupCard(
+                            title = "List display",
+                            subtitle = "Default view for Gallery, Workers, Models, and Styles browsers",
+                            cardTestTag = SettingsTestTags.INTERFACE_LIST_DISPLAY_CARD,
+                        ) {
+                            ListDisplayMode.entries.forEach { mode ->
+                                ToggleChipButton(
+                                    text = mode.label,
+                                    selected = settings.listDisplayMode == mode,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.listDisplayChip(mode)),
+                                    onClick = { callbacks.setListDisplayMode(mode) },
+                                )
+                            }
+                        }
+                    },
+                    {
                         SettingsChipGroupCard(title = "Generate Button") {
                             GenerateButtonPlacement.entries.forEach { placement ->
                                 ToggleChipButton(
@@ -896,14 +915,6 @@ fun SettingsScreen(
                             subtitle = "Show prompt text overlay on gallery cards",
                             checked = settings.showGalleryPromptOverlay,
                             onCheckedChange = callbacks.setShowGalleryPromptOverlay,
-                        )
-                    },
-                    {
-                        SettingsToggleRow(
-                            title = "Paged gallery",
-                            subtitle = "Page through images instead of infinite scrolling",
-                            checked = settings.galleryPagedMode,
-                            onCheckedChange = callbacks.setGalleryPagedMode,
                         )
                     },
                     {

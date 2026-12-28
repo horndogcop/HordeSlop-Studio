@@ -1731,6 +1731,7 @@ fun StudioScreen(
             modelsAvailabilityStale = studio.modelsAvailabilityStale,
             modelsFetchError = studio.modelsFetchError,
             onRefreshModels = { vm.refreshCatalogs(force = true) },
+            defaultPagedMode = settings.listDisplayMode.isPaged,
         )
     }
 
@@ -1749,6 +1750,7 @@ fun StudioScreen(
             onDismiss = { showStylesModal = false },
             filterState = stylesPickerFilter,
             onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
+            defaultPagedMode = settings.listDisplayMode.isPaged,
         )
     }
 

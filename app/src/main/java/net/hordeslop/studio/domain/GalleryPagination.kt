@@ -254,3 +254,80 @@ object GalleryPaginationEngine {
         )
     }
 }
+
+data class BrowserPageResult<T>(
+    val items: List<T>,
+    val pageNumber: Int,
+    val totalPages: Int,
+    val totalItems: Int,
+    val startIndex: Int,
+    val endIndex: Int,
+) {
+    val hasPrevious: Boolean get() = pageNumber > 1
+    val hasNext: Boolean get() = pageNumber < totalPages
+}
+
+data class BrowserPageRange(
+    val pageNumber: Int,
+    val totalPages: Int,
+    val totalItems: Int,
+    val startIndex: Int,
+    val endIndex: Int,
+) {
+    val hasPrevious: Boolean get() = pageNumber > 1
+    val hasNext: Boolean get() = pageNumber < totalPages
+}
+
+object BrowserPaginationEngine {
+    const val DEFAULT_BROWSER_PAGE_SIZE: Int = 20
+
+    fun paginateRange(
+        totalItems: Int,
+        page: Int,
+        pageSize: Int = DEFAULT_BROWSER_PAGE_SIZE,
+    ): BrowserPageRange {
+        val safeTotal = totalItems.coerceAtLeast(0)
+        val safePageSize = pageSize.coerceAtLeast(1)
+        if (safeTotal == 0) {
+            return BrowserPageRange(
+                pageNumber = 1,
+                totalPages = 1,
+                totalItems = 0,
+                startIndex = 0,
+                endIndex = 0,
+            )
+        }
+        val totalPages = ((safeTotal - 1) / safePageSize) + 1
+        val safePage = page.coerceIn(1, totalPages)
+        val startIndex = (safePage - 1) * safePageSize
+        val endIndex = (startIndex + safePageSize).coerceAtMost(safeTotal)
+        return BrowserPageRange(
+            pageNumber = safePage,
+            totalPages = totalPages,
+            totalItems = safeTotal,
+            startIndex = startIndex,
+            endIndex = endIndex,
+        )
+    }
+
+    fun <T> paginate(
+        items: List<T>,
+        page: Int,
+        pageSize: Int = DEFAULT_BROWSER_PAGE_SIZE,
+    ): BrowserPageResult<T> {
+        val range = paginateRange(
+            totalItems = items.size,
+            page = page,
+            pageSize = pageSize,
+        )
+        val pageItems = if (range.totalItems == 0) emptyList() else items.subList(range.startIndex, range.endIndex)
+        return BrowserPageResult(
+            items = pageItems,
+            pageNumber = range.pageNumber,
+            totalPages = range.totalPages,
+            totalItems = range.totalItems,
+            startIndex = range.startIndex,
+            endIndex = range.endIndex,
+        )
+    }
+}

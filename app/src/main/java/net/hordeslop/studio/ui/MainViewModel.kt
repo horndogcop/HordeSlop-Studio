@@ -2688,6 +2688,10 @@ class MainViewModel internal constructor(
         viewModelScope.launch { repo.settingsStore.setGalleryColumns(columns) }
     }
 
+    fun setListDisplayMode(mode: ListDisplayMode) {
+        viewModelScope.launch { repo.settingsStore.setListDisplayMode(mode) }
+    }
+
     fun setGalleryPagedMode(enabled: Boolean) {
         viewModelScope.launch { repo.settingsStore.setGalleryPagedMode(enabled) }
     }

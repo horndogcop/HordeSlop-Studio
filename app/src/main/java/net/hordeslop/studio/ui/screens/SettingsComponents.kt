@@ -57,6 +57,7 @@ import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
@@ -134,6 +135,7 @@ object SettingsTestTags {
 
     const val APP_ICON_ROW = "app_icon_setting_row"
     const val INTERFACE_NAV_CARD = "interface_nav_card"
+    const val INTERFACE_LIST_DISPLAY_CARD = "interface_list_display_card"
     const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
     const val INTERFACE_GALLERY_DELETE_CARD = "interface_gallery_delete_card"
     const val INTERFACE_SELECTORS_GRID = "interface_selectors_grid"
@@ -142,6 +144,7 @@ object SettingsTestTags {
     const val INTERFACE_CONFIRM_DELETE_ERROR_TOGGLE = "interface_confirm_delete_error_toggle"
     const val INTERFACE_PERSIST_SECTIONS_TOGGLE = "interface_persist_sections_toggle"
 
+    fun listDisplayChip(mode: ListDisplayMode): String = "list_display_chip_${mode.storageKey}"
     fun galleryNsfwChip(mode: GalleryNsfwDisplayMode): String = "gallery_nsfw_chip_${mode.storageKey}"
     fun galleryDeleteChip(pref: GalleryDeleteImagePreference): String = "gallery_delete_chip_${pref.storageKey}"
 
@@ -217,6 +220,7 @@ data class SettingsCallbacks(
     val setPinNonSdModels: (Boolean) -> Unit = {},
     val setSkipGalleryModalToFullscreen: (Boolean) -> Unit,
     val setShowGalleryPromptOverlay: (Boolean) -> Unit,
+    val setListDisplayMode: (ListDisplayMode) -> Unit = {},
     val setGalleryPagedMode: (Boolean) -> Unit,
     val setGalleryNsfwDisplayMode: (GalleryNsfwDisplayMode) -> Unit = {},
     val setAutoClearCompletedQueue: (Boolean) -> Unit,
@@ -268,6 +272,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setPinNonSdModels = ::setPinNonSdModels,
     setSkipGalleryModalToFullscreen = ::setSkipGalleryModalToFullscreen,
     setShowGalleryPromptOverlay = ::setShowGalleryPromptOverlay,
+    setListDisplayMode = ::setListDisplayMode,
     setGalleryPagedMode = ::setGalleryPagedMode,
     setGalleryNsfwDisplayMode = ::setGalleryNsfwDisplayMode,
     setAutoClearCompletedQueue = ::setAutoClearCompletedQueue,
