@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.PromptExpandMode
@@ -67,7 +68,7 @@ class StudioModularLayoutUiTest {
                 HordeModeScaffold(
                     currentDestination = ActivityDestination.IMAGE_GEN,
                     settings = AppSettings(),
-                    userStats = UserStatsSummary(),
+                    userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
                     activeJobs = emptyList(),
                     queuePaused = false,
                     onDismissOnboarding = {},
