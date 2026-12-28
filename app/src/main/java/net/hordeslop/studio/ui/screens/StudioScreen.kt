@@ -44,6 +44,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
@@ -130,7 +132,9 @@ import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LoraTriggerMode
+import net.hordeslop.studio.domain.ModelBaselineKind
 import net.hordeslop.studio.domain.ModelBaselines
+import net.hordeslop.studio.domain.PromptExpandMode
 import net.hordeslop.studio.domain.PromptRecord
 import net.hordeslop.studio.domain.PromptTarget
 import androidx.compose.material.icons.outlined.Warning
@@ -153,7 +157,9 @@ import net.hordeslop.studio.ui.StudioUiState
 import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.HordeCheckboxRow
+import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
+import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
@@ -198,7 +204,16 @@ fun StudioScreen(
     val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
 
     var showHistoryModalMode by remember { mutableStateOf<String?>(null) } // "history" | "favorites" | null
-    var showFullscreenPrompt by remember { mutableStateOf(false) }
+    var promptFocused by remember { mutableStateOf(false) }
+    val fieldAlpha: (String, Float) -> Float = { key, base ->
+        if (key in studio.omittedRequestFields) base * 0.45f else base
+    }
+    fun maybeShowPromptExpandTip() {
+        if (!settings.promptExpandTipShown) {
+            vm.markPromptExpandTipShown()
+            vm.showToast("Tip: Tap the expand icon inside the prompt box to switch between Focus, Always, or Never expand.")
+        }
+    }
     var showPasteUrlDialog by remember { mutableStateOf(false) }
     var pasteUrlInitialText by remember { mutableStateOf("") }
     var pasteUrlAllowRawText by remember { mutableStateOf(false) }
@@ -376,18 +391,21 @@ fun StudioScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            HordeToastBanner(
-                message = studio.toastMessage,
-                onClear = vm::clearToast,
-                borderColor = HordeColors.TealPrimary.copy(alpha = 0.4f),
-            )
+            Box(modifier = Modifier.padding(horizontal = if (isWideLayout) 24.dp else 12.dp, vertical = 4.dp)) {
+                HordeToastBanner(
+                    message = studio.toastMessage,
+                    onClear = vm::clearToast,
+                    borderColor = HordeColors.TealPrimary.copy(alpha = 0.4f),
+                )
+            }
 
-            // 1. Prompt Section (Favorites & History above Positive Prompt, inline actions, faded neg when CFG=1)
-            StudioCard {
+            // 1. Prompt Section (full-width borderless, inline bottom-right actions, tri-state expand mode)
+            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_prompt") {
                 CollapsibleSectionHeader(
                     title = "Prompt",
                     collapsed = sections.studioPromptCollapsed,
@@ -431,38 +449,100 @@ fun StudioScreen(
                     },
                 )
                 if (!sections.studioPromptCollapsed) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Top,
+                    val promptMaxLines = when (settings.promptExpandMode) {
+                        PromptExpandMode.ALWAYS -> Int.MAX_VALUE
+                        PromptExpandMode.NEVER -> 5
+                        PromptExpandMode.WHEN_FOCUSED -> if (promptFocused) Int.MAX_VALUE else 5
+                    }
+                    val expandIcon = when (settings.promptExpandMode) {
+                        PromptExpandMode.ALWAYS -> Icons.Outlined.UnfoldLess
+                        PromptExpandMode.NEVER -> Icons.Outlined.Fullscreen
+                        PromptExpandMode.WHEN_FOCUSED -> Icons.Outlined.UnfoldMore
+                    }
+                    Surface(
+                        color = HordeColors.BgCanvas.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(fieldAlpha("prompt", 1f))
+                            .border(
+                                width = 1.dp,
+                                color = if (promptFocused) HordeColors.TealPrimary else HordeColors.BorderStrong,
+                                shape = RoundedCornerShape(8.dp),
+                            ),
                     ) {
-                        OutlinedTextField(
-                            value = studio.prompt,
-                            onValueChange = vm::updatePrompt,
-                            minLines = 3,
-                            maxLines = 5,
-                            placeholder = { Text("Describe image...", fontSize = 13.sp) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TinySquareAction(Icons.Outlined.Fullscreen, "Expand") { showFullscreenPrompt = true }
-                            TinySquareAction(Icons.Outlined.ContentCopy, "Copy") {
-                                vm.copyText("prompt", studio.prompt)
-                            }
-                            TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
-                                val pasted = ClipboardHelper.readPrimaryText(context) ?: return@TinySquareAction
-                                val parsedLink = GenerationUrlParser.parseString(pasted)
-                                if (parsedLink?.hasMetadata == true) {
-                                    pasteUrlInitialText = parsedLink.originalUrl
-                                    pasteUrlAllowRawText = true
-                                    showPasteUrlDialog = true
-                                } else {
-                                    vm.updatePrompt(pasted)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = studio.prompt,
+                                onValueChange = { next ->
+                                    if (next.count { it == '\n' } >= 4 || next.length > 220) {
+                                        maybeShowPromptExpandTip()
+                                    }
+                                    vm.updatePrompt(next)
+                                },
+                                minLines = 3,
+                                maxLines = promptMaxLines,
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    color = HordeColors.TextPrimary,
+                                    fontSize = 14.sp,
+                                ),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(HordeColors.TealSoft),
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                                    ) {
+                                        if (studio.prompt.isEmpty()) {
+                                            Text(
+                                                text = "Describe image...",
+                                                fontSize = 13.sp,
+                                                color = HordeColors.TextMuted,
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { promptFocused = it.isFocused }
+                                    .testTag("studio_prompt_input"),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 6.dp, bottom = 4.dp)
+                                    .testTag("studio_prompt_inline_actions"),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TinySquareAction(
+                                    icon = expandIcon,
+                                    description = "Prompt expand: ${settings.promptExpandMode.label}",
+                                    modifier = Modifier.testTag("studio_prompt_expand_mode_button"),
+                                ) {
+                                    maybeShowPromptExpandTip()
+                                    vm.setPromptExpandMode(settings.promptExpandMode.next())
                                 }
+                                TinySquareAction(Icons.Outlined.ContentCopy, "Copy") {
+                                    vm.copyText("prompt", studio.prompt)
+                                }
+                                TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
+                                    val pasted = ClipboardHelper.readPrimaryText(context) ?: return@TinySquareAction
+                                    val parsedLink = GenerationUrlParser.parseString(pasted)
+                                    if (parsedLink?.hasMetadata == true) {
+                                        pasteUrlInitialText = parsedLink.originalUrl
+                                        pasteUrlAllowRawText = true
+                                        showPasteUrlDialog = true
+                                    } else {
+                                        vm.updatePrompt(pasted)
+                                    }
+                                }
+                                TinySquareAction(Icons.Outlined.Clear, "Clear") { vm.updatePrompt("") }
                             }
-                            TinySquareAction(Icons.Outlined.Clear, "Clear") { vm.updatePrompt("") }
                         }
                     }
+
 
                     Row(
                         modifier = Modifier
@@ -492,17 +572,9 @@ fun StudioScreen(
                 }
             }
 
-            // 2. Styles & Models + Selected Size Readout
-            StudioCard {
-                CollapsibleSectionHeader(
-                    title = "Style & Models",
-                    collapsed = sections.studioModelsCollapsed,
-                    onToggle = {
-                        vm.updateCollapsibleSections { it.copy(studioModelsCollapsed = !it.studioModelsCollapsed) }
-                    },
-                    headerTestTag = "studio_header_models",
-                )
-                if (!sections.studioModelsCollapsed) {
+            // 2. Styles & Models + Selected Size Readout (compact titleless single row on wide screens)
+            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_models") {
+                val renderStylePicker: @Composable () -> Unit = {
                     PickerRowButton(
                         label = "Style",
                         value = when {
@@ -513,6 +585,8 @@ fun StudioScreen(
                         locked = false,
                         onClick = { showStylesModal = true },
                     )
+                }
+                val renderModelsPicker: @Composable () -> Unit = {
                     Box(modifier = Modifier.alpha(if (!studio.isFieldLocked(StyleFieldLock.MODEL)) 1.0f else 0.55f)) {
                         PickerRowButton(
                             label = "Models",
@@ -523,19 +597,32 @@ fun StudioScreen(
                             onClick = { showModelModal = true },
                         )
                     }
-                    val modelAvailability = remember(
-                        studio.selectedModels,
-                        studio.models,
-                        studio.loadingModels,
-                        studio.modelsAvailabilityStale,
-                    ) {
-                        HordeModelAvailability.summarizeSelectedModels(
-                            selectedModels = studio.selectedModels,
-                            availableModels = studio.models,
-                            loading = studio.loadingModels,
-                            isStale = studio.modelsAvailabilityStale,
+                }
+                val renderSizePicker: @Composable () -> Unit = {
+                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
+                        PickerRowButton(
+                            label = "Size",
+                            value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
+                            locked = sizeLocked,
+                            lockIcon = sizeResolution.isAnyLocked,
+                            onClick = { if (!sizeLocked) showSizeModal = true },
                         )
                     }
+                }
+                val modelAvailability = remember(
+                    studio.selectedModels,
+                    studio.models,
+                    studio.loadingModels,
+                    studio.modelsAvailabilityStale,
+                ) {
+                    HordeModelAvailability.summarizeSelectedModels(
+                        selectedModels = studio.selectedModels,
+                        availableModels = studio.models,
+                        loading = studio.loadingModels,
+                        isStale = studio.modelsAvailabilityStale,
+                    )
+                }
+                val renderAvailabilityRow: @Composable () -> Unit = {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -571,20 +658,37 @@ fun StudioScreen(
                             }
                         }
                     }
-                    Box(modifier = Modifier.alpha(sizeResolution.parameterAlpha)) {
-                        PickerRowButton(
-                            label = "Size",
-                            value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
-                            locked = sizeLocked,
-                            lockIcon = sizeResolution.isAnyLocked,
-                            onClick = { if (!sizeLocked) showSizeModal = true },
-                        )
+                }
+                if (isWideLayout) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().testTag("studio_wide_pickers_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) { renderStylePicker() }
+                        Box(modifier = Modifier.weight(1f)) { renderModelsPicker() }
+                        Box(modifier = Modifier.weight(1f)) { renderSizePicker() }
+                    }
+                    renderAvailabilityRow()
+                } else {
+                    CollapsibleSectionHeader(
+                        title = "Style & Models",
+                        collapsed = sections.studioModelsCollapsed,
+                        onToggle = {
+                            vm.updateCollapsibleSections { it.copy(studioModelsCollapsed = !it.studioModelsCollapsed) }
+                        },
+                        headerTestTag = "studio_header_models",
+                    )
+                    if (!sections.studioModelsCollapsed) {
+                        renderStylePicker()
+                        renderModelsPicker()
+                        renderAvailabilityRow()
+                        renderSizePicker()
                     }
                 }
             }
 
             // 3. Sampling & Collapsible Advanced
-            StudioCard {
+            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_sampling") {
                 CollapsibleSectionHeader(
                     title = "Sampling",
                     collapsed = sections.studioSamplingCollapsed,
@@ -599,7 +703,7 @@ fun StudioScreen(
                     // CFG (Logarithmic 1..20 centered on suggested range)
                     val cfgZone = SliderMath.cfgZone(studio.cfg, primaryModel.suggestedMinCfg, primaryModel.suggestedMaxCfg)
                     val renderStepsSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.STEPS)) 0.7f else enabledParamAlpha)) {
+                        Box(modifier = Modifier.alpha(fieldAlpha("steps", if (studio.isFieldLocked(StyleFieldLock.STEPS)) 0.7f else enabledParamAlpha))) {
                             LogIntSliderRow(
                                 label = "Steps",
                                 value = studio.steps,
@@ -626,7 +730,7 @@ fun StudioScreen(
                         }
                     }
                     val renderCfgSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.CFG)) 0.7f else enabledParamAlpha)) {
+                        Box(modifier = Modifier.alpha(fieldAlpha("cfg_scale", if (studio.isFieldLocked(StyleFieldLock.CFG)) 0.7f else enabledParamAlpha))) {
                             LogFloatSliderRow(
                                 label = "CFG Scale",
                                 value = studio.cfg,
@@ -667,10 +771,13 @@ fun StudioScreen(
                     val supportsClipSkip = remember(studio.selectedModels, studio.models) {
                         ModelBaselines.supportsClipSkip(studio.selectedModels, studio.models)
                     }
-                    // Clip Skip (1..12 slider + numeric input)
+                    val primaryKind = remember(primaryModel) { ModelBaselines.classifyModel(primaryModel) }
+                    val preferClipSkipTop = primaryKind == ModelBaselineKind.PONY ||
+                        primaryKind == ModelBaselineKind.ILLUSTRIOUS ||
+                        primaryKind == ModelBaselineKind.NOOBAI
                     val clipZone = SliderMath.clipSkipZone(studio.clipSkip)
                     val renderClipSkipSlider: @Composable () -> Unit = {
-                        Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)) 0.7f else enabledParamAlpha)) {
+                        Box(modifier = Modifier.alpha(fieldAlpha("clip_skip", if (studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)) 0.7f else enabledParamAlpha))) {
                             LinearIntSliderRow(
                                 label = "Clip Skip",
                                 value = studio.clipSkip,
@@ -682,33 +789,60 @@ fun StudioScreen(
                             )
                         }
                     }
-                    if (supportsClipSkip && !studio.clipSkipInAdvanced) {
-                        renderClipSkipSlider()
+                    val renderSchedulerDropdown: @Composable () -> Unit = {
+                        Box(modifier = Modifier.alpha(fieldAlpha("karras", if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) 0.7f else enabledParamAlpha))) {
+                            DropdownFieldRow(
+                                label = "Scheduler",
+                                selected = studio.scheduler,
+                                options = HordeConstants.OFFICIAL_SCHEDULERS,
+                                enabled = !studio.isFieldLocked(StyleFieldLock.SCHEDULER),
+                                onSelect = vm::updateScheduler,
+                            )
+                        }
                     }
-
-                    // Sampler Dropdown
-                    Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) 0.7f else enabledParamAlpha)) {
-                        DropdownFieldRow(
-                            label = "Sampler",
-                            selected = studio.sampler,
-                            options = if (studio.showAllSamplers) {
-                                studio.allSamplers
+                    val renderSamplerDropdown: @Composable () -> Unit = {
+                        Box(modifier = Modifier.alpha(fieldAlpha("sampler_name", if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) 0.7f else enabledParamAlpha))) {
+                            DropdownFieldRow(
+                                label = "Sampler",
+                                selected = studio.sampler,
+                                options = if (studio.showAllSamplers) {
+                                    studio.allSamplers
+                                } else {
+                                    studio.recommendedSamplers
+                                },
+                                enabled = !studio.isFieldLocked(StyleFieldLock.SAMPLER),
+                                onSelect = vm::updateSampler,
+                                trailingHeaderAction = {
+                                    Text(
+                                        text = if (studio.showAllSamplers) "Recommended" else "All samplers",
+                                        fontSize = 11.sp,
+                                        color = if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) HordeColors.TextMuted else HordeColors.TealSoft,
+                                        modifier = Modifier.clickable(enabled = !studio.isFieldLocked(StyleFieldLock.SAMPLER)) {
+                                            vm.toggleAllSamplers()
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    if (isWideLayout) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) { renderSamplerDropdown() }
+                            if (preferClipSkipTop && supportsClipSkip) {
+                                Box(modifier = Modifier.weight(1f)) { renderClipSkipSlider() }
                             } else {
-                                studio.recommendedSamplers
-                            },
-                            enabled = !studio.isFieldLocked(StyleFieldLock.SAMPLER),
-                            onSelect = vm::updateSampler,
-                            trailingHeaderAction = {
-                                Text(
-                                    text = if (studio.showAllSamplers) "Recommended" else "All samplers",
-                                    fontSize = 11.sp,
-                                    color = if (studio.isFieldLocked(StyleFieldLock.SAMPLER)) HordeColors.TextMuted else HordeColors.TealSoft,
-                                    modifier = Modifier.clickable(enabled = !studio.isFieldLocked(StyleFieldLock.SAMPLER)) {
-                                        vm.toggleAllSamplers()
-                                    },
-                                )
-                            },
-                        )
+                                Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
+                            }
+                        }
+                    } else {
+                        if (supportsClipSkip && !studio.clipSkipInAdvanced) {
+                            renderClipSkipSlider()
+                        }
+                        renderSamplerDropdown()
                     }
 
                     HorizontalDivider(color = HordeColors.BorderSubtle)
@@ -771,16 +905,14 @@ fun StudioScreen(
                                     seed = studio.seed,
                                     enabled = true,
                                     onSeedChange = vm::updateSeed,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).alpha(fieldAlpha("seed", 1f)),
                                 )
-                                Box(modifier = Modifier.weight(1f).alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) 0.7f else enabledParamAlpha)) {
-                                    DropdownFieldRow(
-                                        label = "Scheduler",
-                                        selected = studio.scheduler,
-                                        options = HordeConstants.OFFICIAL_SCHEDULERS,
-                                        enabled = !studio.isFieldLocked(StyleFieldLock.SCHEDULER),
-                                        onSelect = vm::updateScheduler,
-                                    )
+                                if (preferClipSkipTop && supportsClipSkip) {
+                                    Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
+                                } else if (supportsClipSkip) {
+                                    Box(modifier = Modifier.weight(1f)) { renderClipSkipSlider() }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         } else {
@@ -788,21 +920,12 @@ fun StudioScreen(
                                 seed = studio.seed,
                                 enabled = true,
                                 onSeedChange = vm::updateSeed,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().alpha(fieldAlpha("seed", 1f)),
                             )
-                            Box(modifier = Modifier.alpha(if (studio.isFieldLocked(StyleFieldLock.SCHEDULER)) 0.7f else enabledParamAlpha)) {
-                                DropdownFieldRow(
-                                    label = "Scheduler",
-                                    selected = studio.scheduler,
-                                    options = HordeConstants.OFFICIAL_SCHEDULERS,
-                                    enabled = !studio.isFieldLocked(StyleFieldLock.SCHEDULER),
-                                    onSelect = vm::updateScheduler,
-                                )
+                            renderSchedulerDropdown()
+                            if (supportsClipSkip && studio.clipSkipInAdvanced) {
+                                renderClipSkipSlider()
                             }
-                        }
-
-                        if (supportsClipSkip && studio.clipSkipInAdvanced) {
-                            renderClipSkipSlider()
                         }
 
                         Row(
@@ -851,14 +974,7 @@ fun StudioScreen(
                                 }
                             }
                         }
-                        OutlinedButton(
-                            onClick = vm::copyCurrentRequestAsCurl,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy API request as curl", fontSize = 12.sp)
-                        }
+
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     val postProcessingSummary = remember(
@@ -888,42 +1004,77 @@ fun StudioScreen(
                         collapsedSummary = postProcessingSummary,
                     )
                     if (!sections.studioPostProcessingCollapsed) {
-                        DropdownFieldRow(
-                            label = "Face Fixer",
-                            selected = studio.faceFixer ?: "None",
-                            options = listOf("None") + HordeConstants.FACE_FIXER_POST_PROCESSORS,
-                            enabled = true,
-                            onSelect = { selected ->
-                                vm.updateFaceFixer(if (selected == "None") null else selected)
-                            },
-                        )
-                        LinearFloatSliderRow(
-                            label = "Face Fixer Strength",
-                            value = studio.faceFixerStrength,
-                            minVal = 0f,
-                            maxVal = 1f,
-                            step = 0.05f,
-                            onValueChange = vm::updateFaceFixerStrength,
-                            decimals = 2,
-                            zone = SliderZone.NORMAL,
-                            enabled = true,
-                        )
-                        DropdownFieldRow(
-                            label = "Upscaler",
-                            selected = studio.upscaler ?: "None",
-                            options = listOf("None") + HordeConstants.UPSCALER_POST_PROCESSORS,
-                            enabled = true,
-                            onSelect = { selected ->
-                                vm.updateUpscaler(if (selected == "None") null else selected)
-                            },
-                        )
-                        HordeCheckboxRow(
-                            label = "Strip Background",
-                            checked = studio.stripBackground,
-                            onCheckedChange = vm::updateStripBackground,
-                            testTag = "studio_strip_background_row",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        val renderFaceFixer: @Composable () -> Unit = {
+                            Box(modifier = Modifier.alpha(fieldAlpha("post_processing", 1f))) {
+                                DropdownFieldRow(
+                                    label = "Face Fixer",
+                                    selected = studio.faceFixer ?: "None",
+                                    options = listOf("None") + HordeConstants.FACE_FIXER_POST_PROCESSORS,
+                                    enabled = true,
+                                    onSelect = { selected ->
+                                        vm.updateFaceFixer(if (selected == "None") null else selected)
+                                    },
+                                )
+                            }
+                        }
+                        val renderFaceFixerStrength: @Composable () -> Unit = {
+                            Box(modifier = Modifier.alpha(fieldAlpha("facefixer_strength", 1f))) {
+                                LinearFloatSliderRow(
+                                    label = "Face Fixer Strength",
+                                    value = studio.faceFixerStrength,
+                                    minVal = 0f,
+                                    maxVal = 1f,
+                                    step = 0.05f,
+                                    onValueChange = vm::updateFaceFixerStrength,
+                                    decimals = 2,
+                                    zone = SliderZone.NORMAL,
+                                    enabled = true,
+                                )
+                            }
+                        }
+                        val renderUpscaler: @Composable () -> Unit = {
+                            Box(modifier = Modifier.alpha(fieldAlpha("post_processing", 1f))) {
+                                DropdownFieldRow(
+                                    label = "Upscaler",
+                                    selected = studio.upscaler ?: "None",
+                                    options = listOf("None") + HordeConstants.UPSCALER_POST_PROCESSORS,
+                                    enabled = true,
+                                    onSelect = { selected ->
+                                        vm.updateUpscaler(if (selected == "None") null else selected)
+                                    },
+                                )
+                            }
+                        }
+                        val renderStripBackground: @Composable () -> Unit = {
+                            HordeCheckboxRow(
+                                label = "Strip Background",
+                                checked = studio.stripBackground,
+                                onCheckedChange = vm::updateStripBackground,
+                                testTag = "studio_strip_background_row",
+                                modifier = Modifier.fillMaxWidth().alpha(fieldAlpha("post_processing", 1f)),
+                            )
+                        }
+                        if (isWideLayout) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().testTag("studio_wide_post_processing_row"),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    renderFaceFixer()
+                                    renderFaceFixerStrength()
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    renderUpscaler()
+                                    renderStripBackground()
+                                }
+                            }
+                        } else {
+                            renderFaceFixer()
+                            renderFaceFixerStrength()
+                            renderUpscaler()
+                            renderStripBackground()
+                        }
                     }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     val hordeSettingsSummary = remember(
@@ -1005,7 +1156,7 @@ fun StudioScreen(
             }
 
             // 4. Ordered LoRAs & Embeddings
-            StudioCard {
+            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_loras") {
                 CollapsibleSectionHeader(
                     title = StudioSectionSummaryFormatter.formatLorasTitle(studio.loras.size, HordeConstants.MAX_ATTACHED_LORAS, studio.tis.size, HordeConstants.MAX_ATTACHED_TIS),
                     collapsed = sections.studioLorasCollapsed,
@@ -1565,7 +1716,7 @@ fun StudioScreen(
             if (jobs.isNotEmpty()) {
                 val hasActive = jobs.any { it.status.isActiveInQueue }
                 val hasClearable = jobs.any { it.status.isTerminal }
-                StudioCard {
+                StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_queue") {
                     CollapsibleSectionHeader(
                         title = "Queue (${jobs.size})",
                         collapsed = sections.studioQueueCollapsed,
@@ -1645,14 +1796,6 @@ fun StudioScreen(
             },
             onToggleFavorite = vm::toggleHistoryFavorite,
             onDismiss = { showHistoryModalMode = null },
-        )
-    }
-
-    if (showFullscreenPrompt) {
-        FullscreenPromptDialog(
-            prompt = studio.prompt,
-            onChange = vm::updatePrompt,
-            onDismiss = { showFullscreenPrompt = false },
         )
     }
 
@@ -1994,7 +2137,7 @@ fun StudioScreen(
     pendingRawReviewPayloads?.let { initialChunks ->
         RawRequestReviewDialog(
             initialPayloads = initialChunks,
-            viewOnly = false,
+            isInspectMode = false,
             onCopyJson = { text -> vm.copyText("request JSON", text) },
             onCopyCurl = vm::copyJsonRequestAsCurl,
             onConfirmSend = { editedChunks ->
@@ -2009,10 +2152,19 @@ fun StudioScreen(
     viewOnlyRawJsonPayloads?.let { currentChunks ->
         RawRequestReviewDialog(
             initialPayloads = currentChunks,
-            viewOnly = true,
+            isInspectMode = true,
             onCopyJson = { text -> vm.copyText("request JSON", text) },
             onCopyCurl = vm::copyJsonRequestAsCurl,
-            onConfirmSend = {},
+            onConfirmSend = { editedChunks ->
+                val first = editedChunks.firstOrNull().orEmpty()
+                val err = vm.applyEditedRequestJson(first)
+                if (err == null) {
+                    viewOnlyRawJsonPayloads = null
+                    vm.showToast("Applied request JSON edits to Studio")
+                } else {
+                    vm.showToast(err)
+                }
+            },
             onDismiss = { viewOnlyRawJsonPayloads = null },
         )
     }
@@ -2021,7 +2173,7 @@ fun StudioScreen(
 @Composable
 private fun RawRequestReviewDialog(
     initialPayloads: List<String>,
-    viewOnly: Boolean,
+    isInspectMode: Boolean,
     onCopyJson: (String) -> Unit,
     onCopyCurl: (String) -> Unit,
     onConfirmSend: (List<String>) -> Unit,
@@ -2032,14 +2184,20 @@ private fun RawRequestReviewDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val safeIdx = activeIdx.coerceIn(0, (drafts.size - 1).coerceAtLeast(0))
     val currentText = drafts.getOrElse(safeIdx) { "{}" }
+    val hasPendingEdits = drafts != initialPayloads
 
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HordeColors.CardSurface,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 680.dp,
+        minVerticalMargin = 28.dp,
+        hasUnsavedChanges = isInspectMode && hasPendingEdits,
+        unsavedChangesTitle = "Discard JSON edits?",
+        unsavedChangesMessage = "You have unapplied request JSON edits. Keep editing or discard them?",
+        modifier = Modifier.testTag("raw_request_review_dialog"),
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = if (viewOnly) "Current Request JSON" else "Review API Request JSON",
+                    text = if (isInspectMode) "Inspect Request JSON" else "Review API Request JSON",
                     color = HordeColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2057,70 +2215,95 @@ private fun RawRequestReviewDialog(
                 }
             }
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
-                    value = currentText,
-                    onValueChange = { next ->
-                        if (!viewOnly) {
-                            errorMessage = null
-                            drafts = drafts.toMutableList().apply { set(safeIdx, next) }
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HordeOutlinedButton(tooltip = "Copy request JSON", onClick = { onCopyJson(currentText) }) {
+                        Text("Copy")
+                    }
+                    HordeOutlinedButton(tooltip = "Copy request as curl", onClick = { onCopyCurl(currentText) }) {
+                        Text("curl")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isInspectMode && !hasPendingEdits) {
+                        HordeButton(
+                            tooltip = "Close request JSON inspector",
+                            colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("raw_json_close_button"),
+                        ) {
+                            Text("Close", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
                         }
-                    },
-                    readOnly = viewOnly,
-                    minLines = 10,
-                    maxLines = 16,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = HordeColors.TextPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                errorMessage?.let { err ->
-                    Text(err, fontSize = 11.sp, color = HordeColors.RoseText)
+                    } else {
+                        HordeTextButton(
+                            tooltip = "Discard edits",
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("raw_json_cancel_button"),
+                        ) {
+                            Text("Cancel")
+                        }
+                        HordeButton(
+                            tooltip = if (isInspectMode) "Apply edits to Studio" else "Send request",
+                            colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                            modifier = Modifier.testTag(if (isInspectMode) "raw_json_apply_button" else "raw_json_send_button"),
+                            onClick = {
+                                val invalidIdx = drafts.indexOfFirst { raw ->
+                                    runCatching {
+                                        HordeJson.pretty.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
+                                    }.isFailure
+                                }
+                                if (invalidIdx >= 0) {
+                                    activeIdx = invalidIdx
+                                    errorMessage = "Request ${invalidIdx + 1} must be valid JSON object"
+                                } else {
+                                    onConfirmSend(drafts)
+                                }
+                            },
+                        ) {
+                            Text(
+                                text = if (isInspectMode) "Apply" else "Send",
+                                color = HordeColors.OnPrimaryInk,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 }
             }
         },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { onCopyJson(currentText) }) { Text("Copy") }
-                OutlinedButton(onClick = { onCopyCurl(currentText) }) { Text("curl") }
-                if (!viewOnly) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedTextField(
+                value = currentText,
+                onValueChange = { next ->
+                    errorMessage = null
+                    drafts = drafts.toMutableList().apply { set(safeIdx, next) }
+                },
+                minLines = 12,
+                maxLines = Int.MAX_VALUE,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("raw_json_editor_input"),
+            )
+            errorMessage?.let { err ->
+                Text(err, fontSize = 11.sp, color = HordeColors.RoseText)
             }
-        },
-        confirmButton = {
-            if (viewOnly) {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                    onClick = onDismiss,
-                ) {
-                    Text("Close", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                    onClick = {
-                        val invalidIdx = drafts.indexOfFirst { raw ->
-                            runCatching {
-                                HordeJson.pretty.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
-                            }.isFailure
-                        }
-                        if (invalidIdx >= 0) {
-                            activeIdx = invalidIdx
-                            errorMessage = "Request ${invalidIdx + 1} must be valid JSON object"
-                        } else {
-                            onConfirmSend(drafts)
-                        }
-                    },
-                ) {
-                    Text("Send", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        },
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2414,6 +2597,33 @@ private fun GenerateActionBar(
 }
 
 @Composable
+fun StudioSection(
+    isWideLayout: Boolean,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    showBottomDivider: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val horizontalInset = if (isWideLayout) 24.dp else 12.dp
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .let { if (testTag != null) it.testTag(testTag) else it },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalInset, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+        if (showBottomDivider) {
+            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.55f))
+        }
+    }
+}
+
+@Composable
 fun StudioCard(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
@@ -2460,11 +2670,12 @@ private fun SmallHeaderChip(
 private fun TinySquareAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .size(30.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(HordeColors.ElevatedButton),

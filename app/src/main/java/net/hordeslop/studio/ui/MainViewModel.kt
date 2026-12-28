@@ -38,6 +38,7 @@ data class StudioUiState(
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
     val hasManualGenerationOverrides: Boolean = false,
+    val omittedRequestFields: Set<String> = emptySet(),
     val legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
     val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
     val selectedStyleId: String = "none",
@@ -1544,42 +1545,94 @@ class MainViewModel internal constructor(
     }
 
     fun updatePrompt(value: String) = _studio.update { state ->
-        state.copy(prompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+        state.copy(prompt = value, omittedRequestFields = state.omittedRequestFields - "prompt")
+            .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
     }
     fun updateNegativePrompt(value: String) = _studio.update { state ->
         state.copy(negativePrompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
     }
-    fun updateSeed(value: String) = _studio.update { it.copy(seed = value) }
-    fun updateSteps(value: Int) = _studio.update { it.copy(steps = value.coerceIn(1, 100), hasManualGenerationOverrides = true) }
-    fun updateCfg(value: Float) = _studio.update { it.copy(cfg = value.coerceIn(1f, 30f), hasManualGenerationOverrides = true) }
-    fun updateClipSkip(value: Int) = _studio.update { it.copy(clipSkip = value.coerceIn(1, 12), hasManualGenerationOverrides = true) }
-    fun updateSampler(value: String) = _studio.update { it.copy(sampler = value, hasManualGenerationOverrides = true) }
-    fun updateScheduler(value: String) = _studio.update { it.copy(scheduler = value, hasManualGenerationOverrides = true) }
+    fun updateSeed(value: String) = _studio.update {
+        it.copy(seed = value, omittedRequestFields = it.omittedRequestFields - "seed")
+    }
+    fun updateSteps(value: Int) = _studio.update {
+        it.copy(steps = value.coerceIn(1, 100), hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "steps")
+    }
+    fun updateCfg(value: Float) = _studio.update {
+        it.copy(cfg = value.coerceIn(1f, 30f), hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "cfg_scale")
+    }
+    fun updateClipSkip(value: Int) = _studio.update {
+        it.copy(clipSkip = value.coerceIn(1, 12), hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "clip_skip")
+    }
+    fun updateSampler(value: String) = _studio.update {
+        it.copy(sampler = value, hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "sampler_name")
+    }
+    fun updateScheduler(value: String) = _studio.update {
+        it.copy(scheduler = value, hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "karras")
+    }
     fun toggleAllSamplers() = _studio.update { it.copy(showAllSamplers = !it.showAllSamplers) }
     fun updateNsfw(value: Boolean) = _studio.update {
-        it.copy(nsfw = value, censorNsfw = if (value) false else it.censorNsfw)
+        it.copy(nsfw = value, censorNsfw = if (value) false else it.censorNsfw, omittedRequestFields = it.omittedRequestFields - "nsfw")
     }
     fun updateCensorNsfw(value: Boolean) = _studio.update {
-        it.copy(nsfw = if (value) false else it.nsfw, censorNsfw = value)
+        it.copy(nsfw = if (value) false else it.nsfw, censorNsfw = value, omittedRequestFields = it.omittedRequestFields - "censor_nsfw")
     }
-    fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value, hasManualGenerationOverrides = true) }
+    fun updateHiresFix(value: Boolean) = _studio.update {
+        it.copy(hiresFix = value, hasManualGenerationOverrides = true, omittedRequestFields = it.omittedRequestFields - "hires_fix")
+    }
     fun updateTransparent(value: Boolean) = _studio.update { it.copy(transparent = value) }
     fun updateFaceFixer(value: String?) = _studio.update {
         it.copy(
             faceFixer = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) },
             hasManualGenerationOverrides = true,
+            omittedRequestFields = it.omittedRequestFields - "post_processing",
         )
     }
     fun updateFaceFixerStrength(value: Float) = _studio.update {
-        it.copy(faceFixerStrength = value.coerceIn(0f, 1f), hasManualGenerationOverrides = true)
+        it.copy(
+            faceFixerStrength = value.coerceIn(0f, 1f),
+            hasManualGenerationOverrides = true,
+            omittedRequestFields = it.omittedRequestFields - "facefixer_strength",
+        )
     }
     fun updateUpscaler(value: String?) = _studio.update {
         it.copy(
             upscaler = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) },
             hasManualGenerationOverrides = true,
+            omittedRequestFields = it.omittedRequestFields - "post_processing",
         )
     }
-    fun updateStripBackground(value: Boolean) = _studio.update { it.copy(stripBackground = value, hasManualGenerationOverrides = true) }
+    fun updateStripBackground(value: Boolean) = _studio.update {
+        it.copy(
+            stripBackground = value,
+            hasManualGenerationOverrides = true,
+            omittedRequestFields = it.omittedRequestFields - "post_processing",
+        )
+    }
+
+    fun applyEditedRequestJson(rawJson: String): String? {
+        val parsed = StudioJsonSync.parseEdits(rawJson).getOrElse { return it.message ?: "Invalid JSON" }
+        _studio.update { st ->
+            st.copy(
+                prompt = parsed.prompt ?: st.prompt,
+                steps = parsed.steps?.coerceIn(1, 100) ?: st.steps,
+                cfg = parsed.cfg?.coerceIn(1f, 30f) ?: st.cfg,
+                sampler = parsed.sampler ?: st.sampler,
+                scheduler = parsed.scheduler ?: st.scheduler,
+                clipSkip = parsed.clipSkip?.coerceIn(1, 12) ?: st.clipSkip,
+                seed = parsed.seed ?: st.seed,
+                nsfw = parsed.nsfw ?: st.nsfw,
+                censorNsfw = parsed.censorNsfw ?: st.censorNsfw,
+                hiresFix = parsed.hiresFix ?: st.hiresFix,
+                faceFixer = if (parsed.hasFaceFixer) parsed.faceFixer else st.faceFixer,
+                faceFixerStrength = parsed.faceFixerStrength?.coerceIn(0f, 1f) ?: st.faceFixerStrength,
+                upscaler = if (parsed.hasUpscaler) parsed.upscaler else st.upscaler,
+                stripBackground = parsed.stripBackground ?: st.stripBackground,
+                hasManualGenerationOverrides = true,
+                omittedRequestFields = parsed.omittedFields,
+            )
+        }
+        return null
+    }
     fun updateTrustedWorkers(value: Boolean) = _studio.update { it.copy(trustedWorkers = value) }
     fun updateSlowWorkers(value: Boolean) = _studio.update { it.copy(slowWorkers = value) }
     fun updateExtraSlowWorkers(value: Boolean) = _studio.update { it.copy(extraSlowWorkers = value) }
@@ -2725,6 +2778,14 @@ class MainViewModel internal constructor(
 
     fun setNavItemStyle(style: NavItemStyle) {
         viewModelScope.launch { repo.settingsStore.setNavItemStyle(style) }
+    }
+
+    fun setPromptExpandMode(mode: PromptExpandMode) {
+        viewModelScope.launch { repo.settingsStore.setPromptExpandMode(mode) }
+    }
+
+    fun markPromptExpandTipShown() {
+        viewModelScope.launch { repo.settingsStore.setPromptExpandTipShown(true) }
     }
 
     fun setGenerateButtonPlacement(placement: GenerateButtonPlacement) {

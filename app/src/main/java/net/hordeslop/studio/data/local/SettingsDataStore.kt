@@ -41,6 +41,7 @@ import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.NavigationBarPolicy
+import net.hordeslop.studio.domain.PromptExpandMode
 import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
@@ -88,6 +89,8 @@ data class AppSettings(
     val navLayout: NavLayoutMode = NavLayoutMode.BOTTOM,
     val navDestinations: List<ActivityDestination> = NavigationBarPolicy.DEFAULT_DESTINATIONS,
     val navItemStyle: NavItemStyle = NavItemStyle.IMAGES_AND_TEXT,
+    val promptExpandMode: PromptExpandMode = PromptExpandMode.WHEN_FOCUSED,
+    val promptExpandTipShown: Boolean = false,
     val generateButtonPlacement: GenerateButtonPlacement = GenerateButtonPlacement.SCROLLING,
     val showModelPreviews: Boolean = true,
     val pinNonSdModels: Boolean = false,
@@ -154,6 +157,8 @@ class SettingsDataStore(private val context: Context) {
         val NAV_LAYOUT = stringPreferencesKey("nav_layout")
         val NAV_DESTINATIONS = stringPreferencesKey("nav_destinations")
         val NAV_ITEM_STYLE = stringPreferencesKey("nav_item_style")
+        val PROMPT_EXPAND_MODE = stringPreferencesKey("prompt_expand_mode")
+        val PROMPT_EXPAND_TIP_SHOWN = booleanPreferencesKey("prompt_expand_tip_shown")
         val GENERATE_BUTTON_PLACEMENT = stringPreferencesKey("generate_button_placement")
         val SHOW_MODEL_PREVIEWS = booleanPreferencesKey("show_model_previews")
         val PIN_NON_SD_MODELS = booleanPreferencesKey("pin_non_sd_models")
@@ -319,6 +324,8 @@ class SettingsDataStore(private val context: Context) {
                 prefs[Keys.NAV_DESTINATIONS]?.split(",")?.filter { it.isNotBlank() },
             ),
             navItemStyle = NavItemStyle.fromKey(prefs[Keys.NAV_ITEM_STYLE]),
+            promptExpandMode = PromptExpandMode.fromKey(prefs[Keys.PROMPT_EXPAND_MODE]),
+            promptExpandTipShown = prefs[Keys.PROMPT_EXPAND_TIP_SHOWN] ?: false,
             generateButtonPlacement = GenerateButtonPlacement.fromKey(prefs[Keys.GENERATE_BUTTON_PLACEMENT]),
             showModelPreviews = prefs[Keys.SHOW_MODEL_PREVIEWS] ?: true,
             pinNonSdModels = prefs[Keys.PIN_NON_SD_MODELS] ?: false,
@@ -458,6 +465,14 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setNavItemStyle(style: NavItemStyle) {
         editPrefs { it[Keys.NAV_ITEM_STYLE] = style.storageKey }
+    }
+
+    suspend fun setPromptExpandMode(mode: PromptExpandMode) {
+        editPrefs { it[Keys.PROMPT_EXPAND_MODE] = mode.storageKey }
+    }
+
+    suspend fun setPromptExpandTipShown(shown: Boolean) {
+        editPrefs { it[Keys.PROMPT_EXPAND_TIP_SHOWN] = shown }
     }
 
     suspend fun setGenerateButtonPlacement(placement: GenerateButtonPlacement) {
@@ -855,6 +870,8 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.NAV_DESTINATIONS] = NavigationBarPolicy.normalizeDestinations(merged.navDestinations)
                         .joinToString(",") { dest -> dest.routeKey }
                     prefs[Keys.NAV_ITEM_STYLE] = merged.navItemStyle.storageKey
+                    prefs[Keys.PROMPT_EXPAND_MODE] = merged.promptExpandMode.storageKey
+                    prefs[Keys.PROMPT_EXPAND_TIP_SHOWN] = merged.promptExpandTipShown
                     prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey
                     prefs[Keys.SHOW_MODEL_PREVIEWS] = merged.showModelPreviews
                     prefs[Keys.PIN_NON_SD_MODELS] = merged.pinNonSdModels

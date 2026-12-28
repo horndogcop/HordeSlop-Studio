@@ -293,7 +293,11 @@ fun HordeModeScaffold(
                                     .testTag("header_title_column"),
                             ) {
                                 Text(
-                                    text = currentDestination.label,
+                                    text = if (currentDestination == ActivityDestination.IMAGE_GEN) {
+                                        "Image Generation"
+                                    } else {
+                                        currentDestination.label
+                                    },
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

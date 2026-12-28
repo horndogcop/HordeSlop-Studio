@@ -51,6 +51,24 @@ enum class NavLayoutMode(override val storageKey: String, val label: String) : S
     }
 }
 
+enum class PromptExpandMode(override val storageKey: String, val label: String) : StorageKeyed {
+    WHEN_FOCUSED("when_focused", "Expand when focused"),
+    ALWAYS("always", "Always expanded"),
+    NEVER("never", "Never expand"),
+    ;
+
+    fun next(): PromptExpandMode = when (this) {
+        WHEN_FOCUSED -> ALWAYS
+        ALWAYS -> NEVER
+        NEVER -> WHEN_FOCUSED
+    }
+
+    companion object {
+        fun fromKey(key: String?): PromptExpandMode =
+            enumFromStorageKey(key, WHEN_FOCUSED)
+    }
+}
+
 enum class NavItemStyle(override val storageKey: String, val label: String) : StorageKeyed {
     IMAGES_AND_TEXT("images_and_text", "Images & Text"),
     IMAGES_ONLY("images_only", "Images Only"),
@@ -60,6 +78,117 @@ enum class NavItemStyle(override val storageKey: String, val label: String) : St
     companion object {
         fun fromKey(key: String?): NavItemStyle =
             enumFromStorageKey(key, IMAGES_AND_TEXT)
+    }
+}
+
+data class ParsedStudioJsonEdits(
+    val prompt: String? = null,
+    val steps: Int? = null,
+    val cfg: Float? = null,
+    val sampler: String? = null,
+    val scheduler: String? = null,
+    val clipSkip: Int? = null,
+    val seed: String? = null,
+    val nsfw: Boolean? = null,
+    val censorNsfw: Boolean? = null,
+    val hiresFix: Boolean? = null,
+    val faceFixer: String? = null,
+    val hasFaceFixer: Boolean = false,
+    val faceFixerStrength: Float? = null,
+    val upscaler: String? = null,
+    val hasUpscaler: Boolean = false,
+    val stripBackground: Boolean? = null,
+    val omittedFields: Set<String> = emptySet(),
+)
+
+object StudioJsonSync {
+    val TRACKED_PARAMS = setOf(
+        "steps", "cfg_scale", "sampler_name", "karras", "clip_skip",
+        "seed", "hires_fix", "post_processing", "nsfw", "censor_nsfw",
+    )
+
+    fun parseEdits(rawJson: String): Result<ParsedStudioJsonEdits> = runCatching {
+        val root = HordeJson.pretty.parseToJsonElement(rawJson) as? kotlinx.serialization.json.JsonObject
+            ?: error("Request JSON must be an object")
+        val params = root["params"] as? kotlinx.serialization.json.JsonObject
+        val omitted = mutableSetOf<String>()
+
+        val prompt = (root["prompt"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+        if (!root.containsKey("prompt")) omitted.add("prompt")
+
+        fun intParam(key: String): Int? {
+            if (params == null || !params.containsKey(key)) { omitted.add(key); return null }
+            return (params[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        }
+        fun floatParam(key: String): Float? {
+            if (params == null || !params.containsKey(key)) { omitted.add(key); return null }
+            return (params[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull()
+        }
+        fun boolParam(key: String): Boolean? {
+            if (params == null || !params.containsKey(key)) { omitted.add(key); return null }
+            return (params[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        }
+        fun stringParam(key: String): String? {
+            if (params == null || !params.containsKey(key)) { omitted.add(key); return null }
+            return (params[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        }
+
+        val steps = intParam("steps")
+        val cfg = floatParam("cfg_scale")
+        val sampler = stringParam("sampler_name")
+        val clipSkip = intParam("clip_skip")
+        val seed = stringParam("seed")
+        val hiresFix = boolParam("hires_fix")
+        val karras = boolParam("karras")
+        val nsfw = if (root.containsKey("nsfw")) {
+            (root["nsfw"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        } else {
+            omitted.add("nsfw"); null
+        }
+        val censorNsfw = if (root.containsKey("censor_nsfw")) {
+            (root["censor_nsfw"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        } else {
+            omitted.add("censor_nsfw"); null
+        }
+
+        var faceFixer: String? = null
+        var hasFaceFixer = false
+        var upscaler: String? = null
+        var hasUpscaler = false
+        var stripBg: Boolean? = null
+        val pp = params?.get("post_processing") as? kotlinx.serialization.json.JsonArray
+        if (pp != null) {
+            val items = pp.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            hasFaceFixer = true
+            faceFixer = items.firstOrNull { it in HordeConstants.FACE_FIXER_POST_PROCESSORS }
+            hasUpscaler = true
+            upscaler = items.firstOrNull { it in HordeConstants.UPSCALER_POST_PROCESSORS }
+            stripBg = "strip_background" in items
+        } else if (params != null && !params.containsKey("post_processing")) {
+            omitted.add("post_processing")
+        }
+
+        ParsedStudioJsonEdits(
+            prompt = prompt,
+            steps = steps,
+            cfg = cfg,
+            sampler = sampler,
+            scheduler = if (karras != null) (if (karras) "karras" else "normal") else null,
+            clipSkip = clipSkip,
+            seed = seed,
+            nsfw = nsfw,
+            censorNsfw = censorNsfw,
+            hiresFix = hiresFix,
+            faceFixer = faceFixer,
+            hasFaceFixer = hasFaceFixer,
+            faceFixerStrength = floatParam("facefixer_strength"),
+            upscaler = upscaler,
+            hasUpscaler = hasUpscaler,
+            stripBackground = stripBg,
+            omittedFields = omitted,
+        )
     }
 }
 

@@ -21,6 +21,7 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.NavigationBarPolicy
+import net.hordeslop.studio.domain.PromptExpandMode
 import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import java.io.File
@@ -55,6 +56,8 @@ data class AppSettingsBackupDto(
     val navLayout: String = NavLayoutMode.BOTTOM.storageKey,
     val navDestinations: List<String>? = null,
     val navItemStyle: String? = null,
+    val promptExpandMode: String? = null,
+    val promptExpandTipShown: Boolean? = null,
     val generateButtonPlacement: String = GenerateButtonPlacement.SCROLLING.storageKey,
     val showModelPreviews: Boolean = true,
     val pinNonSdModels: Boolean = false,
@@ -96,6 +99,8 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     navLayout = navLayout.storageKey,
     navDestinations = NavigationBarPolicy.normalizeDestinations(navDestinations).map { it.routeKey },
     navItemStyle = navItemStyle.storageKey,
+    promptExpandMode = promptExpandMode.storageKey,
+    promptExpandTipShown = promptExpandTipShown,
     generateButtonPlacement = generateButtonPlacement.storageKey,
     showModelPreviews = showModelPreviews,
     pinNonSdModels = pinNonSdModels,
@@ -212,6 +217,8 @@ object DatabaseBackupCodec {
         navLayout = NavLayoutMode.fromKey(dto.navLayout),
         navDestinations = NavigationBarPolicy.normalizeKeys(dto.navDestinations),
         navItemStyle = NavItemStyle.fromKey(dto.navItemStyle),
+        promptExpandMode = PromptExpandMode.fromKey(dto.promptExpandMode),
+        promptExpandTipShown = dto.promptExpandTipShown ?: current.promptExpandTipShown,
         generateButtonPlacement = GenerateButtonPlacement.fromKey(dto.generateButtonPlacement),
         showModelPreviews = dto.showModelPreviews,
         pinNonSdModels = dto.pinNonSdModels,
