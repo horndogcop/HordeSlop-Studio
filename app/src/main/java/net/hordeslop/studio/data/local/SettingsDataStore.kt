@@ -37,7 +37,10 @@ import net.hordeslop.studio.domain.ModelBaselineKind
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.ModelsPickerFilterState
+import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.NavigationBarPolicy
 import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
@@ -83,6 +86,8 @@ data class AppSettings(
     val civitaiApiKey: String = "",
     val apiBaseUrl: String = HordeConstants.DEFAULT_API_BASE_URL,
     val navLayout: NavLayoutMode = NavLayoutMode.BOTTOM,
+    val navDestinations: List<ActivityDestination> = NavigationBarPolicy.DEFAULT_DESTINATIONS,
+    val navItemStyle: NavItemStyle = NavItemStyle.IMAGES_AND_TEXT,
     val generateButtonPlacement: GenerateButtonPlacement = GenerateButtonPlacement.SCROLLING,
     val showModelPreviews: Boolean = true,
     val pinNonSdModels: Boolean = false,
@@ -147,6 +152,8 @@ class SettingsDataStore(private val context: Context) {
         val CIVITAI_API_KEY = stringPreferencesKey("civitai_api_key")
         val API_BASE_URL = stringPreferencesKey("api_base_url")
         val NAV_LAYOUT = stringPreferencesKey("nav_layout")
+        val NAV_DESTINATIONS = stringPreferencesKey("nav_destinations")
+        val NAV_ITEM_STYLE = stringPreferencesKey("nav_item_style")
         val GENERATE_BUTTON_PLACEMENT = stringPreferencesKey("generate_button_placement")
         val SHOW_MODEL_PREVIEWS = booleanPreferencesKey("show_model_previews")
         val PIN_NON_SD_MODELS = booleanPreferencesKey("pin_non_sd_models")
@@ -308,6 +315,10 @@ class SettingsDataStore(private val context: Context) {
                 prefs[Keys.API_BASE_URL] ?: HordeConstants.DEFAULT_API_BASE_URL,
             ),
             navLayout = NavLayoutMode.fromKey(prefs[Keys.NAV_LAYOUT]),
+            navDestinations = NavigationBarPolicy.normalizeKeys(
+                prefs[Keys.NAV_DESTINATIONS]?.split(",")?.filter { it.isNotBlank() },
+            ),
+            navItemStyle = NavItemStyle.fromKey(prefs[Keys.NAV_ITEM_STYLE]),
             generateButtonPlacement = GenerateButtonPlacement.fromKey(prefs[Keys.GENERATE_BUTTON_PLACEMENT]),
             showModelPreviews = prefs[Keys.SHOW_MODEL_PREVIEWS] ?: true,
             pinNonSdModels = prefs[Keys.PIN_NON_SD_MODELS] ?: false,
@@ -438,6 +449,15 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setNavLayout(mode: NavLayoutMode) {
         editPrefs { it[Keys.NAV_LAYOUT] = mode.storageKey }
+    }
+
+    suspend fun setNavDestinations(destinations: List<ActivityDestination>) {
+        val normalized = NavigationBarPolicy.normalizeDestinations(destinations)
+        editPrefs { it[Keys.NAV_DESTINATIONS] = normalized.joinToString(",") { dest -> dest.routeKey } }
+    }
+
+    suspend fun setNavItemStyle(style: NavItemStyle) {
+        editPrefs { it[Keys.NAV_ITEM_STYLE] = style.storageKey }
     }
 
     suspend fun setGenerateButtonPlacement(placement: GenerateButtonPlacement) {
@@ -832,6 +852,9 @@ class SettingsDataStore(private val context: Context) {
                     }
                     prefs[Keys.API_BASE_URL] = HordeConstants.normalizeBaseUrl(merged.apiBaseUrl)
                     prefs[Keys.NAV_LAYOUT] = merged.navLayout.storageKey
+                    prefs[Keys.NAV_DESTINATIONS] = NavigationBarPolicy.normalizeDestinations(merged.navDestinations)
+                        .joinToString(",") { dest -> dest.routeKey }
+                    prefs[Keys.NAV_ITEM_STYLE] = merged.navItemStyle.storageKey
                     prefs[Keys.GENERATE_BUTTON_PLACEMENT] = merged.generateButtonPlacement.storageKey
                     prefs[Keys.SHOW_MODEL_PREVIEWS] = merged.showModelPreviews
                     prefs[Keys.PIN_NON_SD_MODELS] = merged.pinNonSdModels

@@ -59,6 +59,8 @@ import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
@@ -136,7 +138,12 @@ object SettingsTestTags {
 
     const val APP_ICON_ROW = "app_icon_setting_row"
     const val INTERFACE_NAV_CARD = "interface_nav_card"
+    const val INTERFACE_NAV_CUSTOMIZE_BUTTON = "interface_nav_customize_button"
+    const val NAV_CUSTOMIZE_DIALOG = "nav_customize_dialog"
     const val INTERFACE_LIST_DISPLAY_CARD = "interface_list_display_card"
+
+    fun navDestinationToggle(dest: ActivityDestination): String = "nav_dest_toggle_${dest.routeKey}"
+    fun navItemStyleChip(style: NavItemStyle): String = "nav_item_style_chip_${style.storageKey}"
     const val MODEL_SELECTION_DISPATCH_CARD = "model_selection_dispatch_card"
     const val INTERFACE_GALLERY_NSFW_CARD = "interface_gallery_nsfw_card"
     const val INTERFACE_GALLERY_DELETE_CARD = "interface_gallery_delete_card"
@@ -217,6 +224,8 @@ data class SettingsCallbacks(
     val setMaxConcurrentRequests: (Int) -> Unit = {},
     val setBackgroundCollectorAutoMode: (BackgroundCollectorAutoMode) -> Unit = {},
     val setNavLayout: (NavLayoutMode) -> Unit,
+    val setNavDestinations: (List<ActivityDestination>) -> Unit = {},
+    val setNavItemStyle: (NavItemStyle) -> Unit = {},
     val setGenerateButtonPlacement: (GenerateButtonPlacement) -> Unit,
     val setGalleryColumns: (Int) -> Unit,
     val setShowModelPreviews: (Boolean) -> Unit,
@@ -270,6 +279,8 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setMaxConcurrentRequests = ::setMaxConcurrentRequests,
     setBackgroundCollectorAutoMode = ::setBackgroundCollectorAutoMode,
     setNavLayout = ::setNavLayout,
+    setNavDestinations = ::setNavDestinations,
+    setNavItemStyle = ::setNavItemStyle,
     setGenerateButtonPlacement = ::setGenerateButtonPlacement,
     setGalleryColumns = ::setGalleryColumns,
     setShowModelPreviews = ::setShowModelPreviews,
@@ -597,17 +608,26 @@ internal fun SettingsChipGroupCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     cardTestTag: String? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     chips: @Composable () -> Unit,
 ) {
     SettingsSubCard(
         modifier = modifier.let { if (cardTestTag != null) it.testTag(cardTestTag) else it },
     ) {
-        Text(
-            text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = HordeColors.TextPrimary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            headerAction?.invoke()
+        }
         if (subtitle != null) {
             Text(
                 text = subtitle,

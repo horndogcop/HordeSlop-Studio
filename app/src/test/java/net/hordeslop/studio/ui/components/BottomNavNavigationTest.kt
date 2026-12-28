@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import net.hordeslop.studio.testing.createCleanComposeRule
@@ -26,6 +28,7 @@ import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.AuthMode
+import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.activities.GalleryActivity
 import net.hordeslop.studio.ui.activities.ImageGenActivity
@@ -167,5 +170,43 @@ class BottomNavNavigationTest {
                 intent?.component?.className,
             )
         }
+    }
+
+    @Test
+    fun bottomNavRespectsCustomDestinationsAndImagesOnlyStyle() {
+        val customSettings = AppSettings(
+            onboardingCompleted = true,
+            useSeparateActivities = false,
+            navDestinations = listOf(
+                ActivityDestination.MAIN,
+                ActivityDestination.MODELS,
+                ActivityDestination.WORKERS,
+                ActivityDestination.SETTINGS,
+            ),
+            navItemStyle = NavItemStyle.IMAGES_ONLY,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.MAIN,
+                        settings = customSettings,
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Icon contentDescriptions stay accessible while visible text labels are omitted
+        composeTestRule.onNodeWithContentDescription("Models").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Workers").assertIsDisplayed()
+        // Visible text labels are omitted in IMAGES_ONLY mode
+        assertTrue(composeTestRule.onAllNodesWithText("Models").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithText("Workers").fetchSemanticsNodes().isEmpty())
     }
 }

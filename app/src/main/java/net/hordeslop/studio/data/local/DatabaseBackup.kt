@@ -18,7 +18,9 @@ import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.NavigationBarPolicy
 import net.hordeslop.studio.domain.SettingsPolicy
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import java.io.File
@@ -51,6 +53,8 @@ typealias AssetFavoriteBackupDto = AssetFavoriteEntity
 data class AppSettingsBackupDto(
     val apiBaseUrl: String = HordeConstants.DEFAULT_API_BASE_URL,
     val navLayout: String = NavLayoutMode.BOTTOM.storageKey,
+    val navDestinations: List<String>? = null,
+    val navItemStyle: String? = null,
     val generateButtonPlacement: String = GenerateButtonPlacement.SCROLLING.storageKey,
     val showModelPreviews: Boolean = true,
     val pinNonSdModels: Boolean = false,
@@ -90,6 +94,8 @@ data class AppSettingsBackupDto(
 fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupDto = AppSettingsBackupDto(
     apiBaseUrl = apiBaseUrl,
     navLayout = navLayout.storageKey,
+    navDestinations = NavigationBarPolicy.normalizeDestinations(navDestinations).map { it.routeKey },
+    navItemStyle = navItemStyle.storageKey,
     generateButtonPlacement = generateButtonPlacement.storageKey,
     showModelPreviews = showModelPreviews,
     pinNonSdModels = pinNonSdModels,
@@ -204,6 +210,8 @@ object DatabaseBackupCodec {
         civitaiApiKey = dto.civitaiApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: current.civitaiApiKey,
         apiBaseUrl = HordeConstants.normalizeBaseUrl(dto.apiBaseUrl),
         navLayout = NavLayoutMode.fromKey(dto.navLayout),
+        navDestinations = NavigationBarPolicy.normalizeKeys(dto.navDestinations),
+        navItemStyle = NavItemStyle.fromKey(dto.navItemStyle),
         generateButtonPlacement = GenerateButtonPlacement.fromKey(dto.generateButtonPlacement),
         showModelPreviews = dto.showModelPreviews,
         pinNonSdModels = dto.pinNonSdModels,

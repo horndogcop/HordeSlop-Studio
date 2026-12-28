@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -33,7 +35,10 @@ import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.NavItemStyle
+import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -92,6 +97,8 @@ class SettingsScreenLayoutTest {
                 currentSettings = currentSettings.copy(backgroundCollectorAutoMode = it)
             },
             setNavLayout = { currentSettings = currentSettings.copy(navLayout = it) },
+            setNavDestinations = { currentSettings = currentSettings.copy(navDestinations = it) },
+            setNavItemStyle = { currentSettings = currentSettings.copy(navItemStyle = it) },
             setGenerateButtonPlacement = { currentSettings = currentSettings.copy(generateButtonPlacement = it) },
             setGalleryColumns = { currentSettings = currentSettings.copy(galleryColumns = it) },
             setShowModelPreviews = { currentSettings = currentSettings.copy(showModelPreviews = it) },
@@ -839,5 +846,40 @@ class SettingsScreenLayoutTest {
         composeTestRule.waitForIdle()
 
         assertEquals(ModelSelectionDispatchMode.APP_CHOSEN, recorder.currentSettings.modelSelectionDispatchMode)
+    }
+
+    @Test
+    fun navigationCardShowsRenamedLabelsAndEnablesCustomizeOnlyForBottomAndAdaptive() {
+        val recorder = RecordingCallbacks(
+            initialSettings = AppSettings(navLayout = NavLayoutMode.BOTTOM),
+        )
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_NAV_CARD)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bottom").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Drawer").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Adaptive").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_NAV_CUSTOMIZE_BUTTON)
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.NAV_CUSTOMIZE_DIALOG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.navItemStyleChip(NavItemStyle.TEXT_ONLY))
+            .performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.navDestinationToggle(ActivityDestination.MODELS))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(NavItemStyle.TEXT_ONLY, recorder.currentSettings.navItemStyle)
+        assertTrue(ActivityDestination.MODELS in recorder.currentSettings.navDestinations)
+
+        composeTestRule.onNodeWithText("Done").performClick()
+        composeTestRule.onNodeWithText("Drawer").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.INTERFACE_NAV_CUSTOMIZE_BUTTON)
+            .assertIsNotEnabled()
     }
 }

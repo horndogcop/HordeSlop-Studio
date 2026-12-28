@@ -40,14 +40,89 @@ enum class ListDisplayMode(override val storageKey: String, val label: String) :
 }
 
 enum class NavLayoutMode(override val storageKey: String, val label: String) : StorageKeyed {
-    BOTTOM("bottom", "Bottom Bar"),
-    MENU("menu", "Menu Drawer"),
+    BOTTOM("bottom", "Bottom"),
+    MENU("menu", "Drawer"),
     ADAPTIVE("adaptive", "Adaptive"),
     ;
 
     companion object {
         fun fromKey(key: String?): NavLayoutMode =
             enumFromStorageKey(key, BOTTOM)
+    }
+}
+
+enum class NavItemStyle(override val storageKey: String, val label: String) : StorageKeyed {
+    IMAGES_AND_TEXT("images_and_text", "Images & Text"),
+    IMAGES_ONLY("images_only", "Images Only"),
+    TEXT_ONLY("text_only", "Text Only"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): NavItemStyle =
+            enumFromStorageKey(key, IMAGES_AND_TEXT)
+    }
+}
+
+object NavigationBarPolicy {
+    val DEFAULT_DESTINATIONS: List<ActivityDestination> = listOf(
+        ActivityDestination.MAIN,
+        ActivityDestination.IMAGE_GEN,
+        ActivityDestination.GALLERY,
+        ActivityDestination.USER,
+        ActivityDestination.SETTINGS,
+    )
+
+    val CUSTOMIZABLE_DESTINATIONS: List<ActivityDestination> = listOf(
+        ActivityDestination.MAIN,
+        ActivityDestination.IMAGE_GEN,
+        ActivityDestination.GALLERY,
+        ActivityDestination.USER,
+        ActivityDestination.SETTINGS,
+        ActivityDestination.MODELS,
+        ActivityDestination.STYLES,
+        ActivityDestination.WORKERS,
+        ActivityDestination.USER_LOOKUP,
+    )
+
+    val REQUIRED_ANCHORS: Set<ActivityDestination> = setOf(
+        ActivityDestination.MAIN,
+        ActivityDestination.SETTINGS,
+    )
+
+    fun normalizeDestinations(destinations: Collection<ActivityDestination>?): List<ActivityDestination> {
+        if (destinations.isNullOrEmpty()) return DEFAULT_DESTINATIONS
+        val allowed = destinations.toSet()
+        val ordered = CUSTOMIZABLE_DESTINATIONS.filter { it in allowed }
+        if (ordered.isEmpty()) return DEFAULT_DESTINATIONS
+        return if (ordered.any { it in REQUIRED_ANCHORS }) {
+            ordered
+        } else {
+            CUSTOMIZABLE_DESTINATIONS.filter { it in allowed || it == ActivityDestination.SETTINGS }
+        }
+    }
+
+    fun normalizeKeys(routeKeys: Collection<String>?): List<ActivityDestination> {
+        if (routeKeys.isNullOrEmpty()) return DEFAULT_DESTINATIONS
+        val byKey = CUSTOMIZABLE_DESTINATIONS.associateBy { it.routeKey }
+        return normalizeDestinations(routeKeys.mapNotNull { byKey[it.trim()] })
+    }
+
+    fun canRemove(current: Collection<ActivityDestination>, candidate: ActivityDestination): Boolean {
+        val normalized = normalizeDestinations(current)
+        if (candidate !in normalized) return true
+        val remaining = normalized.filterNot { it == candidate }
+        return remaining.any { it in REQUIRED_ANCHORS }
+    }
+
+    fun toggle(current: Collection<ActivityDestination>, candidate: ActivityDestination): List<ActivityDestination> {
+        val normalized = normalizeDestinations(current)
+        return if (candidate in normalized) {
+            if (!canRemove(normalized, candidate)) normalized
+            else normalizeDestinations(normalized.filterNot { it == candidate })
+        } else {
+            if (candidate !in CUSTOMIZABLE_DESTINATIONS) normalized
+            else normalizeDestinations(normalized + candidate)
+        }
     }
 }
 

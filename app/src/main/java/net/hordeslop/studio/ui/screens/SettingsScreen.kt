@@ -112,7 +112,9 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.NavItemStyle
 import net.hordeslop.studio.domain.NavLayoutMode
+import net.hordeslop.studio.domain.NavigationBarPolicy
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.domain.StorageMode
@@ -226,6 +228,7 @@ fun SettingsScreen(
     }
 
     var showLauncherIconModal by remember { mutableStateOf(false) }
+    var showNavCustomizeModal by remember { mutableStateOf(false) }
     var showOssCreditsModal by remember { mutableStateOf(false) }
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
@@ -790,7 +793,28 @@ fun SettingsScreen(
                     {
                         SettingsChipGroupCard(
                             title = "Navigation",
+                            subtitle = if (settings.navLayout == NavLayoutMode.MENU) {
+                                "Drawer shows all destinations"
+                            } else {
+                                null
+                            },
                             cardTestTag = SettingsTestTags.INTERFACE_NAV_CARD,
+                            headerAction = {
+                                HordeOutlinedButton(
+                                    tooltip = if (settings.navLayout == NavLayoutMode.MENU) {
+                                        "Switch to Bottom or Adaptive to customize items"
+                                    } else {
+                                        "Customize navigation destinations and display style"
+                                    },
+                                    enabled = settings.navLayout != NavLayoutMode.MENU,
+                                    onClick = { showNavCustomizeModal = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.INTERFACE_NAV_CUSTOMIZE_BUTTON),
+                                ) {
+                                    Text("Customize", fontSize = 11.sp)
+                                }
+                            },
                         ) {
                             NavLayoutMode.entries.forEach { mode ->
                                 ToggleChipButton(
@@ -1723,6 +1747,20 @@ fun SettingsScreen(
                 showLauncherIconModal = false
             },
             onDismiss = { showLauncherIconModal = false },
+        )
+    }
+
+    if (showNavCustomizeModal) {
+        NavigationCustomizationDialog(
+            selectedDestinations = settings.navDestinations,
+            selectedItemStyle = settings.navItemStyle,
+            onDestinationsChange = callbacks.setNavDestinations,
+            onItemStyleChange = callbacks.setNavItemStyle,
+            onResetDefaults = {
+                callbacks.setNavDestinations(NavigationBarPolicy.DEFAULT_DESTINATIONS)
+                callbacks.setNavItemStyle(NavItemStyle.IMAGES_AND_TEXT)
+            },
+            onDismiss = { showNavCustomizeModal = false },
         )
     }
 

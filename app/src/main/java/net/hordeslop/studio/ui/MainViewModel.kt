@@ -2719,6 +2719,14 @@ class MainViewModel internal constructor(
         viewModelScope.launch { repo.settingsStore.setNavLayout(mode) }
     }
 
+    fun setNavDestinations(destinations: List<ActivityDestination>) {
+        viewModelScope.launch { repo.settingsStore.setNavDestinations(destinations) }
+    }
+
+    fun setNavItemStyle(style: NavItemStyle) {
+        viewModelScope.launch { repo.settingsStore.setNavItemStyle(style) }
+    }
+
     fun setGenerateButtonPlacement(placement: GenerateButtonPlacement) {
         viewModelScope.launch { repo.settingsStore.setGenerateButtonPlacement(placement) }
     }
