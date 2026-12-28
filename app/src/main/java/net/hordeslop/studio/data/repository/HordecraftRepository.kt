@@ -806,39 +806,39 @@ class HordecraftRepository(
                 UserAllRecords(
                     usage = rec.usage?.let {
                         UserThingRecord(
-                            megapixelsteps = it.megapixelsteps ?: 0.0,
-                            tokens = it.tokens ?: 0L,
-                            requests = it.requests ?: 0L,
+                            megapixelsteps = it.megapixelsteps,
+                            tokens = it.tokens,
+                            requests = it.requests,
                         )
-                    } ?: UserThingRecord(),
+                    },
                     contribution = rec.contribution?.let {
                         UserThingRecord(
-                            megapixelsteps = it.megapixelsteps ?: 0.0,
-                            tokens = it.tokens ?: 0L,
-                            requests = it.requests ?: 0L,
+                            megapixelsteps = it.megapixelsteps,
+                            tokens = it.tokens,
+                            requests = it.requests,
                         )
-                    } ?: UserThingRecord(),
+                    },
                     fulfillment = rec.fulfillment?.let {
                         UserAmountRecord(
-                            image = it.image ?: 0L,
-                            text = it.text ?: 0L,
-                            interrogation = it.interrogation ?: 0L,
+                            image = it.image,
+                            text = it.text,
+                            interrogation = it.interrogation,
                         )
-                    } ?: UserAmountRecord(),
+                    },
                     request = rec.request?.let {
                         UserAmountRecord(
-                            image = it.image ?: 0L,
-                            text = it.text ?: 0L,
-                            interrogation = it.interrogation ?: 0L,
+                            image = it.image,
+                            text = it.text,
+                            interrogation = it.interrogation,
                         )
-                    } ?: UserAmountRecord(),
+                    },
                     style = rec.style?.let {
                         UserAmountRecord(
-                            image = it.image ?: 0L,
-                            text = it.text ?: 0L,
-                            interrogation = it.interrogation ?: 0L,
+                            image = it.image,
+                            text = it.text,
+                            interrogation = it.interrogation,
                         )
-                    } ?: UserAmountRecord(),
+                    },
                 )
             },
             evaluatingKudos = dto.evaluatingKudos,
@@ -858,7 +858,7 @@ class HordecraftRepository(
                 activeGenerations = dto.activeGenerations != null,
                 accountAge = dto.accountAge != null,
                 workerCount = dto.workerCount != null,
-                monthlyKudos = dto.monthlyKudos != null,
+                monthlyKudos = dto.monthlyKudos?.amount != null,
                 trusted = dto.trusted != null,
                 moderator = dto.moderator != null,
                 service = dto.service != null,
@@ -868,8 +868,12 @@ class HordecraftRepository(
                 pseudonymous = dto.pseudonymous != null,
                 sharedKeys = dto.sharedkeyIds != null,
                 styles = dto.styles != null,
-                usage = dto.usage != null,
-                contributions = dto.contributions != null,
+                usage = dto.usage != null && (dto.usage.requests != null || dto.usage.megapixelsteps != null),
+                usageRequests = dto.usage?.requests != null,
+                usageMegapixelsteps = dto.usage?.megapixelsteps != null,
+                contributions = dto.contributions != null && (dto.contributions.fulfillments != null || dto.contributions.megapixelsteps != null),
+                contributionsFulfillments = dto.contributions?.fulfillments != null,
+                contributionsMegapixelsteps = dto.contributions?.megapixelsteps != null,
                 records = dto.records != null,
             ),
         )

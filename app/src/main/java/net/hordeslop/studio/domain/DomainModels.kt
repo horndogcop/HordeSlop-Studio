@@ -906,14 +906,14 @@ data class PromptRecord(
 )
 
 data class UserKudosBreakdown(
-    val accumulated: Double = 0.0,
-    val gifted: Double = 0.0,
-    val donated: Double = 0.0,
-    val admin: Double = 0.0,
-    val received: Double = 0.0,
-    val recurring: Double = 0.0,
-    val awarded: Double = 0.0,
-    val styled: Double = 0.0,
+    val accumulated: Double? = null,
+    val gifted: Double? = null,
+    val donated: Double? = null,
+    val admin: Double? = null,
+    val received: Double? = null,
+    val recurring: Double? = null,
+    val awarded: Double? = null,
+    val styled: Double? = null,
 )
 
 data class UserStyleRef(
@@ -923,23 +923,23 @@ data class UserStyleRef(
 )
 
 data class UserThingRecord(
-    val megapixelsteps: Double = 0.0,
-    val tokens: Long = 0,
-    val requests: Long = 0,
+    val megapixelsteps: Double? = null,
+    val tokens: Long? = null,
+    val requests: Long? = null,
 )
 
 data class UserAmountRecord(
-    val image: Long = 0,
-    val text: Long = 0,
-    val interrogation: Long = 0,
+    val image: Long? = null,
+    val text: Long? = null,
+    val interrogation: Long? = null,
 )
 
 data class UserAllRecords(
-    val usage: UserThingRecord = UserThingRecord(),
-    val contribution: UserThingRecord = UserThingRecord(),
-    val fulfillment: UserAmountRecord = UserAmountRecord(),
-    val request: UserAmountRecord = UserAmountRecord(),
-    val style: UserAmountRecord = UserAmountRecord(),
+    val usage: UserThingRecord? = null,
+    val contribution: UserThingRecord? = null,
+    val fulfillment: UserAmountRecord? = null,
+    val request: UserAmountRecord? = null,
+    val style: UserAmountRecord? = null,
 )
 
 data class UserStatsSummary(
@@ -1012,7 +1012,11 @@ data class UserProfileFieldPresence(
     val sharedKeys: Boolean = true,
     val styles: Boolean = true,
     val usage: Boolean = true,
+    val usageRequests: Boolean = true,
+    val usageMegapixelsteps: Boolean = true,
     val contributions: Boolean = true,
+    val contributionsFulfillments: Boolean = true,
+    val contributionsMegapixelsteps: Boolean = true,
     val records: Boolean = true,
 )
 

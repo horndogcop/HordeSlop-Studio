@@ -94,6 +94,28 @@ class UserProfileLookupTest {
     }
 
     @Test
+    fun hordeUserDtoPreservesPartialNestedKudosAndRecordsNullability() {
+        val dto = json.decodeFromString<HordeUserDto>(
+            """{
+              "id": 77,
+              "username": "partial#77",
+              "kudos_details": {"accumulated": 1234.0},
+              "monthly_kudos": {"last_received": "2026-12-01T00:00:00Z"},
+              "records": {"usage": {"requests": 9}}
+            }""",
+        )
+
+        assertEquals(1234.0, dto.kudosDetails?.accumulated!!, 0.001)
+        assertNull(dto.kudosDetails?.gifted)
+        assertNull(dto.kudosDetails?.admin)
+        assertNull(dto.monthlyKudos?.amount)
+        assertEquals("2026-12-01T00:00:00Z", dto.monthlyKudos?.lastReceived)
+        assertEquals(9L, dto.records?.usage?.requests)
+        assertNull(dto.records?.usage?.megapixelsteps)
+        assertNull(dto.records?.contribution)
+    }
+
+    @Test
     fun userLookupDestinationIsRegisteredWithRouteKey() {
         assertEquals("user_lookup", ActivityDestination.USER_LOOKUP.routeKey)
         assertEquals("User Lookup", ActivityDestination.USER_LOOKUP.label)

@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -63,7 +65,9 @@ import net.hordeslop.studio.domain.GalleryTimestampFormatter
 import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeSharedKey
+import net.hordeslop.studio.domain.UserAmountRecord
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.UserThingRecord
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.StudioUiState
@@ -610,7 +614,7 @@ private fun UserProfileBodyContent(
                             if (presence.accountAge) {
                                 add { mod -> StatTile("Account Age", HordeManagementPolicy.formatDurationSeconds(stats.accountAgeSeconds.toLong()), mod) }
                             }
-                            if (presence.workerCount || isOwnProfile) {
+                            if (presence.workerCount) {
                                 val workersClickable = isOwnProfile || (stats.workerCount > 0 && stats.workersVisible != false)
                                 add { mod ->
                                     StatTile(
@@ -644,6 +648,11 @@ private fun UserProfileBodyContent(
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
+                        if (!isOwnProfile) {
+                            stats.contact?.takeIf { it.isNotBlank() }?.let { contact ->
+                                DetailRow("Contact", contact)
+                            }
+                        }
                         stats.monthlyKudosLastReceived?.let { lastMonthly ->
                             DetailRow("Monthly Kudos Last Received", lastMonthly, monospace = true)
                         }
@@ -653,7 +662,7 @@ private fun UserProfileBodyContent(
                         stats.proxyPasskey?.takeIf { it.isNotBlank() }?.let { passkey ->
                             DetailRow("Proxy Passkey", passkey, monospace = true)
                         }
-                        if (isOwnProfile || (presence.sharedKeys && stats.sharedKeyIds.isNotEmpty())) {
+                        if (isOwnProfile && presence.sharedKeys) {
                             ClickableProfileListRow(
                                 label = "Shared Keys (${stats.sharedKeyIds.size})",
                                 value = if (stats.sharedKeyIds.isEmpty()) "None" else stats.sharedKeyIds.joinToString("\n"),
@@ -662,8 +671,14 @@ private fun UserProfileBodyContent(
                                 monospace = true,
                                 onClick = onOpenSharedKeys,
                             )
+                        } else if (!isOwnProfile && presence.sharedKeys) {
+                            DetailRow(
+                                label = "Shared Keys (${stats.sharedKeyIds.size})",
+                                value = if (stats.sharedKeyIds.isEmpty()) "None" else stats.sharedKeyIds.joinToString("\n"),
+                                monospace = true,
+                            )
                         }
-                        if (isOwnProfile || presence.styles) {
+                        if (presence.styles) {
                             ClickableProfileListRow(
                                 label = "Styles (${stats.userStyles.size})",
                                 value = if (stats.userStyles.isEmpty()) "None" else stats.userStyles.joinToString(", ") { "${it.name} (${it.type})" },
@@ -679,6 +694,61 @@ private fun UserProfileBodyContent(
                 }
 
                 stats.kudosDetails?.let { kd ->
+                    val kudosTiles = buildList<Pair<String, Double>> {
+                        kd.accumulated?.let { add("Accumulated" to it) }
+                        kd.gifted?.let { add("Gifted" to it) }
+                        kd.received?.let { add("Received" to it) }
+                        kd.donated?.let { add("Donated" to it) }
+                        kd.recurring?.let { add("Recurring" to it) }
+                        kd.awarded?.let { add("Awarded" to it) }
+                        kd.styled?.let { add("Styled" to it) }
+                        kd.admin?.let { add("Admin" to it) }
+                    }
+                    if (kudosTiles.isNotEmpty()) {
+                        Surface(
+                            color = HordeColors.SubCardSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Kudos Breakdown", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                                kudosTiles.chunked(2).forEach { pair ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { (label, value) ->
+                                            StatTile(label, HordeFormatters.formatWhole(value), Modifier.weight(1f))
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val hasUsageRow = stats.fieldPresence.usage && (stats.fieldPresence.usageRequests || stats.fieldPresence.usageMegapixelsteps)
+                val hasContribRow = stats.fieldPresence.contributions && (stats.fieldPresence.contributionsFulfillments || stats.fieldPresence.contributionsMegapixelsteps)
+                val recordRows = stats.records?.let { r ->
+                    buildList<Pair<String, String>> {
+                        fun formatThing(thing: UserThingRecord): String? = listOfNotNull(
+                            thing.requests?.let { "Reqs: $it" },
+                            thing.megapixelsteps?.let { "MPsteps: ${HordeFormatters.formatDecimal1(it)}" },
+                            thing.tokens?.let { "Tokens: $it" },
+                        ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                        fun formatAmount(amount: UserAmountRecord): String? = listOfNotNull(
+                            amount.image?.let { "Image: $it" },
+                            amount.text?.let { "Text: $it" },
+                            amount.interrogation?.let { "Interrogation: $it" },
+                        ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                        r.usage?.let(::formatThing)?.let { add("Records Usage" to it) }
+                        r.contribution?.let(::formatThing)?.let { add("Records Contribution" to it) }
+                        r.fulfillment?.let(::formatAmount)?.let { add("Fulfillments" to it) }
+                        r.request?.let(::formatAmount)?.let { add("Requests" to it) }
+                        r.style?.let(::formatAmount)?.let { add("Styled Usage" to it) }
+                    }
+                }.orEmpty()
+                if (hasUsageRow || hasContribRow || recordRows.isNotEmpty()) {
                     Surface(
                         color = HordeColors.SubCardSurface,
                         shape = RoundedCornerShape(10.dp),
@@ -687,79 +757,32 @@ private fun UserProfileBodyContent(
                             .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Kudos Breakdown", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Accumulated", HordeFormatters.formatWhole(kd.accumulated), Modifier.weight(1f))
-                                StatTile("Gifted", HordeFormatters.formatWhole(kd.gifted), Modifier.weight(1f))
+                            Text("Usage, Contributions & Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
+                            if (hasUsageRow) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (stats.fieldPresence.usageRequests) {
+                                        StatTile("Usage Reqs", "${stats.usageRequests}", Modifier.weight(1f))
+                                    }
+                                    if (stats.fieldPresence.usageMegapixelsteps) {
+                                        StatTile("Usage MPsteps", HordeFormatters.formatDecimal1(stats.usageMegapixelsteps), Modifier.weight(1f))
+                                    }
+                                }
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Received", HordeFormatters.formatWhole(kd.received), Modifier.weight(1f))
-                                StatTile("Donated", HordeFormatters.formatWhole(kd.donated), Modifier.weight(1f))
+                            if (hasContribRow) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (stats.fieldPresence.contributionsFulfillments) {
+                                        StatTile("Worker Fulfillments", "${stats.contributionsFulfillments}", Modifier.weight(1f))
+                                    }
+                                    if (stats.fieldPresence.contributionsMegapixelsteps) {
+                                        StatTile("Worker MPsteps", HordeFormatters.formatDecimal1(stats.contributionsMegapixelsteps), Modifier.weight(1f))
+                                    }
+                                }
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Recurring", HordeFormatters.formatWhole(kd.recurring), Modifier.weight(1f))
-                                StatTile("Awarded", HordeFormatters.formatWhole(kd.awarded), Modifier.weight(1f))
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Styled", HordeFormatters.formatWhole(kd.styled), Modifier.weight(1f))
-                                StatTile("Admin", HordeFormatters.formatWhole(kd.admin), Modifier.weight(1f))
+                            recordRows.forEach { (label, value) ->
+                                DetailRow(label = label, value = value, monospace = true)
                             }
                         }
                     }
-                }
-
-                val hasUsageSection = stats.fieldPresence.usage || stats.fieldPresence.contributions || stats.records != null
-                if (hasUsageSection) {
-                Surface(
-                    color = HordeColors.SubCardSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Usage, Contributions & Records", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
-                        if (stats.fieldPresence.usage) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Usage Reqs", "${stats.usageRequests}", Modifier.weight(1f))
-                                StatTile("Usage MPsteps", HordeFormatters.formatDecimal1(stats.usageMegapixelsteps), Modifier.weight(1f))
-                            }
-                        }
-                        if (stats.fieldPresence.contributions) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("Worker Fulfillments", "${stats.contributionsFulfillments}", Modifier.weight(1f))
-                                StatTile("Worker MPsteps", HordeFormatters.formatDecimal1(stats.contributionsMegapixelsteps), Modifier.weight(1f))
-                            }
-                        }
-                        stats.records?.let { r ->
-                            DetailRow(
-                                label = "Records Usage",
-                                value = "Reqs: ${r.usage.requests} · MPsteps: ${HordeFormatters.formatDecimal1(r.usage.megapixelsteps)} · Tokens: ${r.usage.tokens}",
-                                monospace = true,
-                            )
-                            DetailRow(
-                                label = "Records Contribution",
-                                value = "Reqs: ${r.contribution.requests} · MPsteps: ${HordeFormatters.formatDecimal1(r.contribution.megapixelsteps)} · Tokens: ${r.contribution.tokens}",
-                                monospace = true,
-                            )
-                            DetailRow(
-                                label = "Fulfillments",
-                                value = "Image: ${r.fulfillment.image} · Text: ${r.fulfillment.text} · Interrogation: ${r.fulfillment.interrogation}",
-                                monospace = true,
-                            )
-                            DetailRow(
-                                label = "Requests",
-                                value = "Image: ${r.request.image} · Text: ${r.request.text} · Interrogation: ${r.request.interrogation}",
-                                monospace = true,
-                            )
-                            DetailRow(
-                                label = "Styled Usage",
-                                value = "Image: ${r.style.image} · Text: ${r.style.text} · Interrogation: ${r.style.interrogation}",
-                                monospace = true,
-                            )
-                        }
-                    }
-                }
                 }
             }
 }
@@ -781,7 +804,24 @@ fun UserLookupModal(
             ManagementModalHeaderRow(
                 icon = Icons.Outlined.Person,
                 title = "User Lookup",
-            ) {}
+            ) {
+                if (studio.inspectedUserProfile != null) {
+                    HordeIconButton(
+                        tooltip = "Refresh looked-up user profile",
+                        onClick = {
+                            vm.lookupUserProfileByQuery(studio.inspectedUserProfile.userId.toString())
+                        },
+                        enabled = !studio.inspectedUserLookupLoading,
+                        modifier = Modifier.testTag("user_lookup_refresh_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh user profile",
+                            tint = HordeColors.TealSoft,
+                        )
+                    }
+                }
+            }
         },
         footer = {
             HordeTextButton(
@@ -859,6 +899,12 @@ fun UserLookupPanel(
                 singleLine = true,
                 label = { Text("User ID or username#id") },
                 placeholder = { Text("e.g. 547884 or alice#547884") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        if (!loading && query.isNotBlank()) onSubmitLookup(query)
+                    },
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("user_lookup_input"),
@@ -872,6 +918,20 @@ fun UserLookupPanel(
                     .testTag("user_lookup_submit_button"),
             ) {
                 Text("Lookup", fontSize = 12.sp)
+            }
+            if (profile != null) {
+                HordeIconButton(
+                    tooltip = "Refresh profile #${profile.userId}",
+                    onClick = { onSubmitLookup(profile.userId.toString()) },
+                    enabled = !loading,
+                    modifier = Modifier.testTag("user_lookup_panel_refresh_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Refresh looked-up profile",
+                        tint = HordeColors.TealSoft,
+                    )
+                }
             }
             if (query.isNotBlank() || profile != null) {
                 HordeTextButton(

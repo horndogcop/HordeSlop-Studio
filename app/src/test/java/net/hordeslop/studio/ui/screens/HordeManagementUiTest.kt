@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.testing.createCleanComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,8 +33,11 @@ import net.hordeslop.studio.domain.HordePerformanceSummary
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.MultiModelDispatchMode
+import net.hordeslop.studio.domain.UserAllRecords
+import net.hordeslop.studio.domain.UserKudosBreakdown
 import net.hordeslop.studio.domain.UserProfileFieldPresence
 import net.hordeslop.studio.domain.UserStatsSummary
+import net.hordeslop.studio.domain.UserThingRecord
 import net.hordeslop.studio.domain.UserStyleRef
 import net.hordeslop.studio.domain.UserWorkersLookupResult
 import net.hordeslop.studio.domain.WorkerDirectoryScope
@@ -1665,5 +1669,107 @@ class HordeManagementUiTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("alice#1234").assertIsDisplayed()
+    }
+
+    @Test
+    fun userProfileRendersReadOnlyContactAndPartialKudosRecordsAndFiltersClickableWorkers() {
+        var openedWorkers = false
+        val partialProfile = UserStatsSummary(
+            authMode = AuthMode.ANONYMOUS,
+            username = "publicowner",
+            userId = 321L,
+            contact = "owner@example.org",
+            kudos = 900.0,
+            workerCount = 3,
+            workersVisible = true,
+            isOwnProfile = false,
+            kudosDetails = UserKudosBreakdown(accumulated = 500.0),
+            records = UserAllRecords(usage = UserThingRecord(requests = 42L)),
+            fieldPresence = UserProfileFieldPresence(
+                kudos = true,
+                concurrency = false,
+                workerInvited = false,
+                activeGenerations = false,
+                accountAge = false,
+                workerCount = true,
+                monthlyKudos = false,
+                trusted = false,
+                moderator = false,
+                service = false,
+                education = false,
+                customizer = false,
+                deleted = false,
+                pseudonymous = false,
+                sharedKeys = false,
+                styles = false,
+                usage = false,
+                contributions = false,
+                records = true,
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserLookupPanel(
+                    query = "publicowner#321",
+                    loading = false,
+                    error = null,
+                    profile = partialProfile,
+                    viewerAuthMode = AuthMode.ANONYMOUS,
+                    onQueryChange = {},
+                    onSubmitLookup = {},
+                    onClear = {},
+                    onTransferKudos = {},
+                    onOpenWorkers = { openedWorkers = true },
+                    onOpenStyles = {},
+                    onOpenAppSettings = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("owner@example.org").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Accumulated").assertIsDisplayed()
+        assertTrue(composeTestRule.onAllNodesWithText("Gifted").fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNodeWithText("Records Usage").assertIsDisplayed()
+        assertTrue(composeTestRule.onAllNodesWithText("Records Contribution").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithTag("profile_transfer_kudos_button").fetchSemanticsNodes().isEmpty())
+        composeTestRule.onNodeWithTag("user_lookup_panel_refresh_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("profile_workers_tile").performClick()
+        assertTrue(openedWorkers)
+    }
+
+    @Test
+    fun workerInspectionSubViewMakesVisibleOwnerClickableAndHiddenNonClickable() {
+        var inspectedOwner: String? = null
+        val workerWithOwner = HordeWorker(
+            id = "w-1",
+            name = "Worker One",
+            owner = "zefexi5090#547884",
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkerInspectionSubView(
+                    worker = workerWithOwner,
+                    messages = emptyList(),
+                    messagesLoading = false,
+                    teams = emptyList(),
+                    onBack = {},
+                    onRefreshDetail = {},
+                    onToggleMaintenance = {},
+                    onEditSettings = {},
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _ -> },
+                    onDeleteMessage = {},
+                    onCopyText = { _, _ -> },
+                    onInspectOwner = { inspectedOwner = it },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("worker_owner_lookup_button").performClick()
+        assertEquals("zefexi5090#547884", inspectedOwner)
     }
 }

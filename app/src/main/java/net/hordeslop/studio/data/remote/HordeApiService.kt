@@ -346,26 +346,26 @@ data class HordeNewsItemDto(
 
 @Serializable
 data class UserActiveGenerationsDto(
-    val image: List<String> = emptyList(),
-    val text: List<String> = emptyList(),
-    val alchemy: List<String> = emptyList(),
+    val image: List<String>? = null,
+    val text: List<String>? = null,
+    val alchemy: List<String>? = null,
 )
 
 @Serializable
 data class UserKudosDetailsDto(
-    val accumulated: Double = 0.0,
-    val gifted: Double = 0.0,
-    val donated: Double = 0.0,
-    val admin: Double = 0.0,
-    val received: Double = 0.0,
-    val recurring: Double = 0.0,
-    val awarded: Double = 0.0,
-    val styled: Double = 0.0,
+    val accumulated: Double? = null,
+    val gifted: Double? = null,
+    val donated: Double? = null,
+    val admin: Double? = null,
+    val received: Double? = null,
+    val recurring: Double? = null,
+    val awarded: Double? = null,
+    val styled: Double? = null,
 )
 
 @Serializable
 data class MonthlyKudosDto(
-    val amount: Int = 0,
+    val amount: Int? = null,
     @SerialName("last_received") val lastReceived: String? = null,
 )
 

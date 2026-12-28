@@ -3451,7 +3451,10 @@ class MainViewModel internal constructor(
         prepareWorkersBrowser(
             scope = WorkerDirectoryScope.ALL_WORKERS,
             typeFilter = WorkerTypeFilter.ALL,
+            searchQuery = "#$userId",
+            ownerIdFilter = userId,
             openModal = openModal,
+            skipInitialFetch = true,
         )
         lookupWorkersByUserId(userId)
     }
@@ -3500,6 +3503,7 @@ class MainViewModel internal constructor(
         ownerIdFilter: Long? = null,
         sortOption: WorkerSortOption = WorkerSortOption.UPTIME,
         openModal: Boolean? = null,
+        skipInitialFetch: Boolean = false,
     ) {
         val effectiveScope = if (scope == WorkerDirectoryScope.MY_WORKERS &&
             _studio.value.userStats.authMode != AuthMode.USER_KEY
@@ -3528,10 +3532,12 @@ class MainViewModel internal constructor(
                 selectedInspectionWorker = null,
             )
         }
-        if (effectiveScope == WorkerDirectoryScope.ALL_WORKERS) {
-            fetchAllWorkers(reset = true)
-        } else {
-            fetchWorkers()
+        if (!skipInitialFetch) {
+            if (effectiveScope == WorkerDirectoryScope.ALL_WORKERS) {
+                fetchAllWorkers(reset = true)
+            } else {
+                fetchWorkers()
+            }
         }
         if (_studio.value.teamsList.isEmpty()) {
             fetchTeams()
@@ -3830,6 +3836,7 @@ class MainViewModel internal constructor(
             it.copy(
                 workersUserLookupResult = null,
                 workersSearchQuery = "",
+                workersOwnerIdFilter = null,
             )
         }
         if (hadLookup && _studio.value.workersScope == WorkerDirectoryScope.ALL_WORKERS) {

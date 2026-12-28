@@ -106,7 +106,9 @@ import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeButton
 import net.hordeslop.studio.ui.components.HordeIconButton
+import androidx.compose.foundation.layout.defaultMinSize
 import net.hordeslop.studio.ui.components.HordeModalDialog
+import net.hordeslop.studio.ui.components.HordeTooltipBox
 import net.hordeslop.studio.ui.components.ManagementLoadingBar
 import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
 import net.hordeslop.studio.ui.components.ModeratorModeActiveBanner
@@ -2066,15 +2068,19 @@ fun WorkerInspectionSubView(
                             val ownerId = ownerRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
                             if (ownerRaw != null && ownerId != null && onInspectOwner != null) {
                                 WorkerMetadataTableSlotRow(label = "Owner") {
-                                    Text(
-                                        text = ownerRaw,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = HordeColors.TealSoft,
-                                        modifier = Modifier
-                                            .clickable { onInspectOwner(ownerRaw) }
-                                            .testTag("worker_owner_lookup_button"),
-                                    )
+                                    HordeTooltipBox(tooltip = "Inspect profile for $ownerRaw") {
+                                        Text(
+                                            text = ownerRaw,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = HordeColors.TealSoft,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clickable { onInspectOwner(ownerRaw) }
+                                                .padding(vertical = 12.dp)
+                                                .testTag("worker_owner_lookup_button"),
+                                        )
+                                    }
                                 }
                             } else {
                                 WorkerMetadataTableRow("Owner", ownerRaw ?: "Hidden")
