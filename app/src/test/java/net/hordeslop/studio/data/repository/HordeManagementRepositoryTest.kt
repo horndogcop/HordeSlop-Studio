@@ -198,7 +198,7 @@ class HordeManagementRepositoryTest {
         assertEquals(0.0, stats.contributedMegapixelsteps, 0.0001)
         assertEquals(0.0, stats.contributionsMegapixelsteps, 0.0001)
         assertEquals(0L, stats.contributionsFulfillments)
-        assertEquals(0.0, stats.records?.usage?.megapixelsteps ?: -1.0, 0.0001)
+        assertEquals(null, stats.records?.usage?.megapixelsteps)
     }
 
     @Test
