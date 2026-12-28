@@ -826,6 +826,7 @@ class ModelsAndStylesBrowserUiTest {
             ActivityDestination.MODELS,
             ActivityDestination.STYLES,
             ActivityDestination.WORKERS,
+            ActivityDestination.USER_LOOKUP,
         )
         expectedDrawerDestinations.forEach { dest ->
             composeTestRule.onNodeWithTag("nav_drawer_item_${dest.routeKey}").assertIsDisplayed()
