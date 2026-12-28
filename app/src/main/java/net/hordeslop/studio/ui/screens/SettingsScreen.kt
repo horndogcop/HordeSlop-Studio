@@ -111,6 +111,7 @@ import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsSectionKey
 import net.hordeslop.studio.domain.ShareMetadataPreference
@@ -814,6 +815,24 @@ fun SettingsScreen(
                                         .minimumInteractiveComponentSize()
                                         .testTag(SettingsTestTags.listDisplayChip(mode)),
                                     onClick = { callbacks.setListDisplayMode(mode) },
+                                )
+                            }
+                        }
+                    },
+                    {
+                        SettingsChipGroupCard(
+                            title = "Model selection",
+                            subtitle = "Choose whether Horde picks from multiple models or the app picks one randomly with preset auto-apply",
+                            cardTestTag = SettingsTestTags.MODEL_SELECTION_DISPATCH_CARD,
+                        ) {
+                            ModelSelectionDispatchMode.entries.forEach { mode ->
+                                ToggleChipButton(
+                                    text = mode.label,
+                                    selected = settings.modelSelectionDispatchMode == mode,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag(SettingsTestTags.modelSelectionChip(mode)),
+                                    onClick = { callbacks.setModelSelectionDispatchMode(mode) },
                                 )
                             }
                         }

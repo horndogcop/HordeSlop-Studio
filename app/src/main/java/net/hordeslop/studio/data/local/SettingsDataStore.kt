@@ -33,6 +33,9 @@ import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ModelBaselineKind
+import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.NavLayoutMode
 import net.hordeslop.studio.domain.SettingsPolicy
@@ -110,6 +113,9 @@ data class AppSettings(
     val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
     val listDisplayMode: ListDisplayMode = ListDisplayMode.SCROLL,
+    val modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
+    val modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    val categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
@@ -172,6 +178,9 @@ class SettingsDataStore(private val context: Context) {
         val GALLERY_COLUMNS = intPreferencesKey("gallery_columns")
         val SHOW_GALLERY_PROMPT_OVERLAY = booleanPreferencesKey("show_gallery_prompt_overlay")
         val LIST_DISPLAY_MODE = stringPreferencesKey("list_display_mode")
+        val MODEL_SELECTION_DISPATCH_MODE = stringPreferencesKey("model_selection_dispatch_mode")
+        val USER_MODEL_PRESETS_JSON = stringPreferencesKey("user_model_presets_json")
+        val CATEGORY_PRESETS_JSON = stringPreferencesKey("category_presets_json")
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
         val WORKERS_PAGED_MODE = booleanPreferencesKey("workers_paged_mode")
         val GALLERY_NSFW_DISPLAY_MODE = stringPreferencesKey("gallery_nsfw_display_mode")
@@ -337,6 +346,15 @@ class SettingsDataStore(private val context: Context) {
             galleryColumns = SettingsPolicy.clampGalleryColumns(prefs[Keys.GALLERY_COLUMNS] ?: SettingsPolicy.DEFAULT_GALLERY_COLUMNS),
             showGalleryPromptOverlay = prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] ?: true,
             listDisplayMode = resolvedListDisplayMode,
+            modelSelectionDispatchMode = ModelSelectionDispatchMode.fromKey(prefs[Keys.MODEL_SELECTION_DISPATCH_MODE]),
+            modelPresets = prefs[Keys.USER_MODEL_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+            }.orEmpty(),
+            categoryPresets = prefs[Keys.CATEGORY_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+                    ?.mapNotNull { (k, v) -> ModelBaselineKind.entries.firstOrNull { it.name.equals(k, ignoreCase = true) }?.to(v) }
+                    ?.toMap()
+            }.orEmpty(),
             galleryPagedMode = galleryPagedMode,
             workersPagedMode = workersPagedMode,
             galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(prefs[Keys.GALLERY_NSFW_DISPLAY_MODE]),
@@ -595,6 +613,51 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setModelSelectionDispatchMode(mode: ModelSelectionDispatchMode) {
+        editPrefs { it[Keys.MODEL_SELECTION_DISPATCH_MODE] = mode.storageKey }
+    }
+
+    suspend fun upsertModelPreset(modelName: String, preset: UserModelPreset) {
+        val clean = modelName.trim()
+        if (clean.isEmpty()) return
+        editPrefs { prefs ->
+            val current = prefs[Keys.USER_MODEL_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            current[clean] = preset
+            prefs[Keys.USER_MODEL_PRESETS_JSON] = sectionsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun deleteModelPreset(modelName: String) {
+        val norm = modelName.trim().lowercase(java.util.Locale.ROOT)
+        editPrefs { prefs ->
+            val current = prefs[Keys.USER_MODEL_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+            }.orEmpty().filterKeys { it.trim().lowercase(java.util.Locale.ROOT) != norm }
+            prefs[Keys.USER_MODEL_PRESETS_JSON] = sectionsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun upsertCategoryPreset(kind: ModelBaselineKind, preset: UserModelPreset) {
+        editPrefs { prefs ->
+            val current = prefs[Keys.CATEGORY_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            current[kind.name] = preset
+            prefs[Keys.CATEGORY_PRESETS_JSON] = sectionsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun deleteCategoryPreset(kind: ModelBaselineKind) {
+        editPrefs { prefs ->
+            val current = prefs[Keys.CATEGORY_PRESETS_JSON]?.let { raw ->
+                runCatching { sectionsJson.decodeFromString<Map<String, UserModelPreset>>(raw) }.getOrNull()
+            }.orEmpty().filterKeys { !it.equals(kind.name, ignoreCase = true) }
+            prefs[Keys.CATEGORY_PRESETS_JSON] = sectionsJson.encodeToString(current)
+        }
+    }
+
     suspend fun setGalleryPagedMode(enabled: Boolean) {
         editPrefs { it[Keys.GALLERY_PAGED_MODE] = enabled }
     }
@@ -788,6 +851,9 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.GALLERY_COLUMNS] = SettingsPolicy.clampGalleryColumns(merged.galleryColumns)
                     prefs[Keys.SHOW_GALLERY_PROMPT_OVERLAY] = merged.showGalleryPromptOverlay
                     prefs[Keys.LIST_DISPLAY_MODE] = merged.listDisplayMode.storageKey
+                    prefs[Keys.MODEL_SELECTION_DISPATCH_MODE] = merged.modelSelectionDispatchMode.storageKey
+                    prefs[Keys.USER_MODEL_PRESETS_JSON] = sectionsJson.encodeToString(merged.modelPresets)
+                    prefs[Keys.CATEGORY_PRESETS_JSON] = sectionsJson.encodeToString(merged.categoryPresets.mapKeys { it.key.name })
                     prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
                     prefs[Keys.WORKERS_PAGED_MODE] = merged.workersPagedMode
                     prefs[Keys.GALLERY_NSFW_DISPLAY_MODE] = merged.galleryNsfwDisplayMode.storageKey

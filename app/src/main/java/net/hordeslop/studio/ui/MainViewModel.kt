@@ -37,6 +37,8 @@ data class StudioUiState(
     val selectedModels: List<String> = listOf("Juggernaut XL"),
     val multiModelEnabled: Boolean = false,
     val dispatchMode: MultiModelDispatchMode = MultiModelDispatchMode.COMBINED,
+    val hasManualGenerationOverrides: Boolean = false,
+    val legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
     val styles: List<HordeStyle> = listOf(HordeStyle(id = "none", name = "Raw Prompt", source = "None")),
     val selectedStyleId: String = "none",
     val selectedStyleIds: List<String> = listOf("none"),
@@ -1326,6 +1328,20 @@ class MainViewModel internal constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            repo.modelDefaultsFlow.collect { map ->
+                val converted = map.mapValues { (_, d) ->
+                    UserModelPreset(
+                        steps = d.steps,
+                        cfg = null,
+                        sampler = d.sampler,
+                        scheduler = d.scheduler,
+                        clipSkip = d.clipSkip,
+                    )
+                }
+                _studio.update { it.copy(legacyModelDefaults = converted) }
+            }
+        }
         refreshCatalogs(force = false)
         refreshUserStats()
         refreshQueueTracking()
@@ -1528,11 +1544,11 @@ class MainViewModel internal constructor(
         state.copy(negativePrompt = value).enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
     }
     fun updateSeed(value: String) = _studio.update { it.copy(seed = value) }
-    fun updateSteps(value: Int) = _studio.update { it.copy(steps = value.coerceIn(1, 100)) }
-    fun updateCfg(value: Float) = _studio.update { it.copy(cfg = value.coerceIn(1f, 30f)) }
-    fun updateClipSkip(value: Int) = _studio.update { it.copy(clipSkip = value.coerceIn(1, 12)) }
-    fun updateSampler(value: String) = _studio.update { it.copy(sampler = value) }
-    fun updateScheduler(value: String) = _studio.update { it.copy(scheduler = value) }
+    fun updateSteps(value: Int) = _studio.update { it.copy(steps = value.coerceIn(1, 100), hasManualGenerationOverrides = true) }
+    fun updateCfg(value: Float) = _studio.update { it.copy(cfg = value.coerceIn(1f, 30f), hasManualGenerationOverrides = true) }
+    fun updateClipSkip(value: Int) = _studio.update { it.copy(clipSkip = value.coerceIn(1, 12), hasManualGenerationOverrides = true) }
+    fun updateSampler(value: String) = _studio.update { it.copy(sampler = value, hasManualGenerationOverrides = true) }
+    fun updateScheduler(value: String) = _studio.update { it.copy(scheduler = value, hasManualGenerationOverrides = true) }
     fun toggleAllSamplers() = _studio.update { it.copy(showAllSamplers = !it.showAllSamplers) }
     fun updateNsfw(value: Boolean) = _studio.update {
         it.copy(nsfw = value, censorNsfw = if (value) false else it.censorNsfw)
@@ -1540,18 +1556,24 @@ class MainViewModel internal constructor(
     fun updateCensorNsfw(value: Boolean) = _studio.update {
         it.copy(nsfw = if (value) false else it.nsfw, censorNsfw = value)
     }
-    fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value) }
+    fun updateHiresFix(value: Boolean) = _studio.update { it.copy(hiresFix = value, hasManualGenerationOverrides = true) }
     fun updateTransparent(value: Boolean) = _studio.update { it.copy(transparent = value) }
     fun updateFaceFixer(value: String?) = _studio.update {
-        it.copy(faceFixer = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) })
+        it.copy(
+            faceFixer = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) },
+            hasManualGenerationOverrides = true,
+        )
     }
     fun updateFaceFixerStrength(value: Float) = _studio.update {
-        it.copy(faceFixerStrength = value.coerceIn(0f, 1f))
+        it.copy(faceFixerStrength = value.coerceIn(0f, 1f), hasManualGenerationOverrides = true)
     }
     fun updateUpscaler(value: String?) = _studio.update {
-        it.copy(upscaler = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) })
+        it.copy(
+            upscaler = value?.trim()?.takeIf { v -> v.isNotEmpty() && !v.equals("None", ignoreCase = true) },
+            hasManualGenerationOverrides = true,
+        )
     }
-    fun updateStripBackground(value: Boolean) = _studio.update { it.copy(stripBackground = value) }
+    fun updateStripBackground(value: Boolean) = _studio.update { it.copy(stripBackground = value, hasManualGenerationOverrides = true) }
     fun updateTrustedWorkers(value: Boolean) = _studio.update { it.copy(trustedWorkers = value) }
     fun updateSlowWorkers(value: Boolean) = _studio.update { it.copy(slowWorkers = value) }
     fun updateExtraSlowWorkers(value: Boolean) = _studio.update { it.copy(extraSlowWorkers = value) }
@@ -1597,6 +1619,7 @@ class MainViewModel internal constructor(
                 hasManualHeightOverride = nextHOverride,
                 hasManualSizeOverride = nextWOverride || nextHOverride,
                 hasUserCustomizedSize = true,
+                hasManualGenerationOverrides = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1612,6 +1635,7 @@ class MainViewModel internal constructor(
                 hasManualWidthOverride = hasNonEmptyStyle,
                 hasManualSizeOverride = hasNonEmptyStyle || state.hasManualHeightOverride,
                 hasUserCustomizedSize = true,
+                hasManualGenerationOverrides = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1627,6 +1651,7 @@ class MainViewModel internal constructor(
                 hasManualHeightOverride = hasNonEmptyStyle,
                 hasManualSizeOverride = state.hasManualWidthOverride || hasNonEmptyStyle,
                 hasUserCustomizedSize = true,
+                hasManualGenerationOverrides = true,
             ).withResolvedStyleSize()
         }
     }
@@ -1688,14 +1713,27 @@ class MainViewModel internal constructor(
                 clipSkip = model.defaultClipSkip,
                 manualWidth = model.suggestedWidth,
                 manualHeight = model.suggestedHeight,
-            )
+            ).copy(hasManualGenerationOverrides = false)
         }
     }
 
     fun saveDefaultsForModel(modelName: String) {
         val st = _studio.value
+        val sizeRes = st.resolveSize()
         viewModelScope.launch {
             repo.saveModelDefaults(modelName, st.steps, st.sampler, st.scheduler, st.clipSkip)
+            repo.settingsStore.upsertModelPreset(
+                modelName = modelName,
+                preset = UserModelPreset(
+                    steps = st.steps,
+                    cfg = st.cfg,
+                    sampler = st.sampler,
+                    scheduler = st.scheduler,
+                    clipSkip = st.clipSkip,
+                    width = sizeRes.width,
+                    height = sizeRes.height,
+                ),
+            )
             refreshCatalogs()
             showToast("Saved defaults for $modelName")
         }
@@ -1704,8 +1742,36 @@ class MainViewModel internal constructor(
     fun resetDefaultsForModel(modelName: String) {
         viewModelScope.launch {
             repo.resetModelDefaults(modelName)
+            repo.settingsStore.deleteModelPreset(modelName)
             refreshCatalogs()
             showToast("Reset defaults for $modelName")
+        }
+    }
+
+    fun saveCategoryPreset(kind: ModelBaselineKind) {
+        val st = _studio.value
+        val sizeRes = st.resolveSize()
+        viewModelScope.launch {
+            repo.settingsStore.upsertCategoryPreset(
+                kind = kind,
+                preset = UserModelPreset(
+                    steps = st.steps,
+                    cfg = st.cfg,
+                    sampler = st.sampler,
+                    scheduler = st.scheduler,
+                    clipSkip = st.clipSkip,
+                    width = sizeRes.width,
+                    height = sizeRes.height,
+                ),
+            )
+            showToast("Saved preset for ${kind.displayLabel}")
+        }
+    }
+
+    fun resetCategoryPreset(kind: ModelBaselineKind) {
+        viewModelScope.launch {
+            repo.settingsStore.deleteCategoryPreset(kind)
+            showToast("Cleared preset for ${kind.displayLabel}")
         }
     }
 
@@ -2306,6 +2372,7 @@ class MainViewModel internal constructor(
 
     fun buildCurrentStudioSpec(st: StudioUiState = _studio.value): StudioSubmissionSpec {
         val sizeRes = st.resolveSize()
+        val s = settings.value
         return StudioSubmissionSpec(
             prompt = st.prompt,
             negativePrompt = st.negativePrompt,
@@ -2342,6 +2409,11 @@ class MainViewModel internal constructor(
             hasManualHeightOverride = st.hasManualHeightOverride,
             hasManualSizeOverride = st.hasManualSizeOverride,
             availableModels = st.models,
+            modelSelectionDispatchMode = s.modelSelectionDispatchMode,
+            hasManualGenerationOverrides = st.hasManualGenerationOverrides,
+            modelPresets = s.modelPresets,
+            categoryPresets = s.categoryPresets,
+            legacyModelDefaults = st.legacyModelDefaults,
         )
     }
 
@@ -2690,6 +2762,10 @@ class MainViewModel internal constructor(
 
     fun setListDisplayMode(mode: ListDisplayMode) {
         viewModelScope.launch { repo.settingsStore.setListDisplayMode(mode) }
+    }
+
+    fun setModelSelectionDispatchMode(mode: ModelSelectionDispatchMode) {
+        viewModelScope.launch { repo.settingsStore.setModelSelectionDispatchMode(mode) }
     }
 
     fun setGalleryPagedMode(enabled: Boolean) {

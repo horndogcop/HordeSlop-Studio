@@ -51,6 +51,11 @@ data class StudioSubmissionSpec(
     val hasManualHeightOverride: Boolean = false,
     val hasManualSizeOverride: Boolean = hasManualWidthOverride || hasManualHeightOverride,
     val availableModels: List<HordeModel> = emptyList(),
+    val modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
+    val hasManualGenerationOverrides: Boolean = false,
+    val modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    val categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
+    val legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
 )
 
 data class StyleSizeResolution(
@@ -354,7 +359,7 @@ object StyleContractEngine {
                 val pseudo = groupModels.firstNotNullOfOrNull { PseudoModels.fromModelName(it) }
                 for (chunkN in perGroupCounts) {
                     val effectiveChunkSpec = perStyleSpec
-                    val payloadModels: List<String> = when (pseudo) {
+                    val resolvedGroupModels: List<String> = when (pseudo) {
                         null -> groupModels
                         PseudoModel.LET_HORDE_DECIDE -> emptyList()
                         PseudoModel.RANDOM_MODEL,
@@ -366,7 +371,75 @@ object StyleContractEngine {
                         PseudoModel.NOOBAI -> PseudoModels.resolveGroupModels(pseudo, spec.availableModels)
                     }
 
-                    val payload = buildSinglePayload(effectiveChunkSpec, payloadModels, chunkN)
+                    val (payloadModels, resolvedChunkSpec) = if (
+                        spec.modelSelectionDispatchMode == ModelSelectionDispatchMode.APP_CHOSEN &&
+                        resolvedGroupModels.size > 1
+                    ) {
+                        val (chosenName, chosenModel) = ModelPresetResolver.pickCandidateModel(
+                            candidateNames = resolvedGroupModels,
+                            availableModels = spec.availableModels,
+                            random = random,
+                        )
+                        val updatedSpec = if (!spec.hasManualGenerationOverrides && chosenModel != null) {
+                            val preset = ModelPresetResolver.resolvePreset(
+                                chosenModel = chosenModel,
+                                modelPresets = spec.modelPresets,
+                                categoryPresets = spec.categoryPresets,
+                                legacyModelDefaults = spec.legacyModelDefaults,
+                            )
+                            val sizeLocked = effectiveChunkSpec.sizeLockEnabled ||
+                                effectiveChunkSpec.hasManualSizeOverride ||
+                                effectiveChunkSpec.activeStyles.any {
+                                    it.id != "none" && (
+                                        StyleFieldLock.WIDTH in it.lockedFields ||
+                                            StyleFieldLock.HEIGHT in it.lockedFields
+                                        )
+                                }
+                            if (preset != null) {
+                                effectiveChunkSpec.copy(
+                                    steps = preset.steps.coerceIn(1, 100),
+                                    cfg = preset.cfg?.coerceIn(1f, 30f) ?: effectiveChunkSpec.cfg,
+                                    sampler = preset.sampler.ifBlank { effectiveChunkSpec.sampler },
+                                    scheduler = preset.scheduler.ifBlank { effectiveChunkSpec.scheduler },
+                                    clipSkip = preset.clipSkip.coerceIn(1, 12),
+                                    width = if (!sizeLocked && preset.width != null) {
+                                        SizeMathEngine.snapTo64(preset.width)
+                                    } else {
+                                        effectiveChunkSpec.width
+                                    },
+                                    height = if (!sizeLocked && preset.height != null) {
+                                        SizeMathEngine.snapTo64(preset.height)
+                                    } else {
+                                        effectiveChunkSpec.height
+                                    },
+                                )
+                            } else {
+                                effectiveChunkSpec.copy(
+                                    steps = chosenModel.defaultSteps.coerceIn(1, 100),
+                                    sampler = chosenModel.defaultSampler.ifBlank { effectiveChunkSpec.sampler },
+                                    scheduler = chosenModel.defaultScheduler.ifBlank { effectiveChunkSpec.scheduler },
+                                    clipSkip = chosenModel.defaultClipSkip.coerceIn(1, 12),
+                                    width = if (!sizeLocked && chosenModel.suggestedWidth > 0) {
+                                        SizeMathEngine.snapTo64(chosenModel.suggestedWidth)
+                                    } else {
+                                        effectiveChunkSpec.width
+                                    },
+                                    height = if (!sizeLocked && chosenModel.suggestedHeight > 0) {
+                                        SizeMathEngine.snapTo64(chosenModel.suggestedHeight)
+                                    } else {
+                                        effectiveChunkSpec.height
+                                    },
+                                )
+                            }
+                        } else {
+                            effectiveChunkSpec
+                        }
+                        listOf(chosenName) to updatedSpec
+                    } else {
+                        resolvedGroupModels to effectiveChunkSpec
+                    }
+
+                    val payload = buildSinglePayload(resolvedChunkSpec, payloadModels, chunkN)
                     val resolvedStyleTarget = styleTarget?.takeIf { !PseudoModels.isPseudoStyle(it) }
                     chunks += GenerationChunk(
                         models = payloadModels,
@@ -377,13 +450,13 @@ object StyleContractEngine {
                         styleId = resolvedStyleTarget?.id,
                         rawPrompt = resolvedStyleTarget?.let { spec.prompt },
                         rawNegativePrompt = resolvedStyleTarget?.let { spec.negativePrompt },
-                        steps = effectiveChunkSpec.steps,
-                        cfg = effectiveChunkSpec.cfg,
-                        clipSkip = effectiveChunkSpec.clipSkip,
-                        sampler = effectiveChunkSpec.sampler,
-                        scheduler = effectiveChunkSpec.scheduler,
-                        width = SizeMathEngine.snapTo64(effectiveChunkSpec.width),
-                        height = SizeMathEngine.snapTo64(effectiveChunkSpec.height),
+                        steps = resolvedChunkSpec.steps,
+                        cfg = resolvedChunkSpec.cfg,
+                        clipSkip = resolvedChunkSpec.clipSkip,
+                        sampler = resolvedChunkSpec.sampler,
+                        scheduler = resolvedChunkSpec.scheduler,
+                        width = SizeMathEngine.snapTo64(resolvedChunkSpec.width),
+                        height = SizeMathEngine.snapTo64(resolvedChunkSpec.height),
                     )
                 }
             }

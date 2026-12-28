@@ -13,6 +13,9 @@ import net.hordeslop.studio.domain.ConcurrentRequestPolicy
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ModelBaselineKind
+import net.hordeslop.studio.domain.ModelSelectionDispatchMode
+import net.hordeslop.studio.domain.UserModelPreset
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NavLayoutMode
@@ -62,6 +65,9 @@ data class AppSettingsBackupDto(
     val galleryColumns: Int = SettingsPolicy.DEFAULT_GALLERY_COLUMNS,
     val showGalleryPromptOverlay: Boolean = true,
     val listDisplayMode: String? = null,
+    val modelSelectionDispatchMode: String = ModelSelectionDispatchMode.HORDE_CHOSEN.storageKey,
+    val modelPresets: Map<String, UserModelPreset> = emptyMap(),
+    val categoryPresets: Map<String, UserModelPreset> = emptyMap(),
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: String = GalleryNsfwDisplayMode.BLUR.storageKey,
@@ -98,6 +104,9 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     galleryColumns = galleryColumns,
     showGalleryPromptOverlay = showGalleryPromptOverlay,
     listDisplayMode = listDisplayMode.storageKey,
+    modelSelectionDispatchMode = modelSelectionDispatchMode.storageKey,
+    modelPresets = modelPresets,
+    categoryPresets = categoryPresets.mapKeys { it.key.name },
     galleryPagedMode = galleryPagedMode,
     workersPagedMode = workersPagedMode,
     galleryNsfwDisplayMode = galleryNsfwDisplayMode.storageKey,
@@ -211,6 +220,11 @@ object DatabaseBackupCodec {
         showGalleryPromptOverlay = dto.showGalleryPromptOverlay,
         listDisplayMode = dto.listDisplayMode?.let { ListDisplayMode.fromKey(it) }
             ?: if (dto.galleryPagedMode) ListDisplayMode.PAGED else ListDisplayMode.SCROLL,
+        modelSelectionDispatchMode = ModelSelectionDispatchMode.fromKey(dto.modelSelectionDispatchMode),
+        modelPresets = dto.modelPresets,
+        categoryPresets = dto.categoryPresets.mapNotNull { (k, v) ->
+            ModelBaselineKind.entries.firstOrNull { it.name.equals(k, ignoreCase = true) }?.to(v)
+        }.toMap(),
         galleryPagedMode = dto.galleryPagedMode,
         workersPagedMode = dto.workersPagedMode,
         galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(dto.galleryNsfwDisplayMode),

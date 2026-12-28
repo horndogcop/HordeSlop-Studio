@@ -71,6 +71,57 @@ enum class AuthMode {
     }
 }
 
+enum class ModelSelectionDispatchMode(override val storageKey: String, val label: String) : StorageKeyed {
+    HORDE_CHOSEN("horde_chosen", "Chosen by Horde"),
+    APP_CHOSEN("app_chosen", "Chosen by App");
+
+    companion object {
+        fun fromKey(key: String?): ModelSelectionDispatchMode =
+            enumFromStorageKey(key, HORDE_CHOSEN)
+    }
+}
+
+@Serializable
+data class UserModelPreset(
+    val steps: Int = 30,
+    val cfg: Float? = null,
+    val sampler: String = "k_euler",
+    val scheduler: String = "normal",
+    val clipSkip: Int = 1,
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+object ModelPresetResolver {
+    fun normalizeModelKey(name: String): String = name.trim().lowercase(java.util.Locale.ROOT)
+
+    fun resolvePreset(
+        chosenModel: HordeModel,
+        modelPresets: Map<String, UserModelPreset>,
+        categoryPresets: Map<ModelBaselineKind, UserModelPreset>,
+        legacyModelDefaults: Map<String, UserModelPreset> = emptyMap(),
+    ): UserModelPreset? {
+        val norm = normalizeModelKey(chosenModel.name)
+        modelPresets.entries.firstOrNull { normalizeModelKey(it.key) == norm }?.value?.let { return it }
+        legacyModelDefaults.entries.firstOrNull { normalizeModelKey(it.key) == norm }?.value?.let { return it }
+        val kind = ModelBaselines.classifyModel(chosenModel)
+        return categoryPresets[kind]
+    }
+
+    fun pickCandidateModel(
+        candidateNames: List<String>,
+        availableModels: List<HordeModel>,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+    ): Pair<String, HordeModel?> {
+        if (candidateNames.isEmpty()) return "" to null
+        val byNorm = availableModels.associateBy { normalizeModelKey(it.name) }
+        val candidates = candidateNames.map { name -> name to byNorm[normalizeModelKey(name)] }
+        val activePool = candidates.filter { (_, model) -> (model?.workers ?: 0) > 0 }
+        val pool = activePool.ifEmpty { candidates }
+        return pool[random.nextInt(pool.size)]
+    }
+}
+
 enum class MultiModelDispatchMode(override val storageKey: String, val label: String) : StorageKeyed {
     COMBINED("combined", "Any selected model"),
     FAN_OUT("fan_out", "One request per model"),

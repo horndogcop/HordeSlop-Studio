@@ -33,6 +33,7 @@ import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.ListDisplayMode
+import net.hordeslop.studio.domain.ModelSelectionDispatchMode
 import net.hordeslop.studio.domain.ShareMetadataPreference
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
@@ -104,6 +105,7 @@ class SettingsScreenLayoutTest {
                     workersPagedMode = mode.isPaged,
                 )
             },
+            setModelSelectionDispatchMode = { mode -> currentSettings = currentSettings.copy(modelSelectionDispatchMode = mode) },
             setGalleryPagedMode = { currentSettings = currentSettings.copy(galleryPagedMode = it) },
             setGalleryNsfwDisplayMode = { currentSettings = currentSettings.copy(galleryNsfwDisplayMode = it) },
             setAutoClearCompletedQueue = { currentSettings = currentSettings.copy(autoClearCompletedQueue = it) },
@@ -818,5 +820,24 @@ class SettingsScreenLayoutTest {
         assertEquals(ListDisplayMode.PAGED, recorder.currentSettings.listDisplayMode)
         assertTrue(recorder.currentSettings.galleryPagedMode)
         assertTrue(recorder.currentSettings.workersPagedMode)
+    }
+
+    @Test
+    fun modelSelectionDispatchSelectorUpdatesSetting() {
+        val recorder = RecordingCallbacks(
+            initialSettings = AppSettings(modelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN),
+        )
+        setSettingsContent(recorder, width = 840.dp, height = 4200.dp)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.MODEL_SELECTION_DISPATCH_CARD)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.modelSelectionChip(ModelSelectionDispatchMode.APP_CHOSEN))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(ModelSelectionDispatchMode.APP_CHOSEN, recorder.currentSettings.modelSelectionDispatchMode)
     }
 }
