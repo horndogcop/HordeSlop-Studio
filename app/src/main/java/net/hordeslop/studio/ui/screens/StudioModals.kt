@@ -3310,7 +3310,6 @@ private fun StylesBrowserBody(
                 }
             }
         }
-    }
     if (pageRange != null && pageRange.totalItems > 0) {
         BrowserPaginationBar(
             pageNumber = pageRange.pageNumber,
