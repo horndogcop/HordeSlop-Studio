@@ -1,5 +1,8 @@
 package net.hordeslop.studio.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Looper
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -218,5 +221,74 @@ class StudioModularLayoutUiTest {
         assertEquals("simple", updated.scheduler)
         assertTrue("cfg_scale" in updated.omittedRequestFields)
         composeTestRule.onNodeWithTag("studio_prompt_input").assertTextContains("neon alleyway")
+        composeTestRule.onNodeWithTag("studio_negative_prompt_input").assertTextContains("ugly, blurry")
+    }
+
+    @Test
+    fun negativePromptUsesInlineActionsAndAutoGrowingExpandModes() {
+        val vm = MainViewModel(app)
+        composeTestRule.setContent {
+            val studio by vm.studio.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val history by vm.history.collectAsStateWithLifecycle()
+            val jobs by vm.studioJobs.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studio,
+                    settings = settings,
+                    history = history,
+                    jobs = jobs,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNodeWithTag("studio_negative_prompt_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_negative_prompt_inline_actions").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_negative_prompt_expand_mode_button").assertIsDisplayed()
+
+        // Inline action strip sits directly below the negative prompt text area inside the bordered box
+        val negBounds = composeTestRule.onNodeWithTag("studio_negative_prompt_input").fetchSemanticsNode().boundsInRoot
+        val actionsBounds = composeTestRule.onNodeWithTag("studio_negative_prompt_inline_actions").fetchSemanticsNode().boundsInRoot
+        assertTrue(actionsBounds.top >= negBounds.bottom - 1f)
+
+        // Populate 6 lines and verify ALWAYS expand height exceeds NEVER collapsed height
+        val multiLineNeg = "line1\nline2\nline3\nline4\nline5\nline6"
+        vm.updateNegativePrompt(multiLineNeg)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // WHEN_FOCUSED -> ALWAYS
+        composeTestRule.onNodeWithTag("studio_negative_prompt_expand_mode_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.settings.value.promptExpandMode == PromptExpandMode.ALWAYS && vm.settings.value.promptExpandTipShown
+        }
+        val expandedHeight = composeTestRule.onNodeWithTag("studio_negative_prompt_input").fetchSemanticsNode().boundsInRoot.height
+
+        // ALWAYS -> NEVER
+        composeTestRule.onNodeWithTag("studio_negative_prompt_expand_mode_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.settings.value.promptExpandMode == PromptExpandMode.NEVER
+        }
+        val collapsedHeight = composeTestRule.onNodeWithTag("studio_negative_prompt_input").fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Expected expanded negative prompt ($expandedHeight) > collapsed ($collapsedHeight)", expandedHeight > collapsedHeight)
+
+        // Verify Copy, Clear, Paste inline actions
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("init", ""))
+        composeTestRule.onNodeWithTag("studio_negative_prompt_copy_button").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(multiLineNeg, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+        composeTestRule.onNodeWithTag("studio_negative_prompt_clear_button").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("", vm.studio.value.negativePrompt)
+
+        clipboard.setPrimaryClip(ClipData.newPlainText("pasted", "blurry, deformed"))
+        composeTestRule.onNodeWithTag("studio_negative_prompt_paste_button").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("blurry, deformed", vm.studio.value.negativePrompt)
     }
 }
