@@ -2903,9 +2903,11 @@ fun TeamsManagementModalContent(
                     HordeIconButton(
                         tooltip = "Refresh teams",
                         onClick = onRefresh,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("teams_refresh_button"),
                     ) {
-                        Icon(Icons.Outlined.Refresh, "Refresh teams", tint = HordeColors.TextSecondary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Refresh, "Refresh teams", tint = HordeColors.TextSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
             }

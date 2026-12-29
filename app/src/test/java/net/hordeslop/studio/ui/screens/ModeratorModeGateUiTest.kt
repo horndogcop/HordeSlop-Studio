@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -314,6 +316,10 @@ class ModeratorModeGateUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("teams_mod_mode_toggle_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("teams_refresh_button")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
         composeTestRule.onNodeWithTag("teams_mod_mode_active_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("team_edit_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("team_delete_button").assertDoesNotExist()
