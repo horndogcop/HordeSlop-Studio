@@ -195,23 +195,6 @@ object StyleContractEngine {
         )
     }
 
-    fun resolveStyleSize(
-        selectedStyles: List<HordeStyle>,
-        sizeLockEnabled: Boolean,
-        manualWidth: Int,
-        manualHeight: Int,
-        hasManualOverride: Boolean,
-        multiStyleEnabled: Boolean = false,
-    ): StyleSizeResolution = resolveStyleSize(
-        selectedStyles = selectedStyles,
-        sizeLockEnabled = sizeLockEnabled,
-        manualWidth = manualWidth,
-        manualHeight = manualHeight,
-        hasManualWidthOverride = hasManualOverride,
-        hasManualHeightOverride = hasManualOverride,
-        multiStyleEnabled = multiStyleEnabled,
-    )
-
     private data class AxisSizeResolution(
         val rawStyleValue: Int?,
         val hasStyleValue: Boolean,
@@ -341,7 +324,8 @@ object StyleContractEngine {
                     sizeLockEnabled = spec.sizeLockEnabled,
                     manualWidth = spec.width,
                     manualHeight = spec.height,
-                    hasManualOverride = true,
+                    hasManualWidthOverride = true,
+                    hasManualHeightOverride = true,
                 )
                 spec.copy(
                     activeStyle = styleTarget,

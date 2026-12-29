@@ -389,7 +389,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = false,
             manualWidth = 1024,
             manualHeight = 1024,
-            hasManualOverride = false,
+            hasManualWidthOverride = false,
+            hasManualHeightOverride = false,
             multiStyleEnabled = true,
         )
         assertEquals(768, conflict.width)
@@ -405,7 +406,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = false,
             manualWidth = 1024,
             manualHeight = 1024,
-            hasManualOverride = false,
+            hasManualWidthOverride = false,
+            hasManualHeightOverride = false,
             multiStyleEnabled = true,
         )
         assertEquals(512, trailingNoSize.width)
@@ -418,7 +420,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = false,
             manualWidth = 1024,
             manualHeight = 1024,
-            hasManualOverride = false,
+            hasManualWidthOverride = false,
+            hasManualHeightOverride = false,
             multiStyleEnabled = true,
         )
         assertEquals(512, deselectedB.width)
@@ -431,7 +434,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = true,
             manualWidth = 640,
             manualHeight = 896,
-            hasManualOverride = false,
+            hasManualWidthOverride = false,
+            hasManualHeightOverride = false,
             multiStyleEnabled = true,
         )
         assertEquals(640, noSize.width)
@@ -465,7 +469,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = false,
             manualWidth = 640,
             manualHeight = 896,
-            hasManualOverride = true,
+            hasManualWidthOverride = true,
+            hasManualHeightOverride = true,
         )
         assertEquals(640, manualRes.width)
         assertEquals(896, manualRes.height)
@@ -480,7 +485,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = true,
             manualWidth = 640,
             manualHeight = 896,
-            hasManualOverride = true,
+            hasManualWidthOverride = true,
+            hasManualHeightOverride = true,
         )
         assertEquals(512, settingLockedRes.width)
         assertEquals(768, settingLockedRes.height)
@@ -495,7 +501,8 @@ class StyleContractEngineTest {
             sizeLockEnabled = false,
             manualWidth = 640,
             manualHeight = 896,
-            hasManualOverride = true,
+            hasManualWidthOverride = true,
+            hasManualHeightOverride = true,
         )
         assertEquals(512, policyLockedRes.width)
         assertEquals(768, policyLockedRes.height)
