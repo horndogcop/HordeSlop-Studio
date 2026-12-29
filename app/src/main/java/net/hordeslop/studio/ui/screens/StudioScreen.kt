@@ -94,7 +94,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -158,6 +157,8 @@ import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.ConfirmDeleteDialog
 import net.hordeslop.studio.ui.components.HordeCheckboxRow
 import net.hordeslop.studio.ui.components.HordeButton
+import net.hordeslop.studio.ui.components.rememberFocusGuard
+import net.hordeslop.studio.ui.components.rememberFocusGuardedDraftState
 import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
@@ -2440,27 +2441,16 @@ private fun GenerateActionBar(
 ) {
     val genLabel = if (imageCount > 1) "Generate ($imageCount)" else "Generate"
     val countBox: @Composable (Modifier) -> Unit = { mod ->
-        var draftCount by remember { mutableIntStateOf(imageCount) }
-        var textDraft by remember { mutableStateOf(imageCount.toString()) }
-        var countInputHadFocus by remember { mutableStateOf(false) }
-
-        val focusManager = LocalFocusManager.current
-
-        LaunchedEffect(imageCount) {
-            val userIsDrafting = countInputHadFocus && (textDraft.isBlank() || textDraft.toIntOrNull() != draftCount)
-            if (!userIsDrafting && draftCount != imageCount) {
-                draftCount = imageCount
-                textDraft = imageCount.toString()
-            }
-        }
-
-        val commitTextDraft: () -> Unit = {
-            val parsed = textDraft.toIntOrNull()
-            val resolved = if (parsed != null) parsed.coerceIn(1, 100) else draftCount
-            draftCount = resolved
-            textDraft = resolved.toString()
-            onChangeCount(resolved)
-        }
+        val countDraftState = rememberFocusGuardedDraftState(
+            externalValue = imageCount.toString(),
+            normalizeBeforeCommit = { raw ->
+                val resolved = raw.toIntOrNull()?.coerceIn(1, 100) ?: imageCount.coerceIn(1, 100)
+                resolved.toString()
+            },
+            onCommit = { resolved ->
+                resolved.toIntOrNull()?.let { onChangeCount(it.coerceIn(1, 100)) }
+            },
+        )
 
         Row(
             modifier = mod
@@ -2473,8 +2463,7 @@ private fun GenerateActionBar(
             IconButton(
                 onClick = {
                     val next = (imageCount - 1).coerceAtLeast(1)
-                    draftCount = next
-                    textDraft = next.toString()
+                    countDraftState.text = next.toString()
                     onChangeCount(next)
                 },
                 modifier = Modifier.size(36.dp),
@@ -2482,14 +2471,12 @@ private fun GenerateActionBar(
                 Icon(Icons.Outlined.ChevronLeft, "Decrease count", tint = HordeColors.TextPrimary)
             }
             BasicTextField(
-                value = textDraft,
+                value = countDraftState.text,
                 onValueChange = { raw ->
                     val digits = raw.filter { it.isDigit() }
-                    textDraft = digits
+                    countDraftState.text = digits
                     digits.toIntOrNull()?.let { parsed ->
-                        val clamped = parsed.coerceIn(1, 100)
-                        draftCount = clamped
-                        onChangeCount(clamped)
+                        onChangeCount(parsed.coerceIn(1, 100))
                     }
                 },
                 singleLine = true,
@@ -2500,8 +2487,7 @@ private fun GenerateActionBar(
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        commitTextDraft()
-                        focusManager.clearFocus()
+                        countDraftState.commit(clearFocus = true)
                     },
                 ),
                 textStyle = TextStyle(
@@ -2513,20 +2499,14 @@ private fun GenerateActionBar(
                 modifier = Modifier
                     .width(38.dp)
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) {
-                            countInputHadFocus = true
-                        } else if (countInputHadFocus) {
-                            countInputHadFocus = false
-                            commitTextDraft()
-                        }
+                        countDraftState.onFocusChanged(focusState.isFocused)
                     }
                     .testTag("generate_count_input"),
             )
             IconButton(
                 onClick = {
                     val next = (imageCount + 1).coerceAtMost(100)
-                    draftCount = next
-                    textDraft = next.toString()
+                    countDraftState.text = next.toString()
                     onChangeCount(next)
                 },
                 modifier = Modifier.size(36.dp),
@@ -2774,7 +2754,10 @@ private fun CompactSliderInputLayout(
     inputTestTag: String? = null,
     sliderContent: @Composable (Modifier) -> Unit,
 ) {
-    var inputHadFocus by remember { mutableStateOf(false) }
+    val focusGuard = rememberFocusGuard(
+        onCommit = onCommit,
+        onFocusChanged = onFocusChanged,
+    )
     val numberInput: @Composable () -> Unit = {
         Box(
             contentAlignment = Alignment.Center,
@@ -2786,18 +2769,10 @@ private fun CompactSliderInputLayout(
                 .border(1.dp, accent.copy(alpha = if (enabled) 0.65f else 0.3f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            val focusManager = LocalFocusManager.current
             val baseModifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        inputHadFocus = true
-                        onFocusChanged?.invoke(true)
-                    } else if (inputHadFocus) {
-                        inputHadFocus = false
-                        onFocusChanged?.invoke(false)
-                        onCommit?.invoke()
-                    }
+                    focusGuard.onFocusChanged(focusState.isFocused)
                 }
             val fieldModifier = if (inputTestTag != null) {
                 baseModifier.testTag(inputTestTag)
@@ -2817,8 +2792,7 @@ private fun CompactSliderInputLayout(
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        onCommit?.invoke()
-                        focusManager.clearFocus()
+                        focusGuard.commit(clearFocus = true)
                     },
                 ),
                 textStyle = TextStyle(

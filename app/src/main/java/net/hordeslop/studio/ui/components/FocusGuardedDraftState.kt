@@ -111,3 +111,54 @@ fun BlurCommitTextField(
         },
     )
 }
+
+/**
+ * Shared focus-loss / IME-Done commit guard for externally owned text draft inputs
+ * (e.g., compact BasicTextField rows that manage draft text outside this holder).
+ */
+@Stable
+class FocusGuard internal constructor(
+    private val onCommit: (() -> Unit)?,
+    private val onFocusChanged: ((Boolean) -> Unit)?,
+    private val onClearFocus: () -> Unit,
+) {
+    var hasFocus by mutableStateOf(false)
+        private set
+
+    fun onFocusChanged(isFocused: Boolean) {
+        if (isFocused) {
+            hasFocus = true
+            onFocusChanged?.invoke(true)
+        } else if (hasFocus) {
+            hasFocus = false
+            onFocusChanged?.invoke(false)
+            onCommit?.invoke()
+        }
+    }
+
+    fun commit(clearFocus: Boolean = false) {
+        // Clear focus flag before clearFocus() so synchronous blur callbacks cannot double-commit.
+        hasFocus = false
+        if (clearFocus) {
+            onClearFocus()
+        }
+        onCommit?.invoke()
+    }
+}
+
+@Composable
+fun rememberFocusGuard(
+    onCommit: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+): FocusGuard {
+    val focusManager = LocalFocusManager.current
+    val latestOnCommit by rememberUpdatedState(onCommit)
+    val latestOnFocusChanged by rememberUpdatedState(onFocusChanged)
+    return remember {
+        FocusGuard(
+            onCommit = { latestOnCommit?.invoke() },
+            onFocusChanged = { focused -> latestOnFocusChanged?.invoke(focused) },
+            onClearFocus = { focusManager.clearFocus() },
+        )
+    }
+}
