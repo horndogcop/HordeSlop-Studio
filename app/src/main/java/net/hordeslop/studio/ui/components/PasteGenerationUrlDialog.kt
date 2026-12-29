@@ -6,8 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -54,10 +53,12 @@ fun PasteGenerationUrlDialog(
     var urlInput by remember(initialUrl) { mutableStateOf(initialUrl) }
     val parsed = remember(urlInput) { GenerationUrlParser.parseString(urlInput) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HordeColors.CardSurface,
-        title = {
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 560.dp,
+        minVerticalMargin = 28.dp,
+        modifier = Modifier.testTag("paste_url_dialog"),
+        header = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -78,14 +79,59 @@ fun PasteGenerationUrlDialog(
                 }
             }
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (allowPasteAsRawText && onPasteAsRawText != null && urlInput.isNotBlank()) {
+                    HordeOutlinedButton(
+                        tooltip = "Insert clipboard text directly into prompt",
+                        onClick = { onPasteAsRawText(urlInput) },
+                    ) {
+                        Text("Paste as text", fontSize = 11.sp)
+                    }
+                } else {
+                    Spacer(Modifier.size(1.dp))
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HordeTextButton(
+                        tooltip = "Close without applying link parameters",
+                        onClick = onDismiss,
+                    ) {
+                        Text("Cancel")
+                    }
+                    HordeButton(
+                        tooltip = "Load parsed parameters into Studio",
+                        enabled = parsed?.hasMetadata == true,
+                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                        onClick = {
+                            val meta = parsed?.metadata ?: return@HordeButton
+                            onApplyMetadata(meta)
+                        },
+                        modifier = Modifier.testTag("apply_url_metadata_button"),
+                    ) {
+                        Text(
+                            text = "Apply to Studio",
+                            color = HordeColors.OnPrimaryInk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
@@ -218,46 +264,7 @@ fun PasteGenerationUrlDialog(
                         }
                     }
                 }
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (allowPasteAsRawText && onPasteAsRawText != null && urlInput.isNotBlank()) {
-                    HordeOutlinedButton(
-                        tooltip = "Insert clipboard text directly into prompt",
-                        onClick = { onPasteAsRawText(urlInput) },
-                    ) {
-                        Text("Paste as text", fontSize = 11.sp)
-                    }
-                }
-                HordeTextButton(
-                    tooltip = "Close without applying link parameters",
-                    onClick = onDismiss,
-                ) {
-                    Text("Cancel")
-                }
-            }
-        },
-        confirmButton = {
-            HordeButton(
-                tooltip = "Load parsed parameters into Studio",
-                enabled = parsed?.hasMetadata == true,
-                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                onClick = {
-                    val meta = parsed?.metadata ?: return@HordeButton
-                    onApplyMetadata(meta)
-                },
-                modifier = Modifier.testTag("apply_url_metadata_button"),
-            ) {
-                Text(
-                    text = "Apply to Studio",
-                    color = HordeColors.OnPrimaryInk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-    )
+        }
 }
 
 @Composable
