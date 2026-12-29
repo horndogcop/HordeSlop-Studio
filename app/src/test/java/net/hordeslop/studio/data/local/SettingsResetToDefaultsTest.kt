@@ -98,7 +98,7 @@ class SettingsResetToDefaultsTest {
         store.setListDisplayMode(ListDisplayMode.PAGED)
         store.setModelSelectionDispatchMode(ModelSelectionDispatchMode.APP_CHOSEN)
         store.upsertModelPreset("Juggernaut XL", UserModelPreset(steps = 40, cfg = 6.0f))
-        store.upsertCategoryPreset(ModelBaselineKind.SDXL, UserModelPreset(steps = 25, cfg = 5.5f))
+        store.upsertCategoryPreset(ModelBaselineKind.PONY, UserModelPreset(steps = 25, cfg = 5.5f))
         store.setGalleryPagedMode(true)
         store.setWorkersPagedMode(true)
         store.setGalleryNsfwDisplayMode(GalleryNsfwDisplayMode.HIDE)
