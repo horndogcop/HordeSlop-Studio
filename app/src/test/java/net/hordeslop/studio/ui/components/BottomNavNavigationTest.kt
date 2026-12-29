@@ -323,6 +323,7 @@ class BottomNavNavigationTest {
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w960dp-h800dp-mdpi")
     fun customizedBottomBarJustifiesAllNineItemsOnWideScreenWithoutLeftClustering() {
         val allNine = listOf(
             ActivityDestination.MAIN,
@@ -337,7 +338,7 @@ class BottomNavNavigationTest {
         )
         composeTestRule.setContent {
             HordecraftTheme {
-                Box(modifier = Modifier.width(840.dp).height(760.dp)) {
+                Box(modifier = Modifier.width(960.dp).height(760.dp)) {
                     HordeModeScaffold(
                         currentDestination = ActivityDestination.SETTINGS,
                         settings = AppSettings(
@@ -371,7 +372,7 @@ class BottomNavNavigationTest {
         assertEquals(9, tabs.size)
         assertTrue(abs(tabs.first().boundsInRoot.left - barBounds.left) <= 2f)
         assertTrue(
-            "Expected all 9 items to justify across 840dp bar (last right=${tabs.last().boundsInRoot.right}, bar right=${barBounds.right})",
+            "Expected all 9 items to justify across 960dp bar (last right=${tabs.last().boundsInRoot.right}, bar right=${barBounds.right})",
             abs(tabs.last().boundsInRoot.right - barBounds.right) <= 2f,
         )
         val expectedWidth = barBounds.width / 9f
