@@ -55,7 +55,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
@@ -2677,7 +2676,7 @@ internal fun WorkerEditDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("Pause jobs via maintenance mode", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                            Switch(
+                            HordeSwitch(
                                 checked = maintenanceInput,
                                 onCheckedChange = { maintenanceInput = it },
                                 modifier = Modifier.testTag("worker_edit_maintenance_switch"),
