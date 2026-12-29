@@ -8,7 +8,10 @@ import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.NewsImportance
 import net.hordeslop.studio.domain.NewsItem
 import net.hordeslop.studio.domain.NewsSource
+import android.content.Intent
+import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.ui.activities.MainActivity
+import net.hordeslop.studio.ui.components.EXTRA_SINGLE_ACTIVITY_DEST
 import net.hordeslop.studio.ui.screens.EXTRA_OPEN_NEWS_MODAL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -134,7 +137,12 @@ class NewsCheckWorkerLogicTest {
     fun buildOpenNewsIntentTargetsMainActivityWithOpenNewsModalExtra() {
         val intent = NewsNotificationLogic.buildOpenNewsIntent(context)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(ActivityDestination.MAIN.routeKey, intent.getStringExtra(EXTRA_SINGLE_ACTIVITY_DEST))
         assertTrue(intent.getBooleanExtra(EXTRA_OPEN_NEWS_MODAL, false))
+        val expectedFlags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        assertEquals(expectedFlags, intent.flags and expectedFlags)
     }
 
     @Test

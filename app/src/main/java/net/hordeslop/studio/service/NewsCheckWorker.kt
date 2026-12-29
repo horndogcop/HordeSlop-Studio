@@ -18,7 +18,8 @@ import net.hordeslop.studio.domain.NewsItem
 import net.hordeslop.studio.domain.NewsMarkdownParser
 import net.hordeslop.studio.domain.NewsTextSegment
 import net.hordeslop.studio.domain.runCatchingCancellable
-import net.hordeslop.studio.ui.activities.MainActivity
+import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.ui.components.buildSingleActivityIntent
 import net.hordeslop.studio.ui.screens.EXTRA_OPEN_NEWS_MODAL
 
 sealed interface NewsNotificationDecision {
@@ -86,10 +87,7 @@ object NewsNotificationLogic {
     }
 
     fun buildOpenNewsIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        buildSingleActivityIntent(context, ActivityDestination.MAIN).apply {
             putExtra(EXTRA_OPEN_NEWS_MODAL, true)
         }
 }
