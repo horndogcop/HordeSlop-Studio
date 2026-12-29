@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -468,5 +469,147 @@ class WebpStorageConsistencyTest {
         assertTrue(sourceFile.exists())
         assertArrayEquals(originalBytes, sourceFile.readBytes())
         assertEquals(internalStored.uriString, dao.findById(entity.id)!!.fileUri)
+    }
+
+    @Test
+    fun removableAppStorageWritesWhenMountedAndSupportsMoveToExternal() = runBlocking {
+        val mediaProvider = registerProvider(MediaStore.AUTHORITY)
+        mediaProvider.writeBehavior = WriteBehavior.SUCCESS
+
+        val removableRoot = File(tempBackingDir, "sd_card_app_files").apply { mkdirs() }
+        val customManager = WebpStorageManager(
+            context = context,
+            storageStateProvider = { dir ->
+                if (dir.canonicalPath == removableRoot.canonicalPath) {
+                    Environment.MEDIA_MOUNTED
+                } else {
+                    Environment.MEDIA_UNKNOWN
+                }
+            },
+            externalFilesDirsProvider = { arrayOf(removableRoot) },
+        )
+
+        val stored = customManager.saveGeneratedWebp(
+            rawBytes = minimalWebpPayload(),
+            generationId = "gen_removable_ok",
+            requestId = "req_rem_1",
+            prompt = "removable volume test",
+            negativePrompt = "",
+            model = "Deliberate",
+            seed = "7",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "normal",
+            width = 512,
+            height = 512,
+            settings = AppSettings(
+                keepImagesInInternalStorage = true,
+                appStorageVolumePath = removableRoot.absolutePath,
+                appStorageVolumeLabel = "SD Card",
+            ),
+        )
+
+        val savedFile = File(Uri.parse(stored.uriString).path!!)
+        assertTrue(savedFile.exists())
+        assertTrue(savedFile.canonicalPath.startsWith(File(removableRoot, "images").canonicalPath))
+        assertEquals("App Storage (SD Card)", stored.destinationLabel)
+        assertTrue(customManager.isInternalImageUri(stored.uriString))
+
+        val dao = database.savedImageDao()
+        val entity = entityFor("gen_removable_ok", stored)
+        dao.upsert(entity)
+        val moved = customManager.moveInternalImageToExternal(
+            uriString = entity.fileUri,
+            settings = AppSettings(
+                storageMode = StorageMode.DOWNLOADS,
+                keepImagesInInternalStorage = false,
+            ),
+        ) { external ->
+            dao.updateFileLocationIfMatching(
+                id = entity.id,
+                expectedFileUri = entity.fileUri,
+                fileUri = external.uriString,
+                destinationLabel = external.destinationLabel,
+            ) > 0
+        }
+
+        assertNotNull(moved)
+        assertFalse(savedFile.exists())
+        assertEquals("Downloads/HordeSlop Studio", dao.findById(entity.id)!!.destinationLabel)
+    }
+
+    @Test
+    fun removableAppStorageSilentlyFallsBackToInternalWhenUnmountedOrUnwritable() = runBlocking {
+        val unmountedRoot = File(tempBackingDir, "unmounted_sd_files")
+        var volumeState = Environment.MEDIA_REMOVED
+        val manager = WebpStorageManager(
+            context = context,
+            storageStateProvider = { volumeState },
+            externalFilesDirsProvider = { arrayOf(unmountedRoot) },
+        )
+
+        // 1) Unmounted volume: must not create directories on unmounted mount point; falls back internally
+        val afterUnmounted = manager.saveGeneratedWebp(
+            rawBytes = minimalWebpPayload(),
+            generationId = "gen_rem_unmounted",
+            requestId = "req_rem_2",
+            prompt = "unmounted fallback",
+            negativePrompt = "",
+            model = "Deliberate",
+            seed = "8",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "normal",
+            width = 512,
+            height = 512,
+            settings = AppSettings(
+                keepImagesInInternalStorage = true,
+                appStorageVolumePath = unmountedRoot.absolutePath,
+                appStorageVolumeLabel = "SD Card",
+            ),
+        )
+
+        assertFalse(unmountedRoot.exists())
+        assertEquals("App Storage/images", afterUnmounted.destinationLabel)
+        assertTrue(manager.isInternalImageUri(afterUnmounted.uriString))
+        val fallbackFile1 = File(Uri.parse(afterUnmounted.uriString).path!!)
+        assertTrue(fallbackFile1.exists())
+        assertTrue(fallbackFile1.canonicalPath.startsWith(File(context.filesDir, "images").canonicalPath))
+
+        // 2) Mounted state reported, but target "images" path is blocked by a regular file (unwritable dir)
+        val blockedRoot = File(tempBackingDir, "blocked_sd_files").apply { mkdirs() }
+        val blockingFile = File(blockedRoot, "images").apply { writeText("not a directory") }
+        volumeState = Environment.MEDIA_MOUNTED
+        val afterBlocked = manager.saveGeneratedWebp(
+            rawBytes = minimalWebpPayload(),
+            generationId = "gen_rem_blocked",
+            requestId = "req_rem_3",
+            prompt = "blocked fallback",
+            negativePrompt = "",
+            model = "Deliberate",
+            seed = "9",
+            steps = 20,
+            cfg = 7.0f,
+            clipSkip = 1,
+            sampler = "k_euler",
+            scheduler = "normal",
+            width = 512,
+            height = 512,
+            settings = AppSettings(
+                keepImagesInInternalStorage = true,
+                appStorageVolumePath = blockedRoot.absolutePath,
+                appStorageVolumeLabel = "USB Drive",
+            ),
+        )
+
+        assertTrue(blockingFile.isFile)
+        assertEquals("App Storage/images", afterBlocked.destinationLabel)
+        val fallbackFile2 = File(Uri.parse(afterBlocked.uriString).path!!)
+        assertTrue(fallbackFile2.exists())
+        assertTrue(fallbackFile2.canonicalPath.startsWith(File(context.filesDir, "images").canonicalPath))
     }
 }

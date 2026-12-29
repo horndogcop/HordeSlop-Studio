@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Looper
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
@@ -61,7 +62,16 @@ data class StoredWebpResult(
     val destinationLabel: String,
 )
 
-class WebpStorageManager(private val context: Context) {
+class WebpStorageManager(
+    private val context: Context,
+    private val storageStateProvider: (File) -> String = { dir ->
+        runCatching { Environment.getExternalStorageState(dir) }
+            .getOrDefault(Environment.MEDIA_UNKNOWN)
+    },
+    private val externalFilesDirsProvider: () -> Array<File?> = {
+        runCatching { context.getExternalFilesDirs(null) }.getOrDefault(emptyArray())
+    },
+) {
 
     suspend fun saveGeneratedWebp(
         rawBytes: ByteArray,
@@ -129,15 +139,19 @@ class WebpStorageManager(private val context: Context) {
                 writeFileToExternalStorage(tempWebp, fileName, settings)?.let { externalResult ->
                     return@withContext externalResult
                 }
+            } else if (!settings.appStorageVolumePath.isNullOrBlank()) {
+                writeToRemovableAppStorage(tempWebp, fileName, settings)?.let { removableResult ->
+                    return@withContext removableResult
+                }
             }
 
-            // Internal app storage (when configured or if external storage unavailable)
+            // Private internal app storage (when configured or if external/removable storage unavailable)
             val internalDir = File(context.filesDir, "images").apply { mkdirs() }
             val internalFile = File(internalDir, fileName)
             MediaFileHelper.copyFileVerified(tempWebp, internalFile)
             StoredWebpResult(
                 uriString = Uri.fromFile(internalFile).toString(),
-                destinationLabel = "App Storage/images",
+                destinationLabel = AppStorageVolumes.INTERNAL_DESTINATION_LABEL,
             )
         } finally {
             tempWebp.delete()
@@ -148,11 +162,28 @@ class WebpStorageManager(private val context: Context) {
         val enabled = settings.preventMediaIndexing
         runCatching {
             val internalDir = File(context.filesDir, "images").apply { mkdirs() }
-            val internalNoMedia = File(internalDir, ".nomedia")
-            if (enabled) {
-                if (!internalNoMedia.exists()) internalNoMedia.createNewFile()
-            } else if (internalNoMedia.exists()) {
-                internalNoMedia.delete()
+            syncDirectoryNoMedia(internalDir, enabled)
+        }
+        val configuredRemovablePath = settings.appStorageVolumePath?.trim()?.takeIf { it.isNotEmpty() }
+        val externalRoots = buildList {
+            externalFilesDirsProvider().forEach { dir ->
+                if (dir != null) add(dir)
+            }
+            configuredRemovablePath?.let { add(File(it)) }
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+        externalRoots.forEach { volumeRoot ->
+            runCatching {
+                if (storageStateProvider(volumeRoot) != Environment.MEDIA_MOUNTED) return@runCatching
+                val imagesDir = File(volumeRoot, "images")
+                val isSelectedVolume = settings.keepImagesInInternalStorage &&
+                    configuredRemovablePath != null &&
+                    runCatching { volumeRoot.canonicalPath == File(configuredRemovablePath).canonicalPath }
+                        .getOrDefault(volumeRoot.absolutePath == configuredRemovablePath)
+                if (imagesDir.exists() || (enabled && isSelectedVolume && imagesDir.mkdirs())) {
+                    if (imagesDir.isDirectory) {
+                        syncDirectoryNoMedia(imagesDir, enabled)
+                    }
+                }
             }
         }
         runCatching {
@@ -184,11 +215,69 @@ class WebpStorageManager(private val context: Context) {
         Unit
     }
 
+    private fun syncDirectoryNoMedia(dir: File, enabled: Boolean) {
+        val noMedia = File(dir, ".nomedia")
+        if (enabled) {
+            if (!noMedia.exists() && dir.canWrite()) {
+                noMedia.createNewFile()
+            }
+        } else if (noMedia.exists()) {
+            noMedia.delete()
+        }
+    }
+
+    private fun appStorageImageDirectories(): List<File> {
+        val dirs = mutableListOf(File(context.filesDir, "images"))
+        externalFilesDirsProvider().forEach { externalRoot ->
+            if (externalRoot != null) {
+                dirs += File(externalRoot, "images")
+            }
+        }
+        return dirs.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+    }
+
     fun isInternalImageUri(uriString: String): Boolean {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
         if (uri.scheme != "file") return false
-        val internalDir = File(context.filesDir, "images").absolutePath
-        return uri.path?.startsWith(internalDir) == true
+        val rawPath = uri.path ?: return false
+        val filePath = runCatching { File(rawPath).canonicalPath }.getOrDefault(File(rawPath).absolutePath)
+        return appStorageImageDirectories().any { dir ->
+            val dirPath = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            filePath == dirPath || filePath.startsWith(dirPath.trimEnd(File.separatorChar) + File.separatorChar)
+        }
+    }
+
+    private fun writeToRemovableAppStorage(
+        sourceFile: File,
+        fileName: String,
+        settings: AppSettings,
+    ): StoredWebpResult? {
+        val volumePath = settings.appStorageVolumePath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val volumeRoot = File(volumePath)
+        if (storageStateProvider(volumeRoot) != Environment.MEDIA_MOUNTED) {
+            return null
+        }
+        val imagesDir = File(volumeRoot, "images")
+        if (!imagesDir.exists() && !imagesDir.mkdirs()) {
+            return null
+        }
+        if (!imagesDir.isDirectory || !imagesDir.canWrite()) {
+            return null
+        }
+        val targetFile = File(imagesDir, fileName)
+        return try {
+            MediaFileHelper.copyFileVerified(sourceFile, targetFile)
+            StoredWebpResult(
+                uriString = Uri.fromFile(targetFile).toString(),
+                destinationLabel = AppStorageVolumes.destinationLabelForVolume(settings.appStorageVolumeLabel),
+            )
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            if (targetFile.isFile) {
+                runCatching { targetFile.delete() }
+            }
+            null
+        }
     }
 
     suspend fun copyInternalImageToExternal(

@@ -67,7 +67,7 @@ class SettingsResetToDefaultsTest {
         store.setLastNotifiedNewsItemId("news-9")
         store.setLauncherIcon(LauncherIconChoice.ROBOT_PLACEHOLDER)
         store.setStorageSafTree("content://com.example/tree/1", "Custom Folder")
-        store.setKeepImagesInInternalStorage(true)
+        store.setAppStorageLocation("/storage/1234-5678/Android/data/net.hordeslop.studio/files", "SD Card")
 
         // Mutate every resettable preference away from defaults
         store.setApiBaseUrl("https://custom.example/api/v2")
@@ -188,13 +188,15 @@ class SettingsResetToDefaultsTest {
         assertEquals("content://com.example/tree/1", reset.safTreeUri)
         assertEquals("Custom Folder", reset.safFolderLabel)
         assertTrue(reset.keepImagesInInternalStorage)
+        assertEquals("/storage/1234-5678/Android/data/net.hordeslop.studio/files", reset.appStorageVolumePath)
+        assertEquals("SD Card", reset.appStorageVolumeLabel)
     }
 
     @Test
     fun resetToDefaultsOptionallyResetsLauncherIconAndStorage() = runBlocking {
         store.setLauncherIcon(LauncherIconChoice.ROBOT_PLACEHOLDER)
         store.setStorageSafTree("content://com.example/tree/2", "Alt Folder")
-        store.setKeepImagesInInternalStorage(true)
+        store.setAppStorageLocation("/storage/1234-5678/Android/data/net.hordeslop.studio/files", "SD Card")
 
         store.resetToDefaults(
             includeLauncherIcon = true,
@@ -206,5 +208,7 @@ class SettingsResetToDefaultsTest {
         assertNull(after.safTreeUri)
         assertEquals("Downloads/HordeSlop Studio", after.safFolderLabel)
         assertFalse(after.keepImagesInInternalStorage)
+        assertNull(after.appStorageVolumePath)
+        assertNull(after.appStorageVolumeLabel)
     }
 }

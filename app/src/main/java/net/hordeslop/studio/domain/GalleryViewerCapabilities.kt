@@ -53,6 +53,11 @@ data class GalleryViewerCapabilities(
     companion object {
         private const val APP_STORAGE_DESTINATION = "App Storage/images"
 
+        internal fun isAppStorageDestination(destinationLabel: String): Boolean {
+            val trimmed = destinationLabel.trim()
+            return trimmed == APP_STORAGE_DESTINATION || trimmed.startsWith("App Storage (")
+        }
+
         fun classifyJob(job: HordeJob): GalleryViewerEntryKind {
             val msg = job.errorMessage?.trim().orEmpty()
             val hasCsam = msg.contains("CSAM blocked", ignoreCase = true) ||
@@ -85,7 +90,7 @@ data class GalleryViewerCapabilities(
                 canOpenInExternalApp = true,
                 canSetWallpaper = true,
                 canInspectEmbeddedMetadata = true,
-                canMoveToExternalStorage = image.destinationLabel == APP_STORAGE_DESTINATION,
+                canMoveToExternalStorage = isAppStorageDestination(image.destinationLabel),
                 canFilterSameRequest = true,
                 canViewDetails = true,
                 canCopyImage = true,

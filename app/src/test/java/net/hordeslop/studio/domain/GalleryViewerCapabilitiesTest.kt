@@ -81,6 +81,9 @@ class GalleryViewerCapabilitiesTest {
         assertTrue(internal.canDelete)
         assertTrue(internal.supportsNsfwOverride)
 
+        val removableApp = GalleryViewerCapabilities.forImage(sampleImage("App Storage (SD Card)"))
+        assertTrue(removableApp.canMoveToExternalStorage)
+
         val external = GalleryViewerCapabilities.forImage(sampleImage("Pictures/HordeSlop"))
         assertFalse(external.canMoveToExternalStorage)
     }

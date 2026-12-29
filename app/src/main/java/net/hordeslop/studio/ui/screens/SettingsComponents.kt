@@ -199,6 +199,19 @@ object SettingsTestTags {
     const val STORAGE_PICKER_CARD = "storage_picker_card"
     const val STORAGE_DOWNLOADS_BUTTON = "storage_downloads_button"
     const val STORAGE_INTERNAL_BUTTON = "storage_internal_button"
+    const val APP_STORAGE_DIALOG = "app_storage_dialog"
+    const val APP_STORAGE_WARNING_CARD = "app_storage_warning_card"
+    const val APP_STORAGE_VOLUME_SELECTOR = "app_storage_volume_selector"
+    const val APP_STORAGE_VOLUME_INTERNAL = "app_storage_volume_internal"
+    const val APP_STORAGE_REMOVABLE_NOTICE = "app_storage_removable_notice"
+    const val APP_STORAGE_FALLBACK_WARNING = "app_storage_fallback_warning"
+    const val APP_STORAGE_CLOUD_TIP = "app_storage_cloud_tip"
+    const val APP_STORAGE_ROUND_SYNC_LINK = "app_storage_round_sync_link"
+    const val APP_STORAGE_RSAF_LINK = "app_storage_rsaf_link"
+    const val APP_STORAGE_CANCEL_BUTTON = "app_storage_cancel_button"
+    const val APP_STORAGE_CONFIRM_BUTTON = "app_storage_confirm_button"
+
+    fun appStorageRemovableVolumeOption(index: Int): String = "app_storage_volume_removable_$index"
     const val STORAGE_HIDE_MEDIA_TOGGLE = "storage_hide_media_toggle"
     const val STORAGE_MOVE_EXTERNAL_BUTTON = "storage_move_external_button"
     const val STORAGE_EMBED_METADATA_TOGGLE = "storage_embed_metadata_toggle"
@@ -270,6 +283,7 @@ data class SettingsCallbacks(
     val setStorageDownloads: () -> Unit,
     val setStorageSafTree: (String, String) -> Unit,
     val setKeepImagesInInternalStorage: (Boolean) -> Unit,
+    val setAppStorageLocation: (String?, String?) -> Unit = { _, _ -> },
     val setPreventMediaIndexing: (Boolean) -> Unit,
     val setEmbedMetadataOnSave: (Boolean) -> Unit = {},
     val setShareMetadataPreference: (ShareMetadataPreference) -> Unit = {},
@@ -331,6 +345,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setStorageDownloads = ::setStorageDownloads,
     setStorageSafTree = ::setStorageSafTree,
     setKeepImagesInInternalStorage = ::setKeepImagesInInternalStorage,
+    setAppStorageLocation = ::setAppStorageLocation,
     setPreventMediaIndexing = ::setPreventMediaIndexing,
     setEmbedMetadataOnSave = ::setEmbedMetadataOnSave,
     setShareMetadataPreference = ::setShareMetadataPreference,

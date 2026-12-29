@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.Role
@@ -49,7 +54,14 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.R
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.RadioButton
+import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.AppStorageVolumeOption
+import net.hordeslop.studio.data.local.AppStorageVolumes
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1159,6 +1171,364 @@ internal fun CategoryAndModelPresetsDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppStorageDialog(
+    currentSettings: AppSettings,
+    removableVolumes: List<AppStorageVolumeOption>,
+    onConfirm: (volumePath: String?, volumeLabel: String?) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initialVolumePath = remember(currentSettings.appStorageVolumePath, removableVolumes) {
+        currentSettings.appStorageVolumePath?.takeIf { savedPath ->
+            removableVolumes.any { it.volumePath == savedPath }
+        }
+    }
+    var selectedVolumePath by remember(initialVolumePath) { mutableStateOf(initialVolumePath) }
+    val selectedRemovableVolume = removableVolumes.firstOrNull { it.volumePath == selectedVolumePath }
+
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 600.dp,
+        minVerticalMargin = 28.dp,
+        modifier = Modifier.testTag(SettingsTestTags.APP_STORAGE_DIALOG),
+        header = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Use App Storage?",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                    Text(
+                        text = "Review app-storage risks, removable media options, and cloud SAF alternatives.",
+                        fontSize = 11.sp,
+                        color = HordeColors.TextSecondary,
+                    )
+                }
+            }
+        },
+        footer = {
+            HordeOutlinedButton(
+                tooltip = "Cancel without changing storage location",
+                onClick = onDismiss,
+                shape = SettingsLayoutSpec.InputShape,
+                wrapperModifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                    .testTag(SettingsTestTags.APP_STORAGE_CANCEL_BUTTON),
+            ) {
+                Text(
+                    text = "Cancel",
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = HordeColors.TextPrimary,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            HordeButton(
+                tooltip = "Confirm saving generated images to selected app storage",
+                onClick = {
+                    onConfirm(selectedRemovableVolume?.volumePath, selectedRemovableVolume?.label)
+                },
+                shape = SettingsLayoutSpec.InputShape,
+                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberText),
+                wrapperModifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                    .testTag(SettingsTestTags.APP_STORAGE_CONFIRM_BUTTON),
+            ) {
+                Text(
+                    text = "Store Here Anyway",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = HordeColors.OnPrimaryInk,
+                )
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(HordeColors.SubCardSurface)
+                    .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag(SettingsTestTags.APP_STORAGE_WARNING_CARD),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Data loss & access warning",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.AmberText,
+                )
+                Text(
+                    text = "All images stored in App Storage (both internal app storage and external Android/data app folders) are permanently deleted if you uninstall HordeSlop Studio or clear app data.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                Text(
+                    text = "Private internal app storage cannot be browsed directly by other apps, file managers, or a PC, and uses primary internal device space.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextMuted,
+                )
+            }
+
+            if (removableVolumes.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectableGroup()
+                        .testTag(SettingsTestTags.APP_STORAGE_VOLUME_SELECTOR),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Choose App Storage Location",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TextPrimary,
+                    )
+                    AppStorageVolumeRadioRow(
+                        title = AppStorageVolumes.PRIVATE_INTERNAL_LABEL,
+                        subtitle = "App-private storage on primary internal memory (hidden from file managers and PC)",
+                        selected = selectedVolumePath == null,
+                        onClick = { selectedVolumePath = null },
+                        testTag = SettingsTestTags.APP_STORAGE_VOLUME_INTERNAL,
+                    )
+                    removableVolumes.forEachIndexed { index, option ->
+                        val isSelected = selectedVolumePath == option.volumePath
+                        AppStorageVolumeRadioRow(
+                            title = option.label,
+                            subtitle = "Removable external app storage (Android/data)",
+                            selected = isSelected,
+                            onClick = { selectedVolumePath = option.volumePath },
+                            testTag = SettingsTestTags.appStorageRemovableVolumeOption(index),
+                        )
+                    }
+                }
+            }
+
+            if (selectedRemovableVolume != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(HordeColors.SubCardSurface)
+                        .border(1.dp, HordeColors.TealSoft.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag(SettingsTestTags.APP_STORAGE_REMOVABLE_NOTICE),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = HordeColors.TealSoft,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Removable storage visibility & access",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HordeColors.TealSoft,
+                        )
+                    }
+                    Text(
+                        text = "If this SD card or USB drive is removed or disconnected, images stored there will not be accessible in the app's gallery until the storage is reconnected.",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextSecondary,
+                    )
+                    Text(
+                        text = "Unlike private internal app storage, files saved on removable SD card or USB storage remain accessible externally or remotely (for example, if the card or drive is read on another device).",
+                        fontSize = 12.sp,
+                        color = HordeColors.TextMuted,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(HordeColors.SubCardSurface)
+                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag(SettingsTestTags.APP_STORAGE_FALLBACK_WARNING),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Silent fallback behavior",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+                Text(
+                    text = "If external or removable storage disappears or becomes unavailable, new images silently fall back to private internal app storage so generations are not lost.",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextMuted,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(HordeColors.SubCardSurface)
+                    .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag(SettingsTestTags.APP_STORAGE_CLOUD_TIP),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudQueue,
+                        contentDescription = null,
+                        tint = HordeColors.TealSoft,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Cloud Storage & rclone SAF",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TealSoft,
+                    )
+                }
+                Text(
+                    text = "To save directly to cloud storage instead, use "Tap to choose a custom folder" in Storage settings. Providers without native SAF support can still be mounted through an rclone SAF app such as Round Sync or RSAF:",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HordeOutlinedButton(
+                        tooltip = "Open Round Sync (rclone SAF) on GitHub",
+                        onClick = { onOpenUrl(AppStorageVolumes.ROUND_SYNC_URL) },
+                        shape = SettingsLayoutSpec.InputShape,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = SettingsLayoutSpec.MinTouchTarget)
+                            .testTag(SettingsTestTags.APP_STORAGE_ROUND_SYNC_LINK),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("Round Sync", fontSize = 12.sp)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    HordeOutlinedButton(
+                        tooltip = "Open RSAF (rclone SAF) on GitHub",
+                        onClick = { onOpenUrl(AppStorageVolumes.RSAF_URL) },
+                        shape = SettingsLayoutSpec.InputShape,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = SettingsLayoutSpec.MinTouchTarget)
+                            .testTag(SettingsTestTags.APP_STORAGE_RSAF_LINK),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("RSAF", fontSize = 12.sp)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppStorageVolumeRadioRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = SettingsLayoutSpec.MinTouchTarget)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) HordeColors.TealContainer else HordeColors.SubCardSurface)
+            .border(
+                1.dp,
+                if (selected) HordeColors.TealSoft else HordeColors.BorderSubtle,
+                RoundedCornerShape(10.dp),
+            )
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton,
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = HordeColors.TextMuted,
+            )
         }
     }
 }

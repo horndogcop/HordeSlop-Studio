@@ -2837,6 +2837,8 @@ class HordecraftRepository(
                     safTreeUri = current.safTreeUri,
                     safFolderLabel = current.safFolderLabel,
                     keepImagesInInternalStorage = current.keepImagesInInternalStorage,
+                    appStorageVolumePath = current.appStorageVolumePath,
+                    appStorageVolumeLabel = current.appStorageVolumeLabel,
                     useSeparateActivities = current.useSeparateActivities,
                     collapsibleSections = current.collapsibleSections,
                     stylesPickerFilter = current.stylesPickerFilter,

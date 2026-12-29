@@ -3070,7 +3070,17 @@ class MainViewModel internal constructor(
     }
 
     fun setKeepImagesInInternalStorage(enabled: Boolean) {
-        viewModelScope.launch { repo.settingsStore.setKeepImagesInInternalStorage(enabled) }
+        viewModelScope.launch {
+            repo.settingsStore.setKeepImagesInInternalStorage(enabled)
+            repo.syncNoMediaFiles()
+        }
+    }
+
+    fun setAppStorageLocation(volumePath: String?, volumeLabel: String?) {
+        viewModelScope.launch {
+            repo.settingsStore.setAppStorageLocation(volumePath, volumeLabel)
+            repo.syncNoMediaFiles()
+        }
     }
 
     fun setPreventMediaIndexing(enabled: Boolean) {

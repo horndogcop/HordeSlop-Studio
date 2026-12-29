@@ -29,6 +29,9 @@ import kotlin.math.abs
 import androidx.compose.ui.semantics.SemanticsActions
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.AppStorageVolumeOption
+import net.hordeslop.studio.data.local.AppStorageVolumes
+import org.junit.Assert.assertNull
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
@@ -153,6 +156,13 @@ class SettingsScreenLayoutTest {
                 currentSettings = currentSettings.copy(safTreeUri = uri, safFolderLabel = label)
             },
             setKeepImagesInInternalStorage = { currentSettings = currentSettings.copy(keepImagesInInternalStorage = it) },
+            setAppStorageLocation = { path, label ->
+                currentSettings = currentSettings.copy(
+                    keepImagesInInternalStorage = true,
+                    appStorageVolumePath = path,
+                    appStorageVolumeLabel = label,
+                )
+            },
             setPreventMediaIndexing = { currentSettings = currentSettings.copy(preventMediaIndexing = it) },
             setEmbedMetadataOnSave = { enabled ->
                 val changed = currentSettings.embedMetadataOnSave != enabled
@@ -185,6 +195,7 @@ class SettingsScreenLayoutTest {
         recorder: RecordingCallbacks,
         width: Dp,
         height: Dp = 900.dp,
+        appStorageVolumeProvider: (() -> List<AppStorageVolumeOption>)? = null,
     ) {
         composeTestRule.setContent {
             HordecraftTheme {
@@ -201,6 +212,7 @@ class SettingsScreenLayoutTest {
                         onExportDatabase = { recorder.exportCalls++ },
                         onImportDatabase = { recorder.importCalls++ },
                         onOpenExternalUrl = { recorder.openedUrls += it },
+                        appStorageVolumeProvider = appStorageVolumeProvider,
                     )
                 }
             }
@@ -962,5 +974,121 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         assertFalse(recorder.currentSettings.modelPresets.containsKey("Pony Diffusion V6 XL"))
+    }
+
+    @Test
+    fun appStorageButtonOpensConfirmationModalWithoutImmediateMutation() {
+        val recorder = RecordingCallbacks()
+        setSettingsContent(
+            recorder = recorder,
+            width = 412.dp,
+            height = 1000.dp,
+            appStorageVolumeProvider = { emptyList() },
+        )
+
+        composeTestRule.onNodeWithText("Use Internal Storage").assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertFalse(recorder.currentSettings.keepImagesInInternalStorage)
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_DIALOG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_WARNING_CARD)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("uninstall", substring = true, ignoreCase = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_VOLUME_SELECTOR).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_FALLBACK_WARNING)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_CLOUD_TIP)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_ROUND_SYNC_LINK)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_RSAF_LINK)
+            .performScrollTo()
+            .performClick()
+        assertEquals(
+            listOf(AppStorageVolumes.ROUND_SYNC_URL, AppStorageVolumes.RSAF_URL),
+            recorder.openedUrls,
+        )
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_CANCEL_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_DIALOG).assertDoesNotExist()
+        assertFalse(recorder.currentSettings.keepImagesInInternalStorage)
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_CONFIRM_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(recorder.currentSettings.keepImagesInInternalStorage)
+        assertNull(recorder.currentSettings.appStorageVolumePath)
+        composeTestRule.onNodeWithText("Saving to: Internal App Storage", substring = false)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun appStorageDialogShowsRemovableVolumeSelectorAndNoticeWhenMounted() {
+        val sdPath = "/storage/1234-5678/Android/data/net.hordeslop.studio/files"
+        val recorder = RecordingCallbacks()
+        setSettingsContent(
+            recorder = recorder,
+            width = 412.dp,
+            height = 1000.dp,
+            appStorageVolumeProvider = {
+                listOf(
+                    AppStorageVolumeOption(
+                        volumePath = sdPath,
+                        label = "SanDisk SD",
+                        description = sdPath,
+                        isRemovable = true,
+                    ),
+                )
+            },
+        )
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_VOLUME_SELECTOR)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_VOLUME_INTERNAL)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_REMOVABLE_NOTICE)
+            .assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.appStorageRemovableVolumeOption(0))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_REMOVABLE_NOTICE)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(SettingsTestTags.APP_STORAGE_CONFIRM_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(recorder.currentSettings.keepImagesInInternalStorage)
+        assertEquals(sdPath, recorder.currentSettings.appStorageVolumePath)
+        assertEquals("SanDisk SD", recorder.currentSettings.appStorageVolumeLabel)
+        composeTestRule.onNodeWithText("Saving to: App Storage (SanDisk SD)", substring = false)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

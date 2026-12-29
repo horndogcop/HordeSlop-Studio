@@ -99,6 +99,8 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
+import net.hordeslop.studio.data.local.AppStorageVolumeOption
+import net.hordeslop.studio.data.local.AppStorageVolumes
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
@@ -156,6 +158,7 @@ fun SettingsScreen(
     onImportDatabase: (() -> Unit)? = null,
     onOpenNotificationChannel: ((String) -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
+    appStorageVolumeProvider: (() -> List<AppStorageVolumeOption>)? = null,
 ) {
     val context = LocalContext.current
 
@@ -234,6 +237,7 @@ fun SettingsScreen(
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
     var showResetDefaultsDialog by remember { mutableStateOf(false) }
+    var showAppStorageDialog by remember { mutableStateOf(false) }
     var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
@@ -1330,16 +1334,8 @@ fun SettingsScreen(
             }
 
             // 5. Storage
-            val activeStorageSummary = when {
-                settings.keepImagesInInternalStorage -> "Internal"
-                settings.storageMode == StorageMode.SAF -> "Custom"
-                else -> "Downloads"
-            }
-            val activeStoragePath = if (settings.keepImagesInInternalStorage) {
-                "Internal App Storage"
-            } else {
-                settings.safFolderLabel
-            }
+            val activeStorageSummary = AppStorageVolumes.formatActiveStorageSummary(settings)
+            val activeStoragePath = AppStorageVolumes.formatActiveStoragePath(settings)
             CollapsibleSettingsSectionCard(
                 title = "Storage",
                 collapsed = sections.settingsStorageCollapsed,
@@ -1357,7 +1353,7 @@ fun SettingsScreen(
             ) {
                 SettingsActionRowCard(
                     title = "Saving to: $activeStoragePath",
-                    subtitle = "Tap to choose a custom folder",
+                    subtitle = "Tap to choose a custom folder (local or cloud SAF / rclone)",
                     cardTestTag = SettingsTestTags.STORAGE_PICKER_CARD,
                     onClick = {
                         if (onPickStorageFolder != null) {
@@ -1394,8 +1390,8 @@ fun SettingsScreen(
                     },
                     second = { mod ->
                         HordeButton(
-                            tooltip = "Save generated images to private app storage",
-                            onClick = { callbacks.setKeepImagesInInternalStorage(true) },
+                            tooltip = "Save generated images in app storage",
+                            onClick = { showAppStorageDialog = true },
                             shape = SettingsLayoutSpec.InputShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (settings.keepImagesInInternalStorage) HordeColors.TealPrimary else HordeColors.ElevatedButton,
@@ -1407,7 +1403,7 @@ fun SettingsScreen(
                                 .testTag(SettingsTestTags.STORAGE_INTERNAL_BUTTON),
                         ) {
                             Text(
-                                text = "Use Internal Storage",
+                                text = "App Storage",
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1839,6 +1835,22 @@ fun SettingsScreen(
             apiKey = activeKey,
             onDismiss = { showHordeWebView = false },
             onShowMessage = { callbacks.showToast(it) },
+        )
+    }
+    if (showAppStorageDialog) {
+        val removableVolumes = remember(showAppStorageDialog, appStorageVolumeProvider) {
+            appStorageVolumeProvider?.invoke()
+                ?: AppStorageVolumes.discoverRemovableAppStorageVolumes(context)
+        }
+        AppStorageDialog(
+            currentSettings = settings,
+            removableVolumes = removableVolumes,
+            onConfirm = { volumePath, volumeLabel ->
+                showAppStorageDialog = false
+                callbacks.setAppStorageLocation(volumePath, volumeLabel)
+            },
+            onOpenUrl = ::openExternalUrl,
+            onDismiss = { showAppStorageDialog = false },
         )
     }
     if (showResetDefaultsDialog) {

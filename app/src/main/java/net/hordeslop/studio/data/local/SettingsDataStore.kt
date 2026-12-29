@@ -104,6 +104,8 @@ data class AppSettings(
     val safTreeUri: String? = null,
     val safFolderLabel: String = "Downloads/HordeSlop Studio",
     val keepImagesInInternalStorage: Boolean = false,
+    val appStorageVolumePath: String? = null,
+    val appStorageVolumeLabel: String? = null,
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val collapsibleSections: CollapsibleSectionsState = CollapsibleSectionsState(),
@@ -172,6 +174,8 @@ class SettingsDataStore(private val context: Context) {
         val SAF_TREE_URI = stringPreferencesKey("saf_tree_uri")
         val SAF_FOLDER_LABEL = stringPreferencesKey("saf_folder_label")
         val KEEP_IMAGES_INTERNAL = booleanPreferencesKey("keep_images_internal")
+        val APP_STORAGE_VOLUME_PATH = stringPreferencesKey("app_storage_volume_path")
+        val APP_STORAGE_VOLUME_LABEL = stringPreferencesKey("app_storage_volume_label")
         val PREVENT_MEDIA_INDEXING = booleanPreferencesKey("prevent_media_indexing")
         val ADVANCED_COLLAPSED = booleanPreferencesKey("advanced_collapsed")
         val PERSIST_COLLAPSED_SECTIONS = booleanPreferencesKey("persist_collapsed_sections")
@@ -339,6 +343,8 @@ class SettingsDataStore(private val context: Context) {
             safTreeUri = prefs[Keys.SAF_TREE_URI],
             safFolderLabel = prefs[Keys.SAF_FOLDER_LABEL] ?: "Downloads/HordeSlop Studio",
             keepImagesInInternalStorage = prefs[Keys.KEEP_IMAGES_INTERNAL] ?: false,
+            appStorageVolumePath = prefs[Keys.APP_STORAGE_VOLUME_PATH]?.trim()?.takeIf { it.isNotEmpty() },
+            appStorageVolumeLabel = prefs[Keys.APP_STORAGE_VOLUME_LABEL]?.trim()?.takeIf { it.isNotEmpty() },
             preventMediaIndexing = prefs[Keys.PREVENT_MEDIA_INDEXING] ?: false,
             persistCollapsedSections = persistCollapsedSections,
             collapsibleSections = parsedSections,
@@ -534,7 +540,35 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setKeepImagesInInternalStorage(enabled: Boolean) {
-        editPrefs { it[Keys.KEEP_IMAGES_INTERNAL] = enabled }
+        editPrefs { prefs ->
+            prefs[Keys.KEEP_IMAGES_INTERNAL] = enabled
+            if (enabled) {
+                prefs.remove(Keys.APP_STORAGE_VOLUME_PATH)
+                prefs.remove(Keys.APP_STORAGE_VOLUME_LABEL)
+            }
+        }
+    }
+
+    suspend fun setAppStorageLocation(
+        volumePath: String?,
+        volumeLabel: String?,
+    ) {
+        val cleanPath = volumePath?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanLabel = volumeLabel?.trim()?.takeIf { it.isNotEmpty() }
+        editPrefs { prefs ->
+            prefs[Keys.KEEP_IMAGES_INTERNAL] = true
+            if (cleanPath != null) {
+                prefs[Keys.APP_STORAGE_VOLUME_PATH] = cleanPath
+                if (cleanLabel != null) {
+                    prefs[Keys.APP_STORAGE_VOLUME_LABEL] = cleanLabel
+                } else {
+                    prefs.remove(Keys.APP_STORAGE_VOLUME_LABEL)
+                }
+            } else {
+                prefs.remove(Keys.APP_STORAGE_VOLUME_PATH)
+                prefs.remove(Keys.APP_STORAGE_VOLUME_LABEL)
+            }
+        }
     }
 
     suspend fun setPreventMediaIndexing(enabled: Boolean) {
@@ -981,6 +1015,8 @@ class SettingsDataStore(private val context: Context) {
                         prefs.remove(Keys.SAF_TREE_URI)
                         prefs.remove(Keys.SAF_FOLDER_LABEL)
                         prefs.remove(Keys.KEEP_IMAGES_INTERNAL)
+                        prefs.remove(Keys.APP_STORAGE_VOLUME_PATH)
+                        prefs.remove(Keys.APP_STORAGE_VOLUME_LABEL)
                     }
                 }
             }

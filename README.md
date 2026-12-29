@@ -95,7 +95,7 @@ You don't need a high-end graphics card, a subscription, or an account to get st
     - *__Not recommended__. must be enabled manually in settings. I personally intentionally don't have a default browser set so I can open links in whatever app/browser I want. I **highly** recommend you don't do this.*
 - **Set as Wallpaper**: Set your favorite generated artwork as your phone or tablet's Home Screen, Lock Screen, or both.
     - *(Beta functionality: direct wallpaper setting depends on your device launcher and Android version, or you can use your system wallpaper picker).*
-- **External Storage Management**: Save images in private app storage or export them to your public Pictures/Downloads directory.
+- **External Storage Management**: Save images in internal or removable SD/USB app storage, public Downloads, or custom/cloud SAF folders (including rclone SAF apps such as Round Sync or RSAF).
 
 ### ⚙️ Personalization & Settings
 - **Flexible Navigation**: Choose between a Bottom Navigation Bar, a Navigation Rail (optimized for tablets, foldables, and landscape screens), or ~~Top Tabs~~ *menu*.
