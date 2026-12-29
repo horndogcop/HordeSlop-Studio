@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -39,6 +40,7 @@ import net.hordeslop.studio.ui.activities.MainActivity
 import net.hordeslop.studio.ui.activities.SettingsActivity
 import net.hordeslop.studio.ui.activities.UserActivity
 import net.hordeslop.studio.ui.theme.HordecraftTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -253,5 +255,239 @@ class BottomNavNavigationTest {
         composeTestRule.onNodeWithText("Home").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Models").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("User Lookup").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun customizedBottomBarJustifiesSixItemsWithEqualSpacing() {
+        val sixDests = listOf(
+            ActivityDestination.MAIN,
+            ActivityDestination.IMAGE_GEN,
+            ActivityDestination.GALLERY,
+            ActivityDestination.USER,
+            ActivityDestination.SETTINGS,
+            ActivityDestination.MODELS,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.MAIN,
+                        settings = AppSettings(
+                            onboardingCompleted = true,
+                            useSeparateActivities = false,
+                            navLayout = NavLayoutMode.BOTTOM,
+                            navDestinations = sixDests,
+                            navItemStyle = NavItemStyle.IMAGES_AND_TEXT,
+                        ),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val barBounds = composeTestRule
+            .onNodeWithTag("horde_bottom_navigation_items_container")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val tabs = composeTestRule
+            .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .fetchSemanticsNodes()
+            .sortedBy { it.positionInRoot.x }
+
+        assertEquals(6, tabs.size)
+        assertTrue(
+            "First tab should align with bar left edge (tab=${tabs.first().boundsInRoot.left}, bar=${barBounds.left})",
+            abs(tabs.first().boundsInRoot.left - barBounds.left) <= 2f,
+        )
+        assertTrue(
+            "Last tab should reach bar right edge (tab=${tabs.last().boundsInRoot.right}, bar=${barBounds.right})",
+            abs(tabs.last().boundsInRoot.right - barBounds.right) <= 2f,
+        )
+        val expectedWidth = barBounds.width / 6f
+        tabs.forEach { tab ->
+            assertTrue(
+                "Expected equal justified tab width ~$expectedWidth, got ${tab.size.width}",
+                abs(tab.size.width - expectedWidth) <= 2f,
+            )
+        }
+        for (i in 0 until tabs.lastIndex) {
+            val gap = tabs[i + 1].positionInRoot.x - (tabs[i].positionInRoot.x + tabs[i].size.width)
+            assertTrue("Expected contiguous equal-spaced tabs, gap=$gap", abs(gap) <= 1.5f)
+        }
+    }
+
+    @Test
+    fun customizedBottomBarJustifiesAllNineItemsOnWideScreenWithoutLeftClustering() {
+        val allNine = listOf(
+            ActivityDestination.MAIN,
+            ActivityDestination.IMAGE_GEN,
+            ActivityDestination.GALLERY,
+            ActivityDestination.USER,
+            ActivityDestination.SETTINGS,
+            ActivityDestination.MODELS,
+            ActivityDestination.STYLES,
+            ActivityDestination.WORKERS,
+            ActivityDestination.USER_LOOKUP,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(840.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.SETTINGS,
+                        settings = AppSettings(
+                            onboardingCompleted = true,
+                            useSeparateActivities = false,
+                            navLayout = NavLayoutMode.BOTTOM,
+                            navDestinations = allNine,
+                            navItemStyle = NavItemStyle.TEXT_ONLY,
+                        ),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val barBounds = composeTestRule
+            .onNodeWithTag("horde_bottom_navigation_items_container")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val tabs = composeTestRule
+            .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .fetchSemanticsNodes()
+            .sortedBy { it.positionInRoot.x }
+
+        assertEquals(9, tabs.size)
+        assertTrue(abs(tabs.first().boundsInRoot.left - barBounds.left) <= 2f)
+        assertTrue(
+            "Expected all 9 items to justify across 840dp bar (last right=${tabs.last().boundsInRoot.right}, bar right=${barBounds.right})",
+            abs(tabs.last().boundsInRoot.right - barBounds.right) <= 2f,
+        )
+        val expectedWidth = barBounds.width / 9f
+        tabs.forEach { tab ->
+            assertTrue(
+                "Expected equal tab width ~$expectedWidth, got ${tab.size.width}",
+                abs(tab.size.width - expectedWidth) <= 2f,
+            )
+        }
+    }
+
+    @Test
+    fun customizedBottomBarKeepsUniformSpacingWhenScrollingNineTextOnlyItems() {
+        val allNine = listOf(
+            ActivityDestination.MAIN,
+            ActivityDestination.IMAGE_GEN,
+            ActivityDestination.GALLERY,
+            ActivityDestination.USER,
+            ActivityDestination.SETTINGS,
+            ActivityDestination.MODELS,
+            ActivityDestination.STYLES,
+            ActivityDestination.WORKERS,
+            ActivityDestination.USER_LOOKUP,
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.MAIN,
+                        settings = AppSettings(
+                            onboardingCompleted = true,
+                            useSeparateActivities = false,
+                            navLayout = NavLayoutMode.BOTTOM,
+                            navDestinations = allNine,
+                            navItemStyle = NavItemStyle.TEXT_ONLY,
+                        ),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val tabs = composeTestRule
+            .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .fetchSemanticsNodes()
+            .sortedBy { it.positionInRoot.x }
+
+        assertEquals(9, tabs.size)
+        val widths = tabs.map { it.size.width }
+        val minW = widths.minOrNull() ?: 0
+        val maxW = widths.maxOrNull() ?: 0
+        assertTrue(
+            "Expected uniform slot width across all scrollable tabs, widths=$widths",
+            maxW - minW <= 2 && minW >= 60,
+        )
+        for (i in 0 until tabs.lastIndex) {
+            val gap = tabs[i + 1].positionInRoot.x - (tabs[i].positionInRoot.x + tabs[i].size.width)
+            assertTrue("Expected equal contiguous slot spacing, gap=$gap", abs(gap) <= 1.5f)
+        }
+        composeTestRule.onNode(navTabMatcher("User Lookup")).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun customizedBottomBarJustifiesReducedItemsInImagesOnlyStyle() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.width(400.dp).height(760.dp)) {
+                    HordeModeScaffold(
+                        currentDestination = ActivityDestination.MAIN,
+                        settings = AppSettings(
+                            onboardingCompleted = true,
+                            useSeparateActivities = false,
+                            navLayout = NavLayoutMode.BOTTOM,
+                            navDestinations = listOf(
+                                ActivityDestination.MAIN,
+                                ActivityDestination.MODELS,
+                                ActivityDestination.SETTINGS,
+                            ),
+                            navItemStyle = NavItemStyle.IMAGES_ONLY,
+                        ),
+                        userStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS),
+                        activeJobs = emptyList(),
+                        queuePaused = false,
+                        onDismissOnboarding = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val barBounds = composeTestRule
+            .onNodeWithTag("horde_bottom_navigation_items_container")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val tabs = composeTestRule
+            .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.left }
+
+        assertEquals(3, tabs.size)
+        assertTrue(abs(tabs.first().boundsInRoot.left - barBounds.left) <= 2f)
+        assertTrue(abs(tabs.last().boundsInRoot.right - barBounds.right) <= 2f)
+        val expectedWidth = barBounds.width / 3f
+        tabs.forEach { tab ->
+            assertTrue(
+                "Expected equal justified tab width ~$expectedWidth, got ${tab.boundsInRoot.width}",
+                abs(tab.boundsInRoot.width - expectedWidth) <= 2f,
+            )
+        }
     }
 }

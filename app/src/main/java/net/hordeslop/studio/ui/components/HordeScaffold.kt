@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,8 +85,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -94,6 +97,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -380,83 +384,131 @@ fun HordeModeScaffold(
                         windowInsets = safeSystemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                         modifier = Modifier.testTag("horde_bottom_navigation_bar"),
                     ) {
-                        val useScroll = barEntries.size > 5
-                        Row(
+                        val density = LocalDensity.current
+                        val scrollState = rememberScrollState()
+                        val minSlotPx = with(density) { 60.dp.roundToPx() }
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .let {
-                                    if (useScroll) it.horizontalScroll(rememberScrollState()) else it
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
+                                .testTag("horde_bottom_navigation_items_container"),
                         ) {
-                            barEntries.forEach { entry ->
-                                val selected = entry.dest == currentDestination
-                                val itemMod = if (useScroll) {
-                                    Modifier.defaultMinSize(minWidth = 72.dp)
-                                } else {
-                                    Modifier.weight(1f)
-                                }
-                                HordeTooltipBox(
-                                    tooltip = "Open ${entry.dest.label}",
-                                    modifier = itemMod,
-                                ) {
-                                    val interactionSource = remember { MutableInteractionSource() }
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 64.dp)
-                                            .selectable(
-                                                selected = selected,
-                                                interactionSource = interactionSource,
-                                                indication = null,
-                                                role = Role.Tab,
-                                                onClick = {
-                                                    if (!selected) launchActivityForDestination(context, entry.dest)
-                                                },
-                                            )
-                                            .padding(vertical = 8.dp, horizontal = if (useScroll) 6.dp else 0.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                    ) {
-                                        if (itemStyle != NavItemStyle.TEXT_ONLY) {
-                                            Box(
+                            val containerWidthPx = if (constraints.hasBoundedWidth) {
+                                with(density) { maxWidth.roundToPx() }
+                            } else {
+                                with(density) { config.screenWidthDp.dp.roundToPx() }
+                            }.coerceAtLeast(0)
+                            Layout(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(scrollState),
+                                content = {
+                                    barEntries.forEach { entry ->
+                                        val selected = entry.dest == currentDestination
+                                        HordeTooltipBox(
+                                            tooltip = "Open ${entry.dest.label}",
+                                        ) {
+                                            val interactionSource = remember { MutableInteractionSource() }
+                                            Column(
                                                 modifier = Modifier
-                                                    .width(56.dp)
-                                                    .height(28.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(if (selected) HordeColors.TealContainer else Color.Transparent),
-                                                contentAlignment = Alignment.Center,
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 64.dp)
+                                                    .selectable(
+                                                        selected = selected,
+                                                        interactionSource = interactionSource,
+                                                        indication = null,
+                                                        role = Role.Tab,
+                                                        onClick = {
+                                                            if (!selected) launchActivityForDestination(context, entry.dest)
+                                                        },
+                                                    )
+                                                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center,
                                             ) {
-                                                Icon(
-                                                    imageVector = entry.icon,
-                                                    contentDescription = entry.dest.label,
-                                                    tint = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
-                                                )
+                                                if (itemStyle != NavItemStyle.TEXT_ONLY) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .width(56.dp)
+                                                            .height(28.dp)
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .background(if (selected) HordeColors.TealContainer else Color.Transparent),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = entry.icon,
+                                                            contentDescription = entry.dest.label,
+                                                            tint = if (selected) HordeColors.TealSoft else HordeColors.TextSecondary,
+                                                        )
+                                                    }
+                                                }
+                                                if (itemStyle == NavItemStyle.IMAGES_AND_TEXT) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                }
+                                                if (itemStyle != NavItemStyle.IMAGES_ONLY) {
+                                                    val labelModifier = if (itemStyle == NavItemStyle.TEXT_ONLY) {
+                                                        Modifier
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(if (selected) HordeColors.TealContainer else Color.Transparent)
+                                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                    Box(modifier = labelModifier, contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = entry.dest.label,
+                                                            fontSize = if (itemStyle == NavItemStyle.TEXT_ONLY) 12.sp else 11.sp,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) HordeColors.TealSoft else HordeColors.TextMuted,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                        if (itemStyle == NavItemStyle.IMAGES_AND_TEXT) {
-                                            Spacer(Modifier.height(4.dp))
-                                        }
-                                        if (itemStyle != NavItemStyle.IMAGES_ONLY) {
-                                            val labelModifier = if (itemStyle == NavItemStyle.TEXT_ONLY) {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (selected) HordeColors.TealContainer else Color.Transparent)
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                                            } else {
-                                                Modifier
-                                            }
-                                            Box(modifier = labelModifier, contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = entry.dest.label,
-                                                    fontSize = if (itemStyle == NavItemStyle.TEXT_ONLY) 12.sp else 11.sp,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = if (selected) HordeColors.TealSoft else HordeColors.TextMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
+                                    }
+                                },
+                            ) { measurables, layoutConstraints ->
+                                val count = measurables.size.coerceAtLeast(1)
+                                val maxIntrinsicItemPx = if (count <= 5) {
+                                    0
+                                } else {
+                                    measurables.maxOfOrNull {
+                                        it.maxIntrinsicWidth(layoutConstraints.maxHeight)
+                                    } ?: 0
+                                }
+                                val requiredSlotPx = maxOf(minSlotPx, maxIntrinsicItemPx)
+                                val needsScroll = count > 5 && requiredSlotPx * count > containerWidthPx
+                                val totalWidth = if (needsScroll) {
+                                    requiredSlotPx * count
+                                } else {
+                                    containerWidthPx
+                                }
+                                val placeables = measurables.mapIndexed { index, measurable ->
+                                    val slotWidth = if (needsScroll) {
+                                        requiredSlotPx
+                                    } else {
+                                        val base = containerWidthPx / count
+                                        val extra = containerWidthPx % count
+                                        base + if (index < extra) 1 else 0
+                                    }
+                                    measurable.measure(
+                                        Constraints(
+                                            minWidth = slotWidth,
+                                            maxWidth = slotWidth,
+                                            minHeight = 0,
+                                            maxHeight = layoutConstraints.maxHeight,
+                                        ),
+                                    )
+                                }
+                                val layoutHeight = (placeables.maxOfOrNull { it.height } ?: 0)
+                                    .coerceIn(layoutConstraints.minHeight, layoutConstraints.maxHeight)
+                                layout(totalWidth, layoutHeight) {
+                                    var x = 0
+                                    placeables.forEach { placeable ->
+                                        val y = (layoutHeight - placeable.height) / 2
+                                        placeable.placeRelative(x, y)
+                                        x += placeable.width
                                     }
                                 }
                             }
