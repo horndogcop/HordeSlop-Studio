@@ -210,6 +210,7 @@ fun StudioScreen(
 
     var showHistoryModalMode by remember { mutableStateOf<String?>(null) } // "history" | "favorites" | null
     var promptFocused by remember { mutableStateOf(false) }
+    var negativePromptFocused by remember { mutableStateOf(false) }
     val fieldAlpha: (String, Float) -> Float = { key, base ->
         if (key in studio.omittedRequestFields) base * 0.45f else base
     }
@@ -493,126 +494,72 @@ fun StudioScreen(
                     },
                 )
                 if (!sections.studioPromptCollapsed) {
-                    val promptMaxLines = when (settings.promptExpandMode) {
-                        PromptExpandMode.ALWAYS -> Int.MAX_VALUE
-                        PromptExpandMode.NEVER -> 5
-                        PromptExpandMode.WHEN_FOCUSED -> if (promptFocused) Int.MAX_VALUE else 5
-                    }
-                    val expandIcon = when (settings.promptExpandMode) {
-                        PromptExpandMode.ALWAYS -> Icons.Outlined.UnfoldLess
-                        PromptExpandMode.NEVER -> Icons.Outlined.Fullscreen
-                        PromptExpandMode.WHEN_FOCUSED -> Icons.Outlined.UnfoldMore
-                    }
-                    Surface(
-                        color = HordeColors.BgCanvas.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(fieldAlpha("prompt", 1f))
-                            .border(
-                                width = 1.dp,
-                                color = if (promptFocused) HordeColors.TealPrimary else HordeColors.BorderStrong,
-                                shape = RoundedCornerShape(8.dp),
-                            ),
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            androidx.compose.foundation.text.BasicTextField(
-                                value = studio.prompt,
-                                onValueChange = { next ->
-                                    if (next.count { it == '\n' } >= 4 || next.length > 220) {
-                                        maybeShowPromptExpandTip()
-                                    }
-                                    vm.updatePrompt(next)
-                                },
-                                minLines = 3,
-                                maxLines = promptMaxLines,
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    color = HordeColors.TextPrimary,
-                                    fontSize = 14.sp,
-                                ),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(HordeColors.TealSoft),
-                                decorationBox = { innerTextField ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                                    ) {
-                                        if (studio.prompt.isEmpty()) {
-                                            Text(
-                                                text = "Describe image...",
-                                                fontSize = 13.sp,
-                                                color = HordeColors.TextMuted,
-                                            )
-                                        }
-                                        innerTextField()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onFocusChanged { promptFocused = it.isFocused }
-                                    .testTag("studio_prompt_input"),
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 6.dp, bottom = 4.dp)
-                                    .testTag("studio_prompt_inline_actions"),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TinySquareAction(
-                                    icon = expandIcon,
-                                    description = "Prompt expand: ${settings.promptExpandMode.label}",
-                                    modifier = Modifier.testTag("studio_prompt_expand_mode_button"),
-                                ) {
-                                    maybeShowPromptExpandTip()
-                                    vm.setPromptExpandMode(settings.promptExpandMode.next())
-                                }
-                                TinySquareAction(Icons.Outlined.ContentCopy, "Copy") {
-                                    vm.copyText("prompt", studio.prompt)
-                                }
-                                TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
-                                    val pasted = ClipboardHelper.readPrimaryText(context) ?: return@TinySquareAction
-                                    val parsedLink = GenerationUrlParser.parseString(pasted)
-                                    if (parsedLink?.hasMetadata == true) {
-                                        pasteUrlInitialText = parsedLink.originalUrl
-                                        pasteUrlAllowRawText = true
-                                        showPasteUrlDialog = true
-                                    } else {
-                                        vm.updatePrompt(pasted)
-                                    }
-                                }
-                                TinySquareAction(Icons.Outlined.Clear, "Clear") { vm.updatePrompt("") }
+                    InlineAutoGrowingPromptBox(
+                        value = studio.prompt,
+                        onValueChange = vm::updatePrompt,
+                        placeholder = "Describe image...",
+                        minLines = 3,
+                        collapsedMaxLines = 5,
+                        expandMode = settings.promptExpandMode,
+                        focused = promptFocused,
+                        onFocusedChange = { promptFocused = it },
+                        overflowLineThreshold = 4,
+                        overflowCharThreshold = 220,
+                        onOverflowOrToggleTip = ::maybeShowPromptExpandTip,
+                        onCycleExpandMode = { vm.setPromptExpandMode(settings.promptExpandMode.next()) },
+                        onCopy = { vm.copyText("prompt", studio.prompt) },
+                        onPaste = {
+                            val pasted = ClipboardHelper.readPrimaryText(context) ?: return@InlineAutoGrowingPromptBox
+                            val parsedLink = GenerationUrlParser.parseString(pasted)
+                            if (parsedLink?.hasMetadata == true) {
+                                pasteUrlInitialText = parsedLink.originalUrl
+                                pasteUrlAllowRawText = true
+                                showPasteUrlDialog = true
+                            } else {
+                                vm.updatePrompt(pasted)
                             }
-                        }
-                    }
+                        },
+                        onClear = { vm.updatePrompt("") },
+                        inputTestTag = "studio_prompt_input",
+                        actionsTestTag = "studio_prompt_inline_actions",
+                        expandButtonTestTag = "studio_prompt_expand_mode_button",
+                        expandButtonDescription = "Prompt expand: ${settings.promptExpandMode.label}",
+                        copyDescription = "Copy",
+                        pasteDescription = "Paste",
+                        clearDescription = "Clear",
+                        modifier = Modifier.alpha(fieldAlpha("prompt", 1f)),
+                    )
 
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha((if (studio.cfg <= 1f) 0.45f else 1f) * fieldAlpha("prompt", 1f)),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        OutlinedTextField(
-                            value = studio.negativePrompt,
-                            onValueChange = vm::updateNegativePrompt,
-                            minLines = 2,
-                            maxLines = 3,
-                            label = { Text("Negative", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f).testTag("studio_negative_prompt_input"),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TinySquareAction(Icons.Outlined.ContentCopy, "Copy") {
-                                vm.copyText("negative", studio.negativePrompt)
-                            }
-                            TinySquareAction(Icons.Outlined.ContentPaste, "Paste") {
-                                ClipboardHelper.readPrimaryText(context)?.let(vm::updateNegativePrompt)
-                            }
-                            TinySquareAction(Icons.Outlined.Clear, "Clear") { vm.updateNegativePrompt("") }
-                        }
-                    }
+                    InlineAutoGrowingPromptBox(
+                        value = studio.negativePrompt,
+                        onValueChange = vm::updateNegativePrompt,
+                        placeholder = "Negative prompt...",
+                        minLines = 2,
+                        collapsedMaxLines = 3,
+                        expandMode = settings.promptExpandMode,
+                        focused = negativePromptFocused,
+                        onFocusedChange = { negativePromptFocused = it },
+                        overflowLineThreshold = 2,
+                        overflowCharThreshold = 140,
+                        onOverflowOrToggleTip = ::maybeShowPromptExpandTip,
+                        onCycleExpandMode = { vm.setPromptExpandMode(settings.promptExpandMode.next()) },
+                        onCopy = { vm.copyText("negative", studio.negativePrompt) },
+                        onPaste = {
+                            ClipboardHelper.readPrimaryText(context)?.let(vm::updateNegativePrompt)
+                        },
+                        onClear = { vm.updateNegativePrompt("") },
+                        inputTestTag = "studio_negative_prompt_input",
+                        actionsTestTag = "studio_negative_prompt_inline_actions",
+                        expandButtonTestTag = "studio_negative_prompt_expand_mode_button",
+                        expandButtonDescription = "Negative prompt expand: ${settings.promptExpandMode.label}",
+                        copyDescription = "Copy negative prompt",
+                        pasteDescription = "Paste negative prompt",
+                        clearDescription = "Clear negative prompt",
+                        copyButtonTestTag = "studio_negative_prompt_copy_button",
+                        pasteButtonTestTag = "studio_negative_prompt_paste_button",
+                        clearButtonTestTag = "studio_negative_prompt_clear_button",
+                        modifier = Modifier.alpha((if (studio.cfg <= 1f) 0.45f else 1f) * fieldAlpha("prompt", 1f)),
+                    )
                 }
             }
 
@@ -2786,6 +2733,132 @@ private fun SmallHeaderChip(
     ) {
         icon()
         Text(label, fontSize = 11.sp, color = HordeColors.TextPrimary)
+    }
+}
+
+@Composable
+private fun InlineAutoGrowingPromptBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    minLines: Int,
+    collapsedMaxLines: Int,
+    expandMode: PromptExpandMode,
+    focused: Boolean,
+    onFocusedChange: (Boolean) -> Unit,
+    overflowLineThreshold: Int,
+    overflowCharThreshold: Int,
+    onOverflowOrToggleTip: () -> Unit,
+    onCycleExpandMode: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onClear: () -> Unit,
+    inputTestTag: String,
+    actionsTestTag: String,
+    expandButtonTestTag: String,
+    expandButtonDescription: String,
+    copyDescription: String,
+    pasteDescription: String,
+    clearDescription: String,
+    modifier: Modifier = Modifier,
+    copyButtonTestTag: String? = null,
+    pasteButtonTestTag: String? = null,
+    clearButtonTestTag: String? = null,
+) {
+    val maxLines = when (expandMode) {
+        PromptExpandMode.ALWAYS -> Int.MAX_VALUE
+        PromptExpandMode.NEVER -> collapsedMaxLines
+        PromptExpandMode.WHEN_FOCUSED -> if (focused) Int.MAX_VALUE else collapsedMaxLines
+    }
+    val expandIcon = when (expandMode) {
+        PromptExpandMode.ALWAYS -> Icons.Outlined.UnfoldLess
+        PromptExpandMode.NEVER -> Icons.Outlined.Fullscreen
+        PromptExpandMode.WHEN_FOCUSED -> Icons.Outlined.UnfoldMore
+    }
+    Surface(
+        color = HordeColors.BgCanvas.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (focused) HordeColors.TealPrimary else HordeColors.BorderStrong,
+                shape = RoundedCornerShape(8.dp),
+            ),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            BasicTextField(
+                value = value,
+                onValueChange = { next ->
+                    if (next.count { it == '\n' } >= overflowLineThreshold || next.length > overflowCharThreshold) {
+                        onOverflowOrToggleTip()
+                    }
+                    onValueChange(next)
+                },
+                minLines = minLines,
+                maxLines = maxLines,
+                textStyle = TextStyle(
+                    color = HordeColors.TextPrimary,
+                    fontSize = 14.sp,
+                ),
+                cursorBrush = SolidColor(HordeColors.TealSoft),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                    ) {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                fontSize = 13.sp,
+                                color = HordeColors.TextMuted,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusedChange(it.isFocused) }
+                    .testTag(inputTestTag),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp, bottom = 4.dp)
+                    .testTag(actionsTestTag),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TinySquareAction(
+                    icon = expandIcon,
+                    description = expandButtonDescription,
+                    modifier = Modifier.testTag(expandButtonTestTag),
+                ) {
+                    onOverflowOrToggleTip()
+                    onCycleExpandMode()
+                }
+                TinySquareAction(
+                    icon = Icons.Outlined.ContentCopy,
+                    description = copyDescription,
+                    modifier = if (copyButtonTestTag != null) Modifier.testTag(copyButtonTestTag) else Modifier,
+                    onClick = onCopy,
+                )
+                TinySquareAction(
+                    icon = Icons.Outlined.ContentPaste,
+                    description = pasteDescription,
+                    modifier = if (pasteButtonTestTag != null) Modifier.testTag(pasteButtonTestTag) else Modifier,
+                    onClick = onPaste,
+                )
+                TinySquareAction(
+                    icon = Icons.Outlined.Clear,
+                    description = clearDescription,
+                    modifier = if (clearButtonTestTag != null) Modifier.testTag(clearButtonTestTag) else Modifier,
+                    onClick = onClear,
+                )
+            }
+        }
     }
 }
 
