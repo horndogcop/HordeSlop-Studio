@@ -285,7 +285,7 @@ class SettingsScreenLayoutTest {
     @Test
     fun wideWidthPreservesSectionOrderAndNotificationsSecondToLast() {
         val wideRecorder = RecordingCallbacks(AppSettings(aiNoticeDismissed = false))
-        setSettingsContent(wideRecorder, width = 840.dp, height = 4200.dp)
+        setSettingsContent(wideRecorder, width = 840.dp, height = 6000.dp)
 
         assertStrictVerticalSectionOrder(expectedSectionOrder)
 
