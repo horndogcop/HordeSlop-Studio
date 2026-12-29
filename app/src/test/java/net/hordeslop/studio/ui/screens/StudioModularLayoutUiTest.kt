@@ -123,6 +123,24 @@ class StudioModularLayoutUiTest {
         composeTestRule.onNodeWithTag("studio_wide_pickers_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_sampler_pair_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_post_processing_row").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_wide_post_processing_face_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_wide_post_processing_upscale_row").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Face Fixer") and hasAnyAncestor(hasTestTag("studio_wide_post_processing_face_row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Face Fixer Strength") and hasAnyAncestor(hasTestTag("studio_wide_post_processing_face_row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Upscaler") and hasAnyAncestor(hasTestTag("studio_wide_post_processing_upscale_row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Strip Background") and hasAnyAncestor(hasTestTag("studio_wide_post_processing_upscale_row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         composeTestRule.onAllNodesWithText("Copy API request as curl").assertCountEquals(0)
 
         // Pony baseline swaps Clip Skip beside Sampler inside studio_wide_sampler_pair_row

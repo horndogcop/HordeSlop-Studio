@@ -778,6 +778,7 @@ fun StudioScreen(
                     val preferClipSkipTop = primaryKind == ModelBaselineKind.PONY ||
                         primaryKind == ModelBaselineKind.ILLUSTRIOUS ||
                         primaryKind == ModelBaselineKind.NOOBAI
+                    val showClipSkipBesideSampler = supportsClipSkip && (!studio.clipSkipInAdvanced || preferClipSkipTop)
                     val clipZone = SliderMath.clipSkipZone(studio.clipSkip)
                     val renderClipSkipSlider: @Composable () -> Unit = {
                         Box(modifier = Modifier.alpha(fieldAlpha("clip_skip", if (studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)) 0.7f else enabledParamAlpha))) {
@@ -829,16 +830,18 @@ fun StudioScreen(
                         }
                     }
                     if (isWideLayout) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) { renderSamplerDropdown() }
-                            if (preferClipSkipTop && supportsClipSkip) {
+                        if (showClipSkipBesideSampler) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) { renderSamplerDropdown() }
                                 Box(modifier = Modifier.weight(1f)) { renderClipSkipSlider() }
-                            } else {
-                                Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
+                            }
+                        } else {
+                            Box(modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row")) {
+                                renderSamplerDropdown()
                             }
                         }
                     } else {
@@ -910,13 +913,10 @@ fun StudioScreen(
                                     onSeedChange = vm::updateSeed,
                                     modifier = Modifier.weight(1f).alpha(fieldAlpha("seed", 1f)),
                                 )
-                                if (preferClipSkipTop && supportsClipSkip) {
-                                    Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
-                                } else if (supportsClipSkip) {
-                                    Box(modifier = Modifier.weight(1f)) { renderClipSkipSlider() }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
+                            }
+                            if (supportsClipSkip && !showClipSkipBesideSampler) {
+                                renderClipSkipSlider()
                             }
                         } else {
                             SeedInputField(
@@ -1059,18 +1059,25 @@ fun StudioScreen(
                             )
                         }
                         if (isWideLayout) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth().testTag("studio_wide_post_processing_row"),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    renderFaceFixer()
-                                    renderFaceFixerStrength()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().testTag("studio_wide_post_processing_face_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) { renderFaceFixer() }
+                                    Box(modifier = Modifier.weight(1f)) { renderFaceFixerStrength() }
                                 }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    renderUpscaler()
-                                    renderStripBackground()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().testTag("studio_wide_post_processing_upscale_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) { renderUpscaler() }
+                                    Box(modifier = Modifier.weight(1f)) { renderStripBackground() }
                                 }
                             }
                         } else {
