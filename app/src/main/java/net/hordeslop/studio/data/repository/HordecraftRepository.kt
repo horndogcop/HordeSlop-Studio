@@ -1006,7 +1006,7 @@ class HordecraftRepository(
     private fun markExternalRawRequestJson(rawJson: String): String {
         val obj = HordeJson.parseObjectOrNull(rawJson) ?: return "{}"
         if (!LiveGenerationParser.hasMeaningfulRequestJson(obj)) return "{}"
-        if (obj.containsKey("generator") || obj.containsKey("studio_style") || obj.containsKey("studio_loras")) {
+        if (StudioPayloadMetadata.hasDeclaredProvenance(obj)) {
             return rawJson
         }
         val marked = buildJsonObject {

@@ -16,6 +16,7 @@ import net.hordeslop.studio.domain.GenerationChunk
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.JobStatus
 import net.hordeslop.studio.domain.PseudoModels
+import net.hordeslop.studio.domain.StudioPayloadMetadata
 import net.hordeslop.studio.domain.StudioSubmissionSpec
 import net.hordeslop.studio.domain.StyleContractEngine
 
@@ -105,7 +106,8 @@ object SubmissionQueueCoordinator {
             val resolvedRawPrompt = fallbackSpecStyle?.let { spec.prompt }
             val resolvedRawNegPrompt = fallbackSpecStyle?.let { spec.negativePrompt }
 
-            val provenancePayload = if (payload.containsKey("studio_style") || payload.containsKey("studio_loras")) {
+            // Intentionally checks studio metadata fields only (not raw "generator") so synthetic chunk enrichment still runs.
+            val provenancePayload = if (StudioPayloadMetadata.hasStudioMetadataFields(payload)) {
                 payload
             } else {
                 val syntheticChunk = GenerationChunk(

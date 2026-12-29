@@ -12,13 +12,21 @@ object StudioPayloadMetadata {
     fun isStudioGenerator(rawGenerator: String?): Boolean =
         rawGenerator?.trim().equals(STUDIO_GENERATOR_NAME, ignoreCase = true)
 
+    fun hasStudioMetadataFields(root: JsonObject?): Boolean =
+        root?.objectOrNull("studio_style") != null ||
+            root?.arrayOrNull("studio_loras") != null
+
     fun hasStudioProvenance(
         root: JsonObject?,
         rawGenerator: String? = root?.stringOrNull("generator"),
     ): Boolean =
-        root?.objectOrNull("studio_style") != null ||
-            root?.arrayOrNull("studio_loras") != null ||
-            isStudioGenerator(rawGenerator)
+        hasStudioMetadataFields(root) || isStudioGenerator(rawGenerator)
+
+    fun hasDeclaredProvenance(
+        root: JsonObject?,
+        rawGenerator: String? = root?.stringOrNull("generator"),
+    ): Boolean =
+        hasStudioProvenance(root, rawGenerator) || !rawGenerator.isNullOrBlank()
 
     fun resolveExternalStatus(
         root: JsonObject?,

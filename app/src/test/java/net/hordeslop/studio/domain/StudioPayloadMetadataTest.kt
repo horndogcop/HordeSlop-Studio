@@ -144,4 +144,34 @@ class StudioPayloadMetadataTest {
         assertTrue(StudioPayloadMetadata.hasStudioProvenance(studioLorasOnly))
         assertFalse(StudioPayloadMetadata.resolveExternalStatus(studioLorasOnly))
     }
+
+    @Test
+    fun metadataFieldsAndDeclaredProvenanceRejectBlankAndMalformedEntries() {
+        val blankGenerator = buildJsonObject { put("generator", "   ") }
+        assertFalse(StudioPayloadMetadata.hasStudioMetadataFields(blankGenerator))
+        assertFalse(StudioPayloadMetadata.hasDeclaredProvenance(blankGenerator))
+
+        val malformedFields = buildJsonObject {
+            put("studio_style", "not-an-object")
+            put("studio_loras", "not-an-array")
+        }
+        assertFalse(StudioPayloadMetadata.hasStudioMetadataFields(malformedFields))
+        assertFalse(StudioPayloadMetadata.hasDeclaredProvenance(malformedFields))
+
+        val externalGeneratorOnly = buildJsonObject { put("generator", "ArtBot") }
+        assertFalse(StudioPayloadMetadata.hasStudioMetadataFields(externalGeneratorOnly))
+        assertTrue(StudioPayloadMetadata.hasDeclaredProvenance(externalGeneratorOnly))
+
+        val studioStyleObject = buildJsonObject {
+            put("studio_style", buildJsonObject { put("id", "anime") })
+        }
+        assertTrue(StudioPayloadMetadata.hasStudioMetadataFields(studioStyleObject))
+        assertTrue(StudioPayloadMetadata.hasDeclaredProvenance(studioStyleObject))
+
+        val studioLorasArray = buildJsonObject {
+            put("studio_loras", buildJsonArray {})
+        }
+        assertTrue(StudioPayloadMetadata.hasStudioMetadataFields(studioLorasArray))
+        assertTrue(StudioPayloadMetadata.hasDeclaredProvenance(studioLorasArray))
+    }
 }
