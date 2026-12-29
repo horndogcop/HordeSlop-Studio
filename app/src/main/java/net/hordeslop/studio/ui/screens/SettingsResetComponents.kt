@@ -166,10 +166,7 @@ internal fun ResetSettingsConfirmationDialog(
                 color = HordeColors.TealSoft,
             )
             Text(
-                text = "• AI Horde, Civitai, and user shared API keys
-• Embedded shared-key history and usage tracking
-• Onboarding, notice, and notification permission flags
-• Saved images, prompt history, favorites, and active jobs",
+                text = "• AI Horde, Civitai, and user shared API keys\n• Embedded shared-key history and usage tracking\n• Onboarding, notice, and notification permission flags\n• Saved images, prompt history, favorites, and active jobs",
                 fontSize = 12.sp,
                 color = HordeColors.TextMuted,
             )
