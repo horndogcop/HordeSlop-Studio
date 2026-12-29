@@ -1584,7 +1584,7 @@ fun ModelPickerDialog(
     onToggleMultiModel: (Boolean) -> Unit,
     onToggleModel: (String) -> Unit,
     onChangeDispatchMode: (MultiModelDispatchMode) -> Unit,
-    onTogglePreviews: (Boolean) -> Unit,
+    onTogglePreviews: ((Boolean) -> Unit)? = null,
     onSaveDefaults: (String) -> Unit,
     onResetDefaults: (String) -> Unit,
     onApplyModel: (HordeModel) -> Unit,
@@ -1731,7 +1731,7 @@ fun ModelBrowserContent(
     onToggleMultiModel: (Boolean) -> Unit = {},
     onToggleModel: (String) -> Unit = {},
     onChangeDispatchMode: (MultiModelDispatchMode) -> Unit = {},
-    onTogglePreviews: (Boolean) -> Unit = {},
+    onTogglePreviews: ((Boolean) -> Unit)? = null,
     onSaveDefaults: (String) -> Unit = {},
     onResetDefaults: (String) -> Unit = {},
     onApplyModel: (HordeModel) -> Unit = {},
@@ -1907,7 +1907,7 @@ private fun ModelBrowserHeader(
     hasActiveFilters: Boolean,
     supportsTwoColumns: Boolean,
     onToggleMultiModel: (Boolean) -> Unit,
-    onTogglePreviews: (Boolean) -> Unit,
+    onTogglePreviews: ((Boolean) -> Unit)?,
     onToggleTwoColumns: (Boolean) -> Unit,
     onTogglePagedMode: () -> Unit,
     onResetFilters: () -> Unit,
@@ -1952,22 +1952,24 @@ private fun ModelBrowserHeader(
                     Text("Multimodel", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .align(Alignment.CenterVertically)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .toggleable(
-                        value = showModelPreviews,
-                        role = Role.Checkbox,
-                        onValueChange = onTogglePreviews,
-                    )
-                    .padding(horizontal = 6.dp),
-            ) {
-                Checkbox(checked = showModelPreviews, onCheckedChange = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Previews", fontSize = 12.sp, color = HordeColors.TextSecondary)
+            if (onTogglePreviews != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .toggleable(
+                            value = showModelPreviews,
+                            role = Role.Checkbox,
+                            onValueChange = onTogglePreviews,
+                        )
+                        .padding(horizontal = 6.dp),
+                ) {
+                    Checkbox(checked = showModelPreviews, onCheckedChange = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Previews", fontSize = 12.sp, color = HordeColors.TextSecondary)
+                }
             }
             if (supportsTwoColumns) {
                 Row(

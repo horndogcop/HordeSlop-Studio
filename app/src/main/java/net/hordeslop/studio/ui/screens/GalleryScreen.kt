@@ -119,7 +119,6 @@ import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
-import net.hordeslop.studio.ui.components.PagedScrollToggleChip
 import net.hordeslop.studio.ui.components.computeModalDialogLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -243,7 +242,6 @@ fun GalleryScreen(
     var inspectedJobId by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var fullscreenHudVisible by remember { mutableStateOf(false) }
-    var columnsMenuExpanded by remember { mutableStateOf(false) }
     var pageAnchor by remember(searchQuery, favoritesOnly, filterState, nsfwDisplayMode, settings.galleryPagedMode) {
         mutableStateOf<GalleryPageAnchor?>(null)
     }
@@ -609,48 +607,6 @@ fun GalleryScreen(
                     },
                     modifier = Modifier.testTag(GalleryNsfwTags.GALLERY_TOGGLE),
                 )
-                PagedScrollToggleChip(
-                    paged = settings.galleryPagedMode,
-                    pagedTooltip = "Switch to scrolling gallery",
-                    scrollTooltip = "Switch to paged gallery",
-                    onToggle = { vm.setGalleryPagedMode(!settings.galleryPagedMode) },
-                    modifier = Modifier.testTag("gallery_paged_toggle"),
-                )
-                Box {
-                    Text(
-                        text = "${columns} cols",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TealSoft,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(HordeColors.CardSurface)
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(6.dp))
-                            .clickable { columnsMenuExpanded = true }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                    DropdownMenu(
-                        expanded = columnsMenuExpanded,
-                        onDismissRequest = { columnsMenuExpanded = false },
-                    ) {
-                        (1..6).forEach { count ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (count == 1) "1 per row" else "$count per row",
-                                        fontWeight = if (count == columns) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (count == columns) HordeColors.TealSoft else HordeColors.TextPrimary,
-                                    )
-                                },
-                                onClick = {
-                                    vm.setGalleryColumns(count)
-                                    columnsMenuExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
                 Text(countLabel, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = HordeColors.TextMuted)
             }
         }

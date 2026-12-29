@@ -51,6 +51,8 @@ import net.hordeslop.studio.domain.GalleryFilterPreferences
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.JobStatus
+import net.hordeslop.studio.domain.LauncherIconChoice
+import net.hordeslop.studio.domain.LauncherIconManager
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.StylesPickerFilterState
 import net.hordeslop.studio.service.ForegroundServiceStarter
@@ -424,6 +426,43 @@ class AppContainer(
             transform = { it.copy(stylesRepoUrls = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)) },
             persist = { settingsStore.resetStylesRepoUrls() },
         )
+
+    suspend fun resetSettingsToDefaults(
+        includeLauncherIcon: Boolean = false,
+        includeStorage: Boolean = false,
+    ): AppSettings {
+        val previousBaseUrl = currentBaseUrl.get()
+        settingsWriteMutex.withLock {
+            settingsStore.resetToDefaults(
+                includeLauncherIcon = includeLauncherIcon,
+                includeStorage = includeStorage,
+            )
+            val fresh = settingsStore.settings.first()
+            synchronized(settingsSyncLock) {
+                settingsStoreInitialized = true
+                persistCollapsedSectionsOverridden = false
+                pendingSettingsMutations.clear()
+                _settings.value = fresh
+                currentBaseUrl.set(fresh.apiBaseUrl)
+                currentApiKey.set(fresh.hordeApiKey)
+                lastSyncedNewsNotificationsEnabled = fresh.newsNotificationsEnabled
+            }
+            sectionsCoordinator.resetInMemory(CollapsibleSectionsState())
+            stylesPickerCoordinator.resetInMemory(StylesPickerFilterState())
+            modelsPickerCoordinator.resetInMemory(ModelsPickerFilterState())
+            galleryFilterCoordinator.resetInMemory(GalleryFilterPreferences())
+            if (previousBaseUrl != fresh.apiBaseUrl) {
+                hordeRateLimiter.clearCache()
+            }
+            NewsCheckWorker.cancel(context)
+            storageManager.syncNoMediaFiles(fresh)
+            if (includeLauncherIcon) {
+                LauncherIconManager.applyLauncherIcon(context, LauncherIconChoice.SLIME_PENCIL)
+            }
+            sharedKeyManager.onSettingsChanged(fresh)
+            return fresh
+        }
+    }
 
     fun setPersistCollapsedSections(enabled: Boolean) {
         synchronized(settingsSyncLock) {

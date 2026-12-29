@@ -233,6 +233,7 @@ fun SettingsScreen(
     var showOssCreditsModal by remember { mutableStateOf(false) }
     var showPrivacyLegalModal by remember { mutableStateOf(false) }
     var showHordeWebView by remember { mutableStateOf(false) }
+    var showResetDefaultsDialog by remember { mutableStateOf(false) }
     var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
@@ -1521,6 +1522,9 @@ fun SettingsScreen(
                         }
                     },
                 )
+                ResetSettingsActionRow(
+                    onClick = { showResetDefaultsDialog = true },
+                )
             }
 
             // 7. Notifications (second-to-last)
@@ -1820,6 +1824,15 @@ fun SettingsScreen(
             apiKey = activeKey,
             onDismiss = { showHordeWebView = false },
             onShowMessage = { callbacks.showToast(it) },
+        )
+    }
+    if (showResetDefaultsDialog) {
+        ResetSettingsConfirmationDialog(
+            onDismiss = { showResetDefaultsDialog = false },
+            onConfirmReset = { includeLauncherIcon, includeStorage ->
+                showResetDefaultsDialog = false
+                callbacks.resetSettingsToDefaults(includeLauncherIcon, includeStorage)
+            },
         )
     }
 }

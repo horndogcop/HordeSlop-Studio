@@ -1551,7 +1551,6 @@ fun ModelsScreen(
     ModelBrowserContent(
         models = studio.models,
         showModelPreviews = settings.showModelPreviews,
-        onTogglePreviews = vm::setShowModelPreviews,
         selectable = false,
         filterState = modelsPickerFilter,
         onFilterStateChange = { next -> vm.updateModelsPickerFilter { next } },

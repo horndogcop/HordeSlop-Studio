@@ -209,6 +209,12 @@ object SettingsTestTags {
     const val DB_EXPORT_WARNING_BANNER = "database_export_warning_banner"
     const val DB_EXPORT_INCLUDE_API_KEYS_CHECKBOX = "database_export_include_api_keys_checkbox"
     const val DB_EXPORT_CONFIRM_BUTTON = "database_export_confirm_button"
+    const val SETTINGS_RESET_DEFAULTS_BUTTON = "settings_reset_defaults_button"
+    const val SETTINGS_RESET_DIALOG = "settings_reset_dialog"
+    const val SETTINGS_RESET_LAUNCHER_ICON_CHECKBOX = "settings_reset_launcher_icon_checkbox"
+    const val SETTINGS_RESET_STORAGE_CHECKBOX = "settings_reset_storage_checkbox"
+    const val SETTINGS_RESET_CONFIRM_BUTTON = "settings_reset_confirm_button"
+    const val SETTINGS_RESET_CANCEL_BUTTON = "settings_reset_cancel_button"
 
     const val NOTIFICATIONS_SYSTEM_PERMISSION_ROW = "notifications_system_permission_row"
     const val NOTIFICATIONS_GRID = "notifications_channels_grid"
@@ -273,6 +279,7 @@ data class SettingsCallbacks(
     val importDatabase: (Uri, Boolean) -> Unit,
     val setAiNoticeDismissed: (Boolean) -> Unit,
     val setNewsNotificationsEnabled: (Boolean) -> Unit = {},
+    val resetSettingsToDefaults: (Boolean, Boolean) -> Unit = { _, _ -> },
     val showToast: (String) -> Unit = {},
 )
 
@@ -331,6 +338,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     importDatabase = ::importDatabase,
     setAiNoticeDismissed = ::setAiNoticeDismissed,
     setNewsNotificationsEnabled = ::setNewsNotificationsEnabled,
+    resetSettingsToDefaults = ::resetSettingsToDefaults,
 )
 
 @Composable

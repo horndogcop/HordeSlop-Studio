@@ -3017,6 +3017,25 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun resetSettingsToDefaults(
+        includeLauncherIcon: Boolean = false,
+        includeStorage: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            runCatchingCancellable {
+                app.container.resetSettingsToDefaults(
+                    includeLauncherIcon = includeLauncherIcon,
+                    includeStorage = includeStorage,
+                )
+            }.onSuccess {
+                refreshCatalogs(force = true)
+                showToast("Settings reset to defaults")
+            }.onFailure {
+                showToast("Unable to reset settings")
+            }
+        }
+    }
+
     fun clearStylesCache(onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
             val success = runCatchingCancellable { repo.clearStylesCache() }.getOrDefault(false)

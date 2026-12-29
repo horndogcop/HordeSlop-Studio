@@ -67,6 +67,12 @@ class StartupPreferenceSyncCoordinator<T>(
         launchSerializedPersist()
     }
 
+    fun resetInMemory(value: T) {
+        synchronized(lock) {
+            _state.value = value
+        }
+    }
+
     fun onStoreSettings(settings: AppSettings) {
         val shouldPersistAfterResolution: Boolean
         synchronized(lock) {

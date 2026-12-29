@@ -1978,7 +1978,6 @@ fun StudioScreen(
                 }
             },
             onChangeDispatchMode = vm::updateDispatchMode,
-            onTogglePreviews = vm::setShowModelPreviews,
             onSaveDefaults = vm::saveDefaultsForModel,
             onResetDefaults = vm::resetDefaultsForModel,
             onApplyModel = { m ->

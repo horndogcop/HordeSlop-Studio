@@ -909,4 +909,81 @@ class SettingsDataStore(private val context: Context) {
             }
         }
     }
+
+    /**
+     * Atomically reset user-configurable preferences to their canonical defaults in a single
+     * DataStore edit under [writeMutex], removing legacy `advanced_collapsed` as well.
+     *
+     * Always preserved:
+     * - Credentials DataStore (`horde_api_key`, `civitai_api_key`, `user_shared_key`)
+     * - Coupled account/shared-key metadata (`public_workers_*`, `shared_key_metadata_json`,
+     *   `shared_key_notice_dismissed_key`, `embedded_shared_key_states_json`)
+     * - One-time onboarding/prompt/dedup flags (`onboarding_completed`, `notification_prompt_shown`,
+     *   `ai_notice_dismissed`, `dismissed_news_item_id`, `last_notified_news_item_id`)
+     *
+     * Optional device-bound resets are gated behind [includeLauncherIcon] and [includeStorage].
+     */
+    suspend fun resetToDefaults(
+        includeLauncherIcon: Boolean = false,
+        includeStorage: Boolean = false,
+    ) {
+        withContext(writeDispatcher) {
+            writeMutex.withLock {
+                context.dataStore.edit { prefs ->
+                    prefs.remove(Keys.API_BASE_URL)
+                    prefs.remove(Keys.NAV_LAYOUT)
+                    prefs.remove(Keys.NAV_DESTINATIONS)
+                    prefs.remove(Keys.NAV_ITEM_STYLE)
+                    prefs.remove(Keys.PROMPT_EXPAND_MODE)
+                    prefs.remove(Keys.PROMPT_EXPAND_TIP_SHOWN)
+                    prefs.remove(Keys.GENERATE_BUTTON_PLACEMENT)
+                    prefs.remove(Keys.SHOW_MODEL_PREVIEWS)
+                    prefs.remove(Keys.PIN_NON_SD_MODELS)
+                    prefs.remove(Keys.SKIP_GALLERY_TO_FULLSCREEN)
+                    prefs.remove(Keys.AUTO_CLEAR_COMPLETED_QUEUE)
+                    prefs.remove(Keys.USE_SEPARATE_ACTIVITIES)
+                    prefs.remove(Keys.SHOW_RAW_REQUEST_REVIEW)
+                    prefs.remove(Keys.STYLES_REPO_URLS)
+                    prefs.remove(Keys.PREVENT_MEDIA_INDEXING)
+                    prefs.remove(Keys.ADVANCED_COLLAPSED)
+                    prefs.remove(Keys.PERSIST_COLLAPSED_SECTIONS)
+                    prefs.remove(Keys.COLLAPSED_SECTIONS_JSON)
+                    prefs.remove(Keys.STYLES_PICKER_FILTER_JSON)
+                    prefs.remove(Keys.MODELS_PICKER_FILTER_JSON)
+                    prefs.remove(Keys.GALLERY_FILTER_JSON)
+                    prefs.remove(Keys.NEWS_NOTIFICATIONS_ENABLED)
+                    prefs.remove(Keys.GLOBAL_RATE_LIMIT_SECONDS)
+                    prefs.remove(Keys.MAX_CONCURRENT_REQUESTS)
+                    prefs.remove(Keys.GALLERY_COLUMNS)
+                    prefs.remove(Keys.SHOW_GALLERY_PROMPT_OVERLAY)
+                    prefs.remove(Keys.LIST_DISPLAY_MODE)
+                    prefs.remove(Keys.MODEL_SELECTION_DISPATCH_MODE)
+                    prefs.remove(Keys.USER_MODEL_PRESETS_JSON)
+                    prefs.remove(Keys.CATEGORY_PRESETS_JSON)
+                    prefs.remove(Keys.GALLERY_PAGED_MODE)
+                    prefs.remove(Keys.WORKERS_PAGED_MODE)
+                    prefs.remove(Keys.GALLERY_NSFW_DISPLAY_MODE)
+                    prefs.remove(Keys.LOCK_STYLE_SIZE)
+                    prefs.remove(Keys.BACKGROUND_COLLECTOR_AUTO_MODE)
+                    prefs.remove(Keys.BACKGROUND_COLLECTOR_LAST_ENABLED)
+                    prefs.remove(Keys.EMBED_METADATA_ON_SAVE)
+                    prefs.remove(Keys.SHARE_METADATA_PREFERENCE)
+                    prefs.remove(Keys.GALLERY_DELETE_IMAGE_PREFERENCE)
+                    prefs.remove(Keys.CONFIRM_DELETE_GALLERY_ERROR)
+                    prefs.remove(Keys.CIVITAI_LINK_PREFERENCE)
+                    prefs.remove(Keys.SHARED_KEY_ENABLED)
+                    prefs.remove(Keys.SHARED_KEY_AUTO_OVERFLOW)
+                    if (includeLauncherIcon) {
+                        prefs.remove(Keys.LAUNCHER_ICON)
+                    }
+                    if (includeStorage) {
+                        prefs.remove(Keys.STORAGE_MODE)
+                        prefs.remove(Keys.SAF_TREE_URI)
+                        prefs.remove(Keys.SAF_FOLDER_LABEL)
+                        prefs.remove(Keys.KEEP_IMAGES_INTERNAL)
+                    }
+                }
+            }
+        }
+    }
 }

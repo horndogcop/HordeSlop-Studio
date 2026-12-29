@@ -220,7 +220,7 @@ All application Kotlin lives under `app/src/main/java/net/hordeslop/studio/` (pl
 
 ## Pre-Change Checklist
 
-- [ ] Updated Room migration, `AppSettings`, and `DatabaseBackup` together for any schema or preference change.
+- [ ] Updated Room migration, `AppSettings`, `DatabaseBackup`, and `SettingsDataStore.resetToDefaults(...)` (explicitly classifying every new preference as **Reset**, **Optional Confirm**, or **Omit**, with matching tests) for any schema or preference change.
 - [ ] Preserved `hordeslop_studio_credentials` backup/transfer exclusions.
 - [ ] Routed new API calls through `HordeRateLimitGovernor` with the right `EndpointBucketId` and `PriorityLane`.
 - [ ] Propagated `CancellationException` and moved file/URI/JSON I/O to `Dispatchers.IO`.
