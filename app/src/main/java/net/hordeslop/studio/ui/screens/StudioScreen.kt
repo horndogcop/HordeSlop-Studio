@@ -145,8 +145,12 @@ import net.hordeslop.studio.domain.SharedKeyPolicy
 import net.hordeslop.studio.domain.SizeMathEngine
 import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.domain.SliderZone
+import net.hordeslop.studio.domain.PseudoModels
 import net.hordeslop.studio.domain.StudioSectionSummaryFormatter
 import net.hordeslop.studio.domain.StyleFieldLock
+import net.hordeslop.studio.domain.StyleSizeResolution
+import net.hordeslop.studio.domain.SummaryIndicator
+import net.hordeslop.studio.domain.SummaryIndicatorTone
 import net.hordeslop.studio.domain.TemplatePrompts
 import net.hordeslop.studio.domain.TiInjectMode
 import net.hordeslop.studio.domain.TriStateNsfwFilter
@@ -235,6 +239,7 @@ fun StudioScreen(
     var pendingRemoveFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
     var pendingRawReviewPayloads by remember { mutableStateOf<List<String>?>(null) }
     var viewOnlyRawJsonPayloads by remember { mutableStateOf<List<String>?>(null) }
+    var lockedSettingsCollapsed by rememberSaveable { mutableStateOf(false) }
 
     val assetFavorites by vm.assetFavorites.collectAsState()
 
@@ -293,7 +298,45 @@ fun StudioScreen(
     val isMultiStyle = studio.multiStyleEnabled && activeNonEmptyStyles.size > 1
     val enabledParamAlpha = if (isMultiStyle) 0.90f else 1.0f
     val sizeResolution = studio.resolveSize(sizeLockEnabled = settings.lockStyleSize)
-    val sizeLocked = sizeResolution.isWidthLocked && sizeResolution.isHeightLocked
+    val sizeLocked = sizeResolution.isLocked
+    val supportsClipSkip = remember(studio.selectedModels, studio.models) {
+        ModelBaselines.supportsClipSkip(studio.selectedModels, studio.models)
+    }
+    val modelLocked = studio.isFieldLocked(StyleFieldLock.MODEL)
+    val stepsLocked = studio.isFieldLocked(StyleFieldLock.STEPS)
+    val cfgLocked = studio.isFieldLocked(StyleFieldLock.CFG)
+    val clipSkipLocked = supportsClipSkip && studio.isFieldLocked(StyleFieldLock.CLIP_SKIP)
+    val samplerLocked = studio.isFieldLocked(StyleFieldLock.SAMPLER)
+    val schedulerLocked = studio.isFieldLocked(StyleFieldLock.SCHEDULER)
+    val lockedStudioFields = remember(
+        studio.activeStyles,
+        studio.selectedModels,
+        studio.steps,
+        studio.cfg,
+        studio.clipSkip,
+        studio.sampler,
+        studio.scheduler,
+        sizeResolution,
+        supportsClipSkip,
+        modelLocked,
+        stepsLocked,
+        cfgLocked,
+        clipSkipLocked,
+        samplerLocked,
+        schedulerLocked,
+    ) {
+        resolveLockedStudioFields(
+            studio = studio,
+            sizeResolution = sizeResolution,
+            supportsClipSkip = supportsClipSkip,
+            modelLocked = modelLocked,
+            stepsLocked = stepsLocked,
+            cfgLocked = cfgLocked,
+            clipSkipLocked = clipSkipLocked,
+            samplerLocked = samplerLocked,
+            schedulerLocked = schedulerLocked,
+        )
+    }
     val inFlightEmbeddedCount = remember(jobs) {
         jobs.count { job ->
             job.authSource == JobAuthSource.EMBEDDED_SHARED &&
@@ -668,8 +711,12 @@ fun StudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(modifier = Modifier.weight(1f)) { renderStylePicker() }
-                        Box(modifier = Modifier.weight(1f)) { renderModelsPicker() }
-                        Box(modifier = Modifier.weight(1f)) { renderSizePicker() }
+                        if (!modelLocked) {
+                            Box(modifier = Modifier.weight(1f)) { renderModelsPicker() }
+                        }
+                        if (!sizeLocked) {
+                            Box(modifier = Modifier.weight(1f)) { renderSizePicker() }
+                        }
                     }
                     renderAvailabilityRow()
                 } else {
@@ -683,9 +730,13 @@ fun StudioScreen(
                     )
                     if (!sections.studioModelsCollapsed) {
                         renderStylePicker()
-                        renderModelsPicker()
+                        if (!modelLocked) {
+                            renderModelsPicker()
+                        }
                         renderAvailabilityRow()
-                        renderSizePicker()
+                        if (!sizeLocked) {
+                            renderSizePicker()
+                        }
                     }
                 }
             }
@@ -759,20 +810,22 @@ fun StudioScreen(
                         }
                     }
                     if (isWideLayout) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) { renderStepsSlider() }
-                            Box(modifier = Modifier.weight(1f)) { renderCfgSlider() }
+                        if (!stepsLocked && !cfgLocked) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) { renderStepsSlider() }
+                                Box(modifier = Modifier.weight(1f)) { renderCfgSlider() }
+                            }
+                        } else if (!stepsLocked) {
+                            renderStepsSlider()
+                        } else if (!cfgLocked) {
+                            renderCfgSlider()
                         }
                     } else {
-                        renderStepsSlider()
-                        renderCfgSlider()
-                    }
-
-                    val supportsClipSkip = remember(studio.selectedModels, studio.models) {
-                        ModelBaselines.supportsClipSkip(studio.selectedModels, studio.models)
+                        if (!stepsLocked) renderStepsSlider()
+                        if (!cfgLocked) renderCfgSlider()
                     }
                     val primaryKind = remember(primaryModel) { ModelBaselines.classifyModel(primaryModel) }
                     val preferClipSkipTop = primaryKind == ModelBaselineKind.PONY ||
@@ -829,8 +882,14 @@ fun StudioScreen(
                             )
                         }
                     }
+                    val showClipSkipInSampling = showClipSkipBesideSampler && !clipSkipLocked
+                    val showSamplingTopDivider = if (isWideLayout) {
+                        !stepsLocked || !cfgLocked || !samplerLocked || showClipSkipInSampling
+                    } else {
+                        !stepsLocked || !cfgLocked || !samplerLocked || (supportsClipSkip && !studio.clipSkipInAdvanced && !clipSkipLocked)
+                    }
                     if (isWideLayout) {
-                        if (showClipSkipBesideSampler) {
+                        if (!samplerLocked && showClipSkipInSampling) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row"),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -839,19 +898,27 @@ fun StudioScreen(
                                 Box(modifier = Modifier.weight(1f)) { renderSamplerDropdown() }
                                 Box(modifier = Modifier.weight(1f)) { renderClipSkipSlider() }
                             }
-                        } else {
+                        } else if (!samplerLocked) {
                             Box(modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row")) {
                                 renderSamplerDropdown()
                             }
+                        } else if (showClipSkipInSampling) {
+                            Box(modifier = Modifier.fillMaxWidth().testTag("studio_wide_sampler_pair_row")) {
+                                renderClipSkipSlider()
+                            }
                         }
                     } else {
-                        if (supportsClipSkip && !studio.clipSkipInAdvanced) {
+                        if (supportsClipSkip && !studio.clipSkipInAdvanced && !clipSkipLocked) {
                             renderClipSkipSlider()
                         }
-                        renderSamplerDropdown()
+                        if (!samplerLocked) {
+                            renderSamplerDropdown()
+                        }
                     }
 
-                    HorizontalDivider(color = HordeColors.BorderSubtle)
+                    if (showSamplingTopDivider) {
+                        HorizontalDivider(color = HordeColors.BorderSubtle)
+                    }
 
                     val supportsHiresFix = remember(studio.primaryModel) {
                         HordeConstants.supportsHiresFix(studio.primaryModel)
@@ -902,20 +969,29 @@ fun StudioScreen(
 
                     if (!sections.studioAdvancedCollapsed) {
                         if (isWideLayout) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Bottom,
-                            ) {
+                            if (!schedulerLocked) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    SeedInputField(
+                                        seed = studio.seed,
+                                        enabled = true,
+                                        onSeedChange = vm::updateSeed,
+                                        modifier = Modifier.weight(1f).alpha(fieldAlpha("seed", 1f)),
+                                    )
+                                    Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
+                                }
+                            } else {
                                 SeedInputField(
                                     seed = studio.seed,
                                     enabled = true,
                                     onSeedChange = vm::updateSeed,
-                                    modifier = Modifier.weight(1f).alpha(fieldAlpha("seed", 1f)),
+                                    modifier = Modifier.fillMaxWidth().alpha(fieldAlpha("seed", 1f)),
                                 )
-                                Box(modifier = Modifier.weight(1f)) { renderSchedulerDropdown() }
                             }
-                            if (supportsClipSkip && !showClipSkipBesideSampler) {
+                            if (supportsClipSkip && !showClipSkipBesideSampler && !clipSkipLocked) {
                                 renderClipSkipSlider()
                             }
                         } else {
@@ -925,8 +1001,10 @@ fun StudioScreen(
                                 onSeedChange = vm::updateSeed,
                                 modifier = Modifier.fillMaxWidth().alpha(fieldAlpha("seed", 1f)),
                             )
-                            renderSchedulerDropdown()
-                            if (supportsClipSkip && studio.clipSkipInAdvanced) {
+                            if (!schedulerLocked) {
+                                renderSchedulerDropdown()
+                            }
+                            if (supportsClipSkip && studio.clipSkipInAdvanced && !clipSkipLocked) {
                                 renderClipSkipSlider()
                             }
                         }
@@ -1162,6 +1240,35 @@ fun StudioScreen(
                             testTag = "studio_prompt_filter_row",
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                }
+            }
+
+            // 3b. Read-only Locked Settings (shown only when one or more parameters are hard-locked)
+            if (lockedStudioFields.isNotEmpty()) {
+                StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_locked_settings") {
+                    CollapsibleSectionHeader(
+                        title = "Locked Settings",
+                        collapsed = lockedSettingsCollapsed,
+                        onToggle = { lockedSettingsCollapsed = !lockedSettingsCollapsed },
+                        headerTestTag = "studio_header_locked_settings",
+                        iconAtEnd = true,
+                        collapsedSummary = listOf(
+                            SummaryIndicator(
+                                text = "${lockedStudioFields.size} locked",
+                                tone = SummaryIndicatorTone.DISABLED,
+                            ),
+                        ),
+                    )
+                    if (!lockedSettingsCollapsed) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            lockedStudioFields.forEach { field ->
+                                LockedSettingReadOnlyRow(field = field)
+                            }
+                        }
                     }
                 }
             }
@@ -2698,6 +2805,219 @@ private fun TinySquareAction(
             .background(HordeColors.ElevatedButton),
     ) {
         Icon(icon, contentDescription = description, tint = HordeColors.TextSecondary, modifier = Modifier.size(15.dp))
+    }
+}
+
+private data class LockedStudioField(
+    val key: String,
+    val label: String,
+    val value: String,
+    val reason: String,
+)
+
+private fun resolveStyleLockReason(studio: StudioUiState, lock: StyleFieldLock): String {
+    val styleNames = studio.activeStyles
+        .filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) && lock in it.lockedFields }
+        .map { it.name }
+        .distinct()
+    return if (styleNames.isEmpty()) {
+        "Locked by active style"
+    } else {
+        "Style: ${styleNames.joinToString(", ")}"
+    }
+}
+
+private fun resolveSizeLockReason(
+    studio: StudioUiState,
+    sizeResolution: StyleSizeResolution,
+    styleIds: List<String?>,
+): String {
+    val styleNames = styleIds
+        .filterNotNull()
+        .mapNotNull { id -> studio.activeStyles.firstOrNull { it.id == id }?.name }
+        .distinct()
+    val styleSuffix = if (styleNames.isNotEmpty()) styleNames.joinToString(", ") else null
+    return when {
+        sizeResolution.isLockedByStylePolicy && sizeResolution.isLockedBySetting ->
+            if (styleSuffix != null) "Style: $styleSuffix (Size Lock)" else "Locked by Style & Size Lock"
+        sizeResolution.isLockedBySetting ->
+            if (styleSuffix != null) "Size Lock setting ($styleSuffix)" else "Size Lock setting"
+        else ->
+            if (styleSuffix != null) "Style: $styleSuffix" else "Locked by active style"
+    }
+}
+
+private fun resolveLockedStudioFields(
+    studio: StudioUiState,
+    sizeResolution: StyleSizeResolution,
+    supportsClipSkip: Boolean,
+    modelLocked: Boolean,
+    stepsLocked: Boolean,
+    cfgLocked: Boolean,
+    clipSkipLocked: Boolean,
+    samplerLocked: Boolean,
+    schedulerLocked: Boolean,
+): List<LockedStudioField> = buildList {
+    if (modelLocked) {
+        val modelValue = if (studio.selectedModels.size == 1) {
+            studio.selectedModels.first()
+        } else {
+            "${studio.selectedModels.first()} +${studio.selectedModels.size - 1}"
+        }
+        add(
+            LockedStudioField(
+                key = "model",
+                label = "Models",
+                value = modelValue,
+                reason = resolveStyleLockReason(studio, StyleFieldLock.MODEL),
+            ),
+        )
+    }
+    when {
+        sizeResolution.isLocked -> {
+            add(
+                LockedStudioField(
+                    key = "size",
+                    label = "Size",
+                    value = "${sizeResolution.width} × ${sizeResolution.height} · ${SizeMathEngine.formatAspectRatioLabel(sizeResolution.width, sizeResolution.height)} · ${SizeMathEngine.formatMegapixels(sizeResolution.width, sizeResolution.height)}",
+                    reason = resolveSizeLockReason(
+                        studio = studio,
+                        sizeResolution = sizeResolution,
+                        styleIds = listOf(sizeResolution.winningWidthStyleId, sizeResolution.winningHeightStyleId),
+                    ),
+                ),
+            )
+        }
+        sizeResolution.isWidthLocked -> {
+            add(
+                LockedStudioField(
+                    key = "width",
+                    label = "Width",
+                    value = "${sizeResolution.width} px",
+                    reason = resolveSizeLockReason(
+                        studio = studio,
+                        sizeResolution = sizeResolution,
+                        styleIds = listOf(sizeResolution.winningWidthStyleId),
+                    ),
+                ),
+            )
+        }
+        sizeResolution.isHeightLocked -> {
+            add(
+                LockedStudioField(
+                    key = "height",
+                    label = "Height",
+                    value = "${sizeResolution.height} px",
+                    reason = resolveSizeLockReason(
+                        studio = studio,
+                        sizeResolution = sizeResolution,
+                        styleIds = listOf(sizeResolution.winningHeightStyleId),
+                    ),
+                ),
+            )
+        }
+    }
+    if (stepsLocked) {
+        add(
+            LockedStudioField(
+                key = "steps",
+                label = "Steps",
+                value = "${studio.steps}",
+                reason = resolveStyleLockReason(studio, StyleFieldLock.STEPS),
+            ),
+        )
+    }
+    if (cfgLocked) {
+        add(
+            LockedStudioField(
+                key = "cfg",
+                label = "CFG Scale",
+                value = NumberFormatters.formatFixed(studio.cfg, 1),
+                reason = resolveStyleLockReason(studio, StyleFieldLock.CFG),
+            ),
+        )
+    }
+    if (supportsClipSkip && clipSkipLocked) {
+        add(
+            LockedStudioField(
+                key = "clip_skip",
+                label = "Clip Skip",
+                value = "${studio.clipSkip}",
+                reason = resolveStyleLockReason(studio, StyleFieldLock.CLIP_SKIP),
+            ),
+        )
+    }
+    if (samplerLocked) {
+        add(
+            LockedStudioField(
+                key = "sampler",
+                label = "Sampler",
+                value = studio.sampler,
+                reason = resolveStyleLockReason(studio, StyleFieldLock.SAMPLER),
+            ),
+        )
+    }
+    if (schedulerLocked) {
+        add(
+            LockedStudioField(
+                key = "scheduler",
+                label = "Scheduler",
+                value = studio.scheduler,
+                reason = resolveStyleLockReason(studio, StyleFieldLock.SCHEDULER),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun LockedSettingReadOnlyRow(
+    field: LockedStudioField,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("studio_locked_field_${field.key}")
+            .alpha(0.78f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(HordeColors.SubCardSurface.copy(alpha = 0.7f))
+            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Lock,
+            contentDescription = "Locked",
+            tint = HordeColors.TextMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = field.label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = HordeColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = field.reason,
+                fontSize = 11.sp,
+                color = HordeColors.TextMuted.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = field.value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HordeColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+        )
     }
 }
 
