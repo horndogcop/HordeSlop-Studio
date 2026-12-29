@@ -1290,7 +1290,7 @@ internal fun AppStorageDialog(
                     color = HordeColors.AmberText,
                 )
                 Text(
-                    text = "All images stored in App Storage (both internal app storage and external Android/data app folders) are permanently deleted if you uninstall HordeSlop Studio or clear app data.",
+                    text = "Saving images in App Storage is discouraged: all images stored in App Storage (both internal app storage and external Android/data app folders) are permanently deleted if you uninstall HordeSlop Studio or clear app data.",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )
@@ -1427,7 +1427,7 @@ internal fun AppStorageDialog(
                     )
                 }
                 Text(
-                    text = "To save directly to cloud storage instead, use "Tap to choose a custom folder" in Storage settings. Providers without native SAF support can still be mounted through an rclone SAF app such as Round Sync or RSAF:",
+                    text = "To save directly to cloud storage instead, use \"Tap to choose a custom folder\" in Storage settings. Providers without native SAF support can still be mounted through an rclone SAF app such as Round Sync or RSAF:",
                     fontSize = 12.sp,
                     color = HordeColors.TextSecondary,
                 )
