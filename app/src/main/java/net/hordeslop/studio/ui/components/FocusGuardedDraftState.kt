@@ -137,10 +137,14 @@ class FocusGuard internal constructor(
     }
 
     fun commit(clearFocus: Boolean = false) {
+        val wasFocused = hasFocus
         // Clear focus flag before clearFocus() so synchronous blur callbacks cannot double-commit.
         hasFocus = false
         if (clearFocus) {
             onClearFocus()
+        }
+        if (wasFocused) {
+            onFocusChanged?.invoke(false)
         }
         onCommit?.invoke()
     }
