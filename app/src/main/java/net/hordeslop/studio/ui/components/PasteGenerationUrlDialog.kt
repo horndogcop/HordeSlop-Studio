@@ -265,6 +265,7 @@ fun PasteGenerationUrlDialog(
                     }
                 }
         }
+    }
 }
 
 @Composable
