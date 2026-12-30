@@ -683,11 +683,11 @@ fun SettingsScreen(
                         .coerceIn(1, 100)
                     val smartRateHelperText = when {
                         !isOfficialEndpoint ->
-                            "Cap active server requests (1–30). Custom servers use relaxed automatic rate limits."
+                            "Cap active requests (1–30). Custom servers use relaxed automatic rate limits."
                         draftMaxConcurrent >= ConcurrentRequestPolicy.MAX_LIMIT ->
-                            "Cap active server requests (1–30). Smart rate limiter is at 100% budget."
+                            "Cap active requests (1–30). Smart limiter at 100%."
                         else ->
-                            "Cap active server requests (1–30) and scale smart rate budget to $sharePct% when sharing with another UI."
+                            "Cap active requests (1–30) and scale smart rate budget to $sharePct% when sharing with another UI."
                     }
                     SettingsSliderCard(
                         label = "Max Concurrent Requests",
