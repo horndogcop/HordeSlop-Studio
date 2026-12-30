@@ -346,12 +346,14 @@ fun UserProfileModalContent(
     canTransferKudos: Boolean = false,
     onTransferKudos: ((String) -> Unit)? = null,
 ) {
+    val baseUsername = HordeManagementPolicy.extractEditableUsername(stats.username, stats.userId)
     val usernameDraft = rememberFocusGuardedDraftState(
-        externalValue = stats.username ?: "",
+        externalValue = baseUsername,
         resetKey = stats.userId,
-    ) { draft ->
-        if (draft.trim() != (stats.username ?: "")) {
-            onUpdateFields(draft, null, null)
+        normalizeBeforeCommit = { raw -> HordeManagementPolicy.extractEditableUsername(raw, stats.userId) },
+    ) { cleanDraft ->
+        if (cleanDraft != baseUsername) {
+            onUpdateFields(cleanDraft, null, null)
         }
     }
     val contactDraft = rememberFocusGuardedDraftState(
@@ -475,6 +477,12 @@ private fun UserProfileBodyContent(
                         BlurCommitTextField(
                             state = usernameDraft,
                             label = { Text("Username (3–100 chars)") },
+                            suffix = {
+                                Text(
+                                    text = "#${stats.userId}",
+                                    color = HordeColors.TextMuted,
+                                )
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("profile_username_input"),
@@ -535,7 +543,7 @@ private fun UserProfileBodyContent(
             }
 
             if (!isOwnProfile && stats.userId > 0L) {
-                val formattedHandle = stats.username?.takeIf { it.isNotBlank() }?.let { "$it#${stats.userId}" } ?: "#${stats.userId}"
+                val formattedHandle = HordeManagementPolicy.formatUserHandle(stats.username, stats.userId)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -972,12 +980,14 @@ fun UserLookupPanel(
             }
         }
         if (profile != null) {
+            val baseUsername = HordeManagementPolicy.extractEditableUsername(profile.username, profile.userId)
             val usernameDraft = rememberFocusGuardedDraftState(
-                externalValue = profile.username ?: "",
+                externalValue = baseUsername,
                 resetKey = profile.userId,
-            ) { draft ->
-                if (profile.isOwnProfile && draft.trim() != (profile.username ?: "")) {
-                    onUpdateOwnFields(draft, null, null)
+                normalizeBeforeCommit = { raw -> HordeManagementPolicy.extractEditableUsername(raw, profile.userId) },
+            ) { cleanDraft ->
+                if (profile.isOwnProfile && cleanDraft != baseUsername) {
+                    onUpdateOwnFields(cleanDraft, null, null)
                 }
             }
             val contactDraft = rememberFocusGuardedDraftState(

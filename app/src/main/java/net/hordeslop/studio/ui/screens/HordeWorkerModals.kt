@@ -901,7 +901,8 @@ fun WorkersBrowserContent(
                             text = if (lookup.notFound) {
                                 "User #${lookup.userId} not found"
                             } else {
-                                "User: ${lookup.username ?: "#${lookup.userId}"} (#${lookup.userId}) · ${lookup.totalWorkerCount} worker(s)"
+                                val handle = HordeManagementPolicy.formatUserHandle(lookup.username, lookup.userId)
+                                "User: $handle · ${lookup.totalWorkerCount} worker(s)"
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,

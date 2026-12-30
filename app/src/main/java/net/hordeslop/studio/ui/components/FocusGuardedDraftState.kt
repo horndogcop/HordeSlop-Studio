@@ -93,6 +93,7 @@ fun BlurCommitTextField(
     state: FocusGuardedDraftState,
     label: @Composable (() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
     singleLine: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -101,6 +102,7 @@ fun BlurCommitTextField(
         onValueChange = { state.text = it },
         label = label,
         placeholder = placeholder,
+        suffix = suffix,
         singleLine = singleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(

@@ -4077,7 +4077,10 @@ class MainViewModel internal constructor(
             showToast("Personal API key profile not loaded yet")
             return
         }
-        val cleanUsername = username?.trim()?.takeIf { it != snapshot.username }
+        val currentBaseUsername = HordeManagementPolicy.extractEditableUsername(snapshot.username, snapshot.userId)
+        val cleanUsername = username
+            ?.let { HordeManagementPolicy.extractEditableUsername(it, snapshot.userId) }
+            ?.takeIf { it != currentBaseUsername }
         val cleanContact = contact?.trim()?.takeIf { it != (snapshot.contact ?: "") }
         val cleanPublicWorkers = publicWorkers?.takeIf { it != snapshot.publicWorkers }
         if (cleanUsername == null && cleanContact == null && cleanPublicWorkers == null) return
@@ -4096,7 +4099,9 @@ class MainViewModel internal constructor(
                 state.copy(
                     profileSaving = true,
                     userStats = state.userStats.copy(
-                        username = cleanUsername ?: state.userStats.username,
+                        username = cleanUsername?.let {
+                            HordeManagementPolicy.formatUserHandle(it, snapshot.userId)
+                        } ?: state.userStats.username,
                         contact = cleanContact ?: state.userStats.contact,
                         publicWorkers = cleanPublicWorkers ?: state.userStats.publicWorkers,
                     ),
@@ -4114,7 +4119,9 @@ class MainViewModel internal constructor(
                     state.copy(
                         profileSaving = false,
                         userStats = state.userStats.copy(
-                            username = result.username ?: state.userStats.username,
+                            username = result.username?.let {
+                                HordeManagementPolicy.formatUserHandle(it, snapshot.userId)
+                            } ?: state.userStats.username,
                             contact = result.contact ?: state.userStats.contact,
                             publicWorkers = savedPublicWorkers ?: state.userStats.publicWorkers,
                         ),

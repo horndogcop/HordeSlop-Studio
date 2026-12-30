@@ -21,7 +21,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import java.util.Locale
 import kotlin.math.abs
 import net.hordeslop.studio.domain.AuthMode
@@ -749,6 +756,8 @@ class HordeManagementUiTest {
         composeTestRule.waitForIdle()
         assertEquals(listOf(42L), lookedUpIds)
         composeTestRule.onNodeWithTag("worker_user_lookup_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithText("User: alice#42 · 2 worker(s)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("alice#42 (#42)", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("This user's workers are private / hidden by the owner.").assertIsDisplayed()
     }
 
@@ -1770,5 +1779,98 @@ class HordeManagementUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("worker_owner_lookup_button").performScrollTo().performClick()
         assertEquals("zefexi5090#547884", inspectedOwner)
+    }
+
+    @Test
+    fun userProfileModalDoesNotDuplicateDiscriminatorOnLookup() {
+        var transferredTo: String? = null
+        val otherProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            username = "researcher#547884",
+            userId = 547884L,
+            kudos = 5000.0,
+            workerCount = 2,
+            workersVisible = false,
+            isOwnProfile = false,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = otherProfile,
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { _, _, _ -> },
+                    onOpenWorkers = {},
+                    onOpenSharedKeys = {},
+                    onOpenAppSettings = {},
+                    onDismiss = {},
+                    isOwnProfile = false,
+                    canTransferKudos = true,
+                    onTransferKudos = { transferredTo = it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("inspected_user_header").assertIsDisplayed()
+        composeTestRule.onNodeWithText("researcher#547884").assertIsDisplayed()
+        composeTestRule.onNodeWithText("researcher#547884#547884").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("profile_transfer_kudos_button").performClick()
+        assertEquals("researcher#547884", transferredTo)
+    }
+
+    @Test
+    fun ownProfileUsernameEditorExcludesAndStripsImmutableIdSuffix() {
+        val submittedUsernames = mutableListOf<String?>()
+        val ownProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            username = "researcher#547884",
+            userId = 547884L,
+            kudos = 5000.0,
+            isOwnProfile = true,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserProfileModalContent(
+                    stats = ownProfile,
+                    saving = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onUpdateFields = { username, _, _ -> submittedUsernames += username },
+                    onOpenWorkers = {},
+                    onOpenSharedKeys = {},
+                    onOpenAppSettings = {},
+                    onDismiss = {},
+                    isOwnProfile = true,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val editableText = composeTestRule.onNodeWithTag("profile_username_input")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(SemanticsProperties.EditableText)
+            ?.text
+        assertEquals("researcher", editableText)
+        composeTestRule.onNode(
+            hasText("#547884") and hasAnyAncestor(hasTestTag("profile_username_input")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("profile_username_input")
+            .performTextReplacement("new_researcher#547884")
+        composeTestRule.onNodeWithTag("profile_username_input")
+            .performImeAction()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf("new_researcher"), submittedUsernames)
     }
 }

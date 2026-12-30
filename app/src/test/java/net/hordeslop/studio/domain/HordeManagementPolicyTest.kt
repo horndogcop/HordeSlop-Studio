@@ -402,4 +402,33 @@ class HordeManagementPolicyTest {
             HordeManagementPolicy.sortWorkers(all, WorkerSortOption.NAME).map { it.id },
         )
     }
+
+    @Test
+    fun formatUserHandleAvoidsDuplicatingNumericIdDiscriminator() {
+        assertEquals("researcher#547884", HordeManagementPolicy.formatUserHandle("researcher#547884", 547884L))
+        assertEquals("researcher#547884", HordeManagementPolicy.formatUserHandle("  researcher#547884  ", 547884L))
+        assertEquals("researcher#547884", HordeManagementPolicy.formatUserHandle("researcher", 547884L))
+        assertEquals("#547884", HordeManagementPolicy.formatUserHandle("", 547884L))
+        assertEquals("#547884", HordeManagementPolicy.formatUserHandle(null, 547884L))
+        assertEquals("alice#101", HordeManagementPolicy.formatUserHandle("alice#101", 0L))
+        assertEquals("", HordeManagementPolicy.formatUserHandle(null, 0L))
+        assertEquals("cool#name#12345", HordeManagementPolicy.formatUserHandle("cool#name#12345", 12345L))
+        assertEquals("cool#name#12345", HordeManagementPolicy.formatUserHandle("cool#name", 12345L))
+        assertEquals("User##12345", HordeManagementPolicy.formatUserHandle("User#", 12345L))
+    }
+
+    @Test
+    fun extractEditableUsernameStripsImmutableIdDiscriminator() {
+        assertEquals("researcher", HordeManagementPolicy.extractEditableUsername("researcher#547884", 547884L))
+        assertEquals("researcher", HordeManagementPolicy.extractEditableUsername("  researcher#547884  ", 547884L))
+        assertEquals("researcher", HordeManagementPolicy.extractEditableUsername("researcher#547884", 0L))
+        assertEquals("researcher", HordeManagementPolicy.extractEditableUsername("researcher", 547884L))
+        assertEquals("Alice", HordeManagementPolicy.extractEditableUsername("Alice #12345", 12345L))
+        assertEquals("cool#name", HordeManagementPolicy.extractEditableUsername("cool#name#12345", 12345L))
+        assertEquals("cool#name", HordeManagementPolicy.extractEditableUsername("cool#name", 12345L))
+        assertEquals("User#", HordeManagementPolicy.extractEditableUsername("User#", 12345L))
+        assertEquals("", HordeManagementPolicy.extractEditableUsername("#547884", 547884L))
+        assertEquals("", HordeManagementPolicy.extractEditableUsername(null, 547884L))
+        assertEquals("", HordeManagementPolicy.extractEditableUsername("   ", 547884L))
+    }
 }

@@ -1517,6 +1517,47 @@ object HordeManagementPolicy {
         return if (hashIndex >= 0) trimmed.substring(hashIndex + 1).trim() else trimmed
     }
 
+    /**
+     * Formats an AI Horde user handle without duplicating `#<userId>` when [username] already
+     * ends with `#<userId>` or a numeric `#<digits>` discriminator.
+     */
+    fun formatUserHandle(username: String?, userId: Long): String {
+        val trimmed = username?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            return if (userId > 0L) "#$userId" else ""
+        }
+        if (userId <= 0L) return trimmed
+        if (trimmed.endsWith("#$userId")) return trimmed
+        val hashIndex = trimmed.lastIndexOf('#')
+        if (hashIndex > 0) {
+            val suffix = trimmed.substring(hashIndex + 1)
+            if (suffix.isNotEmpty() && suffix.all { it.isDigit() }) {
+                return trimmed
+            }
+        }
+        return "$trimmed#$userId"
+    }
+
+    /**
+     * Extracts the editable display-name portion of an AI Horde username by stripping any trailing
+     * immutable `#<userId>` (or numeric `#<digits>`) discriminator.
+     */
+    fun extractEditableUsername(username: String?, userId: Long = 0L): String {
+        val trimmed = username?.trim().orEmpty()
+        if (trimmed.isEmpty()) return ""
+        if (userId > 0L && trimmed.endsWith("#$userId")) {
+            return trimmed.removeSuffix("#$userId").trim()
+        }
+        val hashIndex = trimmed.lastIndexOf('#')
+        if (hashIndex > 0) {
+            val suffix = trimmed.substring(hashIndex + 1)
+            if (suffix.isNotEmpty() && suffix.all { it.isDigit() }) {
+                return trimmed.substring(0, hashIndex).trim()
+            }
+        }
+        return trimmed
+    }
+
     fun shouldConfirmLargeKudosTransfer(amount: Long, currentKudos: Double): Boolean {
         if (amount <= 0L) return false
         return amount > 1000L || (currentKudos > 0.0 && amount > currentKudos * 0.05)
