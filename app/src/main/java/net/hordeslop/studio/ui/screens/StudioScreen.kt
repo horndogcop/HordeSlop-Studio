@@ -1208,12 +1208,40 @@ fun StudioScreen(
                         ),
                     )
                     if (!lockedSettingsCollapsed) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            lockedStudioFields.forEach { field ->
-                                LockedSettingReadOnlyRow(field = field)
+                        if (isWideLayout) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("studio_wide_locked_settings_grid"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                lockedStudioFields.chunked(2).forEachIndexed { rowIndex, rowFields ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("studio_wide_locked_settings_row_$rowIndex"),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        rowFields.forEach { field ->
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                LockedSettingReadOnlyRow(field = field)
+                                            }
+                                        }
+                                        if (rowFields.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                lockedStudioFields.forEach { field ->
+                                    LockedSettingReadOnlyRow(field = field)
+                                }
                             }
                         }
                     }

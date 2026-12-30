@@ -24,6 +24,8 @@ import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.MainViewModel
 import net.hordeslop.studio.ui.theme.HordecraftTheme
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -141,9 +143,33 @@ class StudioLockedSettingsUiTest {
 
         // Read-only Locked Settings section appears below Horde Settings with all locked entries
         composeTestRule.onNodeWithTag("studio_section_locked_settings").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_wide_locked_settings_grid").performScrollTo().assertIsDisplayed()
+        for (rowIndex in 0..3) {
+            composeTestRule.onNodeWithTag("studio_wide_locked_settings_row_$rowIndex").performScrollTo().assertIsDisplayed()
+        }
         for (key in listOf("model", "size", "steps", "cfg", "clip_skip", "sampler", "scheduler")) {
             composeTestRule.onNodeWithTag("studio_locked_field_$key").performScrollTo().assertIsDisplayed()
         }
+
+        // Wide layout arranges locked fields into dual columns with a half-width trailing odd item
+        val modelBounds = composeTestRule.onNodeWithTag("studio_locked_field_model").fetchSemanticsNode().boundsInRoot
+        val sizeBounds = composeTestRule.onNodeWithTag("studio_locked_field_size").fetchSemanticsNode().boundsInRoot
+        val stepsBounds = composeTestRule.onNodeWithTag("studio_locked_field_steps").fetchSemanticsNode().boundsInRoot
+        val cfgBounds = composeTestRule.onNodeWithTag("studio_locked_field_cfg").fetchSemanticsNode().boundsInRoot
+        val clipSkipBounds = composeTestRule.onNodeWithTag("studio_locked_field_clip_skip").fetchSemanticsNode().boundsInRoot
+        val samplerBounds = composeTestRule.onNodeWithTag("studio_locked_field_sampler").fetchSemanticsNode().boundsInRoot
+        val schedulerBounds = composeTestRule.onNodeWithTag("studio_locked_field_scheduler").fetchSemanticsNode().boundsInRoot
+
+        assertTrue("model and size should share a row", abs(modelBounds.top - sizeBounds.top) <= 2f)
+        assertTrue("size should sit to the right of model", sizeBounds.left > modelBounds.right)
+        assertTrue("steps and cfg should share a row", abs(stepsBounds.top - cfgBounds.top) <= 2f)
+        assertTrue("cfg should sit to the right of steps", cfgBounds.left > stepsBounds.right)
+        assertTrue("clip_skip and sampler should share a row", abs(clipSkipBounds.top - samplerBounds.top) <= 2f)
+        assertTrue("sampler should sit to the right of clip_skip", samplerBounds.left > clipSkipBounds.right)
+        assertTrue("scheduler should start a new row below clip_skip", schedulerBounds.top > clipSkipBounds.bottom)
+        assertTrue("scheduler should align with the left column", abs(schedulerBounds.left - modelBounds.left) <= 2f)
+        assertTrue("scheduler should keep half-row width", abs(schedulerBounds.width - modelBounds.width) <= 2f)
+
         composeTestRule.onNode(
             hasText("Style: Strict Studio Style") and hasAnyAncestor(hasTestTag("studio_locked_field_steps")),
             useUnmergedTree = true,
@@ -161,5 +187,73 @@ class StudioLockedSettingsUiTest {
         composeTestRule.onNodeWithTag("studio_models_picker_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_size_picker_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_sampler_pair_row").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w400dp-h5000dp-mdpi")
+    fun narrowScreenRendersLockedFieldsInSingleColumn() {
+        val vm = MainViewModel(app)
+        val ponyModel = HordeModel(name = "Pony Diffusion V6 XL", baseline = "pony", workers = 8)
+        val lockedStyle = HordeStyle(
+            id = "locked_demo_narrow",
+            name = "Strict Studio Style",
+            source = "API",
+            model = ponyModel.name,
+            steps = 28,
+            cfg = 6.5f,
+            sampler = "k_dpmpp_2m",
+            scheduler = "karras",
+            clipSkip = 2,
+            width = 768,
+            height = 1024,
+            lockedFields = setOf(
+                StyleFieldLock.MODEL,
+                StyleFieldLock.WIDTH,
+                StyleFieldLock.HEIGHT,
+                StyleFieldLock.STEPS,
+                StyleFieldLock.CFG,
+            ),
+        )
+
+        composeTestRule.setContent {
+            val studio by vm.studio.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val history by vm.history.collectAsStateWithLifecycle()
+            val jobs by vm.studioJobs.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studio.copy(
+                        models = listOf(ponyModel),
+                        selectedModels = listOf(ponyModel.name),
+                        styles = studio.styles + lockedStyle,
+                        selectedStyleId = lockedStyle.id,
+                        selectedStyleIds = listOf(lockedStyle.id),
+                        steps = 28,
+                        cfg = 6.5f,
+                        sampler = "k_dpmpp_2m",
+                        scheduler = "karras",
+                        clipSkip = 2,
+                        manualWidth = 768,
+                        manualHeight = 1024,
+                    ),
+                    settings = settings,
+                    history = history,
+                    jobs = jobs,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        composeTestRule.onNodeWithTag("studio_section_locked_settings").performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithTag("studio_wide_locked_settings_grid").assertCountEquals(0)
+        for (key in listOf("model", "size", "steps", "cfg")) {
+            composeTestRule.onNodeWithTag("studio_locked_field_$key").performScrollTo().assertIsDisplayed()
+        }
+
+        val modelBounds = composeTestRule.onNodeWithTag("studio_locked_field_model").fetchSemanticsNode().boundsInRoot
+        val sizeBounds = composeTestRule.onNodeWithTag("studio_locked_field_size").fetchSemanticsNode().boundsInRoot
+        assertTrue("model and size should stack in a single column on narrow screens", sizeBounds.top > modelBounds.bottom)
+        assertTrue("model and size should share the same left edge", abs(modelBounds.left - sizeBounds.left) <= 2f)
     }
 }
