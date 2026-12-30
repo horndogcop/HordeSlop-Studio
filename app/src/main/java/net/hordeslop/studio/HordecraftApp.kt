@@ -2,6 +2,7 @@ package net.hordeslop.studio
 
 import android.app.Activity
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -70,6 +71,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
+private fun isRunningUnderRobolectric(): Boolean =
+    "robolectric".equals(Build.FINGERPRINT, ignoreCase = true)
+
 class AppContainer(
     private val context: Application,
     private val isAppInForeground: () -> Boolean = {
@@ -78,6 +82,7 @@ class AppContainer(
     val settingsStore: SettingsDataStore = SettingsDataStore(context),
     settingsSourceFlow: Flow<AppSettings> = settingsStore.settings,
     private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val enableStartupSharedKeyValidation: Boolean = !isRunningUnderRobolectric(),
 ) : Closeable {
     private data class PendingSettingsMutation(
         val transform: (AppSettings) -> AppSettings,
@@ -586,7 +591,11 @@ class AppContainer(
         }
     }
 
+    internal val startupSharedKeyValidationEnabled: Boolean
+        get() = enableStartupSharedKeyValidation
+
     fun retryStartupSharedKeyCheckIfNeeded() {
+        if (!enableStartupSharedKeyValidation) return
         appScope.launch {
             runCatchingCancellable {
                 sharedKeyManager.retryPendingEmbeddedPromptIfNeeded()
@@ -727,10 +736,12 @@ class AppContainer(
         appScope.launch {
             DatabaseBackupCache.pruneBackupFiles(context.cacheDir)
         }
-        appScope.launch {
-            awaitInitialSettingsLoaded()
-            runCatchingCancellable {
-                sharedKeyManager.validateActiveKeyOnStartup()
+        if (enableStartupSharedKeyValidation) {
+            appScope.launch {
+                awaitInitialSettingsLoaded()
+                runCatchingCancellable {
+                    sharedKeyManager.validateActiveKeyOnStartup()
+                }
             }
         }
         appScope.launch {

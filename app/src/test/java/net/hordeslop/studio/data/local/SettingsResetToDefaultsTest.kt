@@ -52,6 +52,10 @@ class SettingsResetToDefaultsTest {
 
     @Test
     fun resetToDefaultsResetsIncludedKeysAndPreservesCredentialsAndDeviceState() = runBlocking {
+        assertFalse(
+            "Robolectric should skip background startup shared-key network validation so seeded metadata cannot be overwritten",
+            app.container.startupSharedKeyValidationEnabled,
+        )
         // Seed credentials & device-bound state that must remain preserved
         store.setHordeApiKey("test_horde_key_123")
         store.setCivitaiApiKey("test_civitai_key_456")
