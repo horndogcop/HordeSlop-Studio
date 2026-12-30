@@ -438,19 +438,17 @@ fun StudioScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(modifier = Modifier.padding(horizontal = if (isWideLayout) 24.dp else 12.dp, vertical = 4.dp)) {
-                HordeToastBanner(
-                    message = studio.toastMessage,
-                    onClear = vm::clearToast,
-                    borderColor = HordeColors.TealPrimary.copy(alpha = 0.4f),
-                )
-            }
+            HordeToastBanner(
+                message = studio.toastMessage,
+                onClear = vm::clearToast,
+                borderColor = HordeColors.TealPrimary.copy(alpha = 0.4f),
+            )
 
-            // 1. Prompt Section (full-width borderless, inline bottom-right actions, tri-state expand mode)
-            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_prompt") {
+            // 1. Prompt Section (inline auto-growing editors with bottom-right actions and tri-state expand mode)
+            StudioCard(modifier = Modifier.testTag("studio_section_prompt")) {
                 CollapsibleSectionHeader(
                     title = "Prompt",
                     collapsed = sections.studioPromptCollapsed,
@@ -564,7 +562,7 @@ fun StudioScreen(
             }
 
             // 2. Styles & Models + Selected Size Readout (compact titleless single row on wide screens)
-            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_models") {
+            StudioCard(modifier = Modifier.testTag("studio_section_models")) {
                 val renderStylePicker: @Composable () -> Unit = {
                     PickerRowButton(
                         label = "Style",
@@ -689,7 +687,7 @@ fun StudioScreen(
             }
 
             // 3. Sampling & Collapsible Advanced
-            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_sampling") {
+            StudioCard(modifier = Modifier.testTag("studio_section_sampling")) {
                 CollapsibleSectionHeader(
                     title = "Sampling",
                     collapsed = sections.studioSamplingCollapsed,
@@ -1193,7 +1191,7 @@ fun StudioScreen(
 
             // 3b. Read-only Locked Settings (shown only when one or more parameters are hard-locked)
             if (lockedStudioFields.isNotEmpty()) {
-                StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_locked_settings") {
+                StudioCard(modifier = Modifier.testTag("studio_section_locked_settings")) {
                     CollapsibleSectionHeader(
                         title = "Locked Settings",
                         collapsed = lockedSettingsCollapsed,
@@ -1249,7 +1247,7 @@ fun StudioScreen(
             }
 
             // 4. Ordered LoRAs & Embeddings
-            StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_loras") {
+            StudioCard(modifier = Modifier.testTag("studio_section_loras")) {
                 CollapsibleSectionHeader(
                     title = StudioSectionSummaryFormatter.formatLorasTitle(studio.loras.size, HordeConstants.MAX_ATTACHED_LORAS, studio.tis.size, HordeConstants.MAX_ATTACHED_TIS),
                     collapsed = sections.studioLorasCollapsed,
@@ -1809,7 +1807,7 @@ fun StudioScreen(
             if (jobs.isNotEmpty()) {
                 val hasActive = jobs.any { it.status.isActiveInQueue }
                 val hasClearable = jobs.any { it.status.isTerminal }
-                StudioSection(isWideLayout = isWideLayout, testTag = "studio_section_queue") {
+                StudioCard(modifier = Modifier.testTag("studio_section_queue")) {
                     CollapsibleSectionHeader(
                         title = "Queue (${jobs.size})",
                         collapsed = sections.studioQueueCollapsed,
@@ -2691,33 +2689,6 @@ private fun GenerateActionBar(
                 countBox(Modifier.weight(1f))
                 trashBtn()
             }
-        }
-    }
-}
-
-@Composable
-fun StudioSection(
-    isWideLayout: Boolean,
-    modifier: Modifier = Modifier,
-    testTag: String? = null,
-    showBottomDivider: Boolean = true,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    val horizontalInset = if (isWideLayout) 24.dp else 12.dp
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .let { if (testTag != null) it.testTag(testTag) else it },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalInset, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content,
-        )
-        if (showBottomDivider) {
-            HorizontalDivider(color = HordeColors.BorderSubtle.copy(alpha = 0.55f))
         }
     }
 }
