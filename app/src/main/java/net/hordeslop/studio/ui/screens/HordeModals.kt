@@ -345,6 +345,7 @@ fun UserProfileModalContent(
     isOwnProfile: Boolean = stats.isOwnProfile,
     canTransferKudos: Boolean = false,
     onTransferKudos: ((String) -> Unit)? = null,
+    onRequirePersonalKeyForKudos: (() -> Unit)? = null,
 ) {
     val baseUsername = HordeManagementPolicy.extractEditableUsername(stats.username, stats.userId)
     val usernameDraft = rememberFocusGuardedDraftState(
@@ -431,6 +432,7 @@ fun UserProfileModalContent(
                 isOwnProfile = isOwnProfile,
                 canTransferKudos = canTransferKudos,
                 onTransferKudos = onTransferKudos,
+                onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
             )
         }
     }
@@ -449,6 +451,7 @@ private fun UserProfileBodyContent(
     isOwnProfile: Boolean,
     canTransferKudos: Boolean,
     onTransferKudos: ((String) -> Unit)?,
+    onRequirePersonalKeyForKudos: (() -> Unit)? = null,
 ) {
             if (isOwnProfile && stats.authMode == AuthMode.USER_KEY && stats.userId > 0L) {
                 Surface(
@@ -542,24 +545,40 @@ private fun UserProfileBodyContent(
                 }
             }
 
-            if (!isOwnProfile && stats.userId > 0L) {
-                val formattedHandle = HordeManagementPolicy.formatUserHandle(stats.username, stats.userId)
+            val inspectedHandle = if (!isOwnProfile && stats.userId > 0L) {
+                HordeManagementPolicy.formatUserHandle(stats.username, stats.userId)
+            } else {
+                null
+            }
+            val directKudosTransferEnabled = inspectedHandle != null && canTransferKudos && onTransferKudos != null
+            val transferKudosAction: (() -> Unit)? = when {
+                directKudosTransferEnabled -> ({ onTransferKudos!!(inspectedHandle!!) })
+                inspectedHandle != null && onRequirePersonalKeyForKudos != null -> onRequirePersonalKeyForKudos
+                else -> null
+            }
+            val transferKudosTooltip = if (directKudosTransferEnabled) {
+                "Transfer kudos to $inspectedHandle"
+            } else {
+                "Add a personal AI Horde API key in Settings to transfer kudos"
+            }
+
+            if (inspectedHandle != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formattedHandle,
+                        text = inspectedHandle,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = HordeColors.TextPrimary,
                         modifier = Modifier.weight(1f).testTag("inspected_user_header"),
                     )
-                    if (canTransferKudos && onTransferKudos != null) {
+                    if (transferKudosAction != null) {
                         HordeOutlinedButton(
-                            tooltip = "Transfer kudos to $formattedHandle",
-                            onClick = { onTransferKudos(formattedHandle) },
+                            tooltip = transferKudosTooltip,
+                            onClick = transferKudosAction,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -608,7 +627,33 @@ private fun UserProfileBodyContent(
                         val statTiles = buildList<@Composable (Modifier) -> Unit> {
                             add { mod -> StatTile("User ID", "#${stats.userId}", mod) }
                             if (presence.kudos) {
-                                add { mod -> StatTile("Kudos", HordeFormatters.formatWhole(stats.kudos), mod, valueColor = HordeColors.TealSoft) }
+                                add { mod ->
+                                    if (transferKudosAction != null) {
+                                        StatTile(
+                                            label = "Kudos",
+                                            value = HordeFormatters.formatWhole(stats.kudos),
+                                            modifier = mod,
+                                            valueColor = HordeColors.TealSoft,
+                                            onClick = transferKudosAction,
+                                            tooltip = if (directKudosTransferEnabled) {
+                                                "Tap to transfer kudos to $inspectedHandle"
+                                            } else {
+                                                "Add a personal AI Horde API key in Settings to transfer kudos"
+                                            },
+                                            surfaceModifier = Modifier.testTag("profile_kudos_tile"),
+                                            trailingValueText = "Transfer",
+                                            showChevron = false,
+                                        )
+                                    } else {
+                                        StatTile(
+                                            label = "Kudos",
+                                            value = HordeFormatters.formatWhole(stats.kudos),
+                                            modifier = mod,
+                                            valueColor = HordeColors.TealSoft,
+                                            surfaceModifier = Modifier.testTag("profile_kudos_tile"),
+                                        )
+                                    }
+                                }
                             }
                             if (presence.concurrency) {
                                 add { mod -> StatTile("Concurrency", "${stats.concurrency}", mod) }
@@ -854,6 +899,9 @@ fun UserLookupModal(
                 vm.setUserLookupModalVisible(false)
                 vm.openKudosTransferFor(recipient)
             },
+            onRequirePersonalKeyForKudos = {
+                vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
+            },
             onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = openWorkersModal) },
             onOpenStyles = { creatorQuery ->
                 vm.setUserLookupModalVisible(false)
@@ -883,6 +931,7 @@ fun UserLookupPanel(
     onSubmitLookup: (String) -> Unit,
     onClear: () -> Unit,
     onTransferKudos: (String) -> Unit,
+    onRequirePersonalKeyForKudos: (() -> Unit)? = null,
     onOpenWorkers: (UserStatsSummary) -> Unit,
     onOpenStyles: (String?) -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -1009,6 +1058,7 @@ fun UserLookupPanel(
                 isOwnProfile = profile.isOwnProfile,
                 canTransferKudos = viewerAuthMode == AuthMode.USER_KEY && !profile.isOwnProfile && profile.userId > 0L,
                 onTransferKudos = onTransferKudos,
+                onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
             )
         }
     }

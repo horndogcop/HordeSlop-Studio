@@ -1821,6 +1821,9 @@ fun UserLookupScreen(
             onSubmitLookup = vm::lookupUserProfileByQuery,
             onClear = vm::clearInspectedUserProfile,
             onTransferKudos = { recipient -> vm.openKudosTransferFor(recipient) },
+            onRequirePersonalKeyForKudos = {
+                vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
+            },
             onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = true) },
             onOpenStyles = { creatorQuery ->
                 if (!creatorQuery.isNullOrBlank()) {

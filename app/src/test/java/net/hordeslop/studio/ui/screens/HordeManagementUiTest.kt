@@ -1652,6 +1652,12 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("profile_transfer_kudos_button").performClick()
         assertEquals("researcher#547884", transferredTo)
 
+        // Kudos tile in Account Overview is also clickable and prefills recipient
+        transferredTo = null
+        composeTestRule.onNodeWithText("Transfer").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_kudos_tile").performScrollTo().performClick()
+        assertEquals("researcher#547884", transferredTo)
+
         // Response-present fields render even without client-side moderator/admin role gating
         composeTestRule.onNodeWithText("Evaluating Kudos").assertIsDisplayed()
         composeTestRule.onNodeWithText("Usage Multiplier").assertIsDisplayed()
@@ -1881,5 +1887,68 @@ class HordeManagementUiTest {
         composeTestRule.waitForIdle()
 
         assertEquals(listOf("new_researcher"), submittedUsernames)
+    }
+
+    @Test
+    fun userLookupPanelGuidesAnonymousViewerWhenTappingKudosTransfer() {
+        var guidedCount = 0
+        var transferredTo: String? = null
+        val inspectedProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            username = "artist#777",
+            userId = 777L,
+            kudos = 2500.0,
+            isOwnProfile = false,
+            fieldPresence = UserProfileFieldPresence(
+                kudos = true,
+                concurrency = false,
+                workerInvited = false,
+                activeGenerations = false,
+                accountAge = false,
+                workerCount = false,
+                monthlyKudos = false,
+                trusted = false,
+                moderator = false,
+                service = false,
+                education = false,
+                customizer = false,
+                deleted = false,
+                pseudonymous = false,
+                sharedKeys = false,
+                styles = false,
+                usage = false,
+                contributions = false,
+                records = false,
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserLookupPanel(
+                    query = "artist#777",
+                    loading = false,
+                    error = null,
+                    profile = inspectedProfile,
+                    viewerAuthMode = AuthMode.ANONYMOUS,
+                    onQueryChange = {},
+                    onSubmitLookup = {},
+                    onClear = {},
+                    onTransferKudos = { transferredTo = it },
+                    onRequirePersonalKeyForKudos = { guidedCount++ },
+                    onOpenWorkers = {},
+                    onOpenStyles = {},
+                    onOpenAppSettings = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("profile_transfer_kudos_button").assertIsDisplayed().performClick()
+        assertEquals(1, guidedCount)
+        assertEquals(null, transferredTo)
+
+        composeTestRule.onNodeWithTag("profile_kudos_tile").assertIsDisplayed().performClick()
+        assertEquals(2, guidedCount)
+        assertEquals(null, transferredTo)
     }
 }
