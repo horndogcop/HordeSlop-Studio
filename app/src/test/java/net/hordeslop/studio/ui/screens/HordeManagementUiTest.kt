@@ -1387,6 +1387,7 @@ class HordeManagementUiTest {
                 kudos = 1500.0,
             ),
         )
+        var openedProfile = 0
         var openedKudos = 0
 
         composeTestRule.setContent {
@@ -1394,7 +1395,7 @@ class HordeManagementUiTest {
                 AccountSectionCard(
                     stats = currentStats,
                     authMode = currentStats.authMode,
-                    onOpenProfile = {},
+                    onOpenProfile = { openedProfile++ },
                     onOpenKudos = { openedKudos++ },
                     onOpenWorkers = {},
                     onOpenSharedKeys = {},
@@ -1404,14 +1405,20 @@ class HordeManagementUiTest {
         }
 
         composeTestRule.waitForIdle()
-        val kudosNode = composeTestRule.onNodeWithTag("kudos_card_trigger").assertIsDisplayed().fetchSemanticsNode()
+        val profileNode = composeTestRule.onNodeWithTag("profile_card_trigger").assertIsDisplayed().fetchSemanticsNode()
         with(composeTestRule.density) {
-            assertTrue("Expected kudos_card_trigger height >= 48.dp", kudosNode.layoutInfo.height.toDp() >= 47.5.dp)
+            assertTrue("Expected profile_card_trigger height >= 48.dp", profileNode.layoutInfo.height.toDp() >= 47.5.dp)
         }
         composeTestRule.onNodeWithText("Trusted").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Tap to transfer").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("kudos_card_trigger").performClick()
+        composeTestRule.onNodeWithText("Tap to view profile").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_card_trigger").performClick()
+        assertEquals(1, openedProfile)
+        assertEquals(0, openedKudos)
+
+        composeTestRule.onNodeWithText("Transfer Kudos").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("transfer_kudos_trigger").assertIsDisplayed().performClick()
         assertEquals(1, openedKudos)
+        assertEquals(1, openedProfile)
 
         currentStats = UserStatsSummary(
             authMode = AuthMode.SHARED_KEY,
@@ -1424,6 +1431,8 @@ class HordeManagementUiTest {
         composeTestRule.onNodeWithTag("account_shared_key_tile").assertIsDisplayed()
         composeTestRule.onNodeWithText("Shared Key: Render Key").assertIsDisplayed()
         composeTestRule.onNodeWithText("420 Kudos left").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_settings_trigger").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("transfer_kudos_trigger").assertDoesNotExist()
 
         currentStats = UserStatsSummary(authMode = AuthMode.ANONYMOUS)
         composeTestRule.waitForIdle()

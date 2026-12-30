@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1060,17 +1061,43 @@ fun AccountSectionCard(
                 Icon(Icons.Outlined.Person, null, tint = HordeColors.TealSoft)
                 Text("Account", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextPrimary)
             }
-            HordeTooltipBox(tooltip = "Inspect profile and manage account settings") {
-                Text(
-                    text = "Profile & Settings",
-                    fontSize = 12.sp,
-                    color = HordeColors.TealSoft,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenProfile)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("profile_settings_trigger"),
-                )
+            if (stats.authMode == AuthMode.USER_KEY) {
+                HordeTooltipBox(tooltip = "Transfer kudos to another user") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenKudos)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("transfer_kudos_trigger"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Toll,
+                            contentDescription = null,
+                            tint = HordeColors.TealSoft,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Transfer Kudos",
+                            fontSize = 12.sp,
+                            color = HordeColors.TealSoft,
+                        )
+                    }
+                }
+            } else {
+                HordeTooltipBox(tooltip = "Inspect profile and manage account settings") {
+                    Text(
+                        text = "Profile & Settings",
+                        fontSize = 12.sp,
+                        color = HordeColors.TealSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenProfile)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("profile_settings_trigger"),
+                    )
+                }
             }
         }
         when (stats.authMode) {
@@ -1080,15 +1107,15 @@ fun AccountSectionCard(
                     value = "${HordeFormatters.formatWhole(stats.kudos)} Kudos",
                     modifier = Modifier.fillMaxWidth(),
                     valueColor = HordeColors.TealSoft,
-                    onClick = onOpenKudos,
-                    tooltip = "Tap to transfer kudos to another user",
-                    surfaceModifier = Modifier.testTag("kudos_card_trigger"),
+                    onClick = onOpenProfile,
+                    tooltip = "Inspect profile and manage account settings",
+                    surfaceModifier = Modifier.testTag("profile_card_trigger"),
                     labelColor = HordeColors.TextPrimary,
                     labelFontSize = 14.sp,
                     labelFontWeight = FontWeight.SemiBold,
                     valueFontSize = 15.sp,
                     badgeText = if (stats.trusted) "Trusted" else null,
-                    trailingValueText = "Tap to transfer",
+                    trailingValueText = "Tap to view profile",
                     showChevron = false,
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
