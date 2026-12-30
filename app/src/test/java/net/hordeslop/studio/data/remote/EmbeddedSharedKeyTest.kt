@@ -51,7 +51,7 @@ class EmbeddedSharedKeyTest {
                 name = "Included Key",
                 username = "studio",
                 kudos = -1,
-                expiry = "2026-12-30T00:00:00Z",
+                expiry = "2036-12-30T00:00:00Z",
                 maxImagePixels = 1024L * 1024L,
                 maxImageSteps = 40,
             )
