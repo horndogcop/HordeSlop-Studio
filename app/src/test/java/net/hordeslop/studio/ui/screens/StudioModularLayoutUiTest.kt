@@ -14,8 +14,12 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -26,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeModel
@@ -290,5 +295,90 @@ class StudioModularLayoutUiTest {
         composeTestRule.onNodeWithTag("studio_negative_prompt_paste_button").performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("blurry, deformed", vm.studio.value.negativePrompt)
+    }
+
+    @Test
+    fun sectionsUsePaddedCardContainersAndPreserveCollapsedSummaryTextAndIcons() {
+        runBlocking {
+            app.container.updateCollapsibleSections {
+                CollapsibleSectionsState(
+                    studioPromptCollapsed = false,
+                    studioModelsCollapsed = false,
+                    studioSamplingCollapsed = false,
+                    studioAdvancedCollapsed = true,
+                    studioPostProcessingCollapsed = true,
+                    studioHordeSettingsCollapsed = true,
+                    studioLorasCollapsed = true,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        val vm = MainViewModel(app)
+
+        var expectedOuterPadPx = 0f
+        var expectedCardGapPx = 0f
+        composeTestRule.setContent {
+            val density = LocalDensity.current
+            expectedOuterPadPx = with(density) { 10.dp.toPx() }
+            expectedCardGapPx = with(density) { 8.dp.toPx() }
+            val studio by vm.studio.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val history by vm.history.collectAsStateWithLifecycle()
+            val jobs by vm.studioJobs.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studio.copy(
+                        faceFixer = "GFPGAN",
+                        faceFixerStrength = 0.6f,
+                        trustedWorkers = true,
+                        loras = listOf(
+                            AttachedLora(
+                                id = "123",
+                                modelId = 123L,
+                                name = "Detailer",
+                                versionName = "v1",
+                                modelVersionId = 456L,
+                                strengthModel = 0.8f,
+                                strengthClip = 0.8f,
+                            ),
+                        ),
+                    ),
+                    settings = settings,
+                    history = history,
+                    jobs = jobs,
+                )
+            }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.collapsibleSections.value.studioPostProcessingCollapsed &&
+                vm.collapsibleSections.value.studioHordeSettingsCollapsed &&
+                vm.collapsibleSections.value.studioLorasCollapsed
+        }
+
+        val promptCardBounds = composeTestRule.onNodeWithTag("studio_section_prompt").fetchSemanticsNode().boundsInRoot
+        val modelsCardBounds = composeTestRule.onNodeWithTag("studio_section_models").fetchSemanticsNode().boundsInRoot
+        val samplingCardBounds = composeTestRule.onNodeWithTag("studio_section_sampling").fetchSemanticsNode().boundsInRoot
+        val promptHeaderBounds = composeTestRule.onNodeWithTag("studio_header_prompt").fetchSemanticsNode().boundsInRoot
+
+        assertTrue("Prompt card should keep outer 10dp left inset (${promptCardBounds.left})", promptCardBounds.left >= expectedOuterPadPx - 1f)
+        assertTrue("Prompt header should keep inner 10dp card padding", promptHeaderBounds.left >= promptCardBounds.left + expectedOuterPadPx - 1f)
+        assertTrue("Models card should be separated from Prompt card by ~8dp gap", modelsCardBounds.top >= promptCardBounds.bottom + expectedCardGapPx - 1f)
+        assertTrue("Sampling card should be separated from Models card by ~8dp gap", samplingCardBounds.top >= modelsCardBounds.bottom + expectedCardGapPx - 1f)
+
+        // Collapsed summary indicators (text + icon accessibility) remain intact inside card containers
+        composeTestRule.onNodeWithTag("studio_header_post_processing_summary", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("GFP 0.6", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_header_horde_settings_summary", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Trusted", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_section_loras").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("LoRAs & Embeddings (1/5 · 0/5)", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onAllNodesWithTag("studio_header_post_processing_summary", useUnmergedTree = true).assertCountEquals(1)
+        composeTestRule.onNodeWithContentDescription("Collapse Prompt", useUnmergedTree = true).assertIsDisplayed()
     }
 }
