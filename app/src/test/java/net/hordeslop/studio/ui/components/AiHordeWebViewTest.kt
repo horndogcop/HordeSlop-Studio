@@ -22,6 +22,7 @@ import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.ui.screens.SettingsCallbacks
 import net.hordeslop.studio.ui.screens.SettingsScreen
+import net.hordeslop.studio.ui.screens.SettingsTestTags
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -333,7 +334,12 @@ class AiHordeWebViewTest {
 
         composeRule.waitForIdle()
 
-        // Button to open aihorde.net in Settings API key card
+        // Expand server address editor in Settings API key card
+        composeRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER, useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        // Button to open active server in webview in server section
         val settingsOpenButton = composeRule.onNodeWithTag("settings_open_aihorde_button", useUnmergedTree = true)
         settingsOpenButton.assertIsDisplayed()
         settingsOpenButton.performClick()

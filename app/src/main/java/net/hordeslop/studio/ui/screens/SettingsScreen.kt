@@ -398,6 +398,18 @@ fun SettingsScreen(
             ) {
                 val apiKeySection: @Composable () -> Unit = {
                     SettingsSubCard(modifier = Modifier.testTag(SettingsTestTags.HORDE_KEY_CARD)) {
+                        val serverTriggerLabel = if (serverAddressExpanded) {
+                            "Close server address editor"
+                        } else {
+                            "Edit server address"
+                        }
+                        val serverTooltip = if (serverAddressExpanded) {
+                            "Close server address editor"
+                        } else if (!isOfficialEndpoint) {
+                            "Edit server address (custom: $activeServerHost)"
+                        } else {
+                            "Edit server address"
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -409,12 +421,48 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = HordeColors.TextPrimary,
                             )
-                            HordeTextButton(
-                                tooltip = "Open aihorde.net in webview",
-                                onClick = { showHordeWebView = true },
-                                modifier = Modifier.testTag("settings_open_aihorde_button"),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("aihorde.net", fontSize = 12.sp, color = HordeColors.TealSoft)
+                                HordeIconButton(
+                                    tooltip = sharedKeyStatus.buttonTooltip,
+                                    onClick = { showSharedKeyDialog = true },
+                                    modifier = Modifier
+                                        .size(SettingsLayoutSpec.MinTouchTarget)
+                                        .testTag(SettingsTestTags.API_KEY_SHARED_KEY_BUTTON),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Key,
+                                        contentDescription = "Shared key",
+                                        tint = when {
+                                            sharedKeyStatus.isActiveForGeneration -> HordeColors.TealSoft
+                                            sharedKeyStatus.hasUserSharedKey -> HordeColors.AmberText
+                                            else -> HordeColors.TextMuted
+                                        },
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                HordeIconButton(
+                                    tooltip = serverTooltip,
+                                    onClick = { serverAddressExpanded = !serverAddressExpanded },
+                                    modifier = Modifier
+                                        .size(SettingsLayoutSpec.MinTouchTarget)
+                                        .testTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = serverTriggerLabel,
+                                        tint = if (serverAddressExpanded) {
+                                            HordeColors.TealSoft
+                                        } else if (!isOfficialEndpoint) {
+                                            HordeColors.AmberText
+                                        } else {
+                                            HordeColors.TextMuted
+                                        },
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                         SettingsFieldActionRow(
@@ -430,48 +478,6 @@ fun SettingsScreen(
                             inputTestTag = SettingsTestTags.HORDE_KEY_INPUT,
                             buttonTestTag = "save_horde_api_key_button",
                         )
-                        val serverTriggerLabel = if (serverAddressExpanded) {
-                            "Close server address editor"
-                        } else {
-                            "Edit server address"
-                        }
-                        HordeTooltipBox(
-                            tooltip = serverTriggerLabel,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .testTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER)
-                                    .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
-                                    .widthIn(min = SettingsLayoutSpec.MinTouchTarget)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { serverAddressExpanded = !serverAddressExpanded }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Server:",
-                                    fontSize = 12.sp,
-                                    color = HordeColors.TextMuted,
-                                )
-                                Text(
-                                    text = activeServerHost,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = if (isOfficialEndpoint) HordeColors.TealSoft else HordeColors.AmberText,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = serverTriggerLabel,
-                                    tint = if (serverAddressExpanded) HordeColors.TealSoft else HordeColors.TextMuted,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
                         if (serverAddressExpanded) {
                             Column(
                                 modifier = Modifier
@@ -488,11 +494,19 @@ fun SettingsScreen(
                                     inputTestTag = "server_url_input",
                                     buttonTestTag = "apply_server_url_button",
                                 )
-                                if (!isOfficialEndpoint || draftEndpointUrl != HordeConstants.DEFAULT_API_BASE_URL) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    HordeTextButton(
+                                        tooltip = "Open server in webview",
+                                        onClick = { showHordeWebView = true },
+                                        modifier = Modifier.testTag("settings_open_aihorde_button"),
                                     ) {
+                                        Text(activeServerHost, fontSize = 11.sp, color = HordeColors.TealSoft)
+                                    }
+                                    if (!isOfficialEndpoint || draftEndpointUrl != HordeConstants.DEFAULT_API_BASE_URL) {
                                         HordeTextButton(
                                             tooltip = "Reset server address to default AI Horde URL",
                                             onClick = {

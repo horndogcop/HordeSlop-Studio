@@ -172,6 +172,7 @@ object SettingsTestTags {
     const val HORDE_KEY_PASTE_BUTTON = "horde_api_key_input_paste_button"
     const val HORDE_KEY_VISIBILITY_TOGGLE = "horde_api_key_input_visibility_toggle"
     const val SHARED_KEY_BUTTON = "settings_shared_key_button"
+    const val API_KEY_SHARED_KEY_BUTTON = "settings_api_key_shared_key_button"
     const val SHARED_KEY_DIALOG = "settings_shared_key_dialog"
     const val SHARED_KEY_INPUT = "settings_shared_key_input"
     const val SHARED_KEY_INPUT_PASTE_BUTTON = "settings_shared_key_input_paste_button"

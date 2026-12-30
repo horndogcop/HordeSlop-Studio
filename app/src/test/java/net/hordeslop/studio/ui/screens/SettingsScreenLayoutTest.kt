@@ -430,9 +430,11 @@ class SettingsScreenLayoutTest {
         assertTrue("Save button stays beside API Key field", saveKeyBtn.left >= keyInput.right)
         assertTrue("API Key field + Save button stay inside card", keyInput.left >= keyCard.left && saveKeyBtn.right <= keyCard.right)
 
-        // Server address trigger stays inside API Key card
+        // Server address trigger and shared key header button stay inside API Key card
         val serverTrigger = nodeForTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).boundsInRoot
         assertTrue("Server trigger stays inside API Key card", serverTrigger.left >= keyCard.left && serverTrigger.right <= keyCard.right)
+        val sharedKeyHeaderBtn = nodeForTag(SettingsTestTags.API_KEY_SHARED_KEY_BUTTON).boundsInRoot
+        assertTrue("Shared key header button stays inside API Key card", sharedKeyHeaderBtn.left >= keyCard.left && sharedKeyHeaderBtn.right <= keyCard.right)
 
         // Max Concurrent Requests groups label/value/slider/input inside Row 1 Column 2
         val maxConcurrentLabel = nodeForTag(SettingsTestTags.HORDE_MAX_CONCURRENT_LABEL).boundsInRoot
@@ -785,27 +787,24 @@ class SettingsScreenLayoutTest {
 
         val keyCard = nodeForTag(SettingsTestTags.HORDE_KEY_CARD).boundsInRoot
         val trigger = nodeForTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER).boundsInRoot
+        val sharedKeyBtn = nodeForTag(SettingsTestTags.API_KEY_SHARED_KEY_BUTTON).boundsInRoot
         val minTouchPx = with(composeTestRule.density) { SettingsLayoutSpec.MinTouchTarget.toPx() }
-        val maxIconGapPx = with(composeTestRule.density) { 12.dp.toPx() }
 
         assertTrue("Trigger meets minimum accessible touch target height", trigger.height >= minTouchPx - 1f)
         assertTrue("Trigger meets minimum accessible touch target width", trigger.width >= minTouchPx - 1f)
-        assertTrue("Trigger is compact and does not span full card width", trigger.right < keyCard.right - minTouchPx)
+        assertTrue("Shared key button meets minimum accessible touch target height", sharedKeyBtn.height >= minTouchPx - 1f)
+        assertTrue("Shared key button meets minimum accessible touch target width", sharedKeyBtn.width >= minTouchPx - 1f)
 
-        val hostBounds = composeTestRule.onNode(
-            hasText("aihorde.net") and hasParent(hasTestTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER)),
-            useUnmergedTree = true,
-        ).fetchSemanticsNode().boundsInRoot
+        // Header buttons stay inside API Key card and shared key button is beside server trigger
+        assertTrue("Server trigger stays inside API Key card", trigger.right <= keyCard.right && trigger.left >= keyCard.left)
+        assertTrue("Shared key button is to the left of server trigger", sharedKeyBtn.right <= trigger.left + 1f)
+        assertTrue("Shared key button stays inside API Key card", sharedKeyBtn.left >= keyCard.left)
+
         val editIconBounds = composeTestRule.onNodeWithContentDescription(
             "Edit server address",
             useUnmergedTree = true,
         ).fetchSemanticsNode().boundsInRoot
-
-        assertTrue(
-            "Edit icon appears directly to the right of active server host",
-            editIconBounds.left >= hostBounds.right - 1f &&
-                (editIconBounds.left - hostBounds.right) <= maxIconGapPx,
-        )
+        assertTrue("Edit icon is displayed", editIconBounds.width > 0f)
 
         // Tapping opens editor and updates icon description
         composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_ADDRESS_TRIGGER, useUnmergedTree = true)
@@ -822,6 +821,12 @@ class SettingsScreenLayoutTest {
             .performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(SettingsTestTags.HORDE_SERVER_SECTION).assertDoesNotExist()
+
+        // Shared key button opens dialog
+        composeTestRule.onNodeWithTag(SettingsTestTags.API_KEY_SHARED_KEY_BUTTON, useUnmergedTree = true)
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(SettingsTestTags.SHARED_KEY_DIALOG).assertIsDisplayed()
     }
 
     @Test
