@@ -903,18 +903,56 @@ fun DetailRow(
     modifier: Modifier = Modifier,
     valueColor: Color = HordeColors.TextPrimary,
     monospace: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    tooltip: String? = null,
+    onClickLabel: String? = null,
+    valueTestTag: String? = null,
 ) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HordeColors.TextMuted)
-        Text(
-            text = value,
-            fontSize = 12.sp,
-            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-            color = valueColor,
-        )
+        val baseValueModifier = if (valueTestTag != null) Modifier.testTag(valueTestTag) else Modifier
+        if (onClick != null) {
+            val clickableValue: @Composable () -> Unit = {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = baseValueModifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = onClickLabel ?: tooltip,
+                            onClick = onClick,
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = value,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                        color = valueColor,
+                    )
+                }
+            }
+            if (!tooltip.isNullOrBlank()) {
+                HordeTooltipBox(tooltip = tooltip) {
+                    clickableValue()
+                }
+            } else {
+                clickableValue()
+            }
+        } else {
+            Text(
+                text = value,
+                fontSize = 12.sp,
+                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                color = valueColor,
+                modifier = baseValueModifier,
+            )
+        }
     }
 }
 

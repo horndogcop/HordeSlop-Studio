@@ -1951,4 +1951,88 @@ class HordeManagementUiTest {
         assertEquals(2, guidedCount)
         assertEquals(null, transferredTo)
     }
+
+    @Test
+    fun workerCardOwnerChipTriggersLookupDirectly() {
+        var inspectedOwner: String? = null
+        val worker = HordeWorker(
+            id = "w-dir-1",
+            name = "Directory Worker",
+            owner = "zefexi5090#547884",
+            online = true,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                WorkersManagementModalContent(
+                    workers = listOf(worker),
+                    teams = emptyList(),
+                    loading = false,
+                    selectedFilter = WorkerFilterChip.ALL,
+                    selectedInspectionWorker = null,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onSelectFilter = {},
+                    onRefresh = {},
+                    onOpenTeams = {},
+                    onBulkMaintenance = {},
+                    onToggleMaintenance = { _, _ -> },
+                    onInspectWorker = {},
+                    onRefreshWorkerDetail = {},
+                    onUpdateWorker = { _, _, _, _, _, _, onDone -> onDone() },
+                    onDeleteWorker = {},
+                    onPostMessage = { _, _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onCopyText = { _, _ -> },
+                    onInspectOwner = { inspectedOwner = it },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("worker_card_owner_lookup_w-dir-1")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("zefexi5090#547884", inspectedOwner)
+    }
+
+    @Test
+    fun teamsModalCreatorLinkTriggersLookup() {
+        var inspectedCreator: String? = null
+        val team = HordeTeam(
+            id = "team-42",
+            name = "Founders",
+            creator = "leader#42",
+            workerCount = 3,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                TeamsManagementModalContent(
+                    teams = listOf(team),
+                    selectedTeam = team,
+                    loading = false,
+                    toastMessage = null,
+                    onDismissToast = {},
+                    onRefresh = {},
+                    onSelectTeam = {},
+                    onCreateTeam = { _, _, onDone -> onDone() },
+                    onUpdateTeam = { _, _, _, onDone -> onDone() },
+                    onDeleteTeam = {},
+                    onCopyText = { _, _ -> },
+                    onInspectCreator = { inspectedCreator = it },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("team_creator_lookup_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("leader#42", inspectedCreator)
+    }
 }

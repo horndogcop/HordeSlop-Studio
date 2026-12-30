@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import net.hordeslop.studio.domain.ActiveSharedKeyStatus
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.ui.components.PasswordApiKeyKeyboardOptions
 import net.hordeslop.studio.ui.components.passwordAutofill
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -575,6 +576,7 @@ internal fun SharedKeySettingsDialog(
     onSetAutoOverflow: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onEnableEmbeddedKey: () -> Unit = {},
+    onInspectOwner: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     // Write-only field: never populated with or allowed to reveal an existing shared key.
@@ -665,11 +667,33 @@ internal fun SharedKeySettingsDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 color = HordeColors.TextPrimary,
                             )
-                            Text(
-                                text = "Owner: ${meta.displayOwner}",
-                                fontSize = 12.sp,
-                                color = HordeColors.TextSecondary,
-                            )
+                            val ownerRaw = meta.username.trim().takeIf { it.isNotEmpty() }
+                            val ownerId = ownerRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+                            if (ownerRaw != null && ownerId != null && onInspectOwner != null) {
+                                HordeTooltipBox(tooltip = "Inspect profile for $ownerRaw") {
+                                    Text(
+                                        text = "Owner: ${meta.displayOwner}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = HordeColors.TealSoft,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Inspect profile for $ownerRaw",
+                                                onClick = { onInspectOwner(ownerRaw) },
+                                            )
+                                            .padding(vertical = 4.dp)
+                                            .testTag("shared_key_dialog_owner_lookup_button"),
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Owner: ${meta.displayOwner}",
+                                    fontSize = 12.sp,
+                                    color = HordeColors.TextSecondary,
+                                )
+                            }
                             Text(
                                 text = "Remaining kudos: ${meta.remainingKudosDisplay()}",
                                 fontSize = 12.sp,

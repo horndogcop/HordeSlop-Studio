@@ -3591,14 +3591,16 @@ class MainViewModel internal constructor(
     }
 
     fun openUserProfileByOwner(owner: String) {
-        val parsedId = HordeManagementPolicy.parseUserIdLookupQuery(owner) ?: return
+        val trimmed = owner.trim()
+        val parsedId = HordeManagementPolicy.parseUserIdLookupQuery(trimmed) ?: return
+        val normalizedQuery = trimmed.ifBlank { parsedId.toString() }
         _studio.update {
             it.copy(
                 showUserLookupModal = true,
-                inspectedUserLookupQuery = owner.ifBlank { parsedId.toString() },
+                inspectedUserLookupQuery = normalizedQuery,
             )
         }
-        lookupUserProfileByQuery(owner.ifBlank { parsedId.toString() })
+        lookupUserProfileByQuery(normalizedQuery)
     }
 
     fun openWorkersForUser(userId: Long, openModal: Boolean = true) {

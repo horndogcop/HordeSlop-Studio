@@ -1826,6 +1826,7 @@ fun SettingsScreen(
             onSetAutoOverflow = callbacks.setSharedKeyAutoOverflow,
             onRefresh = callbacks.refreshSharedKeyStatus,
             onEnableEmbeddedKey = callbacks.enableEmbeddedSharedKey,
+            onInspectOwner = callbacks.openUserProfileByOwner,
             onDismiss = { showSharedKeyDialog = false },
         )
     }

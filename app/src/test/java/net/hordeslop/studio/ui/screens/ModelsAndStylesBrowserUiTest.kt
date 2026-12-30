@@ -1231,4 +1231,70 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("styles_pagination_bar").assertDoesNotExist()
     }
+
+    @Test
+    fun styleInfoDialogCreatorLinkTriggersLookup() {
+        var inspectedCreator: String? = null
+        val styleWithIdCreator = sampleStyle.copy(creator = "creator#101")
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StyleInfoDialog(
+                    style = styleWithIdCreator,
+                    onDismiss = {},
+                    onInspectCreator = { inspectedCreator = it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_creator_lookup_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("creator#101", inspectedCreator)
+    }
+
+    @Test
+    fun styleInfoDialogPlainCreatorNameIsNotClickable() {
+        var inspectedCreator: String? = null
+        val styleWithoutId = sampleStyle.copy(creator = "HordeUser")
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StyleInfoDialog(
+                    style = styleWithoutId,
+                    onDismiss = {},
+                    onInspectCreator = { inspectedCreator = it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_creator_lookup_button").assertDoesNotExist()
+        composeTestRule.onNodeWithText("HordeUser").performScrollTo().assertHasNoClickAction()
+        assertEquals(null, inspectedCreator)
+    }
+
+    @Test
+    fun stylesBrowserCardCreatorChipTriggersLookup() {
+        var inspectedCreator: String? = null
+        val styleWithIdCreator = sampleStyle.copy(creator = "creator#101")
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                StylesBrowserContent(
+                    styles = listOf(styleWithIdCreator),
+                    selectable = false,
+                    onInspectCreator = { inspectedCreator = it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("style_card_creator_cyberpunk_style")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("creator#101", inspectedCreator)
+    }
 }

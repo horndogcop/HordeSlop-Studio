@@ -1964,6 +1964,7 @@ fun StudioScreen(
             filterState = stylesPickerFilter,
             onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
             defaultPagedMode = settings.listDisplayMode.isPaged,
+            onInspectCreator = vm::openUserProfileByOwner,
         )
     }
 

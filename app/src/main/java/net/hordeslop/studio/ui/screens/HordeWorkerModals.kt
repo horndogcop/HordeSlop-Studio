@@ -74,7 +74,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -1503,6 +1505,7 @@ fun WorkersBrowserContent(
                                         onInspect = { onInspectWorker(worker) },
                                         onEdit = { editingWorker = worker },
                                         onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
+                                        onInspectOwner = onInspectOwner,
                                     )
                                 }
                             }
@@ -1528,6 +1531,7 @@ fun WorkersBrowserContent(
                                                     onInspect = { onInspectWorker(worker) },
                                                     onEdit = { editingWorker = worker },
                                                     onToggleMaintenance = { next -> onToggleMaintenance(worker, next) },
+                                                    onInspectOwner = onInspectOwner,
                                                 )
                                             }
                                         }
@@ -1681,6 +1685,7 @@ private fun WorkerListCard(
     onInspect: () -> Unit,
     onEdit: () -> Unit,
     onToggleMaintenance: (Boolean) -> Unit,
+    onInspectOwner: ((String) -> Unit)? = null,
 ) {
     val statusBorder = when {
         worker.maintenanceMode -> HordeColors.AmberZone.copy(alpha = 0.65f)
@@ -1712,12 +1717,17 @@ private fun WorkerListCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val ownerRaw = worker.owner?.trim()?.takeIf { it.isNotEmpty() }
+                    val ownerId = ownerRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+                    val showClickableOwner = ownerRaw != null && ownerId != null && onInspectOwner != null
                     Text(
                         text = buildString {
                             append(if (worker.online) "Online" else "Offline")
                             if (worker.maintenanceMode) append(" · Maintenance")
                             if (worker.paused) append(" · Paused")
-                            worker.owner?.takeIf { it.isNotBlank() }?.let { append(" · Owner: $it") }
+                            if (!showClickableOwner) {
+                                ownerRaw?.let { append(" · Owner: $it") }
+                            }
                             worker.teamName?.takeIf { it.isNotBlank() }?.let { append(" · Team: $it") }
                         },
                         fontSize = 11.sp,
@@ -1727,6 +1737,40 @@ private fun WorkerListCard(
                             else -> HordeColors.TextMuted
                         },
                     )
+                    if (ownerRaw != null && ownerId != null && onInspectOwner != null) {
+                        HordeTooltipBox(tooltip = "Inspect profile for $ownerRaw") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(HordeColors.TealContainer.copy(alpha = 0.55f))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Inspect profile for $ownerRaw",
+                                        onClick = { onInspectOwner(ownerRaw) },
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("worker_card_owner_lookup_${worker.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Person,
+                                    contentDescription = null,
+                                    tint = HordeColors.TealSoft,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Owner: $ownerRaw",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = HordeColors.TealSoft,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (canManage) {
@@ -2831,6 +2875,7 @@ fun TeamsManagementModal(
         },
         onCopyText = vm::copyText,
         onDismiss = { vm.setTeamsModalVisible(false) },
+        onInspectCreator = vm::openUserProfileByOwner,
     )
 }
 
@@ -2851,6 +2896,7 @@ fun TeamsManagementModalContent(
     onCopyText: (label: String, text: String) -> Unit,
     onDismiss: () -> Unit,
     onViewTeamWorkers: ((HordeTeam) -> Unit)? = null,
+    onInspectCreator: ((String) -> Unit)? = null,
 ) {
     var showCreateTeamDialog by remember { mutableStateOf(false) }
     var editingTeam by remember { mutableStateOf<HordeTeam?>(null) }
@@ -2999,7 +3045,21 @@ fun TeamsManagementModalContent(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DetailRow("Team ID", selectedTeam.id, monospace = true)
-                        DetailRow("Creator", selectedTeam.creator ?: "Unknown")
+                        val teamCreatorRaw = selectedTeam.creator?.trim()?.takeIf { it.isNotEmpty() }
+                        val teamCreatorId = teamCreatorRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+                        if (teamCreatorRaw != null && teamCreatorId != null && onInspectCreator != null) {
+                            DetailRow(
+                                label = "Creator",
+                                value = teamCreatorRaw,
+                                valueColor = HordeColors.TealSoft,
+                                onClick = { onInspectCreator(teamCreatorRaw) },
+                                tooltip = "Inspect profile for $teamCreatorRaw",
+                                onClickLabel = "Inspect profile for $teamCreatorRaw",
+                                valueTestTag = "team_creator_lookup_button",
+                            )
+                        } else {
+                            DetailRow("Creator", teamCreatorRaw ?: "Unknown")
+                        }
                         DetailRow("Info", selectedTeam.info ?: "No description")
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatTile("Workers", "${selectedTeam.workerCount}", Modifier.weight(1f))

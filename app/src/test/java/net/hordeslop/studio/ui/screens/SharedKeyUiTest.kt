@@ -10,6 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActiveSharedKeyStatus
@@ -279,5 +280,70 @@ class SharedKeyUiTest {
         assertTrue(bounds.bottom - bounds.top >= 48.dp)
         btn.performClick()
         assertTrue(clicked)
+    }
+
+    @Test
+    fun sharedKeyStatusCardOwnerLinkTriggersLookupWhenUserIdPresent() {
+        var inspectedOwner: String? = null
+        val meta = SharedKeyMetadata(
+            name = "Sponsor Key",
+            username = "sponsor#777",
+            remainingKudos = 1000L,
+            totalKudos = 2000L,
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SharedKeyStatusCard(
+                    metadata = meta,
+                    onInspectOwner = { inspectedOwner = it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("user_shared_key_owner")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("sponsor#777", inspectedOwner)
+    }
+
+    @Test
+    fun sharedKeySettingsDialogOwnerLinkTriggersLookupWhenUserIdPresent() {
+        var inspectedOwner: String? = null
+        val status = ActiveSharedKeyStatus(
+            hasUserSharedKey = true,
+            activeSource = JobAuthSource.SHARED_KEY,
+            enabled = true,
+            isOfficialEndpoint = true,
+            metadata = SharedKeyMetadata(
+                name = "Sponsor Key",
+                username = "sponsor#777",
+                remainingKudos = 1000L,
+                totalKudos = 2000L,
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                SharedKeySettingsDialog(
+                    status = status,
+                    onSaveKey = { _, onDone -> onDone() },
+                    onClearKey = {},
+                    onSetEnabled = {},
+                    onSetAutoOverflow = {},
+                    onRefresh = {},
+                    onInspectOwner = { inspectedOwner = it },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("shared_key_dialog_owner_lookup_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("sponsor#777", inspectedOwner)
     }
 }

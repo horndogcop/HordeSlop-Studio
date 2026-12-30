@@ -282,11 +282,13 @@ data class SettingsCallbacks(
     val setNewsNotificationsEnabled: (Boolean) -> Unit = {},
     val resetSettingsToDefaults: (Boolean, Boolean) -> Unit = { _, _ -> },
     val showToast: (String) -> Unit = {},
+    val openUserProfileByOwner: (String) -> Unit = {},
 )
 
 fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     clearToast = ::clearToast,
     showToast = ::showToast,
+    openUserProfileByOwner = ::openUserProfileByOwner,
     saveHordeApiKey = ::saveHordeApiKey,
     saveApiBaseUrl = ::saveApiBaseUrl,
     saveUserSharedKey = ::saveUserSharedKey,

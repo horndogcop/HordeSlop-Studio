@@ -96,6 +96,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -582,6 +583,7 @@ fun UserScreen(
                         embeddedLimits = if (sharedKeyStatus.isEmbeddedActive) sharedKeyStatus.embeddedLimits else null,
                         embeddedUsesCount = sharedKeyStatus.embeddedUsesCount,
                         onManageClick = { showSharedKeyDialog = true },
+                        onInspectOwner = vm::openUserProfileByOwner,
                     )
                 } else {
                     GenerationSharedKeyEntryCard(
@@ -898,6 +900,25 @@ fun UserScreen(
             },
         )
     }
+    if (showSharedKeyDialog) {
+        SharedKeySettingsDialog(
+            status = sharedKeyStatus,
+            onSaveKey = vm::saveUserSharedKey,
+            onClearKey = vm::clearUserSharedKey,
+            onSetEnabled = vm::setSharedKeyEnabled,
+            onSetAutoOverflow = vm::setSharedKeyAutoOverflow,
+            onRefresh = vm::refreshSharedKeyStatus,
+            onEnableEmbeddedKey = vm::optInEmbeddedSharedKey,
+            onInspectOwner = vm::openUserProfileByOwner,
+            onDismiss = { showSharedKeyDialog = false },
+        )
+    }
+    if (studio.showSharedKeysModal) {
+        SharedKeysModal(studio = studio, vm = vm)
+    }
+    if (studio.showTeamsModal) {
+        TeamsManagementModal(studio = studio, vm = vm)
+    }
     if (studio.showUserLookupModal) {
         UserLookupModal(
             studio = studio,
@@ -916,24 +937,6 @@ fun UserScreen(
                 }
                 launchActivityForDestination(context, ActivityDestination.STYLES)
             },
-        )
-    }
-    if (studio.showSharedKeysModal) {
-        SharedKeysModal(studio = studio, vm = vm)
-    }
-    if (studio.showTeamsModal) {
-        TeamsManagementModal(studio = studio, vm = vm)
-    }
-    if (showSharedKeyDialog) {
-        SharedKeySettingsDialog(
-            status = sharedKeyStatus,
-            onSaveKey = vm::saveUserSharedKey,
-            onClearKey = vm::clearUserSharedKey,
-            onSetEnabled = vm::setSharedKeyEnabled,
-            onSetAutoOverflow = vm::setSharedKeyAutoOverflow,
-            onRefresh = vm::refreshSharedKeyStatus,
-            onEnableEmbeddedKey = vm::optInEmbeddedSharedKey,
-            onDismiss = { showSharedKeyDialog = false },
         )
     }
 }
@@ -1610,6 +1613,7 @@ fun StylesScreen(
         filterState = stylesPickerFilter,
         onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
         defaultPagedMode = settings.listDisplayMode.isPaged,
+        onInspectCreator = vm::openUserProfileByOwner,
     )
 }
 
@@ -1929,6 +1933,7 @@ internal fun SharedKeyStatusCard(
     embeddedLimits: EmbeddedSharedKeyLimits? = null,
     embeddedUsesCount: Int = 0,
     onManageClick: (() -> Unit)? = null,
+    onInspectOwner: ((String) -> Unit)? = null,
 ) {
     StudioCard(
         modifier = Modifier.testTag("user_shared_key_card"),
@@ -1978,12 +1983,34 @@ internal fun SharedKeyStatusCard(
                 color = HordeColors.TextPrimary,
                 modifier = Modifier.testTag("user_shared_key_name"),
             )
-            Text(
-                text = "Owner: ${metadata?.displayOwner ?: "Unknown owner"}",
-                fontSize = 12.sp,
-                color = HordeColors.TextSecondary,
-                modifier = Modifier.testTag("user_shared_key_owner"),
-            )
+            val ownerRaw = metadata?.username?.trim()?.takeIf { it.isNotEmpty() }
+            val ownerId = ownerRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+            if (ownerRaw != null && ownerId != null && onInspectOwner != null) {
+                HordeTooltipBox(tooltip = "Inspect profile for $ownerRaw") {
+                    Text(
+                        text = "Owner: ${metadata?.displayOwner ?: ownerRaw}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HordeColors.TealSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Inspect profile for $ownerRaw",
+                                onClick = { onInspectOwner(ownerRaw) },
+                            )
+                            .padding(vertical = 4.dp)
+                            .testTag("user_shared_key_owner"),
+                    )
+                }
+            } else {
+                Text(
+                    text = "Owner: ${metadata?.displayOwner ?: "Unknown owner"}",
+                    fontSize = 12.sp,
+                    color = HordeColors.TextSecondary,
+                    modifier = Modifier.testTag("user_shared_key_owner"),
+                )
+            }
             Text(
                 text = "Remaining kudos: ${metadata?.remainingKudosDisplay() ?: "Checking…"}",
                 fontSize = 13.sp,

@@ -30,10 +30,12 @@ import net.hordeslop.studio.ui.screens.ModelsScreen
 import net.hordeslop.studio.ui.screens.SettingsScreen
 import net.hordeslop.studio.ui.screens.StudioScreen
 import net.hordeslop.studio.ui.screens.StylesScreen
+import net.hordeslop.studio.ui.screens.TeamsManagementModal
 import net.hordeslop.studio.ui.screens.UserLookupModal
 import net.hordeslop.studio.ui.screens.UserLookupScreen
 import net.hordeslop.studio.ui.screens.UserScreen
 import net.hordeslop.studio.ui.screens.WorkerInspectionFromModalHost
+import net.hordeslop.studio.ui.screens.WorkersManagementModal
 import net.hordeslop.studio.ui.screens.WorkersScreen
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 
@@ -298,6 +300,52 @@ abstract class BaseHordeActivity : ComponentActivity() {
                             title = "Alchemist",
                             description = "Image interrogation and post-processing coming later.",
                         )
+                    }
+                    val hasScreenLocalAccountModals = activeDestination == ActivityDestination.USER ||
+                        activeDestination == ActivityDestination.WORKERS ||
+                        activeDestination == ActivityDestination.USER_LOOKUP
+                    if (modalInspectedWorker == null && !hasScreenLocalAccountModals) {
+                        if (studio.showWorkersModal) {
+                            WorkersManagementModal(
+                                studio = studio,
+                                vm = vm,
+                                onOpenFullscreen = {
+                                    vm.setWorkersModalVisible(false)
+                                    launchActivityForDestination(this@BaseHordeActivity, ActivityDestination.WORKERS)
+                                },
+                            )
+                        }
+                        if (studio.showUserLookupModal) {
+                            UserLookupModal(
+                                studio = studio,
+                                vm = vm,
+                                onOpenAppSettings = {
+                                    launchActivityForDestination(this@BaseHordeActivity, ActivityDestination.SETTINGS)
+                                },
+                                onOpenStyles = { creatorQuery ->
+                                    if (!creatorQuery.isNullOrBlank()) {
+                                        vm.updateStylesPickerFilter { current ->
+                                            current.copy(
+                                                query = creatorQuery,
+                                                filterApi = true,
+                                                filterRepo = false,
+                                                selectedCategory = PickerFilterState.ALL_CATEGORY,
+                                            )
+                                        }
+                                    }
+                                    launchActivityForDestination(this@BaseHordeActivity, ActivityDestination.STYLES)
+                                },
+                            )
+                        }
+                        if (studio.showKudosModal) {
+                            KudosTransferModal(studio = studio, vm = vm)
+                        }
+                        if (studio.showSharedKeysModal) {
+                            SharedKeysModal(studio = studio, vm = vm)
+                        }
+                        if (studio.showTeamsModal) {
+                            TeamsManagementModal(studio = studio, vm = vm)
+                        }
                     }
                 }
             }

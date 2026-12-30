@@ -165,6 +165,7 @@ import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.HordeStyle
@@ -2742,6 +2743,7 @@ fun StylesPickerDialog(
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
+    onInspectCreator: ((String) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -2770,6 +2772,7 @@ fun StylesPickerDialog(
         StyleInfoDialog(
             style = style,
             onDismiss = { inspectedStyle = null },
+            onInspectCreator = onInspectCreator,
         )
     }
 
@@ -2821,6 +2824,7 @@ fun StylesPickerDialog(
                 }
             },
             pagedMode = pagedMode,
+            onInspectCreator = onInspectCreator,
         )
     }
 }
@@ -2839,6 +2843,7 @@ fun StylesBrowserContent(
     onFilterStateChange: ((StylesPickerFilterState) -> Unit)? = null,
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
+    onInspectCreator: ((String) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -2872,6 +2877,7 @@ fun StylesBrowserContent(
         StyleInfoDialog(
             style = style,
             onDismiss = { inspectedStyle = null },
+            onInspectCreator = onInspectCreator,
         )
     }
 
@@ -2930,6 +2936,7 @@ fun StylesBrowserContent(
                     }
                 },
                 pagedMode = pagedMode,
+                onInspectCreator = onInspectCreator,
             )
         }
     }
@@ -3056,6 +3063,7 @@ private fun StylesBrowserBody(
     onTapStyle: (HordeStyle) -> Unit,
     pagedMode: Boolean = false,
     pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
+    onInspectCreator: ((String) -> Unit)? = null,
 ) {
     var currentPage by rememberSaveable(
         pagedMode,
@@ -3285,6 +3293,36 @@ private fun StylesBrowserBody(
                                 maxLines = if (twoColumnsActive) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val creatorRaw = style.creator?.trim()?.takeIf { it.isNotEmpty() }
+                            val creatorId = creatorRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
+                            if (style.id != "none" && creatorRaw != null && creatorId != null && onInspectCreator != null) {
+                                HordeTooltipBox(tooltip = "Inspect profile for $creatorRaw") {
+                                    Text(
+                                        text = "By $creatorRaw",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (hasPreview) Color.White else HordeColors.TealSoft,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .then(
+                                                if (hasPreview) {
+                                                    Modifier.background(Color.Black.copy(alpha = 0.45f))
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .clickable(
+                                                role = Role.Button,
+                                                onClickLabel = "Inspect profile for $creatorRaw",
+                                                onClick = { onInspectCreator(creatorRaw) },
+                                            )
+                                            .padding(horizontal = if (hasPreview) 5.dp else 0.dp, vertical = 2.dp)
+                                            .testTag("style_card_creator_${style.id}"),
+                                    )
+                                }
+                            }
                         }
                         if (selectable) {
                             if (multiStyleEnabled && style.id != "none") {
@@ -3325,6 +3363,7 @@ private fun StylesBrowserBody(
 fun StyleInfoDialog(
     style: HordeStyle,
     onDismiss: () -> Unit,
+    onInspectCreator: ((String) -> Unit)? = null,
 ) {
     val sourceLabel = when {
         PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
@@ -3364,8 +3403,21 @@ fun StyleInfoDialog(
         onDismiss = onDismiss,
     ) {
         DetailRow(label = "Source", value = sourceLabel)
-            style.creator?.takeIf { it.isNotBlank() }?.let {
-                DetailRow(label = "Creator", value = it)
+            style.creator?.trim()?.takeIf { it.isNotEmpty() }?.let { creatorRaw ->
+                val creatorId = HordeManagementPolicy.parseUserIdLookupQuery(creatorRaw)
+                if (creatorId != null && onInspectCreator != null) {
+                    DetailRow(
+                        label = "Creator",
+                        value = creatorRaw,
+                        valueColor = HordeColors.TealSoft,
+                        onClick = { onInspectCreator(creatorRaw) },
+                        tooltip = "Inspect profile for $creatorRaw",
+                        onClickLabel = "Inspect profile for $creatorRaw",
+                        valueTestTag = "style_creator_lookup_button",
+                    )
+                } else {
+                    DetailRow(label = "Creator", value = creatorRaw)
+                }
             }
             style.model?.takeIf { it.isNotBlank() }?.let {
                 DetailRow(label = "Model", value = it)
