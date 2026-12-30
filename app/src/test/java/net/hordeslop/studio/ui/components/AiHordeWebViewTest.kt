@@ -141,12 +141,16 @@ class AiHordeWebViewTest {
     @Test
     fun testScriptInjectorBuildsValidLocalStorageScript() {
         val script = AiHordeScriptInjector.buildLocalStorageApiKeyScript("0000000000")
-        assertTrue(script.contains("localStorage.setItem('api_key', \"0000000000\")"))
-        assertTrue(script.contains("localStorage.setItem('apiKey', \"0000000000\")"))
+        assertTrue(script.contains("var apiKeyValue = \"0000000000\";"))
+        assertTrue(script.contains("window.localStorage.setItem('remember_api_key', 'true');"))
+        assertTrue(script.contains("window.localStorage.setItem('api_key', JSON.stringify(apiKeyValue));"))
+        assertTrue(script.contains("window.localStorage.setItem('apiKey', apiKeyValue);"))
 
         val scriptWithSpecialChars = AiHordeScriptInjector.buildLocalStorageApiKeyScript("key\"with\\special")
-        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('api_key',"))
-        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('apiKey',"))
+        assertTrue(scriptWithSpecialChars.contains("var apiKeyValue = "))
+        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('remember_api_key', 'true');"))
+        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('api_key', JSON.stringify(apiKeyValue));"))
+        assertTrue(scriptWithSpecialChars.contains("window.localStorage.setItem('apiKey', apiKeyValue);"))
         assertTrue(scriptWithSpecialChars.contains("key\\\"with\\\\special"))
 
         assertTrue(AiHordeScriptInjector.BRIDGE_POLYFILL_SCRIPT.contains("navigator.clipboard.writeText"))

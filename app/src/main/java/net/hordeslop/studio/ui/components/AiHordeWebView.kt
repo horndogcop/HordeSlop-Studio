@@ -138,8 +138,10 @@ object AiHordeScriptInjector {
             (function() {
                 try {
                     if (typeof window !== 'undefined' && window.localStorage) {
-                        window.localStorage.setItem('api_key', $safeKey);
-                        window.localStorage.setItem('apiKey', $safeKey);
+                        var apiKeyValue = $safeKey;
+                        window.localStorage.setItem('remember_api_key', 'true');
+                        window.localStorage.setItem('api_key', JSON.stringify(apiKeyValue));
+                        window.localStorage.setItem('apiKey', apiKeyValue);
                     }
                 } catch(e) {
                     console.error('Failed to set api_key in localStorage', e);
