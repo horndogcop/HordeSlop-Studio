@@ -4205,7 +4205,7 @@ fun CivitaiSearchDialog(
                                             is AssetFavorite.Lora ->
                                                 "M ${NumberFormatters.formatFixed(fav.strengthModel, 2)} · C ${NumberFormatters.formatFixed(fav.strengthClip, 2)} · #${fav.modelId} · v${fav.modelVersionId}"
                                             is AssetFavorite.TextualInversion ->
-                                                "Strength ${NumberFormatters.formatFixed(fav.strength, 2)} · ${fav.injectTi.name} · #${fav.modelId} · v${fav.modelVersionId}"
+                                                "W ${NumberFormatters.formatFixed(fav.strength, 2)} · #${fav.modelId}${if (fav.triggerText.isNotBlank()) " · ${fav.triggerText}" else ""}"
                                         }
                                         Text(
                                             text = metaText,
