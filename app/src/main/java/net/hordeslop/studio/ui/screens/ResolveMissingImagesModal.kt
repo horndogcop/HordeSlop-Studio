@@ -403,11 +403,10 @@ fun ResolveMissingImagesModal(
                                 color = HordeColors.AmberText,
                             )
                         }
+                        val missingLabels = missingTargets.joinToString(", ") { it.destinationLabel }
                         Text(
                             text = state.permissionPromptMessage
-                                ?: "Select the folder containing your images to finish scanning: ${
-                                    missingTargets.joinToString(", ") { it.destinationLabel }
-                                }",
+                                ?: "Select the folder containing your images to finish scanning: $missingLabels",
                             fontSize = 12.sp,
                             color = HordeColors.TextSecondary,
                         )
