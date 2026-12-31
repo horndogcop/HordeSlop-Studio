@@ -9,7 +9,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import net.hordeslop.studio.data.storage.ImageRelinkOptions
+import net.hordeslop.studio.data.storage.ImageRelinkOutcome
+import net.hordeslop.studio.data.storage.ImageRelinkProgress
+import net.hordeslop.studio.data.storage.ScanTarget
+import net.hordeslop.studio.ui.screens.ImageRelinkUiState
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -1281,6 +1287,9 @@ class MainViewModel internal constructor(
     val modelsPickerFilter: StateFlow<ModelsPickerFilterState> = app.container.modelsPickerFilter
     val galleryFilter: StateFlow<GalleryFilterPreferences> = app.container.galleryFilter
 
+    private val _imageRelinkState = MutableStateFlow(ImageRelinkUiState())
+    val imageRelinkState: StateFlow<ImageRelinkUiState> = _imageRelinkState.asStateFlow()
+    private var imageRelinkJob: Job? = null
     private var allWorkersFetchJob: Job? = null
 
     init {
@@ -3218,11 +3227,116 @@ class MainViewModel internal constructor(
                     showToast(
                         "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote$keysNote",
                     )
+                    if (counts.savedImagesCount > 0) {
+                        startImageRelink(
+                            folderUri = null,
+                            folderLabel = null,
+                            filenamePrefix = net.hordeslop.studio.domain.ImageFileConventions.SAVED_IMAGE_FILE_PREFIX,
+                            importUntracked = false,
+                            fromImport = true,
+                        )
+                    }
                 }
                 .onFailure { err ->
                     showToast("Import failed: ${err.message ?: "Invalid backup file"}")
                 }
         }
+    }
+
+    fun startImageRelink(
+        folderUri: Uri? = null,
+        folderLabel: String? = null,
+        filenamePrefix: String = net.hordeslop.studio.domain.ImageFileConventions.SAVED_IMAGE_FILE_PREFIX,
+        importUntracked: Boolean = false,
+        fromImport: Boolean = false,
+    ) {
+        imageRelinkJob?.cancel()
+        _imageRelinkState.value = ImageRelinkUiState(
+            isScanning = true,
+            progress = ImageRelinkProgress(),
+            lastOutcome = null,
+            permissionPromptMessage = null,
+            lastTriggerWasImport = fromImport,
+        )
+        val options = ImageRelinkOptions(
+            filenamePrefix = filenamePrefix,
+            importUntrackedImages = importUntracked,
+        )
+        imageRelinkJob = viewModelScope.launch {
+            try {
+                val onProgress: (ImageRelinkProgress) -> Unit = { progress ->
+                    _imageRelinkState.update { it.copy(progress = progress) }
+                }
+                val outcome = if (folderUri != null) {
+                    val target = ScanTarget.SafTree(
+                        treeUri = folderUri,
+                        destinationLabel = folderLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Selected Folder",
+                    )
+                    repo.relinkMissingImages(
+                        targets = listOf(target),
+                        options = options,
+                        onProgress = onProgress,
+                    )
+                } else {
+                    repo.relinkDefaultStorage(
+                        options = options,
+                        onProgress = onProgress,
+                    )
+                }
+                val summary = outcome.summary
+                val permissionMessage = (outcome as? ImageRelinkOutcome.NeedsDirectoryPermission)
+                    ?.missingTargets
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.joinToString(", ") { it.destinationLabel }
+                    ?.let { labels ->
+                        "Grant folder access in Storage Settings → Resolve missing images to scan $labels."
+                    }
+                _imageRelinkState.value = ImageRelinkUiState(
+                    isScanning = false,
+                    progress = ImageRelinkProgress(
+                        totalCandidates = summary.scannedCount,
+                        scannedCount = summary.scannedCount,
+                        relinkedCount = summary.relinkedCount,
+                        importedCount = summary.importedCount,
+                        skippedCount = summary.skippedCount,
+                        errorCount = summary.errorCount,
+                    ),
+                    lastOutcome = outcome,
+                    permissionPromptMessage = permissionMessage,
+                    lastTriggerWasImport = fromImport,
+                )
+                if (summary.relinkedCount > 0 || summary.importedCount > 0) {
+                    refreshCatalogs(force = true)
+                }
+                val msg = when {
+                    permissionMessage != null && summary.stillMissingCount > 0 ->
+                        "Relinked ${summary.relinkedCount}, ${summary.stillMissingCount} still missing. $permissionMessage"
+                    fromImport && (summary.relinkedCount > 0 || summary.stillMissingCount > 0) ->
+                        "Post-import relink: ${summary.relinkedCount} relinked, ${summary.stillMissingCount} still missing"
+                    !fromImport ->
+                        "Scan complete: ${summary.relinkedCount} relinked, ${summary.importedCount} imported, ${summary.skippedCount} skipped, ${summary.stillMissingCount} missing"
+                    else -> null
+                }
+                if (msg != null) {
+                    showToast(msg)
+                }
+            } catch (e: CancellationException) {
+                _imageRelinkState.update { it.copy(isScanning = false) }
+                if (!fromImport) {
+                    showToast("Image scan cancelled")
+                }
+                throw e
+            } catch (t: Throwable) {
+                _imageRelinkState.update { it.copy(isScanning = false) }
+                showToast("Image relink failed: ${t.message ?: "Storage error"}")
+            }
+        }
+    }
+
+    fun cancelImageRelink() {
+        imageRelinkJob?.cancel()
+        imageRelinkJob = null
+        _imageRelinkState.update { it.copy(isScanning = false) }
     }
 
     fun completeOnboarding(keyInput: String) {

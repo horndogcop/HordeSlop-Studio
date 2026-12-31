@@ -38,6 +38,15 @@ import net.hordeslop.studio.data.local.AssetFavoriteEntity
 import net.hordeslop.studio.data.local.DatabaseBackupBundle
 import net.hordeslop.studio.data.local.DatabaseBackupCache
 import net.hordeslop.studio.data.local.DatabaseBackupCodec
+import net.hordeslop.studio.data.storage.AndroidImageDirectoryProvider
+import net.hordeslop.studio.data.storage.AndroidImageMetadataReader
+import net.hordeslop.studio.data.storage.AndroidImageReadabilityChecker
+import net.hordeslop.studio.data.storage.ImageRelinkCoordinator
+import net.hordeslop.studio.data.storage.ImageRelinkOptions
+import net.hordeslop.studio.data.storage.ImageRelinkOutcome
+import net.hordeslop.studio.data.storage.ImageRelinkProgress
+import net.hordeslop.studio.data.storage.RoomRelinkImageStore
+import net.hordeslop.studio.data.storage.ScanTarget
 import net.hordeslop.studio.data.local.DatabaseSyncCounts
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.ModelDefaultsDao
@@ -88,6 +97,33 @@ class HordecraftRepository(
     private val prettyJson = HordeJson.pretty
     val persistenceCoordinator: GenerationPersistenceCoordinator = GenerationPersistenceCoordinator()
     private val dispatchMutex = Mutex()
+    private val imageRelinkCoordinator: ImageRelinkCoordinator by lazy {
+        ImageRelinkCoordinator(
+            directoryProvider = AndroidImageDirectoryProvider(context),
+            metadataReader = AndroidImageMetadataReader(context),
+            readabilityChecker = AndroidImageReadabilityChecker(context),
+            imageStore = RoomRelinkImageStore(savedImageDao),
+        )
+    }
+
+    suspend fun relinkMissingImages(
+        targets: List<ScanTarget>,
+        options: ImageRelinkOptions = ImageRelinkOptions(),
+        onProgress: (ImageRelinkProgress) -> Unit = {},
+    ): ImageRelinkOutcome = imageRelinkCoordinator.scanAndRelink(
+        targets = targets,
+        options = options,
+        onProgress = onProgress,
+    )
+
+    suspend fun relinkDefaultStorage(
+        options: ImageRelinkOptions = ImageRelinkOptions(),
+        onProgress: (ImageRelinkProgress) -> Unit = {},
+    ): ImageRelinkOutcome {
+        val settings = settingsStore.settings.first()
+        val targets = ImageRelinkCoordinator.buildDefaultScanTargets(context, settings)
+        return relinkMissingImages(targets = targets, options = options, onProgress = onProgress)
+    }
     private val requestParametersCache = object : java.util.LinkedHashMap<String, JsonObject>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JsonObject>?): Boolean = size > 128
     }

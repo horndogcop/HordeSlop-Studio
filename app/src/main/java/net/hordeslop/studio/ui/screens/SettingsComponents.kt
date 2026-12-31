@@ -214,6 +214,8 @@ object SettingsTestTags {
     fun appStorageRemovableVolumeOption(index: Int): String = "app_storage_volume_removable_$index"
     const val STORAGE_HIDE_MEDIA_TOGGLE = "storage_hide_media_toggle"
     const val STORAGE_MOVE_EXTERNAL_BUTTON = "storage_move_external_button"
+    const val STORAGE_RESOLVE_MISSING_BUTTON = "storage_resolve_missing_button"
+    const val STORAGE_RELINK_PERMISSION_NOTE = "storage_relink_permission_note"
     const val STORAGE_EMBED_METADATA_TOGGLE = "storage_embed_metadata_toggle"
     const val STORAGE_SHARE_METADATA_CARD = "storage_share_metadata_card"
 
@@ -290,6 +292,8 @@ data class SettingsCallbacks(
     val setGalleryDeleteImagePreference: (GalleryDeleteImagePreference) -> Unit = {},
     val setConfirmDeleteGalleryError: (Boolean) -> Unit = {},
     val moveAllInternalImagesToExternal: () -> Unit,
+    val startImageRelink: (folderUri: Uri?, folderLabel: String?, filenamePrefix: String, importUntracked: Boolean) -> Unit = { _, _, _, _ -> },
+    val cancelImageRelink: () -> Unit = {},
     val exportDatabase: (Uri, Boolean) -> Unit,
     val importDatabase: (Uri, Boolean) -> Unit,
     val setAiNoticeDismissed: (Boolean) -> Unit,
@@ -352,6 +356,16 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     setGalleryDeleteImagePreference = ::setGalleryDeleteImagePreference,
     setConfirmDeleteGalleryError = ::setConfirmDeleteGalleryError,
     moveAllInternalImagesToExternal = ::moveAllInternalImagesToExternal,
+    startImageRelink = { folderUri, folderLabel, prefix, importUntracked ->
+        startImageRelink(
+            folderUri = folderUri,
+            folderLabel = folderLabel,
+            filenamePrefix = prefix,
+            importUntracked = importUntracked,
+            fromImport = false,
+        )
+    },
+    cancelImageRelink = ::cancelImageRelink,
     exportDatabase = { uri, includeApiKeys -> exportDatabase(uri, includeApiKeys) },
     importDatabase = ::importDatabase,
     setAiNoticeDismissed = ::setAiNoticeDismissed,

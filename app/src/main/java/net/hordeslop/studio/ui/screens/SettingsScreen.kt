@@ -134,12 +134,14 @@ fun SettingsScreen(
     val callbacks = remember(vm) { vm.toSettingsCallbacks() }
     val sections by vm.collapsibleSections.collectAsStateWithLifecycle()
     val sharedKeyStatus by vm.sharedKeyStatus.collectAsStateWithLifecycle()
+    val imageRelinkState by vm.imageRelinkState.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = settings,
         callbacks = callbacks,
         sections = sections,
         toastMessage = toastMessage,
         sharedKeyStatus = sharedKeyStatus,
+        relinkUiState = imageRelinkState,
     )
 }
 
@@ -159,6 +161,7 @@ fun SettingsScreen(
     onOpenNotificationChannel: ((String) -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
     appStorageVolumeProvider: (() -> List<AppStorageVolumeOption>)? = null,
+    relinkUiState: ImageRelinkUiState = ImageRelinkUiState(),
 ) {
     val context = LocalContext.current
 
@@ -238,6 +241,9 @@ fun SettingsScreen(
     var showHordeWebView by remember { mutableStateOf(false) }
     var showResetDefaultsDialog by remember { mutableStateOf(false) }
     var showAppStorageDialog by remember { mutableStateOf(false) }
+    var showResolveMissingDialog by remember { mutableStateOf(false) }
+    var resolveFolderUri by remember { mutableStateOf<Uri?>(null) }
+    var resolveFolderLabel by remember { mutableStateOf<String?>(null) }
     var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
@@ -247,6 +253,21 @@ fun SettingsScreen(
     var pendingExportIncludeApiKeys by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var replaceExistingOnImport by remember { mutableStateOf(false) }
+
+    val resolveFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            resolveFolderUri = treeUri
+            resolveFolderLabel = DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Selected Folder"
+        }
+    }
 
     val safFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -1472,6 +1493,36 @@ fun SettingsScreen(
                     }
                 }
                 SettingsResponsiveColumns(items = listOf(embedMetadataCard, shareMetadataCard))
+
+                HordeOutlinedButton(
+                    tooltip = "Scan a folder for saved images and relink missing database entries",
+                    onClick = { showResolveMissingDialog = true },
+                    shape = SettingsLayoutSpec.InputShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SettingsLayoutSpec.MinTouchTarget)
+                        .testTag(SettingsTestTags.STORAGE_RESOLVE_MISSING_BUTTON),
+                ) {
+                    Text(
+                        text = if (relinkUiState.isScanning) {
+                            "Resolve missing images (scanning...)"
+                        } else {
+                            "Resolve missing images"
+                        },
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                relinkUiState.permissionPromptMessage?.takeIf { it.isNotBlank() }?.let { promptMsg ->
+                    Text(
+                        text = promptMsg,
+                        fontSize = 11.sp,
+                        color = HordeColors.AmberText,
+                        modifier = Modifier.testTag(SettingsTestTags.STORAGE_RELINK_PERMISSION_NOTE),
+                    )
+                }
             }
 
             // 6. Database Backup & Restore
@@ -1860,6 +1911,23 @@ fun SettingsScreen(
                 showResetDefaultsDialog = false
                 callbacks.resetSettingsToDefaults(includeLauncherIcon, includeStorage)
             },
+        )
+    }
+    if (showResolveMissingDialog) {
+        ResolveMissingImagesModal(
+            state = relinkUiState,
+            selectedFolderUri = resolveFolderUri,
+            selectedFolderLabel = resolveFolderLabel,
+            onPickFolder = { resolveFolderLauncher.launch(resolveFolderUri) },
+            onClearFolder = {
+                resolveFolderUri = null
+                resolveFolderLabel = null
+            },
+            onStartScan = { folderUri, folderLabel, prefix, importUntracked ->
+                callbacks.startImageRelink(folderUri, folderLabel, prefix, importUntracked)
+            },
+            onCancelScan = callbacks.cancelImageRelink,
+            onDismiss = { showResolveMissingDialog = false },
         )
     }
 }
