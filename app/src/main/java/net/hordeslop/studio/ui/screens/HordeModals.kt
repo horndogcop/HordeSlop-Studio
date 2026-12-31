@@ -1106,7 +1106,8 @@ private fun ModFlagSwitchRow(
         }
         HordeSwitch(
             checked = checked,
-            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
             modifier = Modifier.testTag(tag),
         )
     }
@@ -1131,7 +1132,8 @@ private fun UserProfileBodyContent(
     viewerUserId: Long = 0L,
     onModerateUser: ((userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit)? = null,
 ) {
-            if (isOwnProfile && stats.authMode == AuthMode.USER_KEY && stats.userId > 0L) {
+            val showModerationSection = canModerateProfile && onModerateUser != null && stats.userId > 0L
+            if (isOwnProfile && stats.authMode == AuthMode.USER_KEY && stats.userId > 0L && !showModerationSection) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -1199,7 +1201,7 @@ private fun UserProfileBodyContent(
                         }
                     }
                 }
-            } else if (isOwnProfile) {
+            } else if (isOwnProfile && !showModerationSection) {
                 Surface(
                     color = HordeColors.SubCardSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -1427,7 +1429,7 @@ private fun UserProfileBodyContent(
                     }
                 }
 
-                if (canModerateProfile && onModerateUser != null && stats.userId > 0L) {
+                if (showModerationSection) {
                     UserModerationSection(
                         stats = stats,
                         saving = moderationSaving,

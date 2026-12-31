@@ -398,6 +398,12 @@ class ModeratorModeGateUiTest {
         composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
 
+        viewerStats = modUser.copy(authMode = AuthMode.ANONYMOUS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_active_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+
         // Capable moderator defaults to OFF with strict parity except the toggle button
         viewerStats = modUser
         composeTestRule.waitForIdle()
