@@ -20,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import net.hordeslop.studio.domain.HordeJson
 import net.hordeslop.studio.domain.HordePromptFormat
+import net.hordeslop.studio.domain.ImageFileConventions
 import net.hordeslop.studio.domain.ImageFormatDetector
 import net.hordeslop.studio.domain.IntentChooserHelper
 import kotlinx.serialization.json.JsonArray
@@ -100,7 +101,7 @@ class WebpStorageManager(
     ): StoredWebpResult = withContext(Dispatchers.IO) {
         val effectiveCreatedAtMillis = ImageMetadataTimestamp.normalizeEpochMillis(createdAtMillis)
             ?: System.currentTimeMillis()
-        val tempWebp = File.createTempFile("hordeslop_$generationId", ".webp", context.cacheDir)
+        val tempWebp = File.createTempFile("${ImageFileConventions.SAVED_IMAGE_FILE_PREFIX}$generationId", ".webp", context.cacheDir)
         try {
             val webpBytes = ensureWebpBytes(rawBytes)
             if (settings.embedMetadataOnSave) {
@@ -133,7 +134,7 @@ class WebpStorageManager(
                 tempWebp.writeBytes(ImageMetadataStripper.stripMetadata(webpBytes))
             }
 
-            val fileName = "hordeslop_${generationId.take(12)}_${effectiveCreatedAtMillis}.webp"
+            val fileName = "${ImageFileConventions.SAVED_IMAGE_FILE_PREFIX}${generationId.take(12)}_${effectiveCreatedAtMillis}.webp"
             syncNoMediaFiles(settings)
             if (!settings.keepImagesInInternalStorage) {
                 writeFileToExternalStorage(tempWebp, fileName, settings)?.let { externalResult ->
@@ -146,7 +147,7 @@ class WebpStorageManager(
             }
 
             // Private internal app storage (when configured or if external/removable storage unavailable)
-            val internalDir = File(context.filesDir, "images").apply { mkdirs() }
+            val internalDir = File(context.filesDir, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME).apply { mkdirs() }
             val internalFile = File(internalDir, fileName)
             MediaFileHelper.copyFileVerified(tempWebp, internalFile)
             StoredWebpResult(
@@ -161,7 +162,7 @@ class WebpStorageManager(
     suspend fun syncNoMediaFiles(settings: AppSettings) = withContext(Dispatchers.IO) {
         val enabled = settings.preventMediaIndexing
         runCatching {
-            val internalDir = File(context.filesDir, "images").apply { mkdirs() }
+            val internalDir = File(context.filesDir, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME).apply { mkdirs() }
             syncDirectoryNoMedia(internalDir, enabled)
         }
         val configuredRemovablePath = settings.appStorageVolumePath?.trim()?.takeIf { it.isNotEmpty() }
@@ -227,10 +228,10 @@ class WebpStorageManager(
     }
 
     private fun appStorageImageDirectories(): List<File> {
-        val dirs = mutableListOf(File(context.filesDir, "images"))
+        val dirs = mutableListOf(File(context.filesDir, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME))
         externalFilesDirsProvider().forEach { externalRoot ->
             if (externalRoot != null) {
-                dirs += File(externalRoot, "images")
+                dirs += File(externalRoot, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME)
             }
         }
         return dirs.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
@@ -838,11 +839,11 @@ class WebpStorageManager(
                     if (!normalizedRequest.containsKey("generator")) {
                         put("generator", generatorName.ifBlank { "HordeSlop Studio" })
                     }
-                    if (requestId.isNotBlank() && !normalizedRequest.containsKey("request_id")) {
-                        put("request_id", requestId)
+                    if (requestId.isNotBlank() && !normalizedRequest.containsKey(ImageFileConventions.METADATA_KEY_REQUEST_ID)) {
+                        put(ImageFileConventions.METADATA_KEY_REQUEST_ID, requestId)
                     }
-                    if (generationId.isNotBlank() && !normalizedRequest.containsKey("generation_id")) {
-                        put("generation_id", generationId)
+                    if (generationId.isNotBlank() && !normalizedRequest.containsKey(ImageFileConventions.METADATA_KEY_GENERATION_ID)) {
+                        put(ImageFileConventions.METADATA_KEY_GENERATION_ID, generationId)
                     }
                     if (existingCreatedAt == null && validCreatedAtMillis != null) {
                         put(ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS, validCreatedAtMillis)
@@ -867,8 +868,8 @@ class WebpStorageManager(
             val combinedPrompt = HordePromptFormat.joinCombinedPrompt(prompt, negativePrompt)
             return buildJsonObject {
                 put("generator", generatorName.ifBlank { "HordeSlop Studio" })
-                if (requestId.isNotBlank()) put("request_id", requestId)
-                if (generationId.isNotBlank()) put("generation_id", generationId)
+                if (requestId.isNotBlank()) put(ImageFileConventions.METADATA_KEY_REQUEST_ID, requestId)
+                if (generationId.isNotBlank()) put(ImageFileConventions.METADATA_KEY_GENERATION_ID, generationId)
                 if (validCreatedAtMillis != null) {
                     put(ImageMetadataTimestamp.JSON_KEY_CREATED_AT_MILLIS, validCreatedAtMillis)
                 }

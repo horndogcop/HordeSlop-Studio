@@ -74,6 +74,8 @@ data class ParsedImageMetadata(
     val rawPayloadJson: String? = null,
     val isExternalSource: Boolean = false,
     val timestampMillis: Long? = null,
+    val generationId: String? = null,
+    val requestId: String? = null,
 ) {
     val hasMeaningfulMetadata: Boolean
         get() = prompt.isNotBlank() ||
@@ -831,6 +833,10 @@ object ImageMetadataExtractor {
             rawPayloadJson = jsonStr,
             isExternalSource = !hasStudioProvenance,
             timestampMillis = ImageMetadataTimestamp.extractFromJson(root, rawFields),
+            generationId = root[ImageFileConventions.METADATA_KEY_GENERATION_ID]
+                ?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+            requestId = root[ImageFileConventions.METADATA_KEY_REQUEST_ID]
+                ?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

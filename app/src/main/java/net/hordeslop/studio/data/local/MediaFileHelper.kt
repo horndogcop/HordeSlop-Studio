@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
+import net.hordeslop.studio.domain.ImageFileConventions
 import net.hordeslop.studio.domain.ImageFormatDetector
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -90,7 +91,7 @@ object MediaFileHelper {
         val safeExt = extension.lowercase()
             .replace(SEGMENT_UNSAFE_CHAR_REGEX, "")
             .ifBlank { "webp" }
-        return "hordeslop_share_${safeId}_${safeSuffix}_$timestampMillis.$safeExt"
+        return "${ImageFileConventions.SHARE_TEMP_FILE_PREFIX}${safeId}_${safeSuffix}_$timestampMillis.$safeExt"
     }
 
     fun sanitizeFilename(
