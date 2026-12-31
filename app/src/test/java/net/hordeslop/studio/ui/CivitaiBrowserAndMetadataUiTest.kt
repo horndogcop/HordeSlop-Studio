@@ -580,15 +580,12 @@ class CivitaiBrowserAndMetadataUiTest {
         }
         composeTestRule.waitForIdle()
 
-        try {
-            composeTestRule.onNodeWithTag("preview_meta_error").performScrollTo()
-        } catch (_: AssertionError) {}
-        composeTestRule.onNodeWithTag("preview_meta_error").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Temporary network failure").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("preview_meta_retry").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("preview_meta_error", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Temporary network failure", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_meta_retry", useUnmergedTree = true).performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("recovered canyon vista").assertIsDisplayed()
+        composeTestRule.onNodeWithText("recovered canyon vista", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(2, attempts)
     }
 }
