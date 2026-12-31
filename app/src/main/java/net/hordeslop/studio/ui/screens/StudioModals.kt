@@ -121,6 +121,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -3474,11 +3475,15 @@ data class PreviewDetailTarget(
     val versionLabel: String = "",
     val modelDescription: String = "",
     val versionDescription: String = "",
-    val previews: List<CivitaiPreview> = listOf(preview),
+    val previews: List<CivitaiPreview> = emptyList(),
     val initialIndex: Int = 0,
 ) {
     val effectivePreviews: List<CivitaiPreview>
-        get() = previews.ifEmpty { listOf(preview) }
+        get() = when {
+            previews.isEmpty() -> listOf(preview)
+            previews.none { CivitaiModelHelper.previewMatches(it, preview) } -> listOf(preview) + previews
+            else -> previews
+        }
 
     val safeInitialIndex: Int
         get() {

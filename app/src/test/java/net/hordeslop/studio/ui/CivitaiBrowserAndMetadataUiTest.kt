@@ -342,7 +342,7 @@ class CivitaiBrowserAndMetadataUiTest {
 
         composeTestRule.onNodeWithText("starlit citadel").assertIsDisplayed()
         composeTestRule.onNodeWithText("Sampler: k_euler_a").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Rich & detailed citadel style.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rich & detailed citadel style.").assertDoesNotExist()
         composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("100%")
         composeTestRule.onNodeWithTag("preview_zoom_in").performClick()
         composeTestRule.waitForIdle()
