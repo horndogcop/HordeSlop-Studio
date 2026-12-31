@@ -5403,7 +5403,9 @@ fun CivitaiPreviewDetailDialog(
                         fullscreenHudVisible = true
                     }
                 },
-                modifier = Modifier.testTag("preview_detail_fullscreen_toggle"),
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("preview_detail_fullscreen_toggle"),
             ) {
                 Icon(
                     imageVector = if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
@@ -5440,7 +5442,9 @@ fun CivitaiPreviewDetailDialog(
                         onDismiss()
                     }
                 },
-                modifier = Modifier.testTag("preview_detail_close_button"),
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("preview_detail_close_button"),
             ) {
                 Icon(
                     Icons.Outlined.Close,
@@ -5830,10 +5834,11 @@ fun CivitaiPreviewDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val compactMaxPreviewHeight = (maxPagerHeight * 0.68f).coerceIn(136.dp, 380.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 240.dp, max = maxPagerHeight.coerceAtMost(460.dp))
+                        .heightIn(min = 136.dp, max = compactMaxPreviewHeight)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF070A0E))
                         .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp)),

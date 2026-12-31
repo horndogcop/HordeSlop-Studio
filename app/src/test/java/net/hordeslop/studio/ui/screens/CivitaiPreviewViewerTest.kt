@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.domain.CivitaiImageMetadata
 import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
@@ -89,7 +88,7 @@ class CivitaiPreviewViewerTest {
         composeTestRule.onNodeWithTag("preview_detail_page_counter", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextContains("2 / 3")
-        composeTestRule.onNodeWithText("second desert canyon").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("second desert canyon").assertIsDisplayed()
         assertEquals(listOf("https://example.com/p2.webp"), fetchedUrls)
 
         // Parent LoRA/Embedding descriptions must be omitted from the preview viewer
@@ -103,7 +102,7 @@ class CivitaiPreviewViewerTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("preview_detail_page_counter", useUnmergedTree = true)
             .assertTextContains("3 / 3")
-        composeTestRule.onNodeWithText("third neon skyline").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("third neon skyline").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("preview_detail_prev", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
