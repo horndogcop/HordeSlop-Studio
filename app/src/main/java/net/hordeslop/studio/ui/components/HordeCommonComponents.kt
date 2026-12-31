@@ -288,6 +288,7 @@ fun ModeratorModeToggleButton(
     screenLabel: String = "this screen",
     modifier: Modifier = Modifier,
     testTagPrefix: String = "moderator_mode",
+    scopeDescription: String = "third-party workers or teams you do not own",
 ) {
     if (!isModerator) return
     var showConfirmDialog by remember { mutableStateOf(false) }
@@ -360,7 +361,7 @@ fun ModeratorModeToggleButton(
             },
             text = {
                 Text(
-                    text = "Activating Moderator Mode on $screenLabel unlocks privileged actions on third-party workers or teams you do not own. This applies only to $screenLabel and resets automatically when you leave or close it.",
+                    text = "Activating Moderator Mode on $screenLabel unlocks privileged actions on $scopeDescription. This applies only to $screenLabel and resets automatically when you leave or close it.",
                     fontSize = 13.sp,
                     color = HordeColors.TextSecondary,
                 )

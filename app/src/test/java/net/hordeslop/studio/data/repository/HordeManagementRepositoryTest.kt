@@ -9,7 +9,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.studio.HordecraftApp
 import net.hordeslop.studio.data.remote.*
+import kotlinx.coroutines.flow.first
+import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.UserModerationPatch
 import net.hordeslop.studio.testing.FakeHordeApiService
 import net.hordeslop.studio.testing.TestRepositoryHarness
 import okhttp3.MediaType.Companion.toMediaType
@@ -763,5 +766,104 @@ class HordeManagementRepositoryTest {
             TeamUpsertRequestDto(name = "Alpha"),
         ).jsonObject
         assertEquals(setOf("name"), team.keys)
+
+        val modUser = json.encodeToJsonElement(
+            UpdateUserRequestDto.serializer(),
+            UpdateUserRequestDto(
+                kudos = -250.0,
+                concurrency = 40,
+                proxiedConcurrency = 12,
+                usageMultiplier = 1.5,
+                flagged = true,
+                filtered = false,
+                resetSuspicion = true,
+                generateProxyPasskey = true,
+                adminComment = "Checked",
+            ),
+        ).jsonObject
+        assertEquals(
+            setOf(
+                "kudos",
+                "concurrency",
+                "proxied_concurrency",
+                "usage_multiplier",
+                "flagged",
+                "filtered",
+                "reset_suspicion",
+                "generate_proxy_passkey",
+                "admin_comment",
+            ),
+            modUser.keys,
+        )
+    }
+
+    @Test
+    fun moderateUserSendsOnlyModifiedFieldsAndPreservesOwnPublicWorkersSetting() = runBlocking {
+        val app = context as HordecraftApp
+        app.container.settingsStore.setPublicWorkersStatus(userId = 77L, enabled = true)
+
+        var capturedId: Long? = null
+        var capturedBody: UpdateUserRequestDto? = null
+        val repo = buildRepo(
+            object : FakeHordeApi() {
+                override suspend fun updateUser(id: Long, body: UpdateUserRequestDto): ModifyUserDto {
+                    capturedId = id
+                    capturedBody = body
+                    return ModifyUserDto(
+                        newKudos = 1750.0,
+                        concurrency = 45,
+                        proxiedConcurrency = 10,
+                        publicWorkers = false,
+                        flagged = true,
+                        newSuspicion = 0,
+                        adminComment = "Audit note",
+                        proxyPasskey = "abcd1234abcd1234",
+                    )
+                }
+
+                override suspend fun getUser(id: Long): HordeUserDto = HordeUserDto(
+                    id = id,
+                    username = "target#$id",
+                    proxiedConcurrency = 10,
+                )
+            },
+        )
+
+        val result = repo.moderateUser(
+            userId = 999L,
+            patch = UserModerationPatch(
+                kudosDelta = -250.0,
+                concurrency = 45,
+                proxiedConcurrency = 10,
+                publicWorkers = false,
+                flagged = true,
+                resetSuspicion = true,
+                generateProxyPasskey = true,
+                adminComment = "  Audit note  ",
+            ),
+            isOwnUser = false,
+        )
+
+        assertEquals(999L, capturedId)
+        assertEquals(-250.0, capturedBody?.kudos!!, 0.001)
+        assertEquals(45, capturedBody?.concurrency)
+        assertEquals(10, capturedBody?.proxiedConcurrency)
+        assertEquals(false, capturedBody?.publicWorkers)
+        assertEquals(true, capturedBody?.flagged)
+        assertEquals(true, capturedBody?.resetSuspicion)
+        assertEquals(true, capturedBody?.generateProxyPasskey)
+        assertEquals("Audit note", capturedBody?.adminComment)
+        assertEquals(null, capturedBody?.username)
+
+        assertEquals(1750.0, result.newKudos!!, 0.001)
+        assertEquals("abcd1234abcd1234", result.proxyPasskey)
+
+        // Moderating a third-party user must not overwrite our own user's cached publicWorkers status
+        val settings = app.container.settingsStore.settings.first()
+        assertEquals(77L, settings.publicWorkersUserId)
+        assertEquals(true, settings.publicWorkersEnabled)
+
+        val summary = repo.lookupUserProfile(userId = 999L, viewerAuthMode = AuthMode.USER_KEY, ownUserId = 77L)
+        assertEquals(10, summary.proxiedConcurrency)
     }
 }

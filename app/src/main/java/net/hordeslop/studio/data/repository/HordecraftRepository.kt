@@ -849,6 +849,7 @@ class HordecraftRepository(
             adminComment = dto.adminComment,
             proxyPasskey = dto.proxyPasskey,
             usageMultiplier = dto.usageMultiplier,
+            proxiedConcurrency = dto.proxiedConcurrency,
             isOwnProfile = isOwnProfile,
             workersVisible = workersVisible,
             fieldPresence = UserProfileFieldPresence(
@@ -3268,6 +3269,50 @@ class HordecraftRepository(
         }
         updated.publicWorkers?.let { enabled ->
             settingsStore.setPublicWorkersStatus(userId, enabled)
+        }
+        updated
+    }
+
+    suspend fun moderateUser(
+        userId: Long,
+        patch: UserModerationPatch,
+        isOwnUser: Boolean = false,
+    ): ModifyUserDto = withContext(Dispatchers.IO) {
+        require(userId > 0L) { "Valid user ID is required" }
+        val validationError = HordeManagementPolicy.validateUserModerationPatch(patch)
+        require(validationError == null) { validationError ?: "Invalid moderation update" }
+        val cleanUsername = patch.username
+            ?.let { HordeManagementPolicy.extractEditableUsername(it, userId).trim() }
+        val payload = UpdateUserRequestDto(
+            username = cleanUsername,
+            contact = patch.contact?.trim(),
+            publicWorkers = patch.publicWorkers,
+            kudos = patch.kudosDelta,
+            concurrency = patch.concurrency,
+            proxiedConcurrency = patch.proxiedConcurrency,
+            usageMultiplier = patch.usageMultiplier,
+            workerInvited = patch.workerInvited,
+            monthlyKudos = patch.monthlyKudos,
+            trusted = patch.trusted,
+            moderator = patch.moderator,
+            customizer = patch.customizer,
+            vpn = patch.vpn,
+            service = patch.service,
+            education = patch.education,
+            special = patch.special,
+            flagged = patch.flagged,
+            filtered = patch.filtered,
+            resetSuspicion = patch.resetSuspicion,
+            generateProxyPasskey = patch.generateProxyPasskey,
+            adminComment = patch.adminComment?.trim(),
+        )
+        val updated = executeWithAdbLogging("moderate user #$userId") {
+            hordeApi.updateUser(userId, payload)
+        }
+        if (isOwnUser) {
+            updated.publicWorkers?.let { enabled ->
+                settingsStore.setPublicWorkersStatus(userId, enabled)
+            }
         }
         updated
     }

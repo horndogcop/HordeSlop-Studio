@@ -2,6 +2,7 @@ package net.hordeslop.studio.domain
 
 import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.remote.HordeUserDto
+import net.hordeslop.studio.data.remote.ModifyUserDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -119,5 +120,53 @@ class UserProfileLookupTest {
     fun userLookupDestinationIsRegisteredWithRouteKey() {
         assertEquals("user_lookup", ActivityDestination.USER_LOOKUP.routeKey)
         assertEquals("User Lookup", ActivityDestination.USER_LOOKUP.label)
+    }
+
+    @Test
+    fun hordeUserAndModifyUserDtosDecodeModeratorFieldsAndProxiedConcurrency() {
+        val userDto = json.decodeFromString<HordeUserDto>(
+            """{
+              "id": 88,
+              "username": "proxy#88",
+              "proxied_concurrency": 15
+            }""",
+        )
+        assertEquals(15, userDto.proxiedConcurrency)
+
+        val modDto = json.decodeFromString<ModifyUserDto>(
+            """{
+              "new_kudos": 9500.0,
+              "concurrency": 50,
+              "proxied_concurrency": 20,
+              "usage_multiplier": 1.2,
+              "worker_invited": 3,
+              "moderator": true,
+              "public_workers": false,
+              "username": "proxy",
+              "monthly_kudos": 500,
+              "trusted": true,
+              "flagged": false,
+              "customizer": true,
+              "vpn": true,
+              "service": true,
+              "education": false,
+              "special": true,
+              "new_suspicion": 0,
+              "contact": "ops@example.com",
+              "admin_comment": "Proxy approved",
+              "proxy_passkey": "0123456789abcdef"
+            }""",
+        )
+        assertEquals(9500.0, modDto.newKudos!!, 0.001)
+        assertEquals(20, modDto.proxiedConcurrency)
+        assertEquals(false, modDto.flagged)
+        assertEquals(true, modDto.customizer)
+        assertEquals(true, modDto.vpn)
+        assertEquals(true, modDto.service)
+        assertEquals(false, modDto.education)
+        assertEquals(true, modDto.special)
+        assertEquals(0, modDto.newSuspicion)
+        assertEquals("Proxy approved", modDto.adminComment)
+        assertEquals("0123456789abcdef", modDto.proxyPasskey)
     }
 }

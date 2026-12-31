@@ -1242,6 +1242,7 @@ data class UserStatsSummary(
     val adminComment: String? = null,
     val proxyPasskey: String? = null,
     val usageMultiplier: Double? = null,
+    val proxiedConcurrency: Int? = null,
     val isOwnProfile: Boolean = true,
     val workersVisible: Boolean? = null,
     val fieldPresence: UserProfileFieldPresence = UserProfileFieldPresence(),
@@ -1272,6 +1273,53 @@ data class UserProfileFieldPresence(
     val contributionsMegapixelsteps: Boolean = true,
     val records: Boolean = true,
 )
+
+data class UserModerationPatch(
+    val username: String? = null,
+    val contact: String? = null,
+    val publicWorkers: Boolean? = null,
+    val kudosDelta: Double? = null,
+    val concurrency: Int? = null,
+    val proxiedConcurrency: Int? = null,
+    val usageMultiplier: Double? = null,
+    val workerInvited: Int? = null,
+    val monthlyKudos: Int? = null,
+    val trusted: Boolean? = null,
+    val moderator: Boolean? = null,
+    val customizer: Boolean? = null,
+    val vpn: Boolean? = null,
+    val service: Boolean? = null,
+    val education: Boolean? = null,
+    val special: Boolean? = null,
+    val flagged: Boolean? = null,
+    val filtered: Boolean? = null,
+    val resetSuspicion: Boolean? = null,
+    val generateProxyPasskey: Boolean? = null,
+    val adminComment: String? = null,
+) {
+    fun isEmpty(): Boolean =
+        username == null &&
+            contact == null &&
+            publicWorkers == null &&
+            kudosDelta == null &&
+            concurrency == null &&
+            proxiedConcurrency == null &&
+            usageMultiplier == null &&
+            workerInvited == null &&
+            monthlyKudos == null &&
+            trusted == null &&
+            moderator == null &&
+            customizer == null &&
+            vpn == null &&
+            service == null &&
+            education == null &&
+            special == null &&
+            flagged == null &&
+            filtered == null &&
+            resetSuspicion != true &&
+            generateProxyPasskey != true &&
+            adminComment == null
+}
 
 enum class WorkerFilterChip(val label: String, val onlineApiValue: Boolean? = null) {
     ALL("All", null),
@@ -1822,6 +1870,94 @@ object HordeManagementPolicy {
         if (userStats.authMode != AuthMode.USER_KEY) return false
         if (isTeamOwnedByUser(team, userStats)) return true
         return userStats.moderator && moderatorModeActive
+    }
+
+    fun canModerateUser(
+        viewerStats: UserStatsSummary,
+        targetProfile: UserStatsSummary?,
+        moderatorModeActive: Boolean = false,
+    ): Boolean {
+        if (!isModeratorCapable(viewerStats)) return false
+        if (!moderatorModeActive) return false
+        return targetProfile != null && targetProfile.userId > 0L
+    }
+
+    fun validateUserModerationPatch(patch: UserModerationPatch): String? {
+        if (patch.isEmpty()) return "No moderation changes to apply"
+        patch.username?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.length !in 3..100) return "Username must be 3 to 100 characters"
+        }
+        patch.contact?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.length !in 5..500) return "Contact must be 5 to 500 characters"
+        }
+        patch.adminComment?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.length !in 5..500) return "Admin comment must be 5 to 500 characters"
+        }
+        patch.kudosDelta?.let { delta ->
+            if (!delta.isFinite() || delta == 0.0) return "Kudos adjustment must be a non-zero number"
+        }
+        patch.concurrency?.let { value ->
+            if (value !in 0..500) return "Concurrency must be between 0 and 500"
+        }
+        patch.proxiedConcurrency?.let { value ->
+            if (value !in 0..500) return "Proxied concurrency must be between 0 and 500"
+        }
+        patch.usageMultiplier?.let { value ->
+            if (!value.isFinite() || value < 0.1 || value > 10.0) {
+                return "Usage multiplier must be between 0.1 and 10.0"
+            }
+        }
+        patch.workerInvited?.let { value ->
+            if (value < 0) return "Workers invited must be 0 or greater"
+        }
+        patch.monthlyKudos?.let { value ->
+            if (value < 0) return "Monthly kudos must be 0 or greater"
+        }
+        return null
+    }
+
+    fun highImpactModerationReasons(
+        patch: UserModerationPatch,
+        targetProfile: UserStatsSummary,
+        viewerUserId: Long = 0L,
+    ): List<String> = buildList {
+        patch.flagged?.let { flag ->
+            add(
+                if (flag) {
+                    "Flag account (blocks kudos transfers and pauses all workers)"
+                } else {
+                    "Unflag account"
+                },
+            )
+        }
+        patch.moderator?.let { grant ->
+            if (grant) {
+                add("Grant AI Horde moderator role")
+            } else if (viewerUserId > 0L && viewerUserId == targetProfile.userId) {
+                add("Revoke YOUR OWN AI Horde moderator role")
+            } else {
+                add("Revoke AI Horde moderator role")
+            }
+        }
+        patch.filtered?.let { enabled ->
+            add(if (enabled) "Force replacement filter ON" else "Disable forced replacement filter")
+        }
+        patch.kudosDelta?.let { delta ->
+            if (delta < 0.0) {
+                add("Deduct ${HordeFormatters.formatWhole(-delta)} kudos")
+            } else if (delta >= 1000.0) {
+                add("Grant ${HordeFormatters.formatWhole(delta)} kudos")
+            }
+        }
+        if (patch.resetSuspicion == true) {
+            add("Reset suspicion rating to 0")
+        }
+        if (patch.generateProxyPasskey == true) {
+            add("Generate/rotate service account proxy passkey")
+        }
     }
 
     fun formatDurationSeconds(seconds: Long): String {

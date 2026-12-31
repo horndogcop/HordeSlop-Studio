@@ -13,19 +13,24 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeTeam
 import net.hordeslop.studio.domain.HordeWorker
 import net.hordeslop.studio.domain.WorkerMessageItem
+import net.hordeslop.studio.domain.UserModerationPatch
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
 import net.hordeslop.studio.domain.WorkerTypeFilter
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -339,5 +344,264 @@ class ModeratorModeGateUiTest {
         composeTestRule.onNodeWithTag("team_delete_confirm_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithText("Moderator Delete Team?", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("created by alice#123", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun userLookupModalAndScreenHideModControlsForNonModeratorsAndDefaultOffForModerators() {
+        val targetProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 547884L,
+            username = "inspected#547884",
+            kudos = 5000.0,
+            concurrency = 20,
+            isOwnProfile = false,
+        )
+        val regularUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            moderator = false,
+        )
+        val modUser = regularUser.copy(moderator = true)
+        var viewerStats by mutableStateOf(regularUser)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.size(width = 412.dp, height = 740.dp)) {
+                    UserLookupScreenContent(
+                        query = "547884",
+                        loading = false,
+                        error = null,
+                        profile = targetProfile,
+                        viewerStats = viewerStats,
+                        onQueryChange = {},
+                        onSubmitLookup = {},
+                        onClear = {},
+                        onTransferKudos = {},
+                        onOpenWorkers = {},
+                        onOpenStyles = {},
+                        onOpenAppSettings = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_active_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+
+        // Shared and anonymous keys must never expose moderator controls either
+        viewerStats = modUser.copy(authMode = AuthMode.SHARED_KEY)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+
+        // Capable moderator defaults to OFF with strict parity except the toggle button
+        viewerStats = modUser
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_active_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+    }
+
+    @Test
+    fun userLookupModModeResetsOnCloseAndRemainsIsolatedAcrossModalAndScreen() {
+        val targetProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 547884L,
+            username = "inspected#547884",
+            kudos = 5000.0,
+            concurrency = 20,
+            isOwnProfile = false,
+        )
+        val modUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            moderator = true,
+        )
+        var showModal by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.size(width = 412.dp, height = 740.dp)) {
+                    UserLookupScreenContent(
+                        query = "547884",
+                        loading = false,
+                        error = null,
+                        profile = targetProfile,
+                        viewerStats = modUser,
+                        onQueryChange = {},
+                        onSubmitLookup = {},
+                        onClear = {},
+                        onTransferKudos = {},
+                        onOpenWorkers = {},
+                        onOpenStyles = {},
+                        onOpenAppSettings = {},
+                    )
+                    if (showModal) {
+                        UserLookupModalContent(
+                            query = "547884",
+                            loading = false,
+                            error = null,
+                            profile = targetProfile,
+                            viewerStats = modUser,
+                            onQueryChange = {},
+                            onSubmitLookup = {},
+                            onClear = {},
+                            onTransferKudos = {},
+                            onOpenWorkers = {},
+                            onOpenStyles = {},
+                            onOpenAppSettings = {},
+                            onDismiss = { showModal = false },
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Activate Moderator Mode inside UserLookupModalContent only
+        composeTestRule.onNode(
+            hasTestTag("user_lookup_mod_mode_toggle_button") and hasAnyAncestor(hasTestTag("user_lookup_modal")),
+        ).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_confirm_enable_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNode(
+            hasTestTag("user_lookup_mod_mode_active_banner") and hasAnyAncestor(hasTestTag("user_lookup_modal")),
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasTestTag("user_moderation_section") and hasAnyAncestor(hasTestTag("user_lookup_modal")),
+        ).performScrollTo().assertIsDisplayed()
+        // Underlying UserLookupScreenContent must remain OFF while modal Mod Mode is ON
+        composeTestRule.onNode(
+            hasTestTag("user_lookup_mod_mode_active_banner") and hasAnyAncestor(hasTestTag("user_lookup_fullscreen")),
+        ).assertDoesNotExist()
+        composeTestRule.onNode(
+            hasTestTag("user_moderation_section") and hasAnyAncestor(hasTestTag("user_lookup_fullscreen")),
+        ).assertDoesNotExist()
+
+        // Closing the modal leaves the underlying UserLookupScreenContent OFF (isolated per screen)
+        showModal = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_active_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+
+        // Reopening UserLookupModalContent starts OFF again (ephemeral reset)
+        showModal = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_active_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("user_moderation_section").assertDoesNotExist()
+    }
+
+    @Test
+    fun userLookupModerationValidatesInputsAndRequiresNamedConfirmationForHighImpactActions() {
+        val targetProfile = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 547884L,
+            username = "inspected#547884",
+            kudos = 5000.0,
+            concurrency = 20,
+            flagged = false,
+            isOwnProfile = false,
+        )
+        val modUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            moderator = true,
+        )
+        val submitted = mutableListOf<Pair<Long, UserModerationPatch>>()
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                UserLookupModalContent(
+                    query = "547884",
+                    loading = false,
+                    error = null,
+                    profile = targetProfile,
+                    viewerStats = modUser,
+                    onQueryChange = {},
+                    onSubmitLookup = {},
+                    onClear = {},
+                    onTransferKudos = {},
+                    onOpenWorkers = {},
+                    onOpenStyles = {},
+                    onOpenAppSettings = {},
+                    onModerateUser = { userId, patch, onDone ->
+                        submitted += userId to patch
+                        onDone(true)
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Unlock Moderator Mode on User Lookup modal
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("user_lookup_mod_mode_confirm_enable_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Out-of-bounds concurrency fails client-side validation without calling callback
+        composeTestRule.onNodeWithTag("mod_user_concurrency_input")
+            .performScrollTo()
+            .performTextReplacement("999")
+        composeTestRule.onNodeWithTag("mod_user_apply_changes_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("mod_user_validation_error").performScrollTo().assertIsDisplayed()
+        assertEquals(0, submitted.size)
+
+        // Valid low-impact edits submit directly without confirmation dialog
+        composeTestRule.onNodeWithTag("mod_user_concurrency_input")
+            .performScrollTo()
+            .performTextReplacement("50")
+        composeTestRule.onNodeWithTag("mod_user_admin_comment_input")
+            .performScrollTo()
+            .performTextReplacement("Verified worker host")
+        composeTestRule.onNodeWithTag("mod_user_apply_changes_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("mod_user_confirm_dialog").assertDoesNotExist()
+        assertEquals(1, submitted.size)
+        assertEquals(547884L, submitted[0].first)
+        assertEquals(50, submitted[0].second.concurrency)
+        assertEquals("Verified worker host", submitted[0].second.adminComment)
+
+        // High-impact action (reset suspicion) requires confirmation dialog naming target handle
+        composeTestRule.onNodeWithTag("mod_user_reset_suspicion_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("mod_user_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("inspected#547884", substring = true).assertIsDisplayed()
+
+        // Cancel leaves submission count unchanged
+        composeTestRule.onNodeWithTag("mod_user_cancel_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, submitted.size)
+
+        // Confirm submits resetSuspicion = true
+        composeTestRule.onNodeWithTag("mod_user_reset_suspicion_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mod_user_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(2, submitted.size)
+        assertEquals(true, submitted[1].second.resetSuspicion)
     }
 }

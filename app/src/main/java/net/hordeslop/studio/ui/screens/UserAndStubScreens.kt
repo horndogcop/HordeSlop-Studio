@@ -14,6 +14,7 @@ import net.hordeslop.studio.service.NotificationPermissionHelper
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -117,6 +118,7 @@ import net.hordeslop.studio.domain.LiveGenerationParser
 import net.hordeslop.studio.domain.LiveRemoteGeneration
 import net.hordeslop.studio.domain.NewsUiState
 import net.hordeslop.studio.domain.PickerFilterState
+import net.hordeslop.studio.domain.UserModerationPatch
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.WorkerDirectoryScope
 import net.hordeslop.studio.domain.WorkerFilterChip
@@ -127,6 +129,8 @@ import net.hordeslop.studio.ui.components.AiHordeWebViewPane
 import net.hordeslop.studio.ui.components.CollapsibleSectionHeader
 import net.hordeslop.studio.ui.components.DetailRow
 import net.hordeslop.studio.ui.components.HordeToastBanner
+import net.hordeslop.studio.ui.components.ModeratorModeActiveBanner
+import net.hordeslop.studio.ui.components.ModeratorModeToggleButton
 import net.hordeslop.studio.ui.components.ResponsiveTwoColumnGrid
 import net.hordeslop.studio.ui.components.StatTile
 import net.hordeslop.studio.ui.components.launchActivityForDestination
@@ -1790,6 +1794,73 @@ fun UserLookupScreen(
     studio: StudioUiState,
 ) {
     val context = LocalContext.current
+    UserLookupScreenContent(
+        query = studio.inspectedUserLookupQuery,
+        loading = studio.inspectedUserLookupLoading,
+        error = studio.inspectedUserLookupError,
+        profile = studio.inspectedUserProfile,
+        viewerStats = studio.userStats,
+        moderationSaving = studio.inspectedUserModSaving,
+        toastMessage = studio.toastMessage,
+        onDismissToast = vm::clearToast,
+        onQueryChange = vm::setInspectedUserLookupQuery,
+        onSubmitLookup = vm::lookupUserProfileByQuery,
+        onClear = vm::clearInspectedUserProfile,
+        onTransferKudos = { recipient -> vm.openKudosTransferFor(recipient) },
+        onRequirePersonalKeyForKudos = {
+            vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
+        },
+        onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = true) },
+        onOpenStyles = { creatorQuery ->
+            if (!creatorQuery.isNullOrBlank()) {
+                vm.updateStylesPickerFilter { current ->
+                    current.copy(
+                        query = creatorQuery,
+                        filterApi = true,
+                        filterRepo = false,
+                        selectedCategory = PickerFilterState.ALL_CATEGORY,
+                    )
+                }
+            }
+            launchActivityForDestination(context, ActivityDestination.STYLES)
+        },
+        onOpenSharedKeys = { vm.setSharedKeysModalVisible(true) },
+        onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
+        onUpdateOwnFields = vm::updateUserProfileFields,
+        onModerateUser = vm::moderateInspectedUser,
+    )
+}
+
+@Composable
+fun UserLookupScreenContent(
+    query: String,
+    loading: Boolean,
+    error: String?,
+    profile: UserStatsSummary?,
+    viewerStats: UserStatsSummary,
+    moderationSaving: Boolean = false,
+    toastMessage: String? = null,
+    onDismissToast: () -> Unit = {},
+    onQueryChange: (String) -> Unit,
+    onSubmitLookup: (String) -> Unit,
+    onClear: () -> Unit,
+    onTransferKudos: (String) -> Unit,
+    onRequirePersonalKeyForKudos: (() -> Unit)? = null,
+    onOpenWorkers: (UserStatsSummary) -> Unit,
+    onOpenStyles: (String?) -> Unit,
+    onOpenSharedKeys: () -> Unit = {},
+    onOpenAppSettings: () -> Unit,
+    onUpdateOwnFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit = { _, _, _ -> },
+    onModerateUser: ((userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit)? = null,
+) {
+    var moderatorModeEnabled by remember { mutableStateOf(false) }
+    val isModerator = HordeManagementPolicy.isModeratorCapable(viewerStats)
+    val canModerateProfile = HordeManagementPolicy.canModerateUser(
+        viewerStats = viewerStats,
+        targetProfile = profile,
+        moderatorModeActive = moderatorModeEnabled,
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1797,54 +1868,103 @@ fun UserLookupScreen(
             .testTag("user_lookup_fullscreen"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.PersonSearch,
-                contentDescription = null,
-                tint = HordeColors.TealSoft,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = "User Lookup",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HordeColors.TextPrimary,
-            )
+        val headerTitle: @Composable (Modifier) -> Unit = { titleMod ->
+            Row(
+                modifier = titleMod,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PersonSearch,
+                    contentDescription = null,
+                    tint = HordeColors.TealSoft,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "User Lookup",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        UserLookupPanel(
-            query = studio.inspectedUserLookupQuery,
-            loading = studio.inspectedUserLookupLoading,
-            error = studio.inspectedUserLookupError,
-            profile = studio.inspectedUserProfile,
-            viewerAuthMode = studio.userStats.authMode,
-            onQueryChange = vm::setInspectedUserLookupQuery,
-            onSubmitLookup = vm::lookupUserProfileByQuery,
-            onClear = vm::clearInspectedUserProfile,
-            onTransferKudos = { recipient -> vm.openKudosTransferFor(recipient) },
-            onRequirePersonalKeyForKudos = {
-                vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
-            },
-            onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = true) },
-            onOpenStyles = { creatorQuery ->
-                if (!creatorQuery.isNullOrBlank()) {
-                    vm.updateStylesPickerFilter { current ->
-                        current.copy(
-                            query = creatorQuery,
-                            filterApi = true,
-                            filterRepo = false,
-                            selectedCategory = PickerFilterState.ALL_CATEGORY,
+        if (!isModerator) {
+            headerTitle(Modifier.fillMaxWidth())
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 420.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        headerTitle(Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            ModeratorModeToggleButton(
+                                isModerator = true,
+                                active = moderatorModeEnabled,
+                                onActiveChange = { moderatorModeEnabled = it },
+                                screenLabel = "User Lookup",
+                                scopeDescription = "looked-up user accounts you do not own",
+                                testTagPrefix = "user_lookup_mod_mode",
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        headerTitle(Modifier.weight(1f))
+                        ModeratorModeToggleButton(
+                            isModerator = true,
+                            active = moderatorModeEnabled,
+                            onActiveChange = { moderatorModeEnabled = it },
+                            screenLabel = "User Lookup",
+                            scopeDescription = "looked-up user accounts you do not own",
+                            testTagPrefix = "user_lookup_mod_mode",
                         )
                     }
                 }
-                launchActivityForDestination(context, ActivityDestination.STYLES)
-            },
-            onOpenSharedKeys = { vm.setSharedKeysModalVisible(true) },
-            onOpenAppSettings = { launchActivityForDestination(context, ActivityDestination.SETTINGS) },
-            onUpdateOwnFields = vm::updateUserProfileFields,
+            }
+        }
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
+        ModeratorModeActiveBanner(
+            visible = isModerator && moderatorModeEnabled,
+            screenLabel = "User Lookup",
+            onDeactivate = { moderatorModeEnabled = false },
+            testTag = "user_lookup_mod_mode_active_banner",
+        )
+        UserLookupPanel(
+            query = query,
+            loading = loading,
+            error = error,
+            profile = profile,
+            viewerAuthMode = viewerStats.authMode,
+            onQueryChange = onQueryChange,
+            onSubmitLookup = onSubmitLookup,
+            onClear = onClear,
+            onTransferKudos = onTransferKudos,
+            onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
+            onOpenWorkers = onOpenWorkers,
+            onOpenStyles = onOpenStyles,
+            onOpenSharedKeys = onOpenSharedKeys,
+            onOpenAppSettings = onOpenAppSettings,
+            onUpdateOwnFields = onUpdateOwnFields,
+            canModerateProfile = canModerateProfile,
+            moderationSaving = moderationSaving,
+            viewerUserId = viewerStats.userId,
+            onModerateUser = onModerateUser,
             modifier = Modifier.weight(1f),
         )
     }

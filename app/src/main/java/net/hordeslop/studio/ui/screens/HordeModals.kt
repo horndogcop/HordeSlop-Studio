@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,15 +36,19 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +71,7 @@ import net.hordeslop.studio.domain.HordeFormatters
 import net.hordeslop.studio.domain.HordeManagementPolicy
 import net.hordeslop.studio.domain.HordeSharedKey
 import net.hordeslop.studio.domain.UserAmountRecord
+import net.hordeslop.studio.domain.UserModerationPatch
 import net.hordeslop.studio.domain.UserStatsSummary
 import net.hordeslop.studio.domain.UserThingRecord
 import net.hordeslop.studio.domain.WorkerDirectoryScope
@@ -81,6 +87,8 @@ import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.ManagementLoadingBar
 import net.hordeslop.studio.ui.components.ManagementModalHeaderRow
+import net.hordeslop.studio.ui.components.ModeratorModeActiveBanner
+import net.hordeslop.studio.ui.components.ModeratorModeToggleButton
 import net.hordeslop.studio.ui.components.StatusFlagPillRow
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeSwitch
@@ -433,8 +441,681 @@ fun UserProfileModalContent(
                 canTransferKudos = canTransferKudos,
                 onTransferKudos = onTransferKudos,
                 onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
+                canModerateProfile = canModerateProfile,
+                moderationSaving = moderationSaving,
+                viewerUserId = viewerUserId,
+                onModerateUser = onModerateUser,
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UserModerationSection(
+    stats: UserStatsSummary,
+    saving: Boolean,
+    viewerUserId: Long,
+    onModerateUser: (userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit,
+) {
+    val targetHandle = HordeManagementPolicy.formatUserHandle(stats.username, stats.userId)
+    val baseUsername = HordeManagementPolicy.extractEditableUsername(stats.username, stats.userId)
+    val baseContact = stats.contact ?: ""
+    val baseConcurrency = stats.concurrency.toString()
+    val baseProxiedConcurrency = stats.proxiedConcurrency?.toString() ?: ""
+    val baseUsageMultiplier = stats.usageMultiplier?.toString() ?: ""
+    val baseWorkerInvited = stats.workerInvited.toString()
+    val baseMonthlyKudos = stats.monthlyKudosAmount.toString()
+    val baseAdminComment = stats.adminComment ?: ""
+    val baseTrusted = stats.trusted
+    val baseModerator = stats.moderator
+    val baseCustomizer = stats.customizer
+    val baseVpn = stats.vpn ?: false
+    val baseService = stats.service
+    val baseEducation = stats.education
+    val baseSpecial = stats.special ?: false
+    val baseFlagged = stats.flagged ?: false
+    val basePublicWorkers = stats.publicWorkers
+
+    var usernameInput by remember(stats.userId) { mutableStateOf(baseUsername) }
+    var contactInput by remember(stats.userId) { mutableStateOf(baseContact) }
+    var publicWorkers by remember(stats.userId) { mutableStateOf(basePublicWorkers) }
+    var concurrencyInput by remember(stats.userId) { mutableStateOf(baseConcurrency) }
+    var proxiedConcurrencyInput by remember(stats.userId) { mutableStateOf(baseProxiedConcurrency) }
+    var usageMultiplierInput by remember(stats.userId) { mutableStateOf(baseUsageMultiplier) }
+    var workerInvitedInput by remember(stats.userId) { mutableStateOf(baseWorkerInvited) }
+    var monthlyKudosInput by remember(stats.userId) { mutableStateOf(baseMonthlyKudos) }
+    var kudosDeltaInput by remember(stats.userId) { mutableStateOf("") }
+    var adminCommentInput by remember(stats.userId) { mutableStateOf(baseAdminComment) }
+
+    var trusted by remember(stats.userId) { mutableStateOf(baseTrusted) }
+    var moderator by remember(stats.userId) { mutableStateOf(baseModerator) }
+    var customizer by remember(stats.userId) { mutableStateOf(baseCustomizer) }
+    var vpn by remember(stats.userId) { mutableStateOf(baseVpn) }
+    var service by remember(stats.userId) { mutableStateOf(baseService) }
+    var education by remember(stats.userId) { mutableStateOf(baseEducation) }
+    var special by remember(stats.userId) { mutableStateOf(baseSpecial) }
+    var flagged by remember(stats.userId) { mutableStateOf(baseFlagged) }
+    var filteredChoice by remember(stats.userId) { mutableStateOf<Boolean?>(null) }
+
+    var validationError by remember(stats.userId) { mutableStateOf<String?>(null) }
+    var pendingConfirm by remember(stats.userId) { mutableStateOf<Pair<UserModerationPatch, List<String>>?>(null) }
+
+    fun resetDraftsToStats() {
+        usernameInput = baseUsername
+        contactInput = baseContact
+        publicWorkers = basePublicWorkers
+        concurrencyInput = baseConcurrency
+        proxiedConcurrencyInput = baseProxiedConcurrency
+        usageMultiplierInput = baseUsageMultiplier
+        workerInvitedInput = baseWorkerInvited
+        monthlyKudosInput = baseMonthlyKudos
+        kudosDeltaInput = ""
+        adminCommentInput = baseAdminComment
+        trusted = baseTrusted
+        moderator = baseModerator
+        customizer = baseCustomizer
+        vpn = baseVpn
+        service = baseService
+        education = baseEducation
+        special = baseSpecial
+        flagged = baseFlagged
+        filteredChoice = null
+        validationError = null
+    }
+
+    LaunchedEffect(
+        stats.userId,
+        baseUsername,
+        baseContact,
+        basePublicWorkers,
+        baseConcurrency,
+        baseProxiedConcurrency,
+        baseUsageMultiplier,
+        baseWorkerInvited,
+        baseMonthlyKudos,
+        baseAdminComment,
+        baseTrusted,
+        baseModerator,
+        baseCustomizer,
+        baseVpn,
+        baseService,
+        baseEducation,
+        baseSpecial,
+        baseFlagged,
+    ) {
+        resetDraftsToStats()
+    }
+
+    fun submitPatchWithConfirmation(patch: UserModerationPatch) {
+        val err = HordeManagementPolicy.validateUserModerationPatch(patch)
+        if (err != null) {
+            validationError = err
+            return
+        }
+        validationError = null
+        val reasons = HordeManagementPolicy.highImpactModerationReasons(
+            patch = patch,
+            targetProfile = stats,
+            viewerUserId = viewerUserId,
+        )
+        if (reasons.isNotEmpty()) {
+            pendingConfirm = patch to reasons
+        } else {
+            onModerateUser(stats.userId, patch) { ok ->
+                if (ok) kudosDeltaInput = ""
+            }
+        }
+    }
+
+    fun buildDraftPatch(): UserModerationPatch? {
+        val cleanUsername = HordeManagementPolicy.extractEditableUsername(usernameInput, stats.userId).trim()
+        val usernameChange = cleanUsername.takeIf { it != baseUsername }
+        val trimmedContact = contactInput.trim()
+        val contactChange = trimmedContact.takeIf { it != baseContact }
+        val trimmedAdminComment = adminCommentInput.trim()
+        val adminCommentChange = trimmedAdminComment.takeIf { it != baseAdminComment }
+
+        val trimmedConc = concurrencyInput.trim()
+        val concChange = if (trimmedConc != baseConcurrency) {
+            trimmedConc.toIntOrNull() ?: run {
+                validationError = "Concurrency must be a whole number between 0 and 500"
+                return null
+            }
+        } else {
+            null
+        }
+
+        val trimmedProxiedConc = proxiedConcurrencyInput.trim()
+        val proxiedConcChange = if (trimmedProxiedConc != baseProxiedConcurrency) {
+            trimmedProxiedConc.toIntOrNull() ?: run {
+                validationError = "Proxied concurrency must be a whole number between 0 and 500"
+                return null
+            }
+        } else {
+            null
+        }
+
+        val trimmedMult = usageMultiplierInput.trim()
+        val multChange = if (trimmedMult != baseUsageMultiplier) {
+            trimmedMult.toDoubleOrNull() ?: run {
+                validationError = "Usage multiplier must be a decimal between 0.1 and 10.0"
+                return null
+            }
+        } else {
+            null
+        }
+
+        val trimmedInvited = workerInvitedInput.trim()
+        val invitedChange = if (trimmedInvited != baseWorkerInvited) {
+            trimmedInvited.toIntOrNull() ?: run {
+                validationError = "Workers invited must be a non-negative whole number"
+                return null
+            }
+        } else {
+            null
+        }
+
+        val trimmedMonthly = monthlyKudosInput.trim()
+        val monthlyChange = if (trimmedMonthly != baseMonthlyKudos) {
+            trimmedMonthly.toIntOrNull() ?: run {
+                validationError = "Monthly kudos must be a non-negative whole number"
+                return null
+            }
+        } else {
+            null
+        }
+
+        val trimmedDelta = kudosDeltaInput.trim()
+        val kudosDeltaChange = if (trimmedDelta.isNotEmpty()) {
+            trimmedDelta.toDoubleOrNull() ?: run {
+                validationError = "Kudos adjustment must be a valid non-zero number"
+                return null
+            }
+        } else {
+            null
+        }
+
+        return UserModerationPatch(
+            username = usernameChange,
+            contact = contactChange,
+            publicWorkers = publicWorkers.takeIf { it != basePublicWorkers },
+            kudosDelta = kudosDeltaChange,
+            concurrency = concChange,
+            proxiedConcurrency = proxiedConcChange,
+            usageMultiplier = multChange,
+            workerInvited = invitedChange,
+            monthlyKudos = monthlyChange,
+            trusted = trusted.takeIf { it != baseTrusted },
+            moderator = moderator.takeIf { it != baseModerator },
+            customizer = customizer.takeIf { it != baseCustomizer },
+            vpn = vpn.takeIf { it != baseVpn },
+            service = service.takeIf { it != baseService },
+            education = education.takeIf { it != baseEducation },
+            special = special.takeIf { it != baseSpecial },
+            flagged = flagged.takeIf { it != baseFlagged },
+            filtered = filteredChoice,
+            adminComment = adminCommentChange,
+        )
+    }
+
+    Surface(
+        color = HordeColors.SubCardSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, HordeColors.AmberZone.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .testTag("user_moderation_section"),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Moderator Actions",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.AmberText,
+                )
+            }
+            Text(
+                text = "Target: $targetHandle — edits submit only when you tap Apply.",
+                fontSize = 11.sp,
+                color = HordeColors.TextMuted,
+            )
+
+            validationError?.let { msg ->
+                Surface(
+                    color = HordeColors.RoseZone.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, HordeColors.RoseZone.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .testTag("mod_user_validation_error"),
+                ) {
+                    Text(
+                        text = msg,
+                        fontSize = 12.sp,
+                        color = HordeColors.RoseText,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = usernameInput,
+                onValueChange = {
+                    usernameInput = it
+                    validationError = null
+                },
+                singleLine = true,
+                enabled = !saving,
+                label = { Text("Username (3–100 chars)") },
+                suffix = { Text("#${stats.userId}", color = HordeColors.TextMuted) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mod_user_username_input"),
+            )
+
+            OutlinedTextField(
+                value = contactInput,
+                onValueChange = {
+                    contactInput = it
+                    validationError = null
+                },
+                singleLine = true,
+                enabled = !saving,
+                label = { Text("Contact (5–500 chars)") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mod_user_contact_input"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = kudosDeltaInput,
+                    onValueChange = {
+                        kudosDeltaInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Kudos Delta (+/-)") },
+                    placeholder = { Text("e.g. 500 or -250") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_kudos_delta_input"),
+                )
+                OutlinedTextField(
+                    value = monthlyKudosInput,
+                    onValueChange = {
+                        monthlyKudosInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Monthly Kudos") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_monthly_kudos_input"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = concurrencyInput,
+                    onValueChange = {
+                        concurrencyInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Concurrency (0–500)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_concurrency_input"),
+                )
+                OutlinedTextField(
+                    value = proxiedConcurrencyInput,
+                    onValueChange = {
+                        proxiedConcurrencyInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Proxied Conc. (0–500)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_proxied_concurrency_input"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = usageMultiplierInput,
+                    onValueChange = {
+                        usageMultiplierInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Usage Mult. (0.1–10.0)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_usage_multiplier_input"),
+                )
+                OutlinedTextField(
+                    value = workerInvitedInput,
+                    onValueChange = {
+                        workerInvitedInput = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    enabled = !saving,
+                    label = { Text("Workers Invited") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mod_user_worker_invited_input"),
+                )
+            }
+
+            OutlinedTextField(
+                value = adminCommentInput,
+                onValueChange = {
+                    adminCommentInput = it
+                    validationError = null
+                },
+                enabled = !saving,
+                minLines = 2,
+                maxLines = 4,
+                label = { Text("Admin Comment (5–500 chars)") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mod_user_admin_comment_input"),
+            )
+
+            Text(
+                text = "Trust, Roles & Account Flags",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+
+            ModFlagSwitchRow("Trusted", "Exempt user & workers from suspicion", trusted, !saving, "mod_user_flag_trusted_switch") {
+                trusted = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Moderator", "Grant or revoke AI Horde moderator privileges", moderator, !saving, "mod_user_flag_moderator_switch") {
+                moderator = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Public Workers", "Expose worker IDs publicly on profile", publicWorkers, !saving, "mod_user_flag_public_workers_switch") {
+                publicWorkers = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Customizer", "Serve custom models not in Model Reference", customizer, !saving, "mod_user_flag_customizer_switch") {
+                customizer = it
+                validationError = null
+            }
+            ModFlagSwitchRow("VPN", "Allow onboarding workers behind a VPN", vpn, !saving, "mod_user_flag_vpn_switch") {
+                vpn = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Service Account", "Mark account as a proxy service account", service, !saving, "mod_user_flag_service_switch") {
+                service = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Education", "Apply education account restrictions", education, !saving, "mod_user_flag_education_switch") {
+                education = it
+                validationError = null
+            }
+            ModFlagSwitchRow("Special", "Allow special request payloads", special, !saving, "mod_user_flag_special_switch") {
+                special = it
+                validationError = null
+            }
+            ModFlagSwitchRow(
+                label = "Flagged",
+                subtitle = "Blocks kudos transfers & puts all workers into permanent maintenance",
+                checked = flagged,
+                enabled = !saving,
+                tag = "mod_user_flag_flagged_switch",
+                labelColor = if (flagged) HordeColors.RoseText else HordeColors.TextPrimary,
+            ) {
+                flagged = it
+                validationError = null
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Replacement Filter Override (filtered)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = HordeColors.TextPrimary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        Triple(null, "Unchanged", "mod_user_filtered_unchanged_chip"),
+                        Triple(true, "Force ON", "mod_user_filtered_on_chip"),
+                        Triple(false, "Force OFF", "mod_user_filtered_off_chip"),
+                    ).forEach { (choice, label, chipTag) ->
+                        FilterChip(
+                            selected = filteredChoice == choice,
+                            onClick = {
+                                if (!saving) {
+                                    filteredChoice = choice
+                                    validationError = null
+                                }
+                            },
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = HordeColors.AmberZone.copy(alpha = 0.22f),
+                                selectedLabelColor = HordeColors.AmberText,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag(chipTag),
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HordeButton(
+                    tooltip = "Submit modified moderation fields for $targetHandle",
+                    onClick = {
+                        val patch = buildDraftPatch() ?: return@HordeButton
+                        submitPatchWithConfirmation(patch)
+                    },
+                    enabled = !saving,
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_apply_changes_button"),
+                ) {
+                    Text(
+                        text = if (saving) "Applying..." else "Apply Moderation Changes",
+                        color = HordeColors.OnPrimaryInk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                HordeTextButton(
+                    tooltip = "Discard unapplied moderation edits",
+                    onClick = { resetDraftsToStats() },
+                    enabled = !saving,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_reset_draft_button"),
+                ) {
+                    Text("Reset Draft", color = HordeColors.TextSecondary, fontSize = 12.sp)
+                }
+            }
+
+            Text(
+                text = "Safety & Service Quick Actions",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HordeColors.TextPrimary,
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HordeOutlinedButton(
+                    tooltip = "Reset accumulated suspicion back to 0 for $targetHandle",
+                    onClick = { submitPatchWithConfirmation(UserModerationPatch(resetSuspicion = true)) },
+                    enabled = !saving,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_reset_suspicion_button"),
+                ) {
+                    Text("Reset Suspicion", fontSize = 12.sp)
+                }
+
+                HordeOutlinedButton(
+                    tooltip = "Generate or rotate service account proxy passkey for $targetHandle",
+                    onClick = { submitPatchWithConfirmation(UserModerationPatch(generateProxyPasskey = true)) },
+                    enabled = !saving,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_rotate_proxy_passkey_button"),
+                ) {
+                    Icon(Icons.Outlined.Key, null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("Rotate Proxy Passkey", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+
+    pendingConfirm?.let { (patch, reasons) ->
+        AlertDialog(
+            onDismissRequest = { pendingConfirm = null },
+            containerColor = HordeColors.CardSurface,
+            modifier = Modifier.testTag("mod_user_confirm_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Warning,
+                    contentDescription = null,
+                    tint = HordeColors.AmberText,
+                )
+            },
+            title = {
+                Text(
+                    text = "Confirm Moderation Action",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = "Apply the following changes to $targetHandle?
+
+" +
+                        reasons.joinToString("
+") { "• $it" },
+                    fontSize = 13.sp,
+                    color = HordeColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                HordeButton(
+                    tooltip = "Confirm moderation update for $targetHandle",
+                    onClick = {
+                        pendingConfirm = null
+                        onModerateUser(stats.userId, patch) { ok ->
+                            if (ok) kudosDeltaInput = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.AmberZone),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_confirm_button"),
+                ) {
+                    Text(
+                        text = "Confirm",
+                        color = HordeColors.OnPrimaryInk,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            dismissButton = {
+                HordeTextButton(
+                    tooltip = "Cancel moderation action",
+                    onClick = { pendingConfirm = null },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("mod_user_cancel_confirm_button"),
+                ) {
+                    Text("Cancel", color = HordeColors.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ModFlagSwitchRow(
+    label: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    tag: String,
+    labelColor: androidx.compose.ui.graphics.Color = HordeColors.TextPrimary,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = labelColor)
+            Text(subtitle, fontSize = 11.sp, color = HordeColors.TextMuted)
+        }
+        HordeSwitch(
+            checked = checked,
+            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
 
@@ -452,6 +1133,10 @@ private fun UserProfileBodyContent(
     canTransferKudos: Boolean,
     onTransferKudos: ((String) -> Unit)?,
     onRequirePersonalKeyForKudos: (() -> Unit)? = null,
+    canModerateProfile: Boolean = false,
+    moderationSaving: Boolean = false,
+    viewerUserId: Long = 0L,
+    onModerateUser: ((userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit)? = null,
 ) {
             if (isOwnProfile && stats.authMode == AuthMode.USER_KEY && stats.userId > 0L) {
                 Surface(
@@ -694,6 +1379,9 @@ private fun UserProfileBodyContent(
                             stats.usageMultiplier?.let { mult ->
                                 add { mod -> StatTile("Usage Multiplier", HordeFormatters.formatDecimal1(mult), mod) }
                             }
+                            stats.proxiedConcurrency?.let { pc ->
+                                add { mod -> StatTile("Proxied Conc.", "$pc", mod) }
+                            }
                         }
                         statTiles.chunked(2).forEach { pair ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -744,6 +1432,15 @@ private fun UserProfileBodyContent(
                             )
                         }
                     }
+                }
+
+                if (canModerateProfile && onModerateUser != null && stats.userId > 0L) {
+                    UserModerationSection(
+                        stats = stats,
+                        saving = moderationSaving,
+                        viewerUserId = viewerUserId,
+                        onModerateUser = onModerateUser,
+                    )
                 }
 
                 stats.kudosDetails?.let { kd ->
@@ -848,30 +1545,155 @@ fun UserLookupModal(
     onOpenStyles: (creatorQuery: String?) -> Unit = {},
     openWorkersModal: Boolean = true,
 ) {
-    HordeModalDialog(
+    UserLookupModalContent(
+        query = studio.inspectedUserLookupQuery,
+        loading = studio.inspectedUserLookupLoading,
+        error = studio.inspectedUserLookupError,
+        profile = studio.inspectedUserProfile,
+        viewerStats = studio.userStats,
+        moderationSaving = studio.inspectedUserModSaving,
+        toastMessage = studio.toastMessage,
+        onDismissToast = vm::clearToast,
+        onQueryChange = vm::setInspectedUserLookupQuery,
+        onSubmitLookup = vm::lookupUserProfileByQuery,
+        onClear = vm::clearInspectedUserProfile,
+        onTransferKudos = { recipient ->
+            vm.setUserLookupModalVisible(false)
+            vm.openKudosTransferFor(recipient)
+        },
+        onRequirePersonalKeyForKudos = {
+            vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
+        },
+        onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = openWorkersModal) },
+        onOpenStyles = { creatorQuery ->
+            vm.setUserLookupModalVisible(false)
+            onOpenStyles(creatorQuery)
+        },
+        onOpenSharedKeys = {
+            vm.setUserLookupModalVisible(false)
+            vm.setSharedKeysModalVisible(true)
+        },
+        onOpenAppSettings = {
+            vm.setUserLookupModalVisible(false)
+            onOpenAppSettings()
+        },
+        onUpdateOwnFields = vm::updateUserProfileFields,
+        onModerateUser = vm::moderateInspectedUser,
         onDismiss = { vm.setUserLookupModalVisible(false) },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UserLookupModalContent(
+    query: String,
+    loading: Boolean,
+    error: String?,
+    profile: UserStatsSummary?,
+    viewerStats: UserStatsSummary,
+    moderationSaving: Boolean = false,
+    toastMessage: String? = null,
+    onDismissToast: () -> Unit = {},
+    onQueryChange: (String) -> Unit,
+    onSubmitLookup: (String) -> Unit,
+    onClear: () -> Unit,
+    onTransferKudos: (String) -> Unit,
+    onRequirePersonalKeyForKudos: (() -> Unit)? = null,
+    onOpenWorkers: (UserStatsSummary) -> Unit,
+    onOpenStyles: (String?) -> Unit,
+    onOpenSharedKeys: () -> Unit = {},
+    onOpenAppSettings: () -> Unit,
+    onUpdateOwnFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit = { _, _, _ -> },
+    onModerateUser: ((userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    var moderatorModeEnabled by remember { mutableStateOf(false) }
+    val isModerator = HordeManagementPolicy.isModeratorCapable(viewerStats)
+    val canModerateProfile = HordeManagementPolicy.canModerateUser(
+        viewerStats = viewerStats,
+        targetProfile = profile,
+        moderatorModeActive = moderatorModeEnabled,
+    )
+
+    HordeModalDialog(
+        onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
         modifier = Modifier.testTag("user_lookup_modal"),
         header = {
-            ManagementModalHeaderRow(
-                icon = Icons.Outlined.Person,
-                title = "User Lookup",
-            ) {
-                if (studio.inspectedUserProfile != null) {
-                    HordeIconButton(
-                        tooltip = "Refresh looked-up user profile",
-                        onClick = {
-                            vm.lookupUserProfileByQuery(studio.inspectedUserProfile.userId.toString())
-                        },
-                        enabled = !studio.inspectedUserLookupLoading,
-                        modifier = Modifier.testTag("user_lookup_refresh_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh user profile",
-                            tint = HordeColors.TealSoft,
-                        )
+            val headerActions: @Composable () -> Unit = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                ) {
+                    ModeratorModeToggleButton(
+                        isModerator = isModerator,
+                        active = moderatorModeEnabled,
+                        onActiveChange = { moderatorModeEnabled = it },
+                        screenLabel = "User Lookup",
+                        scopeDescription = "looked-up user accounts you do not own",
+                        testTagPrefix = "user_lookup_mod_mode",
+                    )
+                    if (profile != null) {
+                        HordeIconButton(
+                            tooltip = "Refresh looked-up user profile",
+                            onClick = {
+                                onSubmitLookup(profile.userId.toString())
+                            },
+                            enabled = !loading && !moderationSaving,
+                            modifier = Modifier.testTag("user_lookup_refresh_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Refresh user profile",
+                                tint = HordeColors.TealSoft,
+                            )
+                        }
+                    }
+                }
+            }
+            if (!isModerator) {
+                ManagementModalHeaderRow(
+                    icon = Icons.Outlined.Person,
+                    title = "User Lookup",
+                ) {
+                    headerActions()
+                }
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 420.dp) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Outlined.Person, contentDescription = null, tint = HordeColors.TealSoft)
+                                Text(
+                                    text = "User Lookup",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HordeColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                headerActions()
+                            }
+                        }
+                    } else {
+                        ManagementModalHeaderRow(
+                            icon = Icons.Outlined.Person,
+                            title = "User Lookup",
+                        ) {
+                            headerActions()
+                        }
                     }
                 }
             }
@@ -879,43 +1701,47 @@ fun UserLookupModal(
         footer = {
             HordeTextButton(
                 tooltip = "Close user lookup",
-                onClick = { vm.setUserLookupModalVisible(false) },
+                onClick = onDismiss,
                 modifier = Modifier.testTag("user_lookup_close_button"),
             ) {
                 Text("Close", color = HordeColors.TealSoft)
             }
         },
     ) {
+        HordeToastBanner(
+            message = toastMessage,
+            onClear = onDismissToast,
+            autoDismissMillis = null,
+            showDismissButton = true,
+        )
+
+        ModeratorModeActiveBanner(
+            visible = isModerator && moderatorModeEnabled,
+            screenLabel = "User Lookup",
+            onDeactivate = { moderatorModeEnabled = false },
+            testTag = "user_lookup_mod_mode_active_banner",
+        )
+
         UserLookupPanel(
-            query = studio.inspectedUserLookupQuery,
-            loading = studio.inspectedUserLookupLoading,
-            error = studio.inspectedUserLookupError,
-            profile = studio.inspectedUserProfile,
-            viewerAuthMode = studio.userStats.authMode,
-            onQueryChange = vm::setInspectedUserLookupQuery,
-            onSubmitLookup = vm::lookupUserProfileByQuery,
-            onClear = vm::clearInspectedUserProfile,
-            onTransferKudos = { recipient ->
-                vm.setUserLookupModalVisible(false)
-                vm.openKudosTransferFor(recipient)
-            },
-            onRequirePersonalKeyForKudos = {
-                vm.showToast("Add a personal AI Horde API key in Settings to transfer kudos")
-            },
-            onOpenWorkers = { profile -> vm.openWorkersForUser(profile.userId, openModal = openWorkersModal) },
-            onOpenStyles = { creatorQuery ->
-                vm.setUserLookupModalVisible(false)
-                onOpenStyles(creatorQuery)
-            },
-            onOpenSharedKeys = {
-                vm.setUserLookupModalVisible(false)
-                vm.setSharedKeysModalVisible(true)
-            },
-            onOpenAppSettings = {
-                vm.setUserLookupModalVisible(false)
-                onOpenAppSettings()
-            },
-            onUpdateOwnFields = vm::updateUserProfileFields,
+            query = query,
+            loading = loading,
+            error = error,
+            profile = profile,
+            viewerAuthMode = viewerStats.authMode,
+            onQueryChange = onQueryChange,
+            onSubmitLookup = onSubmitLookup,
+            onClear = onClear,
+            onTransferKudos = onTransferKudos,
+            onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
+            onOpenWorkers = onOpenWorkers,
+            onOpenStyles = onOpenStyles,
+            onOpenSharedKeys = onOpenSharedKeys,
+            onOpenAppSettings = onOpenAppSettings,
+            onUpdateOwnFields = onUpdateOwnFields,
+            canModerateProfile = canModerateProfile,
+            moderationSaving = moderationSaving,
+            viewerUserId = viewerStats.userId,
+            onModerateUser = onModerateUser,
         )
     }
 }
@@ -937,6 +1763,10 @@ fun UserLookupPanel(
     onOpenAppSettings: () -> Unit,
     onOpenSharedKeys: () -> Unit = onOpenAppSettings,
     onUpdateOwnFields: (username: String?, contact: String?, publicWorkers: Boolean?) -> Unit = { _, _, _ -> },
+    canModerateProfile: Boolean = false,
+    moderationSaving: Boolean = false,
+    viewerUserId: Long = 0L,
+    onModerateUser: ((userId: Long, patch: UserModerationPatch, onComplete: (Boolean) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1002,7 +1832,7 @@ fun UserLookupPanel(
                 }
             }
         }
-        ManagementLoadingBar(visible = loading)
+        ManagementLoadingBar(visible = loading || moderationSaving)
         error?.takeIf { it.isNotBlank() }?.let { msg ->
             Surface(
                 color = HordeColors.AmberZone.copy(alpha = 0.14f),

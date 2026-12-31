@@ -109,6 +109,7 @@ data class StudioUiState(
     val inspectedUserLookupLoading: Boolean = false,
     val inspectedUserLookupError: String? = null,
     val inspectedUserProfile: UserStatsSummary? = null,
+    val inspectedUserModSaving: Boolean = false,
     val showWorkersModal: Boolean = false,
     val showSharedKeysModal: Boolean = false,
     val showTeamsModal: Boolean = false,
@@ -4150,6 +4151,115 @@ class MainViewModel internal constructor(
                         toastMessage = e.message ?: "Failed to update profile",
                     )
                 }
+            }
+        }
+    }
+
+    fun moderateInspectedUser(
+        userId: Long,
+        patch: UserModerationPatch,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ) {
+        val viewer = _studio.value.userStats
+        if (!HordeManagementPolicy.isModeratorCapable(viewer)) {
+            showToast("Moderator permissions with a personal API key are required")
+            onComplete?.invoke(false)
+            return
+        }
+        val cleanUsername = patch.username
+            ?.let { HordeManagementPolicy.extractEditableUsername(it, userId).trim() }
+        val normalizedPatch = patch.copy(
+            username = cleanUsername,
+            contact = patch.contact?.trim(),
+            adminComment = patch.adminComment?.trim(),
+        )
+        val validationError = HordeManagementPolicy.validateUserModerationPatch(normalizedPatch)
+        if (validationError != null) {
+            showToast(validationError)
+            onComplete?.invoke(false)
+            return
+        }
+
+        val isOwnTarget = viewer.userId > 0L && viewer.userId == userId
+        viewModelScope.launch {
+            _studio.update { it.copy(inspectedUserModSaving = true) }
+            try {
+                val result = repo.moderateUser(
+                    userId = userId,
+                    patch = normalizedPatch,
+                    isOwnUser = isOwnTarget,
+                )
+                val refreshedProfile = try {
+                    repo.lookupUserProfile(
+                        userId = userId,
+                        viewerAuthMode = viewer.authMode,
+                        ownUserId = viewer.userId,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+
+                val statusMsg = when {
+                    normalizedPatch.generateProxyPasskey == true && !result.proxyPasskey.isNullOrBlank() ->
+                        "Generated new proxy passkey for #$userId"
+                    normalizedPatch.resetSuspicion == true ->
+                        "Reset suspicion for #$userId"
+                    normalizedPatch.kudosDelta != null && normalizedPatch.isEmpty().not() ->
+                        "Updated moderation settings for #$userId"
+                    else -> "Updated moderation settings for #$userId"
+                }
+
+                _studio.update { state ->
+                    val currentInspected = state.inspectedUserProfile
+                    val mergedInspected = when {
+                        refreshedProfile != null && currentInspected?.userId == userId -> refreshedProfile
+                        currentInspected?.userId == userId -> currentInspected.copy(
+                            username = result.username?.let {
+                                HordeManagementPolicy.formatUserHandle(it, userId)
+                            } ?: currentInspected.username,
+                            kudos = result.newKudos ?: currentInspected.kudos,
+                            concurrency = result.concurrency ?: currentInspected.concurrency,
+                            proxiedConcurrency = result.proxiedConcurrency ?: currentInspected.proxiedConcurrency,
+                            usageMultiplier = result.usageMultiplier ?: currentInspected.usageMultiplier,
+                            workerInvited = result.workerInvited ?: currentInspected.workerInvited,
+                            monthlyKudosAmount = result.monthlyKudos ?: currentInspected.monthlyKudosAmount,
+                            publicWorkers = result.publicWorkers ?: currentInspected.publicWorkers,
+                            trusted = result.trusted ?: currentInspected.trusted,
+                            moderator = result.moderator ?: currentInspected.moderator,
+                            customizer = result.customizer ?: currentInspected.customizer,
+                            vpn = result.vpn ?: currentInspected.vpn,
+                            service = result.service ?: currentInspected.service,
+                            education = result.education ?: currentInspected.education,
+                            special = result.special ?: currentInspected.special,
+                            flagged = result.flagged ?: currentInspected.flagged,
+                            suspicious = result.newSuspicion ?: currentInspected.suspicious,
+                            contact = result.contact ?: currentInspected.contact,
+                            adminComment = result.adminComment ?: currentInspected.adminComment,
+                            proxyPasskey = result.proxyPasskey ?: currentInspected.proxyPasskey,
+                        )
+                        else -> currentInspected
+                    }
+                    state.copy(
+                        inspectedUserModSaving = false,
+                        inspectedUserProfile = mergedInspected,
+                        toastMessage = statusMsg,
+                    )
+                }
+                if (isOwnTarget) {
+                    refreshUserStatsInternal(overridePublicWorkers = result.publicWorkers)
+                }
+                onComplete?.invoke(true)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _studio.update { state ->
+                    state.copy(
+                        inspectedUserModSaving = false,
+                        toastMessage = e.message ?: "Failed to apply moderation update for #$userId",
+                    )
+                }
+                onComplete?.invoke(false)
             }
         }
     }

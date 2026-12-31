@@ -410,6 +410,7 @@ data class HordeUserDto(
     @SerialName("admin_comment") val adminComment: String? = null,
     @SerialName("proxy_passkey") val proxyPasskey: String? = null,
     @SerialName("usage_multiplier") val usageMultiplier: Double? = null,
+    @SerialName("proxied_concurrency") val proxiedConcurrency: Int? = null,
     @SerialName("public_workers") val publicWorkers: Boolean? = null,
 )
 
@@ -417,6 +418,7 @@ data class HordeUserDto(
 data class ModifyUserDto(
     @SerialName("new_kudos") val newKudos: Double? = null,
     val concurrency: Int? = null,
+    @SerialName("proxied_concurrency") val proxiedConcurrency: Int? = null,
     @SerialName("usage_multiplier") val usageMultiplier: Double? = null,
     @SerialName("worker_invited") val workerInvited: Int? = null,
     val moderator: Boolean? = null,
@@ -424,7 +426,16 @@ data class ModifyUserDto(
     val username: String? = null,
     @SerialName("monthly_kudos") val monthlyKudos: Int? = null,
     val trusted: Boolean? = null,
+    val flagged: Boolean? = null,
+    val customizer: Boolean? = null,
+    val vpn: Boolean? = null,
+    val service: Boolean? = null,
+    val education: Boolean? = null,
+    val special: Boolean? = null,
+    @SerialName("new_suspicion") val newSuspicion: Int? = null,
     val contact: String? = null,
+    @SerialName("admin_comment") val adminComment: String? = null,
+    @SerialName("proxy_passkey") val proxyPasskey: String? = null,
 )
 
 @Serializable
@@ -778,6 +789,42 @@ data class UpdateUserRequestDto(
     val contact: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     @SerialName("public_workers") val publicWorkers: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val kudos: Double? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val concurrency: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("proxied_concurrency") val proxiedConcurrency: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("usage_multiplier") val usageMultiplier: Double? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("worker_invited") val workerInvited: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("monthly_kudos") val monthlyKudos: Int? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val trusted: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val moderator: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val customizer: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val vpn: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val service: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val education: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val special: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val flagged: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val filtered: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("reset_suspicion") val resetSuspicion: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("generate_proxy_passkey") val generateProxyPasskey: Boolean? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("admin_comment") val adminComment: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)

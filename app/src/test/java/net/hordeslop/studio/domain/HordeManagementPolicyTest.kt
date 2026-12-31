@@ -431,4 +431,100 @@ class HordeManagementPolicyTest {
         assertEquals("", HordeManagementPolicy.extractEditableUsername(null, 547884L))
         assertEquals("", HordeManagementPolicy.extractEditableUsername("   ", 547884L))
     }
+
+    @Test
+    fun canModerateUserRequiresPersonalModeratorKeyActiveModeAndValidTarget() {
+        val modUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 77L,
+            username = "horndog#77",
+            moderator = true,
+        )
+        val regularUser = modUser.copy(moderator = false)
+        val sharedMod = modUser.copy(authMode = AuthMode.SHARED_KEY)
+        val anonMod = modUser.copy(authMode = AuthMode.ANONYMOUS)
+        val targetUser = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 547884L,
+            username = "target#547884",
+        )
+        val invalidTarget = targetUser.copy(userId = 0L)
+
+        assertFalse(HordeManagementPolicy.canModerateUser(modUser, targetUser, moderatorModeActive = false))
+        assertTrue(HordeManagementPolicy.canModerateUser(modUser, targetUser, moderatorModeActive = true))
+        assertFalse(HordeManagementPolicy.canModerateUser(modUser, null, moderatorModeActive = true))
+        assertFalse(HordeManagementPolicy.canModerateUser(modUser, invalidTarget, moderatorModeActive = true))
+        assertFalse(HordeManagementPolicy.canModerateUser(regularUser, targetUser, moderatorModeActive = true))
+        assertFalse(HordeManagementPolicy.canModerateUser(sharedMod, targetUser, moderatorModeActive = true))
+        assertFalse(HordeManagementPolicy.canModerateUser(anonMod, targetUser, moderatorModeActive = true))
+    }
+
+    @Test
+    fun validateUserModerationPatchEnforcesFieldBounds() {
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch()))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(username = "ab")))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(username = "x".repeat(101))))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(contact = "hi")))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(adminComment = "note")))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(kudosDelta = 0.0)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(kudosDelta = Double.NaN)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(concurrency = -1)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(concurrency = 501)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(proxiedConcurrency = 501)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(usageMultiplier = 0.05)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(usageMultiplier = 10.5)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(workerInvited = -1)))
+        assertNotNull(HordeManagementPolicy.validateUserModerationPatch(UserModerationPatch(monthlyKudos = -5)))
+
+        assertNull(
+            HordeManagementPolicy.validateUserModerationPatch(
+                UserModerationPatch(
+                    username = "valid_name",
+                    contact = "mod@example.com",
+                    adminComment = "Reviewed worker setup",
+                    kudosDelta = -250.0,
+                    concurrency = 50,
+                    proxiedConcurrency = 10,
+                    usageMultiplier = 1.5,
+                    workerInvited = 2,
+                    monthlyKudos = 1000,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun highImpactModerationReasonsIdentifiesSensitiveChangesAndSelfDemotion() {
+        val target = UserStatsSummary(
+            authMode = AuthMode.USER_KEY,
+            userId = 500L,
+            username = "inspected#500",
+        )
+        assertTrue(
+            HordeManagementPolicy.highImpactModerationReasons(
+                UserModerationPatch(concurrency = 40, adminComment = "Routine update", kudosDelta = 500.0),
+                target,
+                viewerUserId = 77L,
+            ).isEmpty(),
+        )
+
+        val reasons = HordeManagementPolicy.highImpactModerationReasons(
+            UserModerationPatch(
+                flagged = true,
+                moderator = false,
+                filtered = true,
+                kudosDelta = -100.0,
+                resetSuspicion = true,
+                generateProxyPasskey = true,
+            ),
+            target,
+            viewerUserId = 500L,
+        )
+        assertTrue(reasons.any { it.contains("Flag account") })
+        assertTrue(reasons.any { it.contains("YOUR OWN") })
+        assertTrue(reasons.any { it.contains("filter ON") })
+        assertTrue(reasons.any { it.contains("Deduct 100 kudos") })
+        assertTrue(reasons.any { it.contains("Reset suspicion") })
+        assertTrue(reasons.any { it.contains("proxy passkey") })
+    }
 }
