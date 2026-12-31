@@ -1158,12 +1158,27 @@ class HordecraftRepository(
         allModels: Boolean,
         selectedGroupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
-    ): List<AttachedLora> = searchCivitaiAssets(
+    ): List<AttachedLora> = searchCivitaiLorasPaged(
+        query = query,
+        allModels = allModels,
+        selectedGroupIds = selectedGroupIds,
+        nsfwFilter = nsfwFilter,
+        pageToken = null,
+    ).items
+
+    suspend fun searchCivitaiLorasPaged(
+        query: String,
+        allModels: Boolean,
+        selectedGroupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
+        pageToken: CivitaiSearchPageCursor? = null,
+    ): CivitaiAssetSearchPage<AttachedLora> = searchCivitaiAssetsPaged(
         assetType = AssetFavoriteType.LORA,
         query = query,
         allModels = allModels,
         selectedGroupIds = selectedGroupIds,
         nsfwFilter = nsfwFilter,
+        pageToken = pageToken,
         mapDto = { dto, preferredVersionId, preferredBaseModels ->
             mapCivitaiLoraDto(dto, preferredVersionId = preferredVersionId, preferredBaseModels = preferredBaseModels)
         },
@@ -1284,12 +1299,27 @@ class HordecraftRepository(
         allModels: Boolean,
         selectedGroupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
-    ): List<AttachedTi> = searchCivitaiAssets(
+    ): List<AttachedTi> = searchCivitaiTisPaged(
+        query = query,
+        allModels = allModels,
+        selectedGroupIds = selectedGroupIds,
+        nsfwFilter = nsfwFilter,
+        pageToken = null,
+    ).items
+
+    suspend fun searchCivitaiTisPaged(
+        query: String,
+        allModels: Boolean,
+        selectedGroupIds: Set<String>,
+        nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
+        pageToken: CivitaiSearchPageCursor? = null,
+    ): CivitaiAssetSearchPage<AttachedTi> = searchCivitaiAssetsPaged(
         assetType = AssetFavoriteType.TEXTUAL_INVERSION,
         query = query,
         allModels = allModels,
         selectedGroupIds = selectedGroupIds,
         nsfwFilter = nsfwFilter,
+        pageToken = pageToken,
         mapDto = { dto, preferredVersionId, preferredBaseModels ->
             mapCivitaiTiDto(dto, preferredBaseModels = preferredBaseModels, preferredVersionId = preferredVersionId)
         },
@@ -1338,16 +1368,17 @@ class HordecraftRepository(
         }
     }
 
-    private suspend fun <T> searchCivitaiAssets(
+    private suspend fun <T> searchCivitaiAssetsPaged(
         assetType: AssetFavoriteType,
         query: String,
         allModels: Boolean,
         selectedGroupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter,
+        pageToken: CivitaiSearchPageCursor?,
         mapDto: (CivitaiModelDto, preferredVersionId: Long?, preferredBaseModels: List<String>?) -> T?,
         modelIdOf: (T) -> Long,
         isNsfwOf: (T) -> Boolean,
-    ): List<T> {
+    ): CivitaiAssetSearchPage<T> {
         val apiKey = settingsStore.settings.first().civitaiApiKey
         val auth = apiKey.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
         val trimmed = query.trim()
@@ -1356,7 +1387,7 @@ class HordecraftRepository(
         val searchLimit = if (nsfwFilter == TriStateNsfwFilter.NSFW) 40 else 20
 
         val pinned = mutableListOf<T>()
-        val numericId = trimmed.toLongOrNull()
+        val numericId = if (pageToken == null) trimmed.toLongOrNull() else null
         if (numericId != null) {
             runCatchingCancellable {
                 val dto = civitaiApi.getModelById(auth, numericId)
@@ -1378,7 +1409,7 @@ class HordecraftRepository(
             }
         }
 
-        val searched = runCatchingCancellable {
+        val searchResult = runCatchingCancellable {
             civitaiApi.searchModels(
                 authHeader = auth,
                 query = trimmed.ifEmpty { null },
@@ -1386,16 +1417,43 @@ class HordecraftRepository(
                 baseModels = baseModels,
                 limit = searchLimit,
                 nsfw = apiNsfw,
-            ).items.mapNotNull { mapDto(it, null, baseModels) }
-        }.getOrDefault(emptyList())
+                cursor = pageToken?.cursor,
+                page = pageToken?.page,
+            )
+        }
+        val response = searchResult.getOrElse { error ->
+            if (pinned.isNotEmpty()) {
+                val filteredPinned = pinned.filter { nsfwFilter.matches(isNsfwOf(it)) }
+                return CivitaiAssetSearchPage(items = filteredPinned)
+            }
+            return CivitaiAssetSearchPage(
+                items = emptyList(),
+                errorMessage = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Failed to load results from Civitai",
+            )
+        }
 
+        val searched = response.items.mapNotNull { mapDto(it, null, baseModels) }
         val combined = LinkedHashMap<Long, T>()
         pinned.forEach { combined[modelIdOf(it)] = it }
         searched.forEach { item ->
             val id = modelIdOf(item)
             if (!combined.containsKey(id)) combined[id] = item
         }
-        return combined.values.filter { nsfwFilter.matches(isNsfwOf(it)) }
+        val filtered = combined.values.filter { nsfwFilter.matches(isNsfwOf(it)) }
+        val nextToken = CivitaiSearchPaginationHelper.resolveNextCursor(
+            nextCursor = response.metadata?.nextCursor,
+            nextPageUrl = response.metadata?.nextPage,
+            currentPage = response.metadata?.currentPage,
+            totalPages = response.metadata?.totalPages,
+            currentToken = pageToken,
+        )
+        return CivitaiAssetSearchPage(
+            items = filtered,
+            nextPageToken = nextToken,
+            currentPage = response.metadata?.currentPage,
+            totalPages = response.metadata?.totalPages,
+        )
     }
 
     suspend fun fetchCivitaiImageMetadata(

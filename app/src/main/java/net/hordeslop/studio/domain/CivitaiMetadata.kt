@@ -1,5 +1,7 @@
 package net.hordeslop.studio.domain
 
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -739,5 +741,60 @@ object CivitaiMediaHelper {
         }
 
         return "$prefix/${segments.joinToString("/")}$query$fragment"
+    }
+}
+
+object CivitaiSearchPaginationHelper {
+    fun resolveNextCursor(
+        nextCursor: String?,
+        nextPageUrl: String?,
+        currentPage: Int?,
+        totalPages: Int?,
+        currentToken: CivitaiSearchPageCursor? = null,
+    ): CivitaiSearchPageCursor? {
+        val cleanNextCursor = nextCursor?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanNextCursor != null) {
+            val candidate = CivitaiSearchPageCursor(cursor = cleanNextCursor)
+            return if (candidate.stableKey != currentToken?.stableKey) candidate else null
+        }
+
+        val cleanNextPageUrl = nextPageUrl?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanNextPageUrl != null) {
+            val urlCursor = extractQueryParam(cleanNextPageUrl, "cursor")?.takeIf { it.isNotBlank() }
+            if (urlCursor != null) {
+                val candidate = CivitaiSearchPageCursor(cursor = urlCursor)
+                return if (candidate.stableKey != currentToken?.stableKey) candidate else null
+            }
+            val urlPage = extractQueryParam(cleanNextPageUrl, "page")?.toIntOrNull()?.takeIf { it > 0 }
+            if (urlPage != null) {
+                val candidate = CivitaiSearchPageCursor(page = urlPage)
+                return if (candidate.stableKey != currentToken?.stableKey) candidate else null
+            }
+        }
+
+        if (currentPage != null && totalPages != null && currentPage < totalPages) {
+            val nextPageNumber = currentPage + 1
+            val candidate = CivitaiSearchPageCursor(page = nextPageNumber)
+            return if (candidate.stableKey != currentToken?.stableKey) candidate else null
+        }
+        return null
+    }
+
+    internal fun extractQueryParam(url: String, paramName: String): String? {
+        val queryPart = url.substringBefore('#').substringAfter('?', missingDelimiterValue = "")
+        if (queryPart.isEmpty()) return null
+        for (pair in queryPart.split('&')) {
+            if (pair.isEmpty()) continue
+            val key = pair.substringBefore('=')
+            val decodedKey = runCatching { URLDecoder.decode(key, StandardCharsets.UTF_8.name()) }.getOrDefault(key)
+            if (decodedKey == paramName && '=' in pair) {
+                val rawValue = pair.substringAfter('=')
+                return runCatching { URLDecoder.decode(rawValue, StandardCharsets.UTF_8.name()) }
+                    .getOrDefault(rawValue)
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
     }
 }

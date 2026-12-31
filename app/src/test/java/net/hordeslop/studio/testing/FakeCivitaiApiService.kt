@@ -19,6 +19,8 @@ open class FakeCivitaiApiService : CivitaiApiService {
         limit: Int,
         sort: String,
         nsfw: Boolean,
+        cursor: String?,
+        page: Int?,
     ): CivitaiSearchResponseDto = CivitaiSearchResponseDto()
 
     override suspend fun getModelById(authHeader: String?, id: Long): CivitaiModelDto =

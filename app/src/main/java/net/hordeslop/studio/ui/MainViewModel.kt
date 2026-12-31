@@ -73,6 +73,12 @@ data class StudioUiState(
     val civitaiResultsLoras: List<AttachedLora> = emptyList(),
     val civitaiResultsTis: List<AttachedTi> = emptyList(),
     val civitaiLoading: Boolean = false,
+    val civitaiLoraNextToken: CivitaiSearchPageCursor? = null,
+    val civitaiTiNextToken: CivitaiSearchPageCursor? = null,
+    val civitaiLoraLoadingMore: Boolean = false,
+    val civitaiTiLoadingMore: Boolean = false,
+    val civitaiLoraError: String? = null,
+    val civitaiTiError: String? = null,
     val userStats: UserStatsSummary = UserStatsSummary(authMode = net.hordeslop.studio.domain.AuthMode.ANONYMOUS),
     val hordePerformance: HordePerformanceSummary? = null,
     val loadingModels: Boolean = false,
@@ -1293,6 +1299,14 @@ class MainViewModel internal constructor(
     val imageRelinkState: StateFlow<ImageRelinkUiState> = _imageRelinkState.asStateFlow()
     private var imageRelinkJob: Job? = null
     private var allWorkersFetchJob: Job? = null
+    private var loraSearchJob: Job? = null
+    private var tiSearchJob: Job? = null
+    private var loraLoadMoreJob: Job? = null
+    private var tiLoadMoreJob: Job? = null
+    private var activeLoraSearchKey: CivitaiSearchRequestKey? = null
+    private var activeTiSearchKey: CivitaiSearchRequestKey? = null
+    private val loraSeenPageKeys = mutableSetOf<String>()
+    private val tiSeenPageKeys = mutableSetOf<String>()
 
     init {
         app.container.trackScope(viewModelScope)
@@ -2230,16 +2244,103 @@ class MainViewModel internal constructor(
         }
     }
 
+    private data class CivitaiSearchRequestKey(
+        val query: String,
+        val allModels: Boolean,
+        val groupIds: Set<String>,
+        val nsfwFilter: TriStateNsfwFilter,
+    )
+
     fun searchCivitaiLoras(
         query: String,
         allModels: Boolean,
         groupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
     ) {
-        viewModelScope.launch {
-            _studio.update { it.copy(civitaiLoading = true) }
-            val results = repo.searchCivitaiLoras(query, allModels, groupIds, nsfwFilter)
-            _studio.update { it.copy(civitaiResultsLoras = results, civitaiLoading = false) }
+        val requestKey = CivitaiSearchRequestKey(
+            query = query.trim(),
+            allModels = allModels,
+            groupIds = groupIds.toSet(),
+            nsfwFilter = nsfwFilter,
+        )
+        loraSearchJob?.cancel()
+        loraLoadMoreJob?.cancel()
+        activeLoraSearchKey = requestKey
+        loraSeenPageKeys.clear()
+        _studio.update {
+            it.copy(
+                civitaiResultsLoras = emptyList(),
+                civitaiLoading = true,
+                civitaiLoraNextToken = null,
+                civitaiLoraLoadingMore = false,
+                civitaiLoraError = null,
+            )
+        }
+        loraSearchJob = viewModelScope.launch {
+            val page = repo.searchCivitaiLorasPaged(
+                query = requestKey.query,
+                allModels = requestKey.allModels,
+                selectedGroupIds = requestKey.groupIds,
+                nsfwFilter = requestKey.nsfwFilter,
+                pageToken = null,
+            )
+            if (activeLoraSearchKey != requestKey) return@launch
+            val nextToken = page.nextPageToken?.takeIf { it.isValid && it.stableKey !in loraSeenPageKeys }
+            _studio.update {
+                it.copy(
+                    civitaiResultsLoras = page.items,
+                    civitaiLoading = false,
+                    civitaiLoraNextToken = nextToken,
+                    civitaiLoraLoadingMore = false,
+                    civitaiLoraError = page.errorMessage,
+                )
+            }
+        }
+    }
+
+    fun loadMoreCivitaiLoras() {
+        val snapshot = _studio.value
+        if (snapshot.civitaiLoading || snapshot.civitaiLoraLoadingMore) return
+        val nextToken = snapshot.civitaiLoraNextToken ?: return
+        val requestKey = activeLoraSearchKey ?: return
+        if (!loraSeenPageKeys.add(nextToken.stableKey)) {
+            _studio.update { it.copy(civitaiLoraNextToken = null) }
+            return
+        }
+        _studio.update { it.copy(civitaiLoraLoadingMore = true, civitaiLoraError = null) }
+        loraLoadMoreJob = viewModelScope.launch {
+            val page = repo.searchCivitaiLorasPaged(
+                query = requestKey.query,
+                allModels = requestKey.allModels,
+                selectedGroupIds = requestKey.groupIds,
+                nsfwFilter = requestKey.nsfwFilter,
+                pageToken = nextToken,
+            )
+            if (activeLoraSearchKey != requestKey) return@launch
+            if (page.errorMessage != null) {
+                loraSeenPageKeys.remove(nextToken.stableKey)
+                _studio.update {
+                    it.copy(
+                        civitaiLoraLoadingMore = false,
+                        civitaiLoraError = page.errorMessage,
+                    )
+                }
+                return@launch
+            }
+            val updatedNextToken = page.nextPageToken?.takeIf { it.isValid && it.stableKey !in loraSeenPageKeys }
+            _studio.update { state ->
+                val merged = LinkedHashMap<Long, AttachedLora>(state.civitaiResultsLoras.size + page.items.size)
+                state.civitaiResultsLoras.forEach { merged[it.modelId] = it }
+                page.items.forEach { item ->
+                    if (!merged.containsKey(item.modelId)) merged[item.modelId] = item
+                }
+                state.copy(
+                    civitaiResultsLoras = merged.values.toList(),
+                    civitaiLoraNextToken = updatedNextToken,
+                    civitaiLoraLoadingMore = false,
+                    civitaiLoraError = null,
+                )
+            }
         }
     }
 
@@ -2249,10 +2350,90 @@ class MainViewModel internal constructor(
         groupIds: Set<String>,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
     ) {
-        viewModelScope.launch {
-            _studio.update { it.copy(civitaiLoading = true) }
-            val results = repo.searchCivitaiTis(query, allModels, groupIds, nsfwFilter)
-            _studio.update { it.copy(civitaiResultsTis = results, civitaiLoading = false) }
+        val requestKey = CivitaiSearchRequestKey(
+            query = query.trim(),
+            allModels = allModels,
+            groupIds = groupIds.toSet(),
+            nsfwFilter = nsfwFilter,
+        )
+        tiSearchJob?.cancel()
+        tiLoadMoreJob?.cancel()
+        activeTiSearchKey = requestKey
+        tiSeenPageKeys.clear()
+        _studio.update {
+            it.copy(
+                civitaiResultsTis = emptyList(),
+                civitaiLoading = true,
+                civitaiTiNextToken = null,
+                civitaiTiLoadingMore = false,
+                civitaiTiError = null,
+            )
+        }
+        tiSearchJob = viewModelScope.launch {
+            val page = repo.searchCivitaiTisPaged(
+                query = requestKey.query,
+                allModels = requestKey.allModels,
+                selectedGroupIds = requestKey.groupIds,
+                nsfwFilter = requestKey.nsfwFilter,
+                pageToken = null,
+            )
+            if (activeTiSearchKey != requestKey) return@launch
+            val nextToken = page.nextPageToken?.takeIf { it.isValid && it.stableKey !in tiSeenPageKeys }
+            _studio.update {
+                it.copy(
+                    civitaiResultsTis = page.items,
+                    civitaiLoading = false,
+                    civitaiTiNextToken = nextToken,
+                    civitaiTiLoadingMore = false,
+                    civitaiTiError = page.errorMessage,
+                )
+            }
+        }
+    }
+
+    fun loadMoreCivitaiTis() {
+        val snapshot = _studio.value
+        if (snapshot.civitaiLoading || snapshot.civitaiTiLoadingMore) return
+        val nextToken = snapshot.civitaiTiNextToken ?: return
+        val requestKey = activeTiSearchKey ?: return
+        if (!tiSeenPageKeys.add(nextToken.stableKey)) {
+            _studio.update { it.copy(civitaiTiNextToken = null) }
+            return
+        }
+        _studio.update { it.copy(civitaiTiLoadingMore = true, civitaiTiError = null) }
+        tiLoadMoreJob = viewModelScope.launch {
+            val page = repo.searchCivitaiTisPaged(
+                query = requestKey.query,
+                allModels = requestKey.allModels,
+                selectedGroupIds = requestKey.groupIds,
+                nsfwFilter = requestKey.nsfwFilter,
+                pageToken = nextToken,
+            )
+            if (activeTiSearchKey != requestKey) return@launch
+            if (page.errorMessage != null) {
+                tiSeenPageKeys.remove(nextToken.stableKey)
+                _studio.update {
+                    it.copy(
+                        civitaiTiLoadingMore = false,
+                        civitaiTiError = page.errorMessage,
+                    )
+                }
+                return@launch
+            }
+            val updatedNextToken = page.nextPageToken?.takeIf { it.isValid && it.stableKey !in tiSeenPageKeys }
+            _studio.update { state ->
+                val merged = LinkedHashMap<Long, AttachedTi>(state.civitaiResultsTis.size + page.items.size)
+                state.civitaiResultsTis.forEach { merged[it.modelId] = it }
+                page.items.forEach { item ->
+                    if (!merged.containsKey(item.modelId)) merged[item.modelId] = item
+                }
+                state.copy(
+                    civitaiResultsTis = merged.values.toList(),
+                    civitaiTiNextToken = updatedNextToken,
+                    civitaiTiLoadingMore = false,
+                    civitaiTiError = null,
+                )
+            }
         }
     }
 

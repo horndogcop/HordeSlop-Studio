@@ -2003,6 +2003,12 @@ fun StudioScreen(
             attachedLoraIds = studio.loras.map { it.modelId }.toSet(),
             attachedTiIds = studio.tis.map { it.modelId }.toSet(),
             loading = studio.civitaiLoading,
+            canLoadMoreLoras = studio.civitaiLoraNextToken != null,
+            canLoadMoreTis = studio.civitaiTiNextToken != null,
+            loadingMoreLoras = studio.civitaiLoraLoadingMore,
+            loadingMoreTis = studio.civitaiTiLoadingMore,
+            loraError = studio.civitaiLoraError,
+            tiError = studio.civitaiTiError,
             loraFilterState = loraFilterState,
             onLoraFilterStateChange = { loraFilterState = it },
             tiFilterState = tiFilterState,
@@ -2011,6 +2017,8 @@ fun StudioScreen(
             onFavNsfwFilterChange = { sharedFavNsfwFilter = it },
             onSearchLoras = vm::searchCivitaiLoras,
             onSearchTis = vm::searchCivitaiTis,
+            onLoadMoreLoras = vm::loadMoreCivitaiLoras,
+            onLoadMoreTis = vm::loadMoreCivitaiTis,
             onSelectLora = { item ->
                 loraDetailTarget = item
             },

@@ -774,6 +774,32 @@ data class AttachedTi(
         selectedVersion?.previews?.ifEmpty { null } ?: previews
 }
 
+data class CivitaiSearchPageCursor(
+    val cursor: String? = null,
+    val page: Int? = null,
+) {
+    val stableKey: String
+        get() = when {
+            !cursor.isNullOrBlank() -> "cursor:${cursor.trim()}"
+            page != null -> "page:$page"
+            else -> ""
+        }
+
+    val isValid: Boolean
+        get() = !cursor.isNullOrBlank() || (page != null && page > 0)
+}
+
+data class CivitaiAssetSearchPage<T>(
+    val items: List<T> = emptyList(),
+    val nextPageToken: CivitaiSearchPageCursor? = null,
+    val currentPage: Int? = null,
+    val totalPages: Int? = null,
+    val errorMessage: String? = null,
+) {
+    val hasMore: Boolean
+        get() = nextPageToken != null
+}
+
 enum class AssetFavoriteType {
     LORA,
     TEXTUAL_INVERSION;

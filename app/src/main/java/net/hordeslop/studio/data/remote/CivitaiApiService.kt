@@ -61,8 +61,19 @@ internal fun isCivitaiImageLevelMature(raw: String?): Boolean {
 }
 
 @Serializable
+data class CivitaiSearchMetadataDto(
+    val nextCursor: String? = null,
+    val nextPage: String? = null,
+    val currentPage: Int? = null,
+    val totalPages: Int? = null,
+    val totalItems: Int? = null,
+    val pageSize: Int? = null,
+)
+
+@Serializable
 data class CivitaiSearchResponseDto(
     val items: List<CivitaiModelDto> = emptyList(),
+    val metadata: CivitaiSearchMetadataDto? = null,
 )
 
 @Serializable
@@ -157,6 +168,8 @@ interface CivitaiApiService {
         @Query("limit") limit: Int = 20,
         @Query("sort") sort: String = "Most Downloaded",
         @Query("nsfw") nsfw: Boolean = true,
+        @Query("cursor") cursor: String? = null,
+        @Query("page") page: Int? = null,
     ): CivitaiSearchResponseDto
 
     @GET("api/v1/models/{id}")

@@ -97,6 +97,8 @@ class CivitaiBrowserAndMetadataTest {
         var lastNsfwParam: Boolean? = null
         var lastBaseModels: List<String>? = null
         var lastLimit: Int? = null
+        var lastCursor: String? = null
+        var lastPage: Int? = null
         var searchItems: List<CivitaiModelDto> = emptyList()
         var modelsById: Map<Long, CivitaiModelDto> = emptyMap()
         var versionLookup: CivitaiModelVersionDto = CivitaiModelVersionDto()
@@ -120,11 +122,15 @@ class CivitaiBrowserAndMetadataTest {
             limit: Int,
             sort: String,
             nsfw: Boolean,
+            cursor: String?,
+            page: Int?,
         ): CivitaiSearchResponseDto {
             lastTypes = types
             lastNsfwParam = nsfw
             lastBaseModels = baseModels
             lastLimit = limit
+            lastCursor = cursor
+            lastPage = page
             return CivitaiSearchResponseDto(items = searchItems)
         }
 
