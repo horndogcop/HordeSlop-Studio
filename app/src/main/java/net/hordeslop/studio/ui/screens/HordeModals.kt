@@ -1206,6 +1206,8 @@ private fun UserProfileBodyContent(
                         }
                     }
                 }
+            } else if (canModerateProfile && onModerateUser != null && stats.userId > 0L) {
+                // Render UserModerationSection instead of own-profile locked message when moderating third-party profile
             } else if (isOwnProfile) {
                 Surface(
                     color = HordeColors.SubCardSurface,
