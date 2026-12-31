@@ -175,7 +175,7 @@ class WebpStorageManager(
         externalRoots.forEach { volumeRoot ->
             runCatching {
                 if (storageStateProvider(volumeRoot) != Environment.MEDIA_MOUNTED) return@runCatching
-                val imagesDir = File(volumeRoot, "images")
+                val imagesDir = File(volumeRoot, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME)
                 val isSelectedVolume = settings.keepImagesInInternalStorage &&
                     configuredRemovablePath != null &&
                     runCatching { volumeRoot.canonicalPath == File(configuredRemovablePath).canonicalPath }
@@ -258,7 +258,7 @@ class WebpStorageManager(
         if (storageStateProvider(volumeRoot) != Environment.MEDIA_MOUNTED) {
             return null
         }
-        val imagesDir = File(volumeRoot, "images")
+        val imagesDir = File(volumeRoot, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME)
         if (!imagesDir.exists() && !imagesDir.mkdirs()) {
             return null
         }

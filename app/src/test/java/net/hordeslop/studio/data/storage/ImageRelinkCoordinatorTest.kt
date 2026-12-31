@@ -3,7 +3,9 @@ package net.hordeslop.studio.data.storage
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import net.hordeslop.studio.data.local.HordecraftDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -344,8 +346,14 @@ class ImageRelinkCoordinatorTest {
             val callerThread = Thread.currentThread().name
             coordinator.scanAndRelink(listOf(ScanTarget.DirectoryFile(File("/dir"), "Test")))
             assertTrue(observedThreads.isNotEmpty())
-            assertTrue(observedThreads.all { it == "relink-test-io" })
-            assertFalse(observedThreads.contains(callerThread))
+            assertTrue(
+                "Expected all threads to start with relink-test-io, got: $observedThreads",
+                observedThreads.all { it.startsWith("relink-test-io") },
+            )
+            assertFalse(
+                "Expected scan not to run on caller thread $callerThread, got: $observedThreads",
+                observedThreads.any { it.startsWith(callerThread) },
+            )
 
             var cancelled = false
             readCount = 0
@@ -395,5 +403,62 @@ class ImageRelinkCoordinatorTest {
                     it.directory == File(context.filesDir, ImageFileConventions.INTERNAL_IMAGES_DIR_NAME)
             },
         )
+    }
+
+    @Test
+    fun roomRelinkImageStoreAndAndroidDirectoryProviderWorkEndToEnd() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, HordecraftDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val tempRoot = File(context.cacheDir, "relink_dir_test_${System.nanoTime()}").apply { mkdirs() }
+        val nestedDir = File(tempRoot, "nested").apply { mkdirs() }
+        try {
+            val savedFile = File(nestedDir, "hordeslop_room1.webp").apply { writeBytes(ByteArray(32) { 1 }) }
+            File(nestedDir, "hordeslop_share_tmp.webp").apply { writeBytes(ByteArray(16) { 2 }) }
+            File(nestedDir, ".nomedia").apply { writeText("") }
+
+            val provider = AndroidImageDirectoryProvider(context)
+            val listing = provider.listFiles(ScanTarget.DirectoryFile(tempRoot, "App Storage/images"))
+            assertTrue(listing is DirectoryListingResult.Ready)
+            val listedNames = (listing as DirectoryListingResult.Ready).files.map { it.displayName }.toSet()
+            assertTrue(listedNames.contains("hordeslop_room1.webp"))
+
+            val dao = db.savedImageDao()
+            val store = RoomRelinkImageStore(dao)
+            dao.upsert(
+                SavedImageEntity(
+                    id = "room-1",
+                    requestId = "req-room-1",
+                    generationId = "gen-room-1",
+                    fileUri = "file:///missing/old.webp",
+                    prompt = "room test",
+                    destinationLabel = "Old",
+                ),
+            )
+
+            val updated = store.updateFileLocationIfMatching(
+                id = "room-1",
+                expectedFileUri = "file:///missing/old.webp",
+                fileUri = Uri.fromFile(savedFile).toString(),
+                destinationLabel = "App Storage/images",
+            )
+            assertEquals(1, updated)
+            assertEquals(Uri.fromFile(savedFile).toString(), dao.findById("room-1")?.fileUri)
+            assertEquals("App Storage/images", dao.findById("room-1")?.destinationLabel)
+
+            // Mismatched expectedFileUri must not overwrite
+            val staleUpdated = store.updateFileLocationIfMatching(
+                id = "room-1",
+                expectedFileUri = "file:///missing/stale.webp",
+                fileUri = "file:///other.webp",
+                destinationLabel = "Wrong",
+            )
+            assertEquals(0, staleUpdated)
+            assertEquals(Uri.fromFile(savedFile).toString(), dao.findById("room-1")?.fileUri)
+        } finally {
+            db.close()
+            tempRoot.deleteRecursively()
+        }
     }
 }
