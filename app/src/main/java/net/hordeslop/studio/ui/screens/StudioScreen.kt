@@ -2145,8 +2145,14 @@ fun StudioScreen(
                         )
                     }
                     previewDetailTarget = previewDetailTarget?.let { current ->
-                        if (CivitaiModelHelper.previewMatches(current.preview, preview)) {
-                            current.copy(preview = updatedPreview)
+                        val nextPreviews = updatePreviews(current.effectivePreviews)
+                        val nextPrimary = if (CivitaiModelHelper.previewMatches(current.preview, preview)) {
+                            updatedPreview
+                        } else {
+                            current.preview
+                        }
+                        if (nextPrimary != current.preview || nextPreviews != current.previews) {
+                            current.copy(preview = nextPrimary, previews = nextPreviews)
                         } else {
                             current
                         }

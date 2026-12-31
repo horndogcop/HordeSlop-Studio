@@ -119,6 +119,8 @@ import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeToastBanner
 import net.hordeslop.studio.ui.components.HordeTooltipBox
+import net.hordeslop.studio.ui.components.MediaViewerDialogShell
+import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.computeModalDialogLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -2291,152 +2293,68 @@ internal fun GalleryViewerModal(
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.55f)),
     ) {
-        if (visibleItems.size <= 1) return
-        HordeIconButton(
-            tooltip = "Previous image",
-            onClick = {
-                scope.launch {
-                    val prev = if (clampedPage <= 0) visibleItems.lastIndex else clampedPage - 1
-                    pagerState.animateScrollToPage(prev)
-                }
-            },
-            wrapperModifier = Modifier
-                .align(Alignment.CenterStart)
-                .then(prevWrapperModifier),
-            modifier = buttonModifier,
-        ) {
-            Icon(Icons.Outlined.ChevronLeft, "Previous", tint = Color.White)
-        }
-        HordeIconButton(
-            tooltip = "Next image",
-            onClick = {
-                scope.launch {
-                    val next = (clampedPage + 1) % visibleItems.size
-                    pagerState.animateScrollToPage(next)
-                }
-            },
-            wrapperModifier = Modifier
-                .align(Alignment.CenterEnd)
-                .then(nextWrapperModifier),
-            modifier = buttonModifier,
-        ) {
-            Icon(Icons.Outlined.ChevronRight, "Next", tint = Color.White)
-        }
+        MediaViewerPagerChevrons(
+            itemCount = visibleItems.size,
+            currentPage = clampedPage,
+            pagerState = pagerState,
+            scope = scope,
+            previousTooltip = "Previous image",
+            nextTooltip = "Next image",
+            prevWrapperModifier = prevWrapperModifier,
+            nextWrapperModifier = nextWrapperModifier,
+            buttonModifier = buttonModifier,
+        )
     }
 
-    val activitySystemBarInsets = rememberActivitySystemBarInsets()
-
-    Dialog(
-        onDismissRequest = if (effectiveFullscreen) onExitFullscreen else onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        val view = LocalView.current
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        ConfigureEdgeToEdgeDialogWindow(
-            dialogWindow = dialogWindow,
-            view = view,
-            fillWindowBounds = true,
-            hideSystemBars = effectiveFullscreen,
-            restoreSystemBarsOnDispose = true,
-        )
-        val safeSystemInsets = WindowInsets.systemBars
-            .union(WindowInsets.displayCutout)
-            .union(activitySystemBarInsets)
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (effectiveFullscreen) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                        .testTag("gallery_viewer_fullscreen_container"),
-                ) {
-                    ViewerPagerContent(
-                        previewTestTag = "gallery_viewer_fullscreen_image_preview",
-                        onNonBlurredClick = onToggleHudVisibility,
-                    )
-
-                    if (fullscreenHudVisible) {
-                        TopActionBar(
-                            fullscreenMode = true,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
-                                .windowInsetsPadding(
-                                    safeSystemInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                                )
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
-                                .testTag("gallery_viewer_fullscreen_topbar"),
-                        )
-
-                        ViewerPagerChevrons(
-                            prevWrapperModifier = Modifier
-                                .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
-                                .padding(start = 8.dp),
-                            nextWrapperModifier = Modifier
-                                .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
-                                .padding(end = 8.dp),
-                        )
-
-                        BottomMetadataSection(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                                .windowInsetsPadding(
-                                    safeSystemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                                )
-                                .padding(12.dp)
-                                .testTag("gallery_viewer_fullscreen_bottom_metadata"),
-                        )
-                    }
-                }
-            } else {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .clickable(onClick = onDismiss)
-                        .windowInsetsPadding(safeSystemInsets)
-                        .consumeWindowInsets(safeSystemInsets)
-                        .imePadding()
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val availableWidth = if (this.maxWidth != Dp.Infinity) this.maxWidth else config.screenWidthDp.dp
-                    val availableHeight = if (this.maxHeight != Dp.Infinity) this.maxHeight else config.screenHeightDp.dp
-                    val modalLayout = computeModalDialogLayout(
-                        availableWidth = availableWidth,
-                        availableHeight = availableHeight,
-                        maxWidth = 620.dp,
-                        maxHeightFraction = 0.88f,
-                    )
-                    val maxModalHeight = modalLayout.maxDialogHeight
-                    val maxPagerHeight = minOf(
-                        maxModalHeight,
-                        (modalLayout.metrics.availableHeight * 0.56f).coerceAtLeast(180.dp),
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = HordeColors.CardSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = modalLayout.targetDialogWidth)
-                            .heightIn(max = maxModalHeight)
-                            .wrapContentHeight()
-                            .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
-                            .clickable(enabled = false) {}
-                            .testTag("gallery_viewer_modal_surface"),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TopActionBar(fullscreenMode = false)
+    MediaViewerDialogShell(
+        isFullscreen = effectiveFullscreen,
+        fullscreenHudVisible = fullscreenHudVisible,
+        onDismiss = onDismiss,
+        onExitFullscreen = onExitFullscreen,
+        windowedMaxWidth = 620.dp,
+        windowedMaxHeightFraction = 0.88f,
+        fullscreenContainerModifier = Modifier.testTag("gallery_viewer_fullscreen_container"),
+        fullscreenTopBarModifier = Modifier.testTag("gallery_viewer_fullscreen_topbar"),
+        fullscreenBottomBarModifier = Modifier.testTag("gallery_viewer_fullscreen_bottom_metadata"),
+        windowedSurfaceModifier = Modifier.testTag("gallery_viewer_modal_surface"),
+        fullscreenContent = {
+            ViewerPagerContent(
+                previewTestTag = "gallery_viewer_fullscreen_image_preview",
+                onNonBlurredClick = onToggleHudVisibility,
+            )
+        },
+        fullscreenTopBar = { barMod ->
+            TopActionBar(
+                fullscreenMode = true,
+                modifier = barMod,
+            )
+        },
+        fullscreenChevrons = { safeSystemInsets ->
+            ViewerPagerChevrons(
+                prevWrapperModifier = Modifier
+                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
+                    .padding(start = 8.dp),
+                nextWrapperModifier = Modifier
+                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
+                    .padding(end = 8.dp),
+            )
+        },
+        fullscreenBottomBar = { barMod ->
+            BottomMetadataSection(modifier = barMod)
+        },
+        overlayContent = {
+            HordeToastBanner(
+                message = toastMessage,
+                onClear = onClearToast,
+                borderColor = HordeColors.TealSoft,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+                    .testTag(GalleryShareMenuTags.VIEWER_FEEDBACK_BANNER),
+            )
+        },
+        windowedContent = { _, maxPagerHeight ->
+            TopActionBar(fullscreenMode = false)
 
                             if (visibleItems.isEmpty()) {
                                 if (allItemsMissing) {
@@ -2519,22 +2437,8 @@ internal fun GalleryViewerModal(
                             }
 
                             BottomMetadataSection()
-                        }
-                    }
-                }
-            }
-
-            HordeToastBanner(
-                message = toastMessage,
-                onClear = onClearToast,
-                borderColor = HordeColors.TealSoft,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 64.dp, start = 20.dp, end = 20.dp)
-                    .testTag(GalleryShareMenuTags.VIEWER_FEEDBACK_BANNER),
-            )
-        }
-    }
+        },
+    )
 
     metadataSubMode?.let { mode ->
         val jsonContent = when {

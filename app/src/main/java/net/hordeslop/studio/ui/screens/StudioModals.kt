@@ -3,8 +3,15 @@ package net.hordeslop.studio.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,6 +108,8 @@ import net.hordeslop.studio.ui.components.HordeIconButton
 import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.shouldUseFullScreenModal
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
+import net.hordeslop.studio.ui.components.MediaViewerDialogShell
+import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
 import androidx.compose.runtime.Composable
@@ -3465,7 +3474,22 @@ data class PreviewDetailTarget(
     val versionLabel: String = "",
     val modelDescription: String = "",
     val versionDescription: String = "",
-)
+    val previews: List<CivitaiPreview> = listOf(preview),
+    val initialIndex: Int = 0,
+) {
+    val effectivePreviews: List<CivitaiPreview>
+        get() = previews.ifEmpty { listOf(preview) }
+
+    val safeInitialIndex: Int
+        get() {
+            val list = effectivePreviews
+            if (initialIndex in list.indices && CivitaiModelHelper.previewMatches(list[initialIndex], preview)) {
+                return initialIndex
+            }
+            val matched = list.indexOfFirst { CivitaiModelHelper.previewMatches(it, preview) }
+            return if (matched >= 0) matched else initialIndex.coerceIn(0, list.lastIndex)
+        }
+}
 
 @Composable
 fun PromptInjectionTriad(
@@ -4150,9 +4174,9 @@ fun CivitaiSearchDialog(
                                 CivitaiModelHelper.isOversized(item.selectedVersion?.sizeKb)
                             val showMatureInThumb = activeLoraFilter.nsfwFilter == TriStateNsfwFilter.NSFW ||
                                 activeLoraFilter.nsfwFilter == TriStateNsfwFilter.BOTH
-                            val thumbs = item.previewsForSelectedVersion()
+                            val allPreviews = item.previewsForSelectedVersion()
                                 .filter { showMatureInThumb || !it.isMature }
-                                .take(3)
+                            val thumbs = allPreviews.take(3)
 
                             CivitaiSearchResultCard(
                                 name = item.name,
@@ -4177,6 +4201,10 @@ fun CivitaiSearchDialog(
                                             versionLabel = item.versionName,
                                             modelDescription = item.description,
                                             versionDescription = item.selectedVersion?.description.orEmpty(),
+                                            previews = allPreviews,
+                                            initialIndex = allPreviews.indexOfFirst {
+                                                CivitaiModelHelper.previewMatches(it, p)
+                                            }.coerceAtLeast(0),
                                         ),
                                     )
                                 },
@@ -4221,9 +4249,9 @@ fun CivitaiSearchDialog(
                             }
                             val showMatureInThumb = activeTiFilter.nsfwFilter == TriStateNsfwFilter.NSFW ||
                                 activeTiFilter.nsfwFilter == TriStateNsfwFilter.BOTH
-                            val thumbs = item.previewsForDisplay()
+                            val allPreviews = item.previewsForDisplay()
                                 .filter { showMatureInThumb || !it.isMature }
-                                .take(3)
+                            val thumbs = allPreviews.take(3)
 
                             CivitaiSearchResultCard(
                                 name = item.name,
@@ -4248,6 +4276,10 @@ fun CivitaiSearchDialog(
                                             versionLabel = item.versionLabel,
                                             modelDescription = item.description,
                                             versionDescription = item.selectedVersion?.description.orEmpty(),
+                                            previews = allPreviews,
+                                            initialIndex = allPreviews.indexOfFirst {
+                                                CivitaiModelHelper.previewMatches(it, p)
+                                            }.coerceAtLeast(0),
                                         ),
                                     )
                                 },
@@ -4882,6 +4914,10 @@ fun LoraDetailDialog(
                     versionLabel = draft.versionName,
                     modelDescription = draft.description,
                     versionDescription = selectedVersion?.description.orEmpty(),
+                    previews = visiblePreviews,
+                    initialIndex = visiblePreviews.indexOfFirst {
+                        CivitaiModelHelper.previewMatches(it, p)
+                    }.coerceAtLeast(0),
                 ),
             )
         },
@@ -5118,6 +5154,10 @@ fun TiDetailDialog(
                     versionLabel = draft.versionLabel,
                     modelDescription = draft.description,
                     versionDescription = draft.selectedVersion?.description.orEmpty(),
+                    previews = previews,
+                    initialIndex = previews.indexOfFirst {
+                        CivitaiModelHelper.previewMatches(it, p)
+                    }.coerceAtLeast(0),
                 ),
             )
         },
@@ -5213,486 +5253,607 @@ fun CivitaiPreviewDetailDialog(
     onOpenCivitaiUrl: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val config = LocalConfiguration.current
-    val useFullScreen = shouldUseFullScreenModal(config.screenWidthDp, config.screenHeightDp)
-    var resolvedPreview by remember(target.preview.url) { mutableStateOf(target.preview) }
-    var isLoadingMeta by remember(target.preview.url) { mutableStateOf(false) }
-    var metaError by remember(target.preview.url) { mutableStateOf<String?>(null) }
-    var retryNonce by remember(target.preview.url) { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val previews = remember(target.previews, target.preview) { target.effectivePreviews }
+    val previewListSignature = remember(previews) { previews.map { it.url } }
+    val safeInitialIndex = remember(previewListSignature, target.initialIndex, target.preview.url) {
+        target.safeInitialIndex
+    }
+    val pagerState = rememberPagerState(initialPage = safeInitialIndex) { previews.size.coerceAtLeast(1) }
 
-    var zoomScale by remember(target.preview.url) { mutableFloatStateOf(1f) }
-    var offsetX by remember(target.preview.url) { mutableFloatStateOf(0f) }
-    var offsetY by remember(target.preview.url) { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(target.preview.url, retryNonce) {
-        if (resolvedPreview.metadata == null && !resolvedPreview.metaUnavailable) {
-            metaError = null
-            isLoadingMeta = true
-            if (onResolveMetadataResult != null) {
-                when (val result = onResolveMetadataResult(resolvedPreview, target.modelVersionId)) {
-                    is CivitaiMetadataFetchResult.Found -> resolvedPreview = result.preview
-                    CivitaiMetadataFetchResult.NotAvailable -> {
-                        resolvedPreview = resolvedPreview.copy(metaUnavailable = true)
-                    }
-                    is CivitaiMetadataFetchResult.Error -> {
-                        metaError = result.message
-                    }
-                }
-            } else {
-                resolvedPreview = onResolveMetadata(resolvedPreview, target.modelVersionId)
-            }
-            isLoadingMeta = false
+    LaunchedEffect(previewListSignature, safeInitialIndex) {
+        if (previews.isNotEmpty() && pagerState.currentPage != safeInitialIndex) {
+            pagerState.scrollToPage(safeInitialIndex)
         }
     }
 
-    val cleanVersionDesc = remember(target.versionDescription) {
-        CivitaiModelHelper.formatDescription(target.versionDescription)
+    val clampedPage = if (previews.isEmpty()) 0 else pagerState.currentPage.coerceIn(0, previews.lastIndex)
+    val basePreview = previews.getOrElse(clampedPage) { target.preview }
+
+    var isFullscreen by remember { mutableStateOf(false) }
+    var fullscreenHudVisible by remember { mutableStateOf(true) }
+
+    var resolvedByUrl by remember(previewListSignature) { mutableStateOf<Map<String, CivitaiPreview>>(emptyMap()) }
+    var loadingUrls by remember(previewListSignature) { mutableStateOf<Set<String>>(emptySet()) }
+    var errorByUrl by remember(previewListSignature) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var retryNonceByUrl by remember(previewListSignature) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+
+    val activeUrl = basePreview.url
+    val cachedPreview = resolvedByUrl[activeUrl]
+    val resolvedPreview = if (cachedPreview != null && (cachedPreview.metadata != null || cachedPreview.metaUnavailable)) {
+        cachedPreview
+    } else {
+        basePreview
     }
-    val cleanModelDesc = remember(target.modelDescription) {
-        CivitaiModelHelper.formatDescription(target.modelDescription)
+    val isLoadingMeta = activeUrl in loadingUrls
+    val metaError = errorByUrl[activeUrl]
+    val activeRetryNonce = retryNonceByUrl[activeUrl] ?: 0
+
+    var zoomScale by remember(activeUrl) { mutableFloatStateOf(1f) }
+    var offsetX by remember(activeUrl) { mutableFloatStateOf(0f) }
+    var offsetY by remember(activeUrl) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(activeUrl, activeRetryNonce) {
+        val current = resolvedPreview
+        if (current.metadata == null && !current.metaUnavailable) {
+            errorByUrl = errorByUrl - activeUrl
+            loadingUrls = loadingUrls + activeUrl
+            try {
+                if (onResolveMetadataResult != null) {
+                    when (val result = onResolveMetadataResult(current, target.modelVersionId)) {
+                        is CivitaiMetadataFetchResult.Found -> {
+                            resolvedByUrl = resolvedByUrl + (activeUrl to result.preview)
+                        }
+                        CivitaiMetadataFetchResult.NotAvailable -> {
+                            resolvedByUrl = resolvedByUrl + (activeUrl to current.copy(metaUnavailable = true))
+                        }
+                        is CivitaiMetadataFetchResult.Error -> {
+                            errorByUrl = errorByUrl + (activeUrl to result.message)
+                        }
+                    }
+                } else {
+                    val fetched = onResolveMetadata(current, target.modelVersionId)
+                    resolvedByUrl = resolvedByUrl + (activeUrl to fetched)
+                }
+            } finally {
+                loadingUrls = loadingUrls - activeUrl
+            }
+        }
     }
+
     val meta: CivitaiImageMetadata? = resolvedPreview.metadata
     val civitaiImageUrl = remember(resolvedPreview, target.modelId, target.modelVersionId) {
         CivitaiModelHelper.imagePageUrl(resolvedPreview, target.modelId, target.modelVersionId)
     }
+    val dims = meta?.dimensionsLabel ?: if (resolvedPreview.width != null && resolvedPreview.height != null) {
+        "${resolvedPreview.width} × ${resolvedPreview.height}"
+    } else {
+        null
+    }
 
-    val activitySystemBarInsets = rememberActivitySystemBarInsets()
+    fun exitFullscreenToModal() {
+        isFullscreen = false
+        fullscreenHudVisible = true
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    fun resetZoom() {
+        zoomScale = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    @Composable
+    fun PreviewTopBar(
+        fullscreenMode: Boolean,
+        modifier: Modifier = Modifier,
     ) {
-        val view = LocalView.current
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        ConfigureEdgeToEdgeDialogWindow(
-            dialogWindow = dialogWindow,
-            view = view,
-            fillWindowBounds = useFullScreen,
-        )
-        val safeSystemInsets = WindowInsets.systemBars
-            .union(WindowInsets.displayCutout)
-            .union(activitySystemBarInsets)
-
-        Box(
-            modifier = if (useFullScreen) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .windowInsetsPadding(safeSystemInsets)
-                    .consumeWindowInsets(safeSystemInsets)
-                    .imePadding()
-            },
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("preview_detail_topbar"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-        Surface(
-            color = HordeColors.CardSurface,
-            shape = if (useFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
-            modifier = (
-                if (useFullScreen) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
-                        .fillMaxWidth(0.92f)
-                        .widthIn(max = 900.dp)
-                        .fillMaxHeight(0.92f)
-                        .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
-                }
-            ).testTag("civitai_preview_detail_dialog"),
-        ) {
-            Column(
-                modifier = (
-                    if (useFullScreen) {
-                        Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(safeSystemInsets)
-                            .consumeWindowInsets(safeSystemInsets)
-                            .imePadding()
-                            .padding(14.dp)
-                    } else {
-                        Modifier
-                            .fillMaxSize()
-                            .padding(14.dp)
-                    }
-                ).testTag("preview_detail_content_column"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = target.assetName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (fullscreenMode) Color.White else HordeColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("preview_detail_topbar"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    if (target.versionLabel.isNotBlank()) {
                         Text(
-                            text = target.assetName,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = HordeColors.TextPrimary,
+                            text = target.versionLabel,
+                            fontSize = 11.sp,
+                            color = if (fullscreenMode) Color.White.copy(alpha = 0.78f) else HordeColors.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (target.versionLabel.isNotBlank()) {
-                            Text(
-                                text = target.versionLabel,
-                                fontSize = 11.sp,
-                                color = HordeColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
-                    OutlinedButton(
-                        onClick = { onOpenCivitaiUrl(civitaiImageUrl) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("preview_detail_open_civitai"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
+                    if (previews.size > 1) {
+                        Text(
+                            text = "${clampedPage + 1} / ${previews.size}",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = HordeColors.TealSoft,
+                            modifier = Modifier.testTag("preview_detail_page_counter"),
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Open on Civitai", fontSize = 11.sp)
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("preview_detail_close_button"),
-                    ) {
-                        Icon(Icons.Outlined.Close, "Close")
                     }
                 }
+            }
+            HordeIconButton(
+                tooltip = if (fullscreenMode) "Exit fullscreen" else "View fullscreen",
+                onClick = {
+                    if (fullscreenMode) {
+                        exitFullscreenToModal()
+                    } else {
+                        isFullscreen = true
+                        fullscreenHudVisible = true
+                    }
+                },
+                modifier = Modifier.testTag("preview_detail_fullscreen_toggle"),
+            ) {
+                Icon(
+                    imageVector = if (fullscreenMode) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                    contentDescription = if (fullscreenMode) "Exit fullscreen" else "Enter fullscreen",
+                    tint = if (fullscreenMode) Color.White else HordeColors.TextPrimary,
+                )
+            }
+            OutlinedButton(
+                onClick = { onOpenCivitaiUrl(civitaiImageUrl) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("preview_detail_open_civitai"),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Open on Civitai",
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            HordeIconButton(
+                tooltip = if (fullscreenMode) "Return to preview details" else "Close preview",
+                onClick = {
+                    if (fullscreenMode) {
+                        exitFullscreenToModal()
+                    } else {
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.testTag("preview_detail_close_button"),
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Close",
+                    tint = if (fullscreenMode) Color.White else HordeColors.TextPrimary,
+                )
+            }
+        }
+    }
 
-                Column(
+    @Composable
+    fun PreviewZoomControls(
+        fullscreenMode: Boolean,
+        modifier: Modifier = Modifier,
+    ) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("preview_zoom_controls"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val next = (zoomScale - 0.5f).coerceAtLeast(1f)
+                        zoomScale = next
+                        if (next <= 1f) {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                    },
+                    enabled = zoomScale > 1f,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .heightIn(min = 48.dp)
+                        .testTag("preview_zoom_out"),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 240.dp, max = 460.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF070A0E))
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp))
-                            .clipToBounds()
-                            .testTag("preview_detail_zoom_viewport")
-                            .pointerInput(resolvedPreview.url) {
-                                detectTapGestures(
-                                    onDoubleTap = {
-                                        if (zoomScale > 1.05f) {
-                                            zoomScale = 1f
-                                            offsetX = 0f
-                                            offsetY = 0f
-                                        } else {
-                                            zoomScale = 2.5f
-                                        }
-                                    },
-                                )
-                            }
-                            .pointerInput(resolvedPreview.url) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    val nextScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                    Icon(Icons.Outlined.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(16.dp))
+                }
+                OutlinedButton(
+                    onClick = ::resetZoom,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("preview_zoom_reset"),
+                ) {
+                    Text("${(zoomScale * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+                OutlinedButton(
+                    onClick = { zoomScale = (zoomScale + 0.5f).coerceAtMost(5f) },
+                    enabled = zoomScale < 5f,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("preview_zoom_in"),
+                ) {
+                    Icon(Icons.Outlined.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(16.dp))
+                }
+            }
+            if (dims != null) {
+                Text(
+                    text = dims,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (fullscreenMode) Color.White.copy(alpha = 0.8f) else HordeColors.TextMuted,
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun PreviewPagerViewport(
+        fullscreenMode: Boolean,
+        modifier: Modifier = Modifier,
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = zoomScale <= 1.05f,
+            modifier = modifier
+                .fillMaxSize()
+                .testTag("preview_detail_pager"),
+        ) { page ->
+            val pagePreview = previews.getOrNull(page) ?: return@HorizontalPager
+            val isCurrentPage = page == clampedPage
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .then(if (isCurrentPage) Modifier.testTag("preview_detail_zoom_viewport") else Modifier)
+                    .pointerInput(pagePreview.url, fullscreenMode) {
+                        detectTapGestures(
+                            onTap = {
+                                if (fullscreenMode) {
+                                    fullscreenHudVisible = !fullscreenHudVisible
+                                } else if (zoomScale <= 1.05f) {
+                                    isFullscreen = true
+                                    fullscreenHudVisible = true
+                                }
+                            },
+                            onDoubleTap = {
+                                if (zoomScale > 1.05f) {
+                                    resetZoom()
+                                } else {
+                                    zoomScale = 2.5f
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(pagePreview.url) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                val pointerCount = event.changes.count { it.pressed }
+                                if (pointerCount > 1 || zoomScale > 1.05f) {
+                                    val nextScale = (zoomScale * zoomChange).coerceIn(1f, 5f)
                                     zoomScale = nextScale
                                     if (nextScale <= 1f) {
                                         offsetX = 0f
                                         offsetY = 0f
                                     } else {
-                                        offsetX += pan.x
-                                        offsetY += pan.y
+                                        offsetX += panChange.x
+                                        offsetY += panChange.y
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = pagePreview.url,
+                    contentDescription = "Preview of ${target.assetName}",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = if (isCurrentPage) zoomScale else 1f,
+                            scaleY = if (isCurrentPage) zoomScale else 1f,
+                            translationX = if (isCurrentPage) offsetX else 0f,
+                            translationY = if (isCurrentPage) offsetY else 0f,
+                        ),
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun PreviewMetadataCard() {
+        Surface(
+            color = HordeColors.SubCardSurface,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Generation Metadata",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextPrimary,
+                )
+
+                when {
+                    meta != null -> {
+                        if (meta.prompt.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
+                                IconButton(
+                                    onClick = { onCopyText("prompt", meta.prompt) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, "Copy prompt", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text(meta.prompt, fontSize = 12.sp, color = HordeColors.TextPrimary)
+                        }
+
+                        if (meta.negativePrompt.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Negative Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
+                                IconButton(
+                                    onClick = { onCopyText("negative prompt", meta.negativePrompt) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, "Copy negative prompt", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text(meta.negativePrompt, fontSize = 12.sp, color = HordeColors.TextSecondary)
+                        }
+
+                        val specRows = buildList {
+                            meta.model?.let { add("Model" to it) }
+                            meta.version?.let { add("Version" to it) }
+                            meta.modelHash?.let { add("Model Hash" to it) }
+                            meta.sampler?.let { add("Sampler" to it) }
+                            meta.scheduler?.let { add("Scheduler" to it) }
+                            meta.steps?.let { add("Steps" to it.toString()) }
+                            meta.cfgScale?.let { add("CFG Scale" to it.toString()) }
+                            meta.clipSkip?.let { add("Clip Skip" to it.toString()) }
+                            meta.seed?.let { add("Seed" to it) }
+                            meta.dimensionsLabel?.let { add("Size" to it) }
+                        }
+                        if (specRows.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                specRows.forEach { (k, v) ->
+                                    Surface(
+                                        color = HordeColors.ElevatedButton,
+                                        shape = RoundedCornerShape(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "$k: $v",
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = HordeColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
                                     }
                                 }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AsyncImage(
-                            model = resolvedPreview.url,
-                            contentDescription = "Preview of ${target.assetName}",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 240.dp, max = 460.dp)
-                                .graphicsLayer(
-                                    scaleX = zoomScale,
-                                    scaleY = zoomScale,
-                                    translationX = offsetX,
-                                    translationY = offsetY,
-                                ),
+                            }
+                        }
+
+                        if (meta.resources.isNotEmpty()) {
+                            Text("Resources", fontSize = 11.sp, color = HordeColors.TextMuted)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                meta.resources.forEach { res ->
+                                    val resText = buildString {
+                                        append(res.name)
+                                        if (res.type.isNotBlank()) append(" (${res.type})")
+                                        if (res.weight != null) append(" @ ${res.weight}")
+                                    }
+                                    Text(
+                                        text = resText,
+                                        fontSize = 11.sp,
+                                        color = HordeColors.TealSoft,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(HordeColors.TealContainer)
+                                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (meta.extraFields.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                meta.extraFields.forEach { (k, v) ->
+                                    Text(
+                                        text = "$k: $v",
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = HordeColors.TextMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    isLoadingMeta -> {
+                        Text(
+                            text = "Loading generation metadata from Civitai...",
+                            fontSize = 12.sp,
+                            color = HordeColors.TextMuted,
                         )
                     }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("preview_zoom_controls"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val next = (zoomScale - 0.5f).coerceAtLeast(1f)
-                                    zoomScale = next
-                                    if (next <= 1f) {
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    }
-                                },
-                                enabled = zoomScale > 1f,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("preview_zoom_out"),
-                            ) {
-                                Icon(Icons.Outlined.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(16.dp))
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    zoomScale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("preview_zoom_reset"),
-                            ) {
-                                Text("${(zoomScale * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                            }
-                            OutlinedButton(
-                                onClick = { zoomScale = (zoomScale + 0.5f).coerceAtMost(5f) },
-                                enabled = zoomScale < 5f,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("preview_zoom_in"),
-                            ) {
-                                Icon(Icons.Outlined.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(16.dp))
-                            }
-                        }
-
-                        val dims = meta?.dimensionsLabel ?: if (resolvedPreview.width != null && resolvedPreview.height != null) {
-                            "${resolvedPreview.width} × ${resolvedPreview.height}"
-                        } else {
-                            null
-                        }
-                        if (dims != null) {
-                            Text(
-                                text = dims,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = HordeColors.TextMuted,
-                            )
-                        }
-                    }
-
-                    // Generation metadata (#70 integration)
-                    Surface(
-                        color = HordeColors.SubCardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Generation Metadata",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HordeColors.TextPrimary,
-                            )
-
-                            when {
-                                meta != null -> {
-                                    if (meta.prompt.isNotBlank()) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
-                                            IconButton(
-                                                onClick = { onCopyText("prompt", meta.prompt) },
-                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                            ) {
-                                                Icon(Icons.Outlined.ContentCopy, "Copy prompt", modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                        Text(meta.prompt, fontSize = 12.sp, color = HordeColors.TextPrimary)
-                                    }
-
-                                    if (meta.negativePrompt.isNotBlank()) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Negative Prompt", fontSize = 11.sp, color = HordeColors.TextMuted)
-                                            IconButton(
-                                                onClick = { onCopyText("negative prompt", meta.negativePrompt) },
-                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                            ) {
-                                                Icon(Icons.Outlined.ContentCopy, "Copy negative prompt", modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                        Text(meta.negativePrompt, fontSize = 12.sp, color = HordeColors.TextSecondary)
-                                    }
-
-                                    val specRows = buildList {
-                                        meta.model?.let { add("Model" to it) }
-                                        meta.version?.let { add("Version" to it) }
-                                        meta.modelHash?.let { add("Model Hash" to it) }
-                                        meta.sampler?.let { add("Sampler" to it) }
-                                        meta.scheduler?.let { add("Scheduler" to it) }
-                                        meta.steps?.let { add("Steps" to it.toString()) }
-                                        meta.cfgScale?.let { add("CFG Scale" to it.toString()) }
-                                        meta.clipSkip?.let { add("Clip Skip" to it.toString()) }
-                                        meta.seed?.let { add("Seed" to it) }
-                                        meta.dimensionsLabel?.let { add("Size" to it) }
-                                    }
-                                    if (specRows.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            specRows.forEach { (k, v) ->
-                                                Surface(
-                                                    color = HordeColors.ElevatedButton,
-                                                    shape = RoundedCornerShape(6.dp),
-                                                ) {
-                                                    Text(
-                                                        text = "$k: $v",
-                                                        fontSize = 11.sp,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        color = HordeColors.TextPrimary,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (meta.resources.isNotEmpty()) {
-                                        Text("Resources", fontSize = 11.sp, color = HordeColors.TextMuted)
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            meta.resources.forEach { res ->
-                                                val resText = buildString {
-                                                    append(res.name)
-                                                    if (res.type.isNotBlank()) append(" (${res.type})")
-                                                    if (res.weight != null) append(" @ ${res.weight}")
-                                                }
-                                                Text(
-                                                    text = resText,
-                                                    fontSize = 11.sp,
-                                                    color = HordeColors.TealSoft,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(HordeColors.TealContainer)
-                                                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (meta.extraFields.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            meta.extraFields.forEach { (k, v) ->
-                                                Text(
-                                                    text = "$k: $v",
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = HordeColors.TextMuted,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                isLoadingMeta -> {
-                                    Text(
-                                        text = "Loading generation metadata from Civitai...",
-                                        fontSize = 12.sp,
-                                        color = HordeColors.TextMuted,
-                                    )
-                                }
-                                metaError != null -> {
-                                    Text(
-                                        text = metaError ?: "Failed to load generation metadata from Civitai.",
-                                        fontSize = 12.sp,
-                                        color = HordeColors.RoseText,
-                                        modifier = Modifier.testTag("preview_meta_error"),
-                                    )
-                                    OutlinedButton(
-                                        onClick = { retryNonce += 1 },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("preview_meta_retry"),
-                                    ) {
-                                        Text("Retry", fontSize = 12.sp)
-                                    }
-                                }
-                                else -> {
-                                    Text(
-                                        text = "No Civitai generation metadata available for this preview.",
-                                        fontSize = 12.sp,
-                                        color = HordeColors.TextMuted,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Model / version description
-                    if (cleanVersionDesc.isNotBlank() || cleanModelDesc.isNotBlank()) {
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(10.dp),
+                    metaError != null -> {
+                        Text(
+                            text = metaError,
+                            fontSize = 12.sp,
+                            color = HordeColors.RoseText,
+                            modifier = Modifier.testTag("preview_meta_error"),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                retryNonceByUrl = retryNonceByUrl + (activeUrl to (activeRetryNonce + 1))
+                            },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                                .heightIn(min = 48.dp)
+                                .testTag("preview_meta_retry"),
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (cleanVersionDesc.isNotBlank()) {
-                                    Text(
-                                        text = "Version Description",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = HordeColors.TextPrimary,
-                                    )
-                                    Text(
-                                        text = cleanVersionDesc,
-                                        fontSize = 12.sp,
-                                        color = HordeColors.TextSecondary,
-                                    )
-                                }
-                                if (cleanModelDesc.isNotBlank() && cleanModelDesc != cleanVersionDesc) {
-                                    Text(
-                                        text = "About ${target.assetName}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = HordeColors.TextPrimary,
-                                    )
-                                    Text(
-                                        text = cleanModelDesc,
-                                        fontSize = 12.sp,
-                                        color = HordeColors.TextSecondary,
-                                    )
-                                }
-                            }
+                            Text("Retry", fontSize = 12.sp)
                         }
+                    }
+                    else -> {
+                        Text(
+                            text = "No Civitai generation metadata available for this preview.",
+                            fontSize = 12.sp,
+                            color = HordeColors.TextMuted,
+                        )
                     }
                 }
             }
         }
-        }
     }
+
+    MediaViewerDialogShell(
+        isFullscreen = isFullscreen,
+        fullscreenHudVisible = fullscreenHudVisible,
+        onDismiss = onDismiss,
+        onExitFullscreen = ::exitFullscreenToModal,
+        windowedMaxWidth = 900.dp,
+        windowedMaxHeightFraction = 0.92f,
+        fullscreenContainerModifier = Modifier
+            .testTag("preview_detail_fullscreen_container"),
+        fullscreenTopBarModifier = Modifier.testTag("preview_detail_fullscreen_topbar"),
+        fullscreenBottomBarModifier = Modifier.testTag("preview_detail_fullscreen_bottom_bar"),
+        windowedSurfaceModifier = Modifier.testTag("civitai_preview_detail_dialog"),
+        windowedContentModifier = Modifier.testTag("preview_detail_content_column"),
+        fullscreenContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("civitai_preview_detail_dialog"),
+            ) {
+                PreviewPagerViewport(fullscreenMode = true)
+            }
+        },
+        fullscreenTopBar = { barMod ->
+            PreviewTopBar(fullscreenMode = true, modifier = barMod)
+        },
+        fullscreenChevrons = { safeSystemInsets ->
+            MediaViewerPagerChevrons(
+                itemCount = previews.size,
+                currentPage = clampedPage,
+                pagerState = pagerState,
+                scope = scope,
+                previousTooltip = "Previous preview",
+                nextTooltip = "Next preview",
+                prevWrapperModifier = Modifier
+                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.Start))
+                    .padding(start = 8.dp),
+                nextWrapperModifier = Modifier
+                    .windowInsetsPadding(safeSystemInsets.only(WindowInsetsSides.End))
+                    .padding(end = 8.dp),
+                prevTestTag = "preview_detail_prev",
+                nextTestTag = "preview_detail_next",
+            )
+        },
+        fullscreenBottomBar = { barMod ->
+            Column(
+                modifier = barMod.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PreviewZoomControls(fullscreenMode = true)
+                meta?.prompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+                    Text(
+                        text = prompt,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        windowedContent = { _, maxPagerHeight ->
+            PreviewTopBar(fullscreenMode = false)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp, max = maxPagerHeight.coerceAtMost(460.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF070A0E))
+                        .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp)),
+                ) {
+                    PreviewPagerViewport(fullscreenMode = false)
+                    MediaViewerPagerChevrons(
+                        itemCount = previews.size,
+                        currentPage = clampedPage,
+                        pagerState = pagerState,
+                        scope = scope,
+                        previousTooltip = "Previous preview",
+                        nextTooltip = "Next preview",
+                        prevWrapperModifier = Modifier.padding(start = 6.dp),
+                        nextWrapperModifier = Modifier.padding(end = 6.dp),
+                        prevTestTag = "preview_detail_prev",
+                        nextTestTag = "preview_detail_next",
+                    )
+                }
+
+                PreviewZoomControls(fullscreenMode = false)
+
+                PreviewMetadataCard()
+            }
+        },
+    )
 }
 
 @Composable
