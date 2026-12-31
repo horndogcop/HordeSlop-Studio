@@ -96,7 +96,7 @@ class ResolveMissingImagesModalTest {
         composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PREFIX_INPUT)
             .performScrollTo()
             .assertTextContains("hordeslop_")
-        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PREFIX_NOTE)
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PREFIX_NOTE, useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("hordeslop_share_*", substring = true)
