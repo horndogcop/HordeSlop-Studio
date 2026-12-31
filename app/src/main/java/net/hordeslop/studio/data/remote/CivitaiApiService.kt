@@ -108,6 +108,7 @@ data class CivitaiVersionParentModelDto(
 data class CivitaiImageDto(
     val id: Long? = null,
     val url: String = "",
+    val type: String? = null,
     @Serializable(with = CivitaiImageNsfwLevelSerializer::class)
     val nsfwLevel: String? = null,
     @Serializable(with = CivitaiImageNsfwLevelSerializer::class)
@@ -116,6 +117,8 @@ data class CivitaiImageDto(
     val height: Int? = null,
     val meta: JsonElement? = null,
 ) {
+    fun isVideo(): Boolean = net.hordeslop.studio.domain.CivitaiMediaHelper.isVideoPreview(url = url, type = type)
+
     /**
      * Classifies image maturity per Civitai's `NsfwLevel` enum:
      * `None` and `Soft` (plus numeric `0..2` / `PG` / `PG-13`) are SFW;

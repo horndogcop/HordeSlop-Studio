@@ -712,7 +712,16 @@ data class CivitaiPreview(
     val imageId: Long? = null,
     val metadata: CivitaiImageMetadata? = null,
     val metaUnavailable: Boolean = false,
-)
+    val mediaType: String? = null,
+    val thumbnailUrl: String? = null,
+) {
+    val isVideo: Boolean
+        get() = CivitaiMediaHelper.isVideoPreview(url = url, type = mediaType)
+
+    val displayThumbnailUrl: String
+        get() = thumbnailUrl?.takeIf { it.isNotBlank() }
+            ?: CivitaiMediaHelper.resolveStillThumbnailUrl(url = url, type = mediaType)
+}
 
 @Serializable
 data class AttachedLora(

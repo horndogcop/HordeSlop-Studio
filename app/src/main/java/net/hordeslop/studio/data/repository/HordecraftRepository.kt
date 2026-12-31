@@ -1497,15 +1497,20 @@ class HordecraftRepository(
 
         val parsed = CivitaiImageMetadataParser.parse(item.meta, item.width, item.height)
         return CivitaiMetadataFetchResult.Found(
-            CivitaiPreview(
-                url = item.url.ifBlank { imageUrl.orEmpty() },
-                isMature = item.isMature(),
-                width = item.width,
-                height = item.height,
-                imageId = item.id?.takeIf { it > 0L } ?: cleanImageId,
-                metadata = parsed,
-                metaUnavailable = parsed == null,
-            ),
+            run {
+                val resolvedUrl = item.url.ifBlank { imageUrl.orEmpty() }
+                CivitaiPreview(
+                    url = resolvedUrl,
+                    isMature = item.isMature(),
+                    width = item.width,
+                    height = item.height,
+                    imageId = item.id?.takeIf { it > 0L } ?: cleanImageId,
+                    metadata = parsed,
+                    metaUnavailable = parsed == null,
+                    mediaType = item.type,
+                    thumbnailUrl = CivitaiMediaHelper.resolveStillThumbnailUrl(resolvedUrl, item.type),
+                )
+            },
         )
     }
 
@@ -1526,6 +1531,8 @@ class HordecraftRepository(
                 imageId = CivitaiModelHelper.extractImageId(img.id, img.url),
                 metadata = CivitaiImageMetadataParser.parse(img.meta, img.width, img.height),
                 metaUnavailable = false,
+                mediaType = img.type,
+                thumbnailUrl = CivitaiMediaHelper.resolveStillThumbnailUrl(img.url, img.type),
             )
         }
         return CivitaiVersion(

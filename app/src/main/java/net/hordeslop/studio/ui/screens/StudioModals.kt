@@ -109,6 +109,8 @@ import net.hordeslop.studio.ui.components.HordeModalDialog
 import net.hordeslop.studio.ui.components.shouldUseFullScreenModal
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.MediaViewerDialogShell
+import net.hordeslop.studio.ui.components.CivitaiPreviewThumbnail
+import net.hordeslop.studio.ui.components.CivitaiVideoPreviewPlayer
 import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -3683,8 +3685,8 @@ private fun CivitaiSearchResultCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     thumbs.forEachIndexed { idx, p ->
-                        AsyncImage(
-                            model = p.url,
+                        CivitaiPreviewThumbnail(
+                            preview = p,
                             contentDescription = "Preview for $name",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -4786,8 +4788,8 @@ private fun CivitaiAssetDetailScaffold(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     previews.forEachIndexed { idx, p ->
-                        AsyncImage(
-                            model = p.url,
+                        CivitaiPreviewThumbnail(
+                            preview = p,
                             contentDescription = "Preview for $assetName",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -5526,75 +5528,102 @@ fun CivitaiPreviewDetailDialog(
     ) {
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = zoomScale <= 1.05f,
+            userScrollEnabled = resolvedPreview.isVideo || zoomScale <= 1.05f,
             modifier = modifier
                 .fillMaxSize()
                 .testTag("preview_detail_pager"),
         ) { page ->
             val pagePreview = previews.getOrNull(page) ?: return@HorizontalPager
             val isCurrentPage = page == clampedPage
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .then(if (isCurrentPage) Modifier.testTag("preview_detail_zoom_viewport") else Modifier)
-                    .pointerInput(pagePreview.url, fullscreenMode) {
-                        detectTapGestures(
-                            onTap = {
-                                if (fullscreenMode) {
-                                    fullscreenHudVisible = !fullscreenHudVisible
-                                } else if (zoomScale <= 1.05f) {
-                                    isFullscreen = true
-                                    fullscreenHudVisible = true
-                                }
-                            },
-                            onDoubleTap = {
-                                if (zoomScale > 1.05f) {
-                                    resetZoom()
-                                } else {
-                                    zoomScale = 2.5f
-                                }
-                            },
-                        )
-                    }
-                    .pointerInput(pagePreview.url) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                val pointerCount = event.changes.count { it.pressed }
-                                if (pointerCount > 1 || zoomScale > 1.05f) {
-                                    val nextScale = (zoomScale * zoomChange).coerceIn(1f, 5f)
-                                    zoomScale = nextScale
-                                    if (nextScale <= 1f) {
-                                        offsetX = 0f
-                                        offsetY = 0f
-                                    } else {
-                                        offsetX += panChange.x
-                                        offsetY += panChange.y
-                                    }
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = pagePreview.url,
-                    contentDescription = "Preview of ${target.assetName}",
-                    contentScale = ContentScale.Fit,
+            if (pagePreview.isVideo) {
+                if (isCurrentPage) {
+                    CivitaiVideoPreviewPlayer(
+                        videoUrl = pagePreview.url,
+                        assetName = target.assetName,
+                        civitaiImageUrl = CivitaiModelHelper.imagePageUrl(
+                            pagePreview,
+                            target.modelId,
+                            target.modelVersionId,
+                        ),
+                        onOpenCivitaiUrl = onOpenCivitaiUrl,
+                        onSingleTap = if (fullscreenMode) {
+                            { fullscreenHudVisible = !fullscreenHudVisible }
+                        } else {
+                            null
+                        },
+                    )
+                } else {
+                    CivitaiPreviewThumbnail(
+                        preview = pagePreview,
+                        contentDescription = "Video preview of ${target.assetName}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = if (isCurrentPage) zoomScale else 1f,
-                            scaleY = if (isCurrentPage) zoomScale else 1f,
-                            translationX = if (isCurrentPage) offsetX else 0f,
-                            translationY = if (isCurrentPage) offsetY else 0f,
-                        ),
-                )
+                        .clipToBounds()
+                        .then(if (isCurrentPage) Modifier.testTag("preview_detail_zoom_viewport") else Modifier)
+                        .pointerInput(pagePreview.url, fullscreenMode) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (fullscreenMode) {
+                                        fullscreenHudVisible = !fullscreenHudVisible
+                                    } else if (zoomScale <= 1.05f) {
+                                        isFullscreen = true
+                                        fullscreenHudVisible = true
+                                    }
+                                },
+                                onDoubleTap = {
+                                    if (zoomScale > 1.05f) {
+                                        resetZoom()
+                                    } else {
+                                        zoomScale = 2.5f
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(pagePreview.url) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    val pointerCount = event.changes.count { it.pressed }
+                                    if (pointerCount > 1 || zoomScale > 1.05f) {
+                                        val nextScale = (zoomScale * zoomChange).coerceIn(1f, 5f)
+                                        zoomScale = nextScale
+                                        if (nextScale <= 1f) {
+                                            offsetX = 0f
+                                            offsetY = 0f
+                                        } else {
+                                            offsetX += panChange.x
+                                            offsetY += panChange.y
+                                        }
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = pagePreview.url,
+                        contentDescription = "Preview of ${target.assetName}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = if (isCurrentPage) zoomScale else 1f,
+                                scaleY = if (isCurrentPage) zoomScale else 1f,
+                                translationX = if (isCurrentPage) offsetX else 0f,
+                                translationY = if (isCurrentPage) offsetY else 0f,
+                            ),
+                    )
+                }
             }
         }
     }
@@ -5812,7 +5841,17 @@ fun CivitaiPreviewDetailDialog(
                 modifier = barMod.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                PreviewZoomControls(fullscreenMode = true)
+                if (!resolvedPreview.isVideo) {
+                    PreviewZoomControls(fullscreenMode = true)
+                } else {
+                    Text(
+                        text = listOfNotNull("Video preview", dims).joinToString(" · "),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.testTag("preview_video_label"),
+                    )
+                }
                 meta?.prompt?.takeIf { it.isNotBlank() }?.let { prompt ->
                     Text(
                         text = prompt,
@@ -5858,7 +5897,17 @@ fun CivitaiPreviewDetailDialog(
                     )
                 }
 
-                PreviewZoomControls(fullscreenMode = false)
+                if (!resolvedPreview.isVideo) {
+                    PreviewZoomControls(fullscreenMode = false)
+                } else {
+                    Text(
+                        text = listOfNotNull("Video preview", dims).joinToString(" · "),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextMuted,
+                        modifier = Modifier.testTag("preview_video_label"),
+                    )
+                }
 
                 PreviewMetadataCard()
             }

@@ -664,3 +664,80 @@ object CivitaiModelFilterDefaults {
         }
     }
 }
+
+object CivitaiMediaHelper {
+    private val VIDEO_EXTENSIONS = setOf(".mp4", ".webm", ".mov", ".m4v", ".mkv")
+    private val CIVITAI_CDN_HOST_REGEX = Regex(
+        """^https?://(?:[^/]*\.)?civitai\.(?:com|red|green)/""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRANSFORM_SEGMENT_REGEX = Regex(
+        """(?:^|,)(?:width|height|anim|transcode|original|quality|optimized|fit)=""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isVideoPreview(url: String?, type: String?): Boolean {
+        val cleanType = type?.trim().orEmpty()
+        if (cleanType.equals("video", ignoreCase = true)) return true
+        if (cleanType.equals("image", ignoreCase = true)) return false
+        val path = url?.substringBefore('#')?.substringBefore('?')?.lowercase(Locale.US).orEmpty()
+        return VIDEO_EXTENSIONS.any { ext -> path.endsWith(ext) }
+    }
+
+    /**
+     * Derives a still poster/thumbnail URL for Civitai CDN video previews so list cards
+     * render a lightweight static frame instead of downloading/decoding video streams.
+     */
+    fun resolveStillThumbnailUrl(url: String, type: String? = null): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || !isVideoPreview(trimmed, type)) return trimmed
+        if (!CIVITAI_CDN_HOST_REGEX.containsMatchIn(trimmed)) return trimmed
+
+        val fragment = if ('#' in trimmed) "#" + trimmed.substringAfter('#') else ""
+        val withoutFragment = trimmed.substringBefore('#')
+        val query = if ('?' in withoutFragment) "?" + withoutFragment.substringAfter('?') else ""
+        val basePath = withoutFragment.substringBefore('?')
+
+        val schemeSep = basePath.indexOf("://")
+        if (schemeSep < 0) return trimmed
+        val pathStart = basePath.indexOf('/', startIndex = schemeSep + 3)
+        if (pathStart < 0) return trimmed
+
+        val prefix = basePath.substring(0, pathStart)
+        val segments = basePath.substring(pathStart + 1).split('/').toMutableList()
+        if (segments.size < 2) return trimmed
+
+        // Replace trailing video extension with .jpeg so image loaders accept the still frame
+        val lastIdx = segments.lastIndex
+        val lastSegment = segments[lastIdx]
+        val lowerLast = lastSegment.lowercase(Locale.US)
+        val matchedExt = VIDEO_EXTENSIONS.firstOrNull { lowerLast.endsWith(it) }
+        if (matchedExt != null) {
+            segments[lastIdx] = lastSegment.dropLast(matchedExt.length) + ".jpeg"
+        }
+
+        // Update existing Civitai transform options segment if present, otherwise insert one
+        val optionsIdx = segments.dropLast(1).indexOfLast { TRANSFORM_SEGMENT_REGEX.containsMatchIn(it) }
+        if (optionsIdx >= 0) {
+            val tokens = segments[optionsIdx].split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .filterNot {
+                    it.startsWith("anim=", ignoreCase = true) ||
+                        it.startsWith("original=", ignoreCase = true) ||
+                        it.startsWith("transcode=", ignoreCase = true)
+                }
+                .toMutableList()
+            tokens.add(0, "anim=false")
+            tokens.add("transcode=true")
+            if (tokens.none { it.startsWith("width=", ignoreCase = true) }) {
+                tokens.add("width=450")
+            }
+            segments[optionsIdx] = tokens.joinToString(",")
+        } else {
+            segments.add(lastIdx, "anim=false,transcode=true,width=450")
+        }
+
+        return "$prefix/${segments.joinToString("/")}$query$fragment"
+    }
+}
