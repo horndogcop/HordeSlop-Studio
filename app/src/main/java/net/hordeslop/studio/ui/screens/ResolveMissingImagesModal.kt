@@ -31,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +78,41 @@ data class ImageRelinkUiState(
     val lastTriggerWasImport: Boolean = false,
 )
 
+internal fun buildImageRelinkPermissionMessage(
+    outcome: ImageRelinkOutcome,
+): String? {
+    if (outcome !is ImageRelinkOutcome.NeedsDirectoryPermission) return null
+    if (outcome.summary.stillMissingCount <= 0) return null
+    val labels = outcome.missingTargets
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(", ") { it.destinationLabel }
+        ?: return null
+    return "Grant folder access in Storage Settings → Resolve missing images to scan $labels."
+}
+
+internal fun buildImageRelinkToastMessage(
+    outcome: ImageRelinkOutcome,
+    permissionMessage: String?,
+    fromImport: Boolean,
+    importSummaryPrefix: String? = null,
+): String? {
+    val summary = outcome.summary
+    val relinkNote = when {
+        permissionMessage != null && summary.stillMissingCount > 0 ->
+            "Relinked ${summary.relinkedCount}, ${summary.stillMissingCount} still missing. $permissionMessage"
+        fromImport && (summary.relinkedCount > 0 || summary.stillMissingCount > 0) ->
+            "Post-import relink: ${summary.relinkedCount} relinked, ${summary.stillMissingCount} still missing"
+        !fromImport ->
+            "Scan complete: ${summary.relinkedCount} relinked, ${summary.importedCount} imported, ${summary.skippedCount} skipped, ${summary.stillMissingCount} missing"
+        else -> null
+    }
+    return if (fromImport && !importSummaryPrefix.isNullOrBlank() && relinkNote != null) {
+        "$importSummaryPrefix • $relinkNote"
+    } else {
+        relinkNote
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResolveMissingImagesModal(
@@ -89,9 +124,10 @@ fun ResolveMissingImagesModal(
     onStartScan: (folderUri: Uri?, folderLabel: String?, filenamePrefix: String, importUntracked: Boolean) -> Unit,
     onCancelScan: () -> Unit,
     onDismiss: () -> Unit,
+    onGrantFolderAccess: ((filenamePrefix: String, importUntracked: Boolean) -> Unit)? = null,
 ) {
-    var filenamePrefix by remember { mutableStateOf(ImageFileConventions.SAVED_IMAGE_FILE_PREFIX) }
-    var importUntracked by remember { mutableStateOf(false) }
+    var filenamePrefix by rememberSaveable { mutableStateOf(ImageFileConventions.SAVED_IMAGE_FILE_PREFIX) }
+    var importUntracked by rememberSaveable { mutableStateOf(false) }
 
     val outcome = state.lastOutcome
     val missingTargets = (outcome as? ImageRelinkOutcome.NeedsDirectoryPermission)?.missingTargets.orEmpty()
@@ -373,7 +409,11 @@ fun ResolveMissingImagesModal(
                 }
             }
 
-            if (!state.isScanning && (missingTargets.isNotEmpty() || !state.permissionPromptMessage.isNullOrBlank())) {
+            val showPermissionPrompt = !state.isScanning && (
+                !state.permissionPromptMessage.isNullOrBlank() ||
+                    (missingTargets.isNotEmpty() && (outcome?.summary?.stillMissingCount ?: 0) > 0)
+                )
+            if (showPermissionPrompt) {
                 Surface(
                     color = HordeColors.AmberZone.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(10.dp),
@@ -412,7 +452,13 @@ fun ResolveMissingImagesModal(
                         )
                         HordeOutlinedButton(
                             tooltip = "Open folder picker to grant access via Storage Access Framework",
-                            onClick = onPickFolder,
+                            onClick = {
+                                if (onGrantFolderAccess != null) {
+                                    onGrantFolderAccess(filenamePrefix, importUntracked)
+                                } else {
+                                    onPickFolder()
+                                }
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag(ResolveMissingImagesTestTags.GRANT_PERMISSION_BUTTON),

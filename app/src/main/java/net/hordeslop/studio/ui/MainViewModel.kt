@@ -16,6 +16,8 @@ import net.hordeslop.studio.data.storage.ImageRelinkOutcome
 import net.hordeslop.studio.data.storage.ImageRelinkProgress
 import net.hordeslop.studio.data.storage.ScanTarget
 import net.hordeslop.studio.ui.screens.ImageRelinkUiState
+import net.hordeslop.studio.ui.screens.buildImageRelinkPermissionMessage
+import net.hordeslop.studio.ui.screens.buildImageRelinkToastMessage
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -3224,9 +3226,9 @@ class MainViewModel internal constructor(
                     val favNote = if (counts.assetFavoritesCount > 0) ", ${counts.assetFavoritesCount} favorites" else ""
                     val settingsNote = if (counts.settingsApplied) ", settings restored" else ""
                     val keysNote = if (counts.apiKeysRestored) ", API keys restored" else ""
-                    showToast(
-                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote$keysNote",
-                    )
+                    val importSummary =
+                        "Imported ${counts.promptHistoryCount} prompts, ${counts.savedImagesCount} images, ${counts.modelDefaultsCount} model defaults$favNote$settingsNote$keysNote"
+                    showToast(importSummary)
                     if (counts.savedImagesCount > 0) {
                         startImageRelink(
                             folderUri = null,
@@ -3234,6 +3236,7 @@ class MainViewModel internal constructor(
                             filenamePrefix = net.hordeslop.studio.domain.ImageFileConventions.SAVED_IMAGE_FILE_PREFIX,
                             importUntracked = false,
                             fromImport = true,
+                            importSummaryPrefix = importSummary,
                         )
                     }
                 }
@@ -3249,6 +3252,7 @@ class MainViewModel internal constructor(
         filenamePrefix: String = net.hordeslop.studio.domain.ImageFileConventions.SAVED_IMAGE_FILE_PREFIX,
         importUntracked: Boolean = false,
         fromImport: Boolean = false,
+        importSummaryPrefix: String? = null,
     ) {
         imageRelinkJob?.cancel()
         _imageRelinkState.value = ImageRelinkUiState(
@@ -3284,13 +3288,7 @@ class MainViewModel internal constructor(
                     )
                 }
                 val summary = outcome.summary
-                val permissionMessage = (outcome as? ImageRelinkOutcome.NeedsDirectoryPermission)
-                    ?.missingTargets
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.joinToString(", ") { it.destinationLabel }
-                    ?.let { labels ->
-                        "Grant folder access in Storage Settings → Resolve missing images to scan $labels."
-                    }
+                val permissionMessage = buildImageRelinkPermissionMessage(outcome)
                 _imageRelinkState.value = ImageRelinkUiState(
                     isScanning = false,
                     progress = ImageRelinkProgress(
@@ -3308,15 +3306,12 @@ class MainViewModel internal constructor(
                 if (summary.relinkedCount > 0 || summary.importedCount > 0) {
                     refreshCatalogs(force = true)
                 }
-                val msg = when {
-                    permissionMessage != null && summary.stillMissingCount > 0 ->
-                        "Relinked ${summary.relinkedCount}, ${summary.stillMissingCount} still missing. $permissionMessage"
-                    fromImport && (summary.relinkedCount > 0 || summary.stillMissingCount > 0) ->
-                        "Post-import relink: ${summary.relinkedCount} relinked, ${summary.stillMissingCount} still missing"
-                    !fromImport ->
-                        "Scan complete: ${summary.relinkedCount} relinked, ${summary.importedCount} imported, ${summary.skippedCount} skipped, ${summary.stillMissingCount} missing"
-                    else -> null
-                }
+                val msg = buildImageRelinkToastMessage(
+                    outcome = outcome,
+                    permissionMessage = permissionMessage,
+                    fromImport = fromImport,
+                    importSummaryPrefix = importSummaryPrefix,
+                )
                 if (msg != null) {
                     showToast(msg)
                 }
@@ -3328,7 +3323,14 @@ class MainViewModel internal constructor(
                 throw e
             } catch (t: Throwable) {
                 _imageRelinkState.update { it.copy(isScanning = false) }
-                showToast("Image relink failed: ${t.message ?: "Storage error"}")
+                val failMsg = "Image relink failed: ${t.message ?: "Storage error"}"
+                showToast(
+                    if (fromImport && !importSummaryPrefix.isNullOrBlank()) {
+                        "$importSummaryPrefix • $failMsg"
+                    } else {
+                        failMsg
+                    },
+                )
             }
         }
     }

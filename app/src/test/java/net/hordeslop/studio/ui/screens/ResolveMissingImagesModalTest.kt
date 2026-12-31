@@ -22,6 +22,9 @@ import net.hordeslop.studio.data.storage.PermissionRequiredTarget
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -261,5 +264,188 @@ class ResolveMissingImagesModalTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.MODAL).assertIsDisplayed()
+    }
+
+    @Test
+    fun grantFolderAccessPassesOptionsWithoutCallingPickFolderAndZeroMissingHidesPrompt() {
+        var pickFolderCalls = 0
+        val grantCalls = mutableListOf<Pair<String, Boolean>>()
+        val zeroMissingOutcome = ImageRelinkOutcome.NeedsDirectoryPermission(
+            missingTargets = listOf(PermissionRequiredTarget("Downloads/HordeSlop Studio")),
+            summary = ImageRelinkSummary(
+                scannedCount = 4,
+                relinkedCount = 2,
+                importedCount = 0,
+                skippedCount = 2,
+                errorCount = 0,
+                stillMissingCount = 0,
+                permissionRequiredTargets = listOf(PermissionRequiredTarget("Downloads/HordeSlop Studio")),
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ResolveMissingImagesModal(
+                    state = ImageRelinkUiState(
+                        isScanning = false,
+                        lastOutcome = zeroMissingOutcome,
+                        permissionPromptMessage = buildImageRelinkPermissionMessage(zeroMissingOutcome),
+                    ),
+                    selectedFolderUri = null,
+                    selectedFolderLabel = null,
+                    onPickFolder = { pickFolderCalls++ },
+                    onClearFolder = {},
+                    onStartScan = { _, _, _, _ -> },
+                    onCancelScan = {},
+                    onDismiss = {},
+                    onGrantFolderAccess = { prefix, importUntracked ->
+                        grantCalls += prefix to importUntracked
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // No stale folder-access card when zero images are missing
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PERMISSION_PROMPT).assertDoesNotExist()
+        // Normal folder picker button calls onPickFolder, not onGrantFolderAccess
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PICK_FOLDER_BUTTON)
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, pickFolderCalls)
+        assertTrue(grantCalls.isEmpty())
+    }
+
+    @Test
+    fun grantFolderAccessInvokesGrantCallbackWithCurrentOptions() {
+        var pickFolderCalled = false
+        val grantCalls = mutableListOf<Pair<String, Boolean>>()
+        val missingOutcome = ImageRelinkOutcome.NeedsDirectoryPermission(
+            missingTargets = listOf(PermissionRequiredTarget("Downloads/HordeSlop Studio")),
+            summary = ImageRelinkSummary(
+                scannedCount = 4,
+                relinkedCount = 1,
+                importedCount = 0,
+                skippedCount = 1,
+                errorCount = 0,
+                stillMissingCount = 2,
+                permissionRequiredTargets = listOf(PermissionRequiredTarget("Downloads/HordeSlop Studio")),
+            ),
+        )
+
+        composeTestRule.setContent {
+            HordecraftTheme {
+                ResolveMissingImagesModal(
+                    state = ImageRelinkUiState(
+                        isScanning = false,
+                        lastOutcome = missingOutcome,
+                        permissionPromptMessage = buildImageRelinkPermissionMessage(missingOutcome),
+                    ),
+                    selectedFolderUri = null,
+                    selectedFolderLabel = null,
+                    onPickFolder = { pickFolderCalled = true },
+                    onClearFolder = {},
+                    onStartScan = { _, _, _, _ -> },
+                    onCancelScan = {},
+                    onDismiss = {},
+                    onGrantFolderAccess = { prefix, importUntracked ->
+                        grantCalls += prefix to importUntracked
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.PREFIX_INPUT)
+            .performScrollTo()
+            .performTextReplacement("backup_")
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.IMPORT_UNTRACKED_CHECKBOX_ROW)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag(ResolveMissingImagesTestTags.GRANT_PERMISSION_BUTTON)
+            .performScrollTo()
+            .performClick()
+
+        assertFalse(pickFolderCalled)
+        assertEquals(listOf("backup_" to true), grantCalls)
+    }
+
+    @Test
+    fun permissionAndToastHelpersGateStalePromptAndPreserveImportSummary() {
+        val targets = listOf(PermissionRequiredTarget("Downloads/HordeSlop Studio"))
+        val zeroMissing = ImageRelinkOutcome.NeedsDirectoryPermission(
+            missingTargets = targets,
+            summary = ImageRelinkSummary(
+                scannedCount = 5,
+                relinkedCount = 3,
+                importedCount = 0,
+                skippedCount = 2,
+                errorCount = 0,
+                stillMissingCount = 0,
+                permissionRequiredTargets = targets,
+            ),
+        )
+        assertNull(buildImageRelinkPermissionMessage(zeroMissing))
+        assertNull(
+            buildImageRelinkToastMessage(
+                outcome = zeroMissing,
+                permissionMessage = buildImageRelinkPermissionMessage(zeroMissing),
+                fromImport = true,
+                importSummaryPrefix = "Imported 2 prompts, 3 images, 0 model defaults",
+            )?.takeIf { it.contains("Grant folder access") },
+        )
+
+        val stillMissing = ImageRelinkOutcome.NeedsDirectoryPermission(
+            missingTargets = targets,
+            summary = ImageRelinkSummary(
+                scannedCount = 5,
+                relinkedCount = 1,
+                importedCount = 0,
+                skippedCount = 2,
+                errorCount = 0,
+                stillMissingCount = 2,
+                permissionRequiredTargets = targets,
+            ),
+        )
+        val permMsg = buildImageRelinkPermissionMessage(stillMissing)
+        assertNotNull(permMsg)
+        assertTrue(permMsg!!.contains("Downloads/HordeSlop Studio"))
+
+        val combinedImportToast = buildImageRelinkToastMessage(
+            outcome = stillMissing,
+            permissionMessage = permMsg,
+            fromImport = true,
+            importSummaryPrefix = "Imported 2 prompts, 3 images, 0 model defaults",
+        )
+        assertNotNull(combinedImportToast)
+        assertTrue(combinedImportToast!!.startsWith("Imported 2 prompts, 3 images, 0 model defaults • "))
+        assertTrue(combinedImportToast.contains("Relinked 1, 2 still missing."))
+
+        val cleanImport = ImageRelinkOutcome.Completed(
+            summary = ImageRelinkSummary(
+                scannedCount = 0,
+                relinkedCount = 0,
+                importedCount = 0,
+                skippedCount = 0,
+                errorCount = 0,
+                stillMissingCount = 0,
+            ),
+        )
+        assertNull(
+            buildImageRelinkToastMessage(
+                outcome = cleanImport,
+                permissionMessage = null,
+                fromImport = true,
+                importSummaryPrefix = "Imported 2 prompts, 3 images, 0 model defaults",
+            ),
+        )
+
+        val manualToast = buildImageRelinkToastMessage(
+            outcome = cleanImport,
+            permissionMessage = null,
+            fromImport = false,
+            importSummaryPrefix = null,
+        )
+        assertEquals("Scan complete: 0 relinked, 0 imported, 0 skipped, 0 missing", manualToast)
     }
 }

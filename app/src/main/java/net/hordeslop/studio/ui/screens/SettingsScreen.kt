@@ -77,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,7 @@ import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GenerateButtonPlacement
 import net.hordeslop.studio.domain.GenerationUrlParser
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.domain.ImageFileConventions
 import net.hordeslop.studio.domain.LauncherIconChoice
 import net.hordeslop.studio.domain.ListDisplayMode
 import net.hordeslop.studio.domain.ModelSelectionDispatchMode
@@ -241,9 +243,15 @@ fun SettingsScreen(
     var showHordeWebView by remember { mutableStateOf(false) }
     var showResetDefaultsDialog by remember { mutableStateOf(false) }
     var showAppStorageDialog by remember { mutableStateOf(false) }
-    var showResolveMissingDialog by remember { mutableStateOf(false) }
-    var resolveFolderUri by remember { mutableStateOf<Uri?>(null) }
-    var resolveFolderLabel by remember { mutableStateOf<String?>(null) }
+    var showResolveMissingDialog by rememberSaveable { mutableStateOf(false) }
+    var resolveFolderUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var resolveFolderLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRescanAfterGrant by rememberSaveable { mutableStateOf(false) }
+    var pendingRescanPrefix by rememberSaveable { mutableStateOf(ImageFileConventions.SAVED_IMAGE_FILE_PREFIX) }
+    var pendingRescanImportUntracked by rememberSaveable { mutableStateOf(false) }
+    val resolveFolderUri = remember(resolveFolderUriString) {
+        resolveFolderUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    }
     var showSharedKeyDialog by remember { mutableStateOf(false) }
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
@@ -257,6 +265,10 @@ fun SettingsScreen(
     val resolveFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri ->
+        val shouldRescan = pendingRescanAfterGrant
+        val rescanPrefix = pendingRescanPrefix
+        val rescanImportUntracked = pendingRescanImportUntracked
+        pendingRescanAfterGrant = false
         if (treeUri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -264,8 +276,12 @@ fun SettingsScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            resolveFolderUri = treeUri
-            resolveFolderLabel = DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Selected Folder"
+            val label = DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Selected Folder"
+            resolveFolderUriString = treeUri.toString()
+            resolveFolderLabel = label
+            if (shouldRescan) {
+                callbacks.startImageRelink(treeUri, label, rescanPrefix, rescanImportUntracked)
+            }
         }
     }
 
@@ -1918,16 +1934,30 @@ fun SettingsScreen(
             state = relinkUiState,
             selectedFolderUri = resolveFolderUri,
             selectedFolderLabel = resolveFolderLabel,
-            onPickFolder = { resolveFolderLauncher.launch(resolveFolderUri) },
+            onPickFolder = {
+                pendingRescanAfterGrant = false
+                resolveFolderLauncher.launch(resolveFolderUri)
+            },
             onClearFolder = {
-                resolveFolderUri = null
+                pendingRescanAfterGrant = false
+                resolveFolderUriString = null
                 resolveFolderLabel = null
             },
             onStartScan = { folderUri, folderLabel, prefix, importUntracked ->
+                pendingRescanAfterGrant = false
                 callbacks.startImageRelink(folderUri, folderLabel, prefix, importUntracked)
             },
             onCancelScan = callbacks.cancelImageRelink,
-            onDismiss = { showResolveMissingDialog = false },
+            onDismiss = {
+                pendingRescanAfterGrant = false
+                showResolveMissingDialog = false
+            },
+            onGrantFolderAccess = { prefix, importUntracked ->
+                pendingRescanAfterGrant = true
+                pendingRescanPrefix = prefix
+                pendingRescanImportUntracked = importUntracked
+                resolveFolderLauncher.launch(resolveFolderUri)
+            },
         )
     }
 }
