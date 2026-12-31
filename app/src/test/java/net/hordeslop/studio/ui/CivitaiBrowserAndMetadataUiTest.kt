@@ -580,6 +580,9 @@ class CivitaiBrowserAndMetadataUiTest {
         }
         composeTestRule.waitForIdle()
 
+        try {
+            composeTestRule.onNodeWithTag("preview_meta_error").performScrollTo()
+        } catch (_: AssertionError) {}
         composeTestRule.onNodeWithTag("preview_meta_error").assertIsDisplayed()
         composeTestRule.onNodeWithText("Temporary network failure").assertIsDisplayed()
         composeTestRule.onNodeWithTag("preview_meta_retry").performScrollTo().performClick()

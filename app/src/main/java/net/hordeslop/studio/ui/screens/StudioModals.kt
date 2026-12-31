@@ -5834,7 +5834,7 @@ fun CivitaiPreviewDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val compactMaxPreviewHeight = (maxPagerHeight * 0.68f).coerceIn(136.dp, 380.dp)
+                val compactMaxPreviewHeight = (maxPagerHeight * 0.45f).coerceIn(120.dp, 240.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
