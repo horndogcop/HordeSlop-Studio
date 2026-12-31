@@ -441,10 +441,6 @@ fun UserProfileModalContent(
                 canTransferKudos = canTransferKudos,
                 onTransferKudos = onTransferKudos,
                 onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
-                canModerateProfile = canModerateProfile,
-                moderationSaving = moderationSaving,
-                viewerUserId = viewerUserId,
-                onModerateUser = onModerateUser,
             )
         }
     }
@@ -1047,11 +1043,8 @@ private fun UserModerationSection(
             },
             text = {
                 Text(
-                    text = "Apply the following changes to $targetHandle?
-
-" +
-                        reasons.joinToString("
-") { "• $it" },
+                    text = "Apply the following changes to $targetHandle?\n\n" +
+                        reasons.joinToString("\n") { "• $it" },
                     fontSize = 13.sp,
                     color = HordeColors.TextSecondary,
                 )
@@ -1206,8 +1199,6 @@ private fun UserProfileBodyContent(
                         }
                     }
                 }
-            } else if (canModerateProfile && onModerateUser != null && stats.userId > 0L) {
-                // Render UserModerationSection instead of own-profile locked message when moderating third-party profile
             } else if (isOwnProfile) {
                 Surface(
                     color = HordeColors.SubCardSurface,
@@ -2541,4 +2532,3 @@ private fun SharedKeyFormDialog(
     }
 }
 
-// CI trigger fix comment

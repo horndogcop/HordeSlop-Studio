@@ -4206,8 +4206,6 @@ class MainViewModel internal constructor(
                         "Generated new proxy passkey for #$userId"
                     normalizedPatch.resetSuspicion == true ->
                         "Reset suspicion for #$userId"
-                    normalizedPatch.kudosDelta != null && normalizedPatch.isEmpty().not() ->
-                        "Updated moderation settings for #$userId"
                     else -> "Updated moderation settings for #$userId"
                 }
 

@@ -1829,6 +1829,23 @@ fun UserLookupScreen(
         onUpdateOwnFields = vm::updateUserProfileFields,
         onModerateUser = vm::moderateInspectedUser,
     )
+
+    if (studio.showKudosModal) {
+        KudosTransferModal(studio = studio, vm = vm)
+    }
+    if (studio.showWorkersModal) {
+        WorkersManagementModal(
+            studio = studio,
+            vm = vm,
+            onOpenFullscreen = {
+                vm.setWorkersModalVisible(false)
+                launchActivityForDestination(context, ActivityDestination.WORKERS)
+            },
+        )
+    }
+    if (studio.showSharedKeysModal) {
+        SharedKeysModal(studio = studio, vm = vm)
+    }
 }
 
 @Composable
@@ -1968,25 +1985,7 @@ fun UserLookupScreenContent(
             modifier = Modifier.weight(1f),
         )
     }
-
-    if (studio.showKudosModal) {
-        KudosTransferModal(studio = studio, vm = vm)
-    }
-    if (studio.showWorkersModal) {
-        WorkersManagementModal(
-            studio = studio,
-            vm = vm,
-            onOpenFullscreen = {
-                vm.setWorkersModalVisible(false)
-                launchActivityForDestination(context, ActivityDestination.WORKERS)
-            },
-        )
-    }
-    if (studio.showSharedKeysModal) {
-        SharedKeysModal(studio = studio, vm = vm)
-    }
 }
-
 
 @Composable
 internal fun GenerationSharedKeyEntryCard(

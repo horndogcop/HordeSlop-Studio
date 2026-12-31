@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -441,6 +442,7 @@ class ModeratorModeGateUiTest {
                         onOpenWorkers = {},
                         onOpenStyles = {},
                         onOpenAppSettings = {},
+                        onModerateUser = { _, _, _ -> },
                     )
                     if (showModal) {
                         UserLookupModalContent(
@@ -456,6 +458,7 @@ class ModeratorModeGateUiTest {
                             onOpenWorkers = {},
                             onOpenStyles = {},
                             onOpenAppSettings = {},
+                            onModerateUser = { _, _, _ -> },
                             onDismiss = { showModal = false },
                         )
                     }
@@ -586,7 +589,9 @@ class ModeratorModeGateUiTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("mod_user_confirm_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithText("inspected#547884", substring = true).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("inspected#547884", substring = true) and hasAnyAncestor(hasTestTag("mod_user_confirm_dialog")),
+        ).assertIsDisplayed()
 
         // Cancel leaves submission count unchanged
         composeTestRule.onNodeWithTag("mod_user_cancel_confirm_button").performClick()
