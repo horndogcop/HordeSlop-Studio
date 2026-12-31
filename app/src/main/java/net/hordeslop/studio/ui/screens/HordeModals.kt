@@ -1889,6 +1889,10 @@ fun UserLookupPanel(
                 canTransferKudos = viewerAuthMode == AuthMode.USER_KEY && !profile.isOwnProfile && profile.userId > 0L,
                 onTransferKudos = onTransferKudos,
                 onRequirePersonalKeyForKudos = onRequirePersonalKeyForKudos,
+                canModerateProfile = canModerateProfile,
+                moderationSaving = moderationSaving,
+                viewerUserId = viewerUserId,
+                onModerateUser = onModerateUser,
             )
         }
     }
