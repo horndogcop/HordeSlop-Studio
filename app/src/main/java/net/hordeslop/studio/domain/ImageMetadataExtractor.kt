@@ -480,7 +480,14 @@ object ImageMetadataExtractor {
         }
 
         // 3. Check for AI Horde / HordeSlop Studio JSON
-        val jsonCandidate = rawFields.values.firstOrNull { it.trim().startsWith("{") && it.contains("\"prompt\"") }
+        val jsonCandidate = rawFields.values.firstOrNull { value ->
+            val trimmed = value.trim()
+            trimmed.startsWith("{") && (
+                trimmed.contains("\"prompt\"") ||
+                    trimmed.contains("\"${ImageFileConventions.METADATA_KEY_GENERATION_ID}\"") ||
+                    trimmed.contains("\"${ImageFileConventions.METADATA_KEY_REQUEST_ID}\"")
+                )
+        }
         if (jsonCandidate != null) {
             val hordeParsed = runCatching { parseHordeJson(format, rawFields, jsonCandidate, allRawText, fallbackWidth, fallbackHeight) }.getOrNull()
             if (hordeParsed != null && hordeParsed.hasMeaningfulMetadata) {

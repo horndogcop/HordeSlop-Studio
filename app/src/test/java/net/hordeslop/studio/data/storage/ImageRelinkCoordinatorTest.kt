@@ -108,6 +108,22 @@ class ImageRelinkCoordinatorTest {
         assertEquals("gen-abc-123", parsed?.generationId)
         assertEquals("req-xyz-999", parsed?.requestId)
         assertEquals(1735000000000L, parsed?.timestampMillis)
+
+        val promptlessJson = """
+            {
+              "generator": "HordeSlop Studio",
+              "generation_id": "gen-no-prompt",
+              "request_id": "req-no-prompt",
+              "created_at_millis": 1735000123000
+            }
+        """.trimIndent()
+        val interpreted = ImageMetadataExtractor.interpretFields(
+            format = "WebP",
+            rawFields = mapOf("UserComment" to promptlessJson),
+        )
+        assertEquals("gen-no-prompt", interpreted.generationId)
+        assertEquals("req-no-prompt", interpreted.requestId)
+        assertEquals(1735000123000L, interpreted.timestampMillis)
     }
 
     @Test
