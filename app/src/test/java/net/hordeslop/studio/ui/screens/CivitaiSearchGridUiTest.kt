@@ -1,0 +1,203 @@
+package net.hordeslop.studio.ui.screens
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import net.hordeslop.studio.domain.AttachedLora
+import net.hordeslop.studio.domain.AttachedTi
+import net.hordeslop.studio.domain.CivitaiPreview
+import net.hordeslop.studio.domain.CivitaiVersion
+import net.hordeslop.studio.domain.TriStateNsfwFilter
+import net.hordeslop.studio.testing.createCleanComposeRule
+import net.hordeslop.studio.ui.theme.HordecraftTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w1000dp-h1400dp-mdpi")
+class CivitaiSearchGridUiTest {
+
+    @get:Rule
+    val composeTestRule = createCleanComposeRule()
+
+    private fun sampleLora(id: Long, name: String, isVideo: Boolean = false): AttachedLora {
+        val preview = CivitaiPreview(
+            url = if (isVideo) "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/vid-$id/clip.mp4" else "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/img-$id/still.jpeg",
+            mediaType = if (isVideo) "video" else "image",
+            thumbnailUrl = if (isVideo) "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/vid-$id/anim=false,transcode=true,width=450/clip.jpeg" else null,
+            isMature = false,
+            imageId = id * 100L,
+        )
+        return AttachedLora(
+            id = "lora_${id}_${id * 10}",
+            modelId = id,
+            name = name,
+            versionName = "v1",
+            modelVersionId = id * 10L,
+            baseModel = "SDXL 1.0",
+            versions = listOf(
+                CivitaiVersion(
+                    id = id * 10L,
+                    name = "v1",
+                    baseModel = "SDXL 1.0",
+                    sizeKb = 200_000.0,
+                    previews = listOf(preview),
+                ),
+            ),
+            previews = listOf(preview),
+        )
+    }
+
+    @Test
+    fun loraSearchGridSupportsTwoColumnsPreviewBackgroundAttachedBadgeAndLoadMore() {
+        var loadMoreCount = 0
+        composeTestRule.setContent {
+            var loraFilter by remember { mutableStateOf(CivitaiTabFilterState()) }
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "lora",
+                    loras = listOf(
+                        sampleLora(10L, "AttachedStyle"),
+                        sampleLora(20L, "VideoMotion", isVideo = true),
+                    ),
+                    tis = emptyList(),
+                    attachedLoraIds = setOf(10L),
+                    loading = false,
+                    canLoadMoreLoras = true,
+                    loadingMoreLoras = false,
+                    loraFilterState = loraFilter,
+                    onLoraFilterStateChange = { loraFilter = it },
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onLoadMoreLoras = { loadMoreCount++ },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default: 1 column, preview background ON, Attached badge visible on attached LoRA
+        composeTestRule.onNodeWithTag("civitai_results_grid_1col").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("civitai_preview_background_checkbox").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").assertIsOff()
+        composeTestRule.onNodeWithTag("civitai_lora_preview_bg_10", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("civitai_lora_preview_bg_20", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Attached").assertIsDisplayed()
+        composeTestRule.onNodeWithText("AttachedStyle").assertIsDisplayed()
+
+        // Switch to 2 columns
+        composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_results_grid_2col").assertIsDisplayed()
+
+        // Turn off preview background images -> background image nodes removed, card text remains legible
+        composeTestRule.onNodeWithTag("civitai_preview_background_checkbox").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("civitai_preview_background_checkbox").assertIsOff()
+        composeTestRule.onNodeWithTag("civitai_lora_preview_bg_10", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("AttachedStyle").assertIsDisplayed()
+
+        // Load more button triggers callback
+        composeTestRule.onNodeWithTag("civitai_load_more_button").performClick()
+        assertEquals(1, loadMoreCount)
+    }
+
+    @Test
+    fun embeddingTabShowsLoadingMoreProgressErrorRetryAndMultiColumnGrid() {
+        val ti = AttachedTi(
+            id = "ti_77_770",
+            modelId = 77L,
+            modelVersionId = 770L,
+            name = "CleanEmbedding",
+            versionLabel = "v1",
+            baseModel = "SD 1.5",
+            previews = listOf(CivitaiPreview(url = "https://img/ti77.png", isMature = false)),
+        )
+
+        composeTestRule.setContent {
+            var tiFilter by remember { mutableStateOf(CivitaiTabFilterState(twoColumns = true)) }
+            var loadingMore by remember { mutableStateOf(true) }
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "ti",
+                    loras = emptyList(),
+                    tis = listOf(ti),
+                    attachedTiIds = setOf(77L),
+                    loading = false,
+                    canLoadMoreTis = true,
+                    loadingMoreTis = loadingMore,
+                    tiError = if (loadingMore) null else "Network error loading page 2",
+                    tiFilterState = tiFilter,
+                    onTiFilterStateChange = { tiFilter = it },
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onLoadMoreTis = {
+                        loadingMore = false
+                    },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("civitai_results_grid_2col").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("civitai_ti_preview_bg_77", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("civitai_load_more_progress").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Loading more...").assertIsDisplayed()
+    }
+
+    @Test
+    fun embeddingLoadMoreErrorShowsRetryButtonThatTriggersNextFetch() {
+        var retryClicks = 0
+        val ti = AttachedTi(
+            id = "ti_88_880",
+            modelId = 88L,
+            modelVersionId = 880L,
+            name = "DetailEmbed",
+            versionLabel = "v1",
+            baseModel = "SDXL 1.0",
+        )
+        composeTestRule.setContent {
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "ti",
+                    loras = emptyList(),
+                    tis = listOf(ti),
+                    loading = false,
+                    canLoadMoreTis = true,
+                    loadingMoreTis = false,
+                    tiError = "Failed page 2",
+                    tiFilterState = CivitaiTabFilterState(nsfwFilter = TriStateNsfwFilter.SFW),
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onLoadMoreTis = { retryClicks++ },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("civitai_load_more_error").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Retry loading more").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("civitai_load_more_button").performClick()
+        assertEquals(1, retryClicks)
+    }
+}
