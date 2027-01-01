@@ -195,10 +195,10 @@ class LoraTiDescriptionAndFavoriteLinksUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("favorite_view_details_fav_lora_1").performClick()
-        composeTestRule.onNodeWithTag("favorite_card_info_fav_lora_1").performClick()
-        composeTestRule.onNodeWithTag("favorite_view_details_fav_ti_2").performClick()
-        composeTestRule.onNodeWithTag("favorite_card_info_fav_ti_2").performClick()
+        composeTestRule.onNodeWithTag("favorite_view_details_fav_lora_1").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("favorite_card_info_fav_lora_1").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("favorite_view_details_fav_ti_2").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("favorite_card_info_fav_ti_2").performScrollTo().performClick()
 
         assertEquals(listOf<AssetFavorite>(loraFav, loraFav, tiFav, tiFav), opened)
     }

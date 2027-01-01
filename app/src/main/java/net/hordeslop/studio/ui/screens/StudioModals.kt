@@ -3663,6 +3663,7 @@ private fun CivitaiSearchResultCard(
     openButtonTestTag: String,
     thumbTagPrefix: String,
     thumbs: List<CivitaiPreview>,
+    infoTestTag: String? = null,
     onSelect: () -> Unit,
     onOpenCivitaiUrl: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -3713,7 +3714,21 @@ private fun CivitaiSearchResultCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (infoTestTag != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClickLabel = "Inspect $name details", onClick = onSelect)
+                                    .testTag(infoTestTag)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     OutlinedText(
                         text = name,
                         fontSize = 13.sp,
@@ -3850,7 +3865,8 @@ private fun FavoriteBrowserCard(
         isFavorite = true,
         showPreviewBackground = showPreviewBackground,
         twoColumnsActive = twoColumnsActive,
-        cardTestTag = "favorite_card_info_${favorite.id}",
+        cardTestTag = "favorite_card_${favorite.id}",
+        infoTestTag = "favorite_card_info_${favorite.id}",
         previewBgTestTag = "favorite_preview_bg_${favorite.id}",
         openButtonTestTag = "favorite_open_civitai_${favorite.id}",
         thumbTagPrefix = "favorite_preview_thumb_${favorite.id}",

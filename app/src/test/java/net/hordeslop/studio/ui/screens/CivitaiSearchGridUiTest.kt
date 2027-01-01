@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
@@ -257,14 +258,14 @@ class CivitaiSearchGridUiTest {
         assertEquals(1, applied)
 
         // Parent NSFW keeps the SFW thumbnail clear; only the mature image is blurred.
-        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0_blur").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").performClick()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide").performClick()
-        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").assertDoesNotExist()
         composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").performClick()
         composeTestRule.onNodeWithTag("civitai_results_grid_2col").assertIsDisplayed()
