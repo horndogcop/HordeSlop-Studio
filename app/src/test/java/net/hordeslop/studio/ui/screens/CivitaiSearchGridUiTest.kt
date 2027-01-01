@@ -280,9 +280,9 @@ class CivitaiSearchGridUiTest {
 
     @Test
     fun displayPoliciesShareWideRowWithoutConflatingAssetAndPreviewFilters() {
+        var filter by mutableStateOf(CivitaiTabFilterState())
+        var previewMode by mutableStateOf(GalleryNsfwDisplayMode.BLUR)
         composeTestRule.setContent {
-            var filter by remember { mutableStateOf(CivitaiTabFilterState()) }
-            var previewMode by remember { mutableStateOf(GalleryNsfwDisplayMode.BLUR) }
             HordecraftTheme {
                 CivitaiSearchDialog(
                     tab = "lora",
@@ -311,7 +311,7 @@ class CivitaiSearchGridUiTest {
         assertEquals(assetChip.getUnclippedBoundsInRoot().top, previewChip.getUnclippedBoundsInRoot().top)
 
         composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").performScrollTo().performClick()
-        assertEquals(true, filter.nsfw)
+        assertEquals(TriStateNsfwFilter.SFW, filter.nsfwFilter)
         composeTestRule.onRoot(useUnmergedTree = true).printToLog("CIVITAI_FILTER_AFTER_SFW")
         composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").assertIsOn()
         composeTestRule.onNodeWithTag("civitai_browser_preview_mode_blur").assertIsOn()
