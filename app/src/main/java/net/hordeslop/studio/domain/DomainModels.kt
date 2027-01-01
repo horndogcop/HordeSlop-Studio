@@ -2919,7 +2919,7 @@ data class ModelsPickerFilterState(
             if (!matchesCat) return false
         }
         return PickerFilterState.matchesQuery(
-            query = query,
+            query = query.trim(),
             directCandidates = listOf(model.name, model.baseline, model.modelStyle),
             listCandidates = model.tags,
         )
