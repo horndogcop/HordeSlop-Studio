@@ -17,6 +17,7 @@ import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
+import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.SliderMath
 import net.hordeslop.studio.testing.TestRepositoryHarness
