@@ -142,7 +142,7 @@ class CivitaiVideoPreviewTest {
         composeTestRule.onNodeWithTag("preview_video_label", useUnmergedTree = true).assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("preview_zoom_in", useUnmergedTree = true).performClick()
-        composeTestRule.onNodeWithTag("preview_zoom_reset", useUnmergedTree = true).assertTextContains("150%")
+        composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("150%")
         composeTestRule.onNodeWithTag("preview_detail_pager", useUnmergedTree = true).performTouchInput { swipeLeft() }
         composeTestRule.onNodeWithTag("preview_detail_page_counter", useUnmergedTree = true).assertTextContains("1 / 2")
         composeTestRule.onNodeWithTag("preview_detail_fullscreen_toggle", useUnmergedTree = true).performClick()
@@ -159,9 +159,9 @@ class CivitaiVideoPreviewTest {
 
         composeTestRule.onNodeWithTag("preview_detail_video_player", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("preview_zoom_controls", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("preview_zoom_reset", useUnmergedTree = true).assertTextContains("100%")
+        composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("100%")
         composeTestRule.onNodeWithTag("preview_zoom_in", useUnmergedTree = true).performClick()
-        composeTestRule.onNodeWithTag("preview_zoom_reset", useUnmergedTree = true).assertTextContains("150%")
+        composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("150%")
     }
 
     @Test
@@ -238,7 +238,7 @@ class CivitaiVideoPreviewTest {
         composeTestRule.onNodeWithTag("preview_video_label", useUnmergedTree = true)
             .assertTextContains("768 × 1024")
         composeTestRule.onNodeWithTag("preview_zoom_in", useUnmergedTree = true).performClick()
-        composeTestRule.onNodeWithTag("preview_zoom_reset", useUnmergedTree = true).assertTextContains("150%")
+        composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("150%")
     }
 
     private class FakeVideoDriver(

@@ -360,7 +360,7 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithText("Switch no meta").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("No Civitai generation metadata available for this preview.").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("No Civitai generation metadata available for this preview.").assertIsDisplayed()
         val updatedViewport = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         assertEquals(

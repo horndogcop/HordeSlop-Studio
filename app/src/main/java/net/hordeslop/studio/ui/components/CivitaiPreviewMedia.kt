@@ -223,12 +223,16 @@ internal fun CivitaiVideoPreviewPlayer(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .testTag("preview_detail_video_player"),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .testTag("preview_detail_video_player"),
+            contentAlignment = Alignment.Center,
+        ) {
         if (playbackState.errorMessage != null) {
             CivitaiVideoError(
                 message = playbackState.errorMessage ?: "Unable to play this video preview on this device.",
@@ -315,6 +319,7 @@ internal fun CivitaiVideoPreviewPlayer(
                     .size(28.dp)
                     .testTag("preview_video_loading"),
             )
+        }
         }
     }
 }
