@@ -6006,7 +6006,6 @@ fun CivitaiPreviewDetailDialog(
                 .testTag("preview_zoom_controls"),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
