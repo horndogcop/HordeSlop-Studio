@@ -39,8 +39,13 @@ internal fun boundedMediaZoomOffset(
         viewportSize <= 0 -> surfaceSize * (scale - 1f) / 2f
         else -> (surfaceSize * scale - viewportSize).coerceAtLeast(0f) / 2f
     }
+    fun clampAxis(value: Float, limit: Float): Float {
+        if (limit <= 0f) return 0f
+        val clamped = value.coerceIn(-limit, limit)
+        return if (clamped == 0f) 0f else clamped
+    }
     return Offset(
-        x = desired.x.coerceIn(-limitFor(mediaSize.width, viewportSize.width), limitFor(mediaSize.width, viewportSize.width)),
-        y = desired.y.coerceIn(-limitFor(mediaSize.height, viewportSize.height), limitFor(mediaSize.height, viewportSize.height)),
+        x = clampAxis(desired.x, limitFor(mediaSize.width, viewportSize.width)),
+        y = clampAxis(desired.y, limitFor(mediaSize.height, viewportSize.height)),
     )
 }

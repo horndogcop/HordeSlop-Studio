@@ -32,7 +32,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Resolve Gradle version from wrapper
+        id: gradle_version
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < gradle/wrapper/gradle-wrapper.properties | sed -nE 's#^distributionUrl=.*gradle-([0-9][0-9A-Za-z._-]*)-(bin|all)\.zip.*$#\1#p' | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "Failed to parse Gradle version from gradle/wrapper/gradle-wrapper.properties" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "${{ steps.gradle_version.outputs.version }}"
       - name: Enable KVM
         if: runner.os == 'Linux'
         run: |
@@ -49,7 +61,7 @@ jobs:
           ram-size: 4096M
           disk-size: 4096M
           disable-animations: true
-          script: timeout --signal=TERM --kill-after=30s 8m ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace
+          script: timeout --signal=TERM --kill-after=30s 8m gradle connectedDebugAndroidTest --no-daemon --stacktrace
       - name: Save probe outcomes and emulator diagnostics
         if: always()
         timeout-minutes: 2
