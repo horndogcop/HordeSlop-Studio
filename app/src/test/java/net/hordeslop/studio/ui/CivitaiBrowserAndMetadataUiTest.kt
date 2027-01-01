@@ -362,7 +362,11 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithText("No Civitai generation metadata available for this preview.").assertIsDisplayed()
         val updatedViewport = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertEquals(initialViewport.height.value, updatedViewport.height.value, 0.01f)
+        assertEquals(
+            (initialViewport.bottom - initialViewport.top).value,
+            (updatedViewport.bottom - updatedViewport.top).value,
+            0.01f,
+        )
         assertEquals(initialViewport.top.value, updatedViewport.top.value, 0.01f)
     }
 

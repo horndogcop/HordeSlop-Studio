@@ -232,8 +232,8 @@ class CivitaiVideoPreviewTest {
         val bounds = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         org.junit.Assert.assertTrue(
-            "Wide preview was only ${bounds.height}; expected more than the old 240.dp cap",
-            bounds.height > 240.dp,
+            "Wide preview was only ${bounds.bottom - bounds.top}; expected more than the old 240.dp cap",
+            bounds.bottom - bounds.top > 240.dp,
         )
         composeTestRule.onNodeWithTag("preview_video_label", useUnmergedTree = true)
             .assertTextContains("768 × 1024")
