@@ -4324,7 +4324,12 @@ fun CivitaiSearchDialog(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("Display:", fontSize = 11.sp, color = HordeColors.TextMuted)
+            Text(
+                text = "Display:",
+                fontSize = 11.sp,
+                color = HordeColors.TextMuted,
+                modifier = Modifier.padding(vertical = 17.dp),
+            )
             TriStateNsfwFilter.entries.forEach { nsfwOpt ->
                 ToggleChipButton(
                     text = nsfwOpt.label,
@@ -5842,15 +5847,12 @@ fun CivitaiPreviewDetailDialog(
         fullscreenHudVisible = true
     }
 
-    var videoSurfaceDimensions by remember(resolvedPreview.url) { mutableStateOf(IntSize.Zero) }
+    var videoSurfaceDimensions by remember(activeUrl) { mutableStateOf(IntSize.Zero) }
 
     fun zoomedMediaTranslation(desired: Offset, scale: Float = zoomScale): Offset {
-        val mediaSize = if (basePreview.isVideo) videoSurfaceDimensions else IntSize.Zero
-        return if (mediaSize.width > 0 && mediaSize.height > 0) {
-            boundedMediaZoomOffset(desired, scale, mediaSize, previewViewportSize)
-        } else {
-            boundedPreviewPan(desired, scale, previewViewportSize)
-        }
+        val mediaSize = if (basePreview.isVideo) videoSurfaceDimensions else previewViewportSize
+        if (mediaSize == IntSize.Zero || previewViewportSize == IntSize.Zero) return Offset.Zero
+        return boundedMediaZoomOffset(desired, scale, mediaSize, previewViewportSize)
     }
 
     fun resetZoom() {
@@ -5998,12 +6000,13 @@ fun CivitaiPreviewDetailDialog(
         fullscreenMode: Boolean,
         modifier: Modifier = Modifier,
     ) {
-        Row(
+        FlowRow(
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("preview_zoom_controls"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -6040,8 +6043,8 @@ fun CivitaiPreviewDetailDialog(
                 }
             }
             Text(
-                text = listOfNotNull(if (resolvedPreview.isVideo) "Video preview" else null, dims)
-                    .joinToString(" · "),
+                text = dims
+                    ?: if (resolvedPreview.isVideo) "Video preview" else "100% — fit to viewport",
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 color = if (fullscreenMode) Color.White.copy(alpha = 0.8f) else HordeColors.TextMuted,
@@ -6094,7 +6097,9 @@ fun CivitaiPreviewDetailDialog(
                         },
                         zoomScale = zoomScale,
                         zoomOffset = Offset(offsetX, offsetY),
-                        onVideoSurfaceSizeChanged = { videoSurfaceDimensions = it },
+                        onVideoSurfaceSizeChanged = { surfaceSize ->
+                            videoSurfaceDimensions = surfaceSize
+                        },
                     )
                 } else {
                     CivitaiPreviewThumbnail(

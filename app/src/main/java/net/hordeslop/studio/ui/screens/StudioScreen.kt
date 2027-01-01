@@ -3637,6 +3637,7 @@ fun ToggleChipButton(
 ) {
     Box(
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) HordeColors.TealContainer else HordeColors.ElevatedButton)
             .border(

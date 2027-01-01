@@ -36,7 +36,8 @@ class CivitaiPreviewLayoutMathTest {
     @Test
     fun fittedVideoUsesSurfaceBoundsAndCentersWhenUnzoomable() {
         assertEquals(
-            Offset(100f, -0f),
+            // 2 × its height remains smaller than the viewport: center vertically.
+            Offset(100f, 0f),
             boundedMediaZoomOffset(Offset(500f, -500f), 2f, IntSize(400, 200), IntSize(800, 400)),
         )
         assertEquals(
