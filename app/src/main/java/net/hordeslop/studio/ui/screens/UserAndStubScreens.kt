@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.sp
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.ModelStyleBrowserEngine
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeJob
 import net.hordeslop.studio.domain.HordeFormatters
@@ -1582,6 +1583,8 @@ fun ModelsScreen(
 ) {
     val context = LocalContext.current
     val modelsPickerFilter by vm.modelsPickerFilter.collectAsStateWithLifecycle()
+    val hasActiveRealStyle = studio.activeStyles.any { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+    val overrideCompatibility = ModelStyleBrowserEngine.activeStyleModelOverrideCompatibility(studio.activeStyles)
     ModelBrowserContent(
         models = studio.models,
         showModelPreviews = settings.showModelPreviews,
@@ -1601,6 +1604,20 @@ fun ModelsScreen(
         modelsFetchError = studio.modelsFetchError,
         onRefreshModels = { vm.refreshCatalogs(force = true) },
         defaultPagedMode = settings.listDisplayMode.isPaged,
+        isModelOverride = hasActiveRealStyle,
+        modelOverrideCompatibility = overrideCompatibility,
+        onUseModel = { model ->
+            vm.useModelOnly(model)
+            launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+        },
+        onUsePseudoModel = { pseudo ->
+            vm.toggleModelSelection(pseudo.displayName)
+            launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+        },
+        onFilterGalleryModel = { model ->
+            vm.filterGalleryByModel(model.name)
+            launchActivityForDestination(context, ActivityDestination.GALLERY)
+        },
     )
 }
 
@@ -1610,6 +1627,7 @@ fun StylesScreen(
     studio: StudioUiState,
     settings: AppSettings = AppSettings(),
 ) {
+    val context = LocalContext.current
     val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
     StylesBrowserContent(
         styles = studio.styles,
@@ -1618,6 +1636,15 @@ fun StylesScreen(
         onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
         defaultPagedMode = settings.listDisplayMode.isPaged,
         onInspectCreator = vm::openUserProfileByOwner,
+        onUseStyle = { style ->
+            vm.selectStyle(style)
+            launchActivityForDestination(context, ActivityDestination.IMAGE_GEN)
+        },
+        onApplyStyleSettings = vm::applyStyleSettingsWithoutActivation,
+        onFilterGalleryStyle = { style ->
+            vm.filterGalleryByStyle(style)
+            launchActivityForDestination(context, ActivityDestination.GALLERY)
+        },
     )
 }
 

@@ -112,6 +112,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.hordeslop.studio.domain.NumberFormatters
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.ModelStyleBrowserEngine
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.AssetFavoritePolicy
 import net.hordeslop.studio.domain.AssetFavoriteType
@@ -1979,6 +1980,8 @@ fun StudioScreen(
             modelPresets = settings.modelPresets,
             categoryPresets = settings.categoryPresets,
             modelSelectionDispatchMode = settings.modelSelectionDispatchMode,
+            isModelOverride = activeNonEmptyStyles.isNotEmpty(),
+            modelOverrideCompatibility = ModelStyleBrowserEngine.activeStyleModelOverrideCompatibility(studio.activeStyles),
         )
     }
 
@@ -1999,8 +2002,10 @@ fun StudioScreen(
             onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
             defaultPagedMode = settings.listDisplayMode.isPaged,
             onInspectCreator = vm::openUserProfileByOwner,
+            onApplyStyleSettings = vm::applyStyleSettingsWithoutActivation,
         )
     }
+
 
     civitaiSearchTab?.let { tab ->
         CivitaiSearchDialog(

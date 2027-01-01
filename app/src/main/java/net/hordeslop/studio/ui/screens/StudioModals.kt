@@ -85,6 +85,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import net.hordeslop.studio.domain.DimensionLockPolicy
+import net.hordeslop.studio.domain.BrowserPresentation
+import net.hordeslop.studio.domain.ModelOverrideCompatibility
+import net.hordeslop.studio.domain.ModelStyleBrowserEngine
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
@@ -160,6 +163,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -500,7 +505,7 @@ fun ResponsiveSearchAndFilters(
     filterControls: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val isWide = maxWidth >= 580.dp
+        val isWide = maxWidth >= 700.dp
         if (isWide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -565,6 +570,7 @@ fun EnlargedPreviewDialog(
             }
         },
     ) {
+        var loadFailed by remember(previewUrl) { mutableStateOf(false) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -573,15 +579,28 @@ fun EnlargedPreviewDialog(
                 .clickable { onDismiss() },
             contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = previewUrl,
-                contentDescription = "$title enlarged preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 500.dp)
-                    .testTag("enlarged_preview_image"),
-            )
+            if (!loadFailed) {
+                AsyncImage(
+                    model = previewUrl,
+                    contentDescription = "$title enlarged preview",
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { loadFailed = false },
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 500.dp)
+                        .testTag("enlarged_preview_image"),
+                )
+            } else {
+                Text(
+                    text = "Preview unavailable",
+                    color = HordeColors.TextMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .testTag("enlarged_preview_fallback"),
+                )
+            }
         }
     }
 }
@@ -649,6 +668,7 @@ private fun PreviewOverlayCard(
     onRevealPreview: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     borderColor: Color? = null,
+    fillHeight: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -671,7 +691,10 @@ private fun PreviewOverlayCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (hasPreview) minPreviewHeight else Dp.Unspecified),
+                .let { base ->
+                    if (fillHeight) base.fillMaxHeight()
+                    else base.heightIn(min = if (hasPreview) minPreviewHeight else Dp.Unspecified)
+                },
         ) {
             if (previewUrl != null) {
                 AsyncImage(
@@ -1688,6 +1711,8 @@ fun ModelPickerDialog(
     modelPresets: Map<String, UserModelPreset> = emptyMap(),
     categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
     modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
+    isModelOverride: Boolean = false,
+    modelOverrideCompatibility: ModelOverrideCompatibility = ModelOverrideCompatibility.ALLOWED,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -1707,6 +1732,7 @@ fun ModelPickerDialog(
     }
 
     var inspectedModel by remember { mutableStateOf<HordeModel?>(null) }
+    var inspectedPseudoModel by remember { mutableStateOf<PseudoModel?>(null) }
     val availableCategories = remember(models, effectiveFilter.filterPseudo) {
         ModelsPickerFilterState.availableCategories(models, includePseudo = effectiveFilter.filterPseudo)
     }
@@ -1716,6 +1742,7 @@ fun ModelPickerDialog(
     val filtered = remember(models, effectiveFilter, pinNonSdModels) {
         effectiveFilter.filterModels(models, pinNonSdModels = pinNonSdModels)
     }
+    val selectionAllowed = !isModelOverride || modelOverrideCompatibility.isAllowed
 
     inspectedModel?.let { model ->
         ModelInfoDialog(
@@ -1726,33 +1753,54 @@ fun ModelPickerDialog(
         )
     }
 
+    inspectedPseudoModel?.let { pseudo ->
+        PseudoModelInfoDialog(
+            pseudo = pseudo,
+            models = models,
+            onDismiss = { inspectedPseudoModel = null },
+            modelsAvailabilityStale = modelsAvailabilityStale,
+        )
+    }
+
     HordeAdaptiveModalDialog(
         modifier = Modifier.testTag("model_picker_dialog"),
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = effectiveFilter.twoColumns,
+        twoColumnsRequested = effectiveFilter.effectiveColumns() >= 2,
         header = { metrics ->
             ModelBrowserHeader(
                 title = "Select Models (${filteredPseudoModels.size + filtered.size})",
                 selectable = true,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = effectiveFilter.twoColumns,
+                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
-                onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
         },
         footer = {
-            HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
+            val actionLabel = if (multiModelEnabled) "Confirm" else "Done"
+            HordeTextButton(
+                tooltip = actionLabel,
+                onClick = onDismiss,
+                modifier = Modifier.testTag("model_picker_confirm_button"),
+            ) {
+                Text(actionLabel)
+            }
         },
     ) { metrics ->
+        val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(metrics.availableWidth.value)
+        val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
+            requested = effectiveFilter.effectiveColumns(),
+            availableWidthDp = metrics.availableWidth.value,
+        )
         ModelBrowserBody(
             models = models,
             filteredPseudoModels = filteredPseudoModels,
@@ -1768,16 +1816,25 @@ fun ModelPickerDialog(
             currentClipSkip = currentClipSkip,
             activeFilter = effectiveFilter,
             availableCategories = availableCategories,
-            twoColumnsActive = metrics.twoColumnsActive,
+            resolvedColumns = resolvedColumns,
+            maxColumns = maxColumns,
             gridModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
             onUpdateFilter = updateFilter,
-            onToggleModel = onToggleModel,
+            onToggleModel = { modelName ->
+                if (selectionAllowed) {
+                    onToggleModel(modelName)
+                }
+            },
             onChangeDispatchMode = onChangeDispatchMode,
             onSaveDefaults = onSaveDefaults,
             onResetDefaults = onResetDefaults,
-            onApplyModel = onApplyModel,
+            onApplyModel = { model ->
+                if (selectionAllowed) {
+                    onApplyModel(model)
+                }
+            },
             onTapModel = { model ->
                 if (onTapModel != null) {
                     onTapModel(model)
@@ -1785,6 +1842,7 @@ fun ModelPickerDialog(
                     inspectedModel = model
                 }
             },
+            onTapPseudoModel = { pseudo -> inspectedPseudoModel = pseudo },
             modelsAvailabilityStale = modelsAvailabilityStale,
             modelsFetchError = modelsFetchError,
             onRefreshModels = onRefreshModels,
@@ -1796,6 +1854,8 @@ fun ModelPickerDialog(
             modelPresets = modelPresets,
             categoryPresets = categoryPresets,
             modelSelectionDispatchMode = modelSelectionDispatchMode,
+            isModelOverride = isModelOverride,
+            modelOverrideCompatibility = modelOverrideCompatibility,
         )
     }
 }
@@ -1836,6 +1896,11 @@ fun ModelBrowserContent(
     modelPresets: Map<String, UserModelPreset> = emptyMap(),
     categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
     modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
+    isModelOverride: Boolean = false,
+    modelOverrideCompatibility: ModelOverrideCompatibility = ModelOverrideCompatibility.ALLOWED,
+    onUseModel: ((HordeModel) -> Unit)? = null,
+    onUsePseudoModel: ((PseudoModel) -> Unit)? = null,
+    onFilterGalleryModel: ((HordeModel) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -1895,8 +1960,12 @@ fun ModelBrowserContent(
             .testTag(if (selectable) "models_browser_selectable" else "models_fullscreen_browser"),
     ) {
         val availableWidth = if (maxWidth != Dp.Infinity) maxWidth else LocalConfiguration.current.screenWidthDp.dp
-        val supportsTwoColumns = availableWidth >= 520.dp
-        val twoColumnsActive = effectiveFilter.twoColumns && supportsTwoColumns
+        val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(availableWidth.value)
+        val supportsTwoColumns = maxColumns >= 2
+        val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
+            requested = effectiveFilter.effectiveColumns(),
+            availableWidthDp = availableWidth.value,
+        )
 
         Column(
             modifier = Modifier
@@ -1917,13 +1986,13 @@ fun ModelBrowserContent(
                 selectable = selectable,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = effectiveFilter.twoColumns,
+                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
-                onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -1942,7 +2011,8 @@ fun ModelBrowserContent(
                 currentClipSkip = currentClipSkip,
                 activeFilter = effectiveFilter,
                 availableCategories = availableCategories,
-                twoColumnsActive = twoColumnsActive,
+                resolvedColumns = resolvedColumns,
+                maxColumns = maxColumns,
                 gridModifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -1973,6 +2043,11 @@ fun ModelBrowserContent(
                 modelPresets = modelPresets,
                 categoryPresets = categoryPresets,
                 modelSelectionDispatchMode = modelSelectionDispatchMode,
+                isModelOverride = isModelOverride,
+                modelOverrideCompatibility = modelOverrideCompatibility,
+                onUseModel = onUseModel,
+                onUsePseudoModel = onUsePseudoModel,
+                onFilterGalleryModel = onFilterGalleryModel,
             )
         }
     }
@@ -2094,7 +2169,8 @@ private fun ModelBrowserBody(
     currentClipSkip: Int,
     activeFilter: ModelsPickerFilterState,
     availableCategories: List<String>,
-    twoColumnsActive: Boolean,
+    resolvedColumns: Int,
+    maxColumns: Int,
     gridModifier: Modifier,
     onUpdateFilter: ((ModelsPickerFilterState) -> ModelsPickerFilterState) -> Unit,
     onToggleModel: (String) -> Unit,
@@ -2116,7 +2192,30 @@ private fun ModelBrowserBody(
     modelPresets: Map<String, UserModelPreset> = emptyMap(),
     categoryPresets: Map<ModelBaselineKind, UserModelPreset> = emptyMap(),
     modelSelectionDispatchMode: ModelSelectionDispatchMode = ModelSelectionDispatchMode.HORDE_CHOSEN,
+    isModelOverride: Boolean = false,
+    modelOverrideCompatibility: ModelOverrideCompatibility = ModelOverrideCompatibility.ALLOWED,
+    onUseModel: ((HordeModel) -> Unit)? = null,
+    onUsePseudoModel: ((PseudoModel) -> Unit)? = null,
+    onFilterGalleryModel: ((HordeModel) -> Unit)? = null,
 ) {
+    val twoColumnsActive = resolvedColumns >= 2
+    val selectionAllowed = !isModelOverride || modelOverrideCompatibility.isAllowed
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val hasFullPageActions = !selectable && (onUseModel != null || onFilterGalleryModel != null)
+    val compactCardHeight = when {
+        (selectable || hasFullPageActions) && twoColumnsActive -> 228.dp * fontScale
+        selectable || hasFullPageActions -> 192.dp * fontScale
+        else -> 142.dp * fontScale
+    }
+
+    var enlargedPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    enlargedPreview?.let { (title, url) ->
+        EnlargedPreviewDialog(
+            title = title,
+            previewUrl = url,
+            onDismiss = { enlargedPreview = null },
+        )
+    }
     var currentPage by rememberSaveable(
         pagedMode,
         activeFilter.filterPseudo,
@@ -2151,6 +2250,9 @@ private fun ModelBrowserBody(
         filteredModels
     }
 
+    if (isModelOverride && !modelOverrideCompatibility.isAllowed) {
+        ModelOverrideBlockedBanner(compatibility = modelOverrideCompatibility)
+    }
     ResponsiveSearchAndFilters(
         searchField = {
             PickerSearchField(
@@ -2187,6 +2289,19 @@ private fun ModelBrowserBody(
                     availableCategories = availableCategories,
                     triggerTestTag = "models_category_dropdown",
                     onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
+                )
+            }
+            PickerPresentationDropdown(
+                selectedPresentation = activeFilter.effectivePresentation(),
+                triggerTestTag = "models_view_dropdown",
+                onSelectPresentation = { mode -> onUpdateFilter { it.withPresentation(mode) } },
+            )
+            if (maxColumns > 1) {
+                PickerColumnsDropdown(
+                    selectedColumns = resolvedColumns,
+                    maxColumns = maxColumns,
+                    triggerTestTag = "models_columns_dropdown",
+                    onSelectColumns = { cols -> onUpdateFilter { it.withColumns(cols) } },
                 )
             }
         },
@@ -2294,9 +2409,9 @@ private fun ModelBrowserBody(
 
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
+        columns = GridCells.Fixed(resolvedColumns),
         modifier = gridModifier
-            .testTag(if (twoColumnsActive) "models_picker_grid_2col" else "models_picker_grid_1col"),
+            .testTag("models_picker_grid_${resolvedColumns}col"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -2333,78 +2448,117 @@ private fun ModelBrowserBody(
                     )
                     .clickable {
                         if (selectable) {
-                            onToggleModel(pseudo.displayName)
+                            if (selectionAllowed) {
+                                onToggleModel(pseudo.displayName)
+                            }
                         } else {
                             onTapPseudoModel(pseudo)
                         }
                     }
                     .testTag("pseudo_model_card_${pseudo.styleId}"),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(cardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                pseudo.displayName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HordeColors.TextPrimary,
-                                maxLines = if (twoColumnsActive) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                            )
-                            Text(
-                                text = "Pseudo-model",
-                                fontSize = 10.sp,
-                                color = HordeColors.TealSoft,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                            )
-                        }
-                        Text(
-                            text = groupInfo,
-                            fontSize = 11.sp,
-                            color = HordeColors.TextMuted,
-                            maxLines = if (twoColumnsActive) 2 else 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (matchedForBadge.isNotEmpty()) {
-                            val totalPseudoWorkers = matchedForBadge.sumOf { it.workers.coerceAtLeast(0) }
-                            val activePseudoModels = matchedForBadge.count { it.workers > 0 }
-                            val staleTag = if (modelsAvailabilityStale && totalPseudoWorkers > 0) " (cached)" else ""
-                            val badgeText = "${HordeModelAvailability.formatWorkerCount(totalPseudoWorkers)}$staleTag · $activePseudoModels/${matchedForBadge.size} active"
-                            Surface(
-                                color = if (totalPseudoWorkers > 0) HordeColors.TealContainer else HordeColors.CardSurface,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.padding(top = 2.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    text = badgeText,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    pseudo.displayName,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (totalPseudoWorkers > 0) HordeColors.TealSoft else HordeColors.AmberText,
-                                    maxLines = 1,
+                                    color = HordeColors.TextPrimary,
+                                    maxLines = if (twoColumnsActive) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        .testTag("pseudo_model_worker_badge_${pseudo.styleId}"),
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                                Text(
+                                    text = "Pseudo-model",
+                                    fontSize = 10.sp,
+                                    color = HordeColors.TealSoft,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                            }
+                            Text(
+                                text = groupInfo,
+                                fontSize = 11.sp,
+                                color = HordeColors.TextMuted,
+                                maxLines = if (twoColumnsActive) 2 else 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (matchedForBadge.isNotEmpty()) {
+                                val totalPseudoWorkers = matchedForBadge.sumOf { it.workers.coerceAtLeast(0) }
+                                val activePseudoModels = matchedForBadge.count { it.workers > 0 }
+                                val staleTag = if (modelsAvailabilityStale && totalPseudoWorkers > 0) " (cached)" else ""
+                                val badgeText = "${HordeModelAvailability.formatWorkerCount(totalPseudoWorkers)}$staleTag · $activePseudoModels/${matchedForBadge.size} active"
+                                Surface(
+                                    color = if (totalPseudoWorkers > 0) HordeColors.TealContainer else HordeColors.CardSurface,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.padding(top = 2.dp),
+                                ) {
+                                    Text(
+                                        text = badgeText,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (totalPseudoWorkers > 0) HordeColors.TealSoft else HordeColors.AmberText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag("pseudo_model_worker_badge_${pseudo.styleId}"),
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            HordeIconButton(
+                                tooltip = "Inspect ${pseudo.displayName} details",
+                                onClick = { onTapPseudoModel(pseudo) },
+                                modifier = Modifier.testTag("pseudo_model_info_button_${pseudo.styleId}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "Inspect ${pseudo.displayName}",
+                                    tint = HordeColors.TealSoft,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (selectable) {
+                                RadioButton(
+                                    selected = selected,
+                                    enabled = selectionAllowed,
+                                    onClick = {
+                                        if (selectionAllowed) {
+                                            onToggleModel(pseudo.displayName)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("pseudo_model_select_control_${pseudo.styleId}"),
                                 )
                             }
                         }
                     }
-                    if (selectable) {
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onToggleModel(pseudo.displayName) },
-                            modifier = Modifier.testTag("pseudo_model_select_control_${pseudo.styleId}"),
+                    if (!selectable && onUsePseudoModel != null) {
+                        BrowserCardActionButton(
+                            label = "Use",
+                            tooltip = "Use ${pseudo.displayName} in Image Generation",
+                            testTag = "pseudo_model_use_button_${pseudo.styleId}",
+                            enabled = selectionAllowed,
+                            highlight = true,
+                            onClick = { onUsePseudoModel(pseudo) },
                         )
                     }
                 }
@@ -2413,202 +2567,295 @@ private fun ModelBrowserBody(
         gridItems(displayedModels, key = { it.name }) { model ->
             val selected = selectable && model.name in selectedModels
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
-            val hasPreview = showModelPreviews && model.previewImageUrls.isNotEmpty()
+            val isLargePresentation = activeFilter.effectivePresentation() == BrowserPresentation.LARGE
             val previewUrl = model.previewImageUrls.firstOrNull()
+            val hasCompactPreview = !isLargePresentation && showModelPreviews && previewUrl != null
+            val hasLargeOutline = false
+            val textOutline = if (isLargePresentation) hasLargeOutline else hasCompactPreview
 
-            PreviewOverlayCard(
-                selected = selected,
-                cornerRadius = 12.dp,
-                minPreviewHeight = 96.dp,
-                previewUrl = if (hasPreview) previewUrl else null,
-                previewContentDescription = model.name,
-                cardTestTag = "model_card_${model.name}",
-                previewBgTestTag = "model_card_preview_bg_${model.name}",
-                onClickLabel = if (selectable) {
-                    if (selected) "Deselect ${model.name}" else "Select ${model.name}"
-                } else {
-                    "Inspect ${model.name} details"
-                },
-                onClick = {
-                    if (selectable) {
-                        onToggleModel(model.name)
-                    } else {
-                        onTapModel(model)
-                    }
-                },
-            ) {
-                Column(modifier = Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClickLabel = "Inspect ${model.name} details",
-                                            onClick = { onTapModel(model) },
-                                        )
-                                        .padding(top = 4.dp, bottom = 4.dp, end = 6.dp)
-                                        .testTag("model_name_button_${model.name}"),
-                                ) {
-                                    OutlinedText(
-                                        text = model.name,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (hasPreview) Color.White else HordeColors.TextPrimary,
-                                        outlineColor = Color.Black,
-                                        hasOutline = hasPreview,
-                                        maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+            val cardInnerContent: @Composable () -> Unit = {
+                Column(
+                    modifier = Modifier
+                        .let { base -> if (!isLargePresentation) base.fillMaxHeight() else base.fillMaxWidth() }
+                        .padding(cardPadding),
+                    verticalArrangement = if (!isLargePresentation) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "Inspect ${model.name} details",
+                                        onClick = { onTapModel(model) },
                                     )
-                                    Icon(
-                                        imageVector = Icons.Outlined.Info,
-                                        contentDescription = "Inspect ${model.name}",
-                                        tint = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
+                                    .padding(top = 4.dp, bottom = 4.dp, end = 6.dp)
+                                    .testTag("model_name_button_${model.name}"),
+                            ) {
                                 OutlinedText(
-                                    text = HordeModelAvailability.formatCardSubtitle(
-                                        model = model,
-                                        isStale = modelsAvailabilityStale,
-                                    ),
-                                    fontSize = 11.sp,
-                                    color = when {
-                                        hasPreview -> Color.White.copy(alpha = 0.9f)
-                                        model.workers <= 0 && model.availabilityKnown -> HordeColors.AmberText
-                                        else -> HordeColors.TextMuted
-                                    },
+                                    text = model.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (textOutline) Color.White else HordeColors.TextPrimary,
                                     outlineColor = Color.Black,
-                                    hasOutline = hasPreview,
-                                    maxLines = if (twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    hasOutline = textOutline,
+                                    maxLines = if (!isLargePresentation || twoColumnsActive) 2 else Int.MAX_VALUE,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "Inspect ${model.name}",
+                                    tint = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            OutlinedText(
+                                text = HordeModelAvailability.formatCardSubtitle(
+                                    model = model,
+                                    isStale = modelsAvailabilityStale,
+                                ),
+                                fontSize = 11.sp,
+                                color = when {
+                                    textOutline -> Color.White.copy(alpha = 0.9f)
+                                    model.workers <= 0 && model.availabilityKnown -> HordeColors.AmberText
+                                    else -> HordeColors.TextMuted
+                                },
+                                outlineColor = Color.Black,
+                                hasOutline = textOutline,
+                                maxLines = if (!isLargePresentation || twoColumnsActive) 2 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isLargePresentation && model.description.isNotBlank()) {
+                                Text(
+                                    text = model.description,
+                                    fontSize = 11.sp,
+                                    color = HordeColors.TextSecondary,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val isUnknownAvailability = !model.availabilityKnown && model.workers <= 0
-                                val isOfflineModel = model.availabilityKnown && model.workers <= 0
-                                val workerBadgeLabel = when {
-                                    isUnknownAvailability -> "Availability unknown"
-                                    isOfflineModel -> "0 workers · Offline"
-                                    modelsAvailabilityStale || !model.availabilityKnown ->
-                                        "${HordeModelAvailability.formatWorkerCount(model.workers)} (cached)"
-                                    else -> HordeModelAvailability.formatWorkerCount(model.workers)
-                                }
-                                Surface(
-                                    color = when {
-                                        hasPreview -> Color.Black.copy(alpha = 0.65f)
-                                        isOfflineModel -> HordeColors.CardSurface
-                                        isUnknownAvailability -> HordeColors.CardSurface
-                                        else -> HordeColors.TealContainer
-                                    },
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.padding(top = 3.dp),
-                                ) {
-                                    Text(
-                                        text = workerBadgeLabel,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = when {
-                                            isOfflineModel -> HordeColors.AmberText
-                                            isUnknownAvailability -> HordeColors.TextMuted
-                                            hasPreview -> Color.White
-                                            else -> HordeColors.TealSoft
-                                        },
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            .testTag("model_worker_badge_${model.name}"),
-                                    )
-                                }
-                                val normKey = ModelPresetResolver.normalizeModelKey(model.name)
-                                val hasModelPreset = modelPresets.keys.any { ModelPresetResolver.normalizeModelKey(it) == normKey }
-                                val kind = ModelBaselines.classifyModel(model)
-                                val hasCategoryPreset = categoryPresets.containsKey(kind)
-                                if (hasModelPreset || hasCategoryPreset) {
-                                    OutlinedText(
-                                        text = if (hasModelPreset) "Preset saved" else "${kind.displayLabel} preset",
-                                        fontSize = 10.sp,
-                                        color = HordeColors.TealSoft,
-                                        outlineColor = Color.Black,
-                                        hasOutline = hasPreview,
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .testTag("model_preset_badge_${model.name}"),
-                                    )
-                                }
                             }
-                            if (selectable) {
-                                if (multiModelEnabled) {
-                                    Checkbox(
-                                        checked = selected,
-                                        onCheckedChange = { onToggleModel(model.name) },
-                                        modifier = Modifier.testTag("model_select_control_${model.name}"),
-                                    )
-                                } else {
-                                    RadioButton(
-                                        selected = selected,
-                                        onClick = { onToggleModel(model.name) },
-                                        modifier = Modifier.testTag("model_select_control_${model.name}"),
-                                    )
-                                }
+                            val isUnknownAvailability = !model.availabilityKnown && model.workers <= 0
+                            val isOfflineModel = model.availabilityKnown && model.workers <= 0
+                            val workerBadgeLabel = when {
+                                isUnknownAvailability -> "Availability unknown"
+                                isOfflineModel -> "0 workers · Offline"
+                                modelsAvailabilityStale || !model.availabilityKnown ->
+                                    "${HordeModelAvailability.formatWorkerCount(model.workers)} (cached)"
+                                else -> HordeModelAvailability.formatWorkerCount(model.workers)
+                            }
+                            Surface(
+                                color = when {
+                                    textOutline -> Color.Black.copy(alpha = 0.65f)
+                                    isOfflineModel -> HordeColors.CardSurface
+                                    isUnknownAvailability -> HordeColors.CardSurface
+                                    else -> HordeColors.TealContainer
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.padding(top = 3.dp),
+                            ) {
+                                Text(
+                                    text = workerBadgeLabel,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        isOfflineModel -> HordeColors.AmberText
+                                        isUnknownAvailability -> HordeColors.TextMuted
+                                        textOutline -> Color.White
+                                        else -> HordeColors.TealSoft
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("model_worker_badge_${model.name}"),
+                                )
+                            }
+                            val normKey = ModelPresetResolver.normalizeModelKey(model.name)
+                            val hasModelPreset = modelPresets.keys.any { ModelPresetResolver.normalizeModelKey(it) == normKey }
+                            val kind = ModelBaselines.classifyModel(model)
+                            val hasCategoryPreset = categoryPresets.containsKey(kind)
+                            if (hasModelPreset || hasCategoryPreset) {
+                                OutlinedText(
+                                    text = if (hasModelPreset) "Preset saved" else "${kind.displayLabel} preset",
+                                    fontSize = 10.sp,
+                                    color = HordeColors.TealSoft,
+                                    outlineColor = Color.Black,
+                                    hasOutline = textOutline,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .testTag("model_preset_badge_${model.name}"),
+                                )
                             }
                         }
                         if (selectable) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                HordeTooltipBox(tooltip = "Apply model defaults") {
-                                    OutlinedText(
-                                        text = "Use defaults",
-                                        fontSize = 11.sp,
-                                        color = HordeColors.TealSoft,
-                                        outlineColor = Color.Black,
-                                        hasOutline = hasPreview,
-                                        modifier = Modifier
-                                            .clickable { onApplyModel(model) }
-                                            .testTag("model_use_defaults_button_${model.name}"),
-                                    )
-                                }
-                                val cfgStr = String.format(java.util.Locale.US, "%.1f", currentCfg)
-                                HordeTooltipBox(tooltip = "Save preset (${currentSteps}s, CFG $cfgStr, $currentSampler/$currentScheduler, clip $currentClipSkip, ${currentWidth}×${currentHeight})") {
-                                    OutlinedText(
-                                        text = "Save ($currentSteps / $currentSampler)",
-                                        fontSize = 11.sp,
-                                        color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextSecondary,
-                                        outlineColor = Color.Black,
-                                        hasOutline = hasPreview,
-                                        modifier = Modifier
-                                            .clickable { onSaveDefaults(model.name) }
-                                            .testTag("model_save_defaults_button_${model.name}"),
-                                    )
-                                }
-                                HordeTooltipBox(tooltip = "Reset to original defaults") {
-                                    OutlinedText(
-                                        text = "Reset",
-                                        fontSize = 11.sp,
-                                        color = if (hasPreview) Color.White.copy(alpha = 0.75f) else HordeColors.TextMuted,
-                                        outlineColor = Color.Black,
-                                        hasOutline = hasPreview,
-                                        modifier = Modifier
-                                            .clickable { onResetDefaults(model.name) }
-                                            .testTag("model_reset_defaults_button_${model.name}"),
-                                    )
-                                }
+                            if (multiModelEnabled) {
+                                Checkbox(
+                                    checked = selected,
+                                    enabled = selectionAllowed,
+                                    onCheckedChange = {
+                                        if (selectionAllowed) {
+                                            onToggleModel(model.name)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("model_select_control_${model.name}"),
+                                )
+                            } else {
+                                RadioButton(
+                                    selected = selected,
+                                    enabled = selectionAllowed,
+                                    onClick = {
+                                        if (selectionAllowed) {
+                                            onToggleModel(model.name)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("model_select_control_${model.name}"),
+                                )
+                            }
+                        }
+                    }
+                    if (selectable) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            HordeTooltipBox(tooltip = "Apply model defaults") {
+                                OutlinedText(
+                                    text = "Use defaults",
+                                    fontSize = 11.sp,
+                                    color = if (selectionAllowed) HordeColors.TealSoft else HordeColors.TextMuted.copy(alpha = 0.6f),
+                                    outlineColor = Color.Black,
+                                    hasOutline = textOutline,
+                                    modifier = Modifier
+                                        .clickable(enabled = selectionAllowed) { onApplyModel(model) }
+                                        .testTag("model_use_defaults_button_${model.name}"),
+                                )
+                            }
+                            val cfgStr = String.format(java.util.Locale.US, "%.1f", currentCfg)
+                            HordeTooltipBox(tooltip = "Save preset (${currentSteps}s, CFG $cfgStr, $currentSampler/$currentScheduler, clip $currentClipSkip, ${currentWidth}×${currentHeight})") {
+                                OutlinedText(
+                                    text = "Save ($currentSteps / $currentSampler)",
+                                    fontSize = 11.sp,
+                                    color = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TextSecondary,
+                                    outlineColor = Color.Black,
+                                    hasOutline = textOutline,
+                                    modifier = Modifier
+                                        .clickable { onSaveDefaults(model.name) }
+                                        .testTag("model_save_defaults_button_${model.name}"),
+                                )
+                            }
+                            HordeTooltipBox(tooltip = "Reset to original defaults") {
+                                OutlinedText(
+                                    text = "Reset",
+                                    fontSize = 11.sp,
+                                    color = if (textOutline) Color.White.copy(alpha = 0.75f) else HordeColors.TextMuted,
+                                    outlineColor = Color.Black,
+                                    hasOutline = textOutline,
+                                    modifier = Modifier
+                                        .clickable { onResetDefaults(model.name) }
+                                        .testTag("model_reset_defaults_button_${model.name}"),
+                                )
+                            }
+                        }
+                    } else if (hasFullPageActions) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (onUseModel != null) {
+                                BrowserCardActionButton(
+                                    label = "Use",
+                                    tooltip = "Use ${model.name} without overwriting your current settings",
+                                    testTag = "model_use_button_${model.name}",
+                                    enabled = selectionAllowed,
+                                    hasOutline = textOutline,
+                                    highlight = true,
+                                    onClick = { onUseModel(model) },
+                                )
+                            }
+                            if (onFilterGalleryModel != null) {
+                                BrowserCardActionButton(
+                                    label = "Filter gallery",
+                                    tooltip = "Show Gallery images produced by ${model.name}",
+                                    testTag = "model_filter_gallery_button_${model.name}",
+                                    hasOutline = textOutline,
+                                    onClick = { onFilterGalleryModel(model) },
+                                )
                             }
                         }
                     }
                 }
+            }
+
+            if (isLargePresentation) {
+                BrowserLargeCard(
+                    selected = selected,
+                    cornerRadius = 12.dp,
+                    previewUrl = if (showModelPreviews) previewUrl else null,
+                    previewContentDescription = model.name,
+                    showEmptyPreviewPlaceholder = showModelPreviews,
+                    emptyPlaceholderText = model.baseline.ifBlank { "Model" },
+                    cardTestTag = "model_card_${model.name}",
+                    previewTestTag = "model_large_preview_${model.name}",
+                    onClickLabel = if (selectable) {
+                        if (selected) "Deselect ${model.name}" else "Select ${model.name}"
+                    } else {
+                        "Inspect ${model.name} details"
+                    },
+                    onClick = {
+                        if (selectable) {
+                            if (selectionAllowed) {
+                                onToggleModel(model.name)
+                            }
+                        } else {
+                            onTapModel(model)
+                        }
+                    },
+                    onClickPreview = {
+                        if (previewUrl != null) {
+                            enlargedPreview = model.name to previewUrl
+                        }
+                    },
+                    content = cardInnerContent,
+                )
+            } else {
+                PreviewOverlayCard(
+                    selected = selected,
+                    cornerRadius = 12.dp,
+                    minPreviewHeight = 96.dp,
+                    previewUrl = if (hasCompactPreview) previewUrl else null,
+                    previewContentDescription = model.name,
+                    cardTestTag = "model_card_${model.name}",
+                    previewBgTestTag = "model_card_preview_bg_${model.name}",
+                    onClickLabel = if (selectable) {
+                        if (selected) "Deselect ${model.name}" else "Select ${model.name}"
+                    } else {
+                        "Inspect ${model.name} details"
+                    },
+                    onClick = {
+                        if (selectable) {
+                            if (selectionAllowed) {
+                                onToggleModel(model.name)
+                            }
+                        } else {
+                            onTapModel(model)
+                        }
+                    },
+                    modifier = Modifier.height(compactCardHeight),
+                    fillHeight = true,
+                    content = cardInnerContent,
+                )
+            }
         }
     }
     if (pageRange != null && pageRange.totalItems > 0) {
@@ -2671,6 +2918,25 @@ fun ModelInfoDialog(
     ) {
         if (fullDescription.isNotBlank()) {
                 DetailRow(label = "Description", value = fullDescription)
+            }
+            val cleanHomepage = model.homepage.trim()
+            if (cleanHomepage.isNotEmpty()) {
+                val uriHandler = LocalUriHandler.current
+                val isWebUrl = cleanHomepage.startsWith("https://", ignoreCase = true) ||
+                    cleanHomepage.startsWith("http://", ignoreCase = true)
+                DetailRow(
+                    label = "Homepage",
+                    value = cleanHomepage,
+                    valueColor = if (isWebUrl) HordeColors.TealSoft else HordeColors.TextPrimary,
+                    onClick = if (isWebUrl) {
+                        { runCatching { uriHandler.openUri(cleanHomepage) } }
+                    } else {
+                        null
+                    },
+                    tooltip = if (isWebUrl) "Open model homepage" else null,
+                    onClickLabel = if (isWebUrl) "Open homepage for ${model.name}" else null,
+                    valueTestTag = "model_info_homepage_row",
+                )
             }
             DetailRow(label = "Baseline", value = model.baseline)
             if (model.modelStyle.isNotBlank()) {
@@ -2803,6 +3069,7 @@ fun StylesPickerDialog(
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
     onInspectCreator: ((String) -> Unit)? = null,
+    onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -2840,26 +3107,38 @@ fun StylesPickerDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = effectiveFilter.twoColumns,
+        twoColumnsRequested = effectiveFilter.effectiveColumns() >= 2,
         header = { metrics ->
             StylesBrowserHeader(
                 title = "Select Style (${filtered.count { it.id != "none" }})",
                 selectable = true,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = effectiveFilter.twoColumns,
+                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
-                onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
         },
         footer = {
-            HordeTextButton(tooltip = "Done", onClick = onDismiss) { Text("Done") }
+            val actionLabel = if (multiStyleEnabled) "Confirm" else "Done"
+            HordeTextButton(
+                tooltip = actionLabel,
+                onClick = onDismiss,
+                modifier = Modifier.testTag("styles_picker_confirm_button"),
+            ) {
+                Text(actionLabel)
+            }
         },
     ) { metrics ->
+        val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(metrics.availableWidth.value)
+        val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
+            requested = effectiveFilter.effectiveColumns(),
+            availableWidthDp = metrics.availableWidth.value,
+        )
         StylesBrowserBody(
             filteredStyles = filtered,
             selectedStyleIds = selectedStyleIds,
@@ -2867,7 +3146,8 @@ fun StylesPickerDialog(
             multiStyleEnabled = multiStyleEnabled,
             activeFilter = effectiveFilter,
             availableCategories = availableCategories,
-            twoColumnsActive = metrics.twoColumnsActive,
+            resolvedColumns = resolvedColumns,
+            maxColumns = maxColumns,
             gridModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
@@ -2884,6 +3164,7 @@ fun StylesPickerDialog(
             },
             pagedMode = pagedMode,
             onInspectCreator = onInspectCreator,
+            onApplyStyleSettings = onApplyStyleSettings,
         )
     }
 }
@@ -2903,6 +3184,9 @@ fun StylesBrowserContent(
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
     onInspectCreator: ((String) -> Unit)? = null,
+    onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
+    onUseStyle: ((HordeStyle) -> Unit)? = null,
+    onFilterGalleryStyle: ((HordeStyle) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -2946,8 +3230,12 @@ fun StylesBrowserContent(
             .testTag(if (selectable) "styles_browser_selectable" else "styles_fullscreen_browser"),
     ) {
         val availableWidth = if (maxWidth != Dp.Infinity) maxWidth else LocalConfiguration.current.screenWidthDp.dp
-        val supportsTwoColumns = availableWidth >= 520.dp
-        val twoColumnsActive = effectiveFilter.twoColumns && supportsTwoColumns
+        val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(availableWidth.value)
+        val supportsTwoColumns = maxColumns >= 2
+        val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
+            requested = effectiveFilter.effectiveColumns(),
+            availableWidthDp = availableWidth.value,
+        )
 
         Column(
             modifier = Modifier
@@ -2963,12 +3251,12 @@ fun StylesBrowserContent(
                 },
                 selectable = selectable,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = effectiveFilter.twoColumns,
+                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
-                onToggleTwoColumns = { checked -> updateFilter { it.copy(twoColumns = checked) } },
+                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -2979,7 +3267,8 @@ fun StylesBrowserContent(
                 multiStyleEnabled = multiStyleEnabled,
                 activeFilter = effectiveFilter,
                 availableCategories = availableCategories,
-                twoColumnsActive = twoColumnsActive,
+                resolvedColumns = resolvedColumns,
+                maxColumns = maxColumns,
                 gridModifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -2996,6 +3285,9 @@ fun StylesBrowserContent(
                 },
                 pagedMode = pagedMode,
                 onInspectCreator = onInspectCreator,
+                onApplyStyleSettings = onApplyStyleSettings,
+                onUseStyle = onUseStyle,
+                onFilterGalleryStyle = onFilterGalleryStyle,
             )
         }
     }
@@ -3115,7 +3407,8 @@ private fun StylesBrowserBody(
     multiStyleEnabled: Boolean,
     activeFilter: StylesPickerFilterState,
     availableCategories: List<String>,
-    twoColumnsActive: Boolean,
+    resolvedColumns: Int,
+    maxColumns: Int,
     gridModifier: Modifier,
     onUpdateFilter: ((StylesPickerFilterState) -> StylesPickerFilterState) -> Unit,
     onSelect: (HordeStyle) -> Unit,
@@ -3123,7 +3416,31 @@ private fun StylesBrowserBody(
     pagedMode: Boolean = false,
     pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
     onInspectCreator: ((String) -> Unit)? = null,
+    onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
+    onUseStyle: ((HordeStyle) -> Unit)? = null,
+    onFilterGalleryStyle: ((HordeStyle) -> Unit)? = null,
 ) {
+    val twoColumnsActive = resolvedColumns >= 2
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val hasCardActions = if (selectable) {
+        onApplyStyleSettings != null
+    } else {
+        onUseStyle != null || onApplyStyleSettings != null || onFilterGalleryStyle != null
+    }
+    val compactCardHeight = when {
+        hasCardActions && twoColumnsActive -> 232.dp * fontScale
+        hasCardActions -> 192.dp * fontScale
+        else -> 138.dp * fontScale
+    }
+
+    var enlargedStylePreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    enlargedStylePreview?.let { (title, url) ->
+        EnlargedPreviewDialog(
+            title = title,
+            previewUrl = url,
+            onDismiss = { enlargedStylePreview = null },
+        )
+    }
     var currentPage by rememberSaveable(
         pagedMode,
         activeFilter.query,
@@ -3207,6 +3524,19 @@ private fun StylesBrowserBody(
                 triggerTestTag = "styles_category_dropdown",
                 onSelectCategory = { cat -> onUpdateFilter { it.copy(selectedCategory = cat) } },
             )
+            PickerPresentationDropdown(
+                selectedPresentation = activeFilter.effectivePresentation(),
+                triggerTestTag = "styles_view_dropdown",
+                onSelectPresentation = { mode -> onUpdateFilter { it.withPresentation(mode) } },
+            )
+            if (maxColumns > 1) {
+                PickerColumnsDropdown(
+                    selectedColumns = resolvedColumns,
+                    maxColumns = maxColumns,
+                    triggerTestTag = "styles_columns_dropdown",
+                    onSelectColumns = { cols -> onUpdateFilter { it.withColumns(cols) } },
+                )
+            }
         },
     )
 
@@ -3222,9 +3552,9 @@ private fun StylesBrowserBody(
 
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Fixed(if (twoColumnsActive) 2 else 1),
+        columns = GridCells.Fixed(resolvedColumns),
         modifier = gridModifier
-            .testTag(if (twoColumnsActive) "styles_picker_grid_2col" else "styles_picker_grid_1col"),
+            .testTag("styles_picker_grid_${resolvedColumns}col"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -3234,48 +3564,22 @@ private fun StylesBrowserBody(
             val previews = style.previewImageUrls.ifEmpty {
                 listOfNotNull(style.previewImageUrl)
             }
+            val isLargePresentation = activeFilter.effectivePresentation() == BrowserPresentation.LARGE
             val previewUrl = previews.firstOrNull()
-            val hasPreview = previewUrl != null && style.id != "none"
-            val sourceLabel = when {
-                style.inApi && style.inRepo -> "Styles API · Repo"
-                style.inApi -> "Styles API"
-                style.inRepo -> "Styles repo"
-                else -> style.source
-            }
-            val subtitle = buildList {
-                add(sourceLabel)
-                style.model?.let { add(it) }
-                if (style.categories.isNotEmpty()) {
-                    add(style.categories.take(2).joinToString(", "))
-                }
-            }.joinToString(" · ")
+            val hasCompactPreview = !isLargePresentation && previewUrl != null && style.id != "none"
+            val textOutline = !isLargePresentation && hasCompactPreview
+            val subtitle = ModelStyleBrowserEngine.formatStyleCardSubtitle(style)
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
 
-            PreviewOverlayCard(
-                selected = active,
-                cornerRadius = 10.dp,
-                minPreviewHeight = 80.dp,
-                previewUrl = if (hasPreview) previewUrl else null,
-                previewContentDescription = style.name,
-                cardTestTag = "style_card_${style.id}",
-                previewBgTestTag = "style_card_preview_bg_${style.id}",
-                onClickLabel = when {
-                    selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
-                    selectable -> "Select ${style.name}"
-                    else -> "Inspect ${style.name} details"
-                },
-                onClick = {
-                    if (selectable) {
-                        onSelect(style)
-                    } else if (style.id != "none") {
-                        onTapStyle(style)
-                    }
-                },
-            ) {
-                Row(
+            val cardInnerContent: @Composable () -> Unit = {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .let { base -> if (!isLargePresentation) base.fillMaxHeight() else base.fillMaxWidth() }
                         .padding(cardPadding),
+                    verticalArrangement = if (!isLargePresentation) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -3304,17 +3608,17 @@ private fun StylesBrowserBody(
                                             text = style.name,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = if (hasPreview) Color.White else HordeColors.TextPrimary,
+                                            color = if (textOutline) Color.White else HordeColors.TextPrimary,
                                             outlineColor = Color.Black,
-                                            hasOutline = hasPreview,
-                                            maxLines = if (twoColumnsActive) 2 else 1,
+                                            hasOutline = textOutline,
+                                            maxLines = if (!isLargePresentation || twoColumnsActive) 2 else 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
                                         Icon(
                                             imageVector = Icons.Outlined.Info,
                                             contentDescription = "Inspect ${style.name}",
-                                            tint = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
+                                            tint = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TealSoft,
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
@@ -3326,7 +3630,7 @@ private fun StylesBrowserBody(
                                         color = HordeColors.TextPrimary,
                                         outlineColor = Color.Black,
                                         hasOutline = false,
-                                        maxLines = if (twoColumnsActive) 2 else 1,
+                                        maxLines = if (!isLargePresentation || twoColumnsActive) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
@@ -3346,10 +3650,10 @@ private fun StylesBrowserBody(
                             OutlinedText(
                                 text = subtitle,
                                 fontSize = 11.sp,
-                                color = if (hasPreview) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
+                                color = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
                                 outlineColor = Color.Black,
-                                hasOutline = hasPreview,
-                                maxLines = if (twoColumnsActive) 2 else 1,
+                                hasOutline = textOutline,
+                                maxLines = if (!isLargePresentation || twoColumnsActive) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val creatorRaw = style.creator?.trim()?.takeIf { it.isNotEmpty() }
@@ -3360,13 +3664,13 @@ private fun StylesBrowserBody(
                                         text = "By $creatorRaw",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (hasPreview) Color.White else HordeColors.TealSoft,
+                                        color = if (textOutline) Color.White else HordeColors.TealSoft,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .then(
-                                                if (hasPreview) {
+                                                if (textOutline) {
                                                     Modifier.background(Color.Black.copy(alpha = 0.45f))
                                                 } else {
                                                     Modifier
@@ -3377,7 +3681,7 @@ private fun StylesBrowserBody(
                                                 onClickLabel = "Inspect profile for $creatorRaw",
                                                 onClick = { onInspectCreator(creatorRaw) },
                                             )
-                                            .padding(horizontal = if (hasPreview) 5.dp else 0.dp, vertical = 2.dp)
+                                            .padding(horizontal = if (textOutline) 5.dp else 0.dp, vertical = 2.dp)
                                             .testTag("style_card_creator_${style.id}"),
                                     )
                                 }
@@ -3399,9 +3703,102 @@ private fun StylesBrowserBody(
                             }
                         }
                     }
+                    if (style.id != "none" && hasCardActions) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (!selectable && onUseStyle != null) {
+                                BrowserCardActionButton(
+                                    label = "Use",
+                                    tooltip = "Use ${style.name} in Image Generation",
+                                    testTag = "style_use_button_${style.id}",
+                                    hasOutline = textOutline,
+                                    highlight = true,
+                                    onClick = { onUseStyle(style) },
+                                )
+                            }
+                            if (onApplyStyleSettings != null) {
+                                BrowserCardActionButton(
+                                    label = "Apply settings",
+                                    tooltip = "Copy style parameters without activating the style",
+                                    testTag = "style_apply_settings_button_${style.id}",
+                                    hasOutline = textOutline,
+                                    highlight = selectable,
+                                    onClick = { onApplyStyleSettings(style) },
+                                )
+                            }
+                            if (!selectable && onFilterGalleryStyle != null) {
+                                BrowserCardActionButton(
+                                    label = "Filter gallery",
+                                    tooltip = "Show Gallery images generated with ${style.name}",
+                                    testTag = "style_filter_gallery_button_${style.id}",
+                                    hasOutline = textOutline,
+                                    onClick = { onFilterGalleryStyle(style) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
+
+            if (isLargePresentation) {
+                BrowserLargeCard(
+                    selected = active,
+                    cornerRadius = 10.dp,
+                    previewUrl = if (style.id != "none") previewUrl else null,
+                    previewContentDescription = style.name,
+                    showEmptyPreviewPlaceholder = style.id != "none",
+                    emptyPlaceholderText = ModelStyleBrowserEngine.formatStyleSourceLabel(style),
+                    cardTestTag = "style_card_${style.id}",
+                    previewTestTag = "style_large_preview_${style.id}",
+                    onClickLabel = when {
+                        selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
+                        selectable -> "Select ${style.name}"
+                        else -> "Inspect ${style.name} details"
+                    },
+                    onClick = {
+                        if (selectable) {
+                            onSelect(style)
+                        } else if (style.id != "none") {
+                            onTapStyle(style)
+                        }
+                    },
+                    onClickPreview = {
+                        if (previewUrl != null) {
+                            enlargedStylePreview = style.name to previewUrl
+                        }
+                    },
+                    content = cardInnerContent,
+                )
+            } else {
+                PreviewOverlayCard(
+                    selected = active,
+                    cornerRadius = 10.dp,
+                    minPreviewHeight = 80.dp,
+                    previewUrl = if (hasCompactPreview) previewUrl else null,
+                    previewContentDescription = style.name,
+                    cardTestTag = "style_card_${style.id}",
+                    previewBgTestTag = "style_card_preview_bg_${style.id}",
+                    onClickLabel = when {
+                        selectable && active && multiStyleEnabled && style.id != "none" -> "Deselect ${style.name}"
+                        selectable -> "Select ${style.name}"
+                        else -> "Inspect ${style.name} details"
+                    },
+                    onClick = {
+                        if (selectable) {
+                            onSelect(style)
+                        } else if (style.id != "none") {
+                            onTapStyle(style)
+                        }
+                    },
+                    modifier = Modifier.height(compactCardHeight),
+                    fillHeight = true,
+                    content = cardInnerContent,
+                )
+            }
         }
+    }
     if (pageRange != null && pageRange.totalItems > 0) {
         BrowserPaginationBar(
             pageNumber = pageRange.pageNumber,
@@ -3424,13 +3821,7 @@ fun StyleInfoDialog(
     onDismiss: () -> Unit,
     onInspectCreator: ((String) -> Unit)? = null,
 ) {
-    val sourceLabel = when {
-        PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
-        style.inApi && style.inRepo -> "Styles API · Repo"
-        style.inApi -> "Styles API"
-        style.inRepo -> "Styles repo"
-        else -> style.source
-    }
+    val sourceLabel = ModelStyleBrowserEngine.formatStyleSourceLabel(style)
     val previews = style.previewImageUrls.ifEmpty { listOfNotNull(style.previewImageUrl) }
     val parameterSummary = buildList {
         style.steps?.let { add("Steps: $it") }

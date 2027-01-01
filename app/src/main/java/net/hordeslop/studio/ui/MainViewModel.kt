@@ -1867,7 +1867,19 @@ class MainViewModel internal constructor(
     }
 
     fun toggleModelSelection(modelName: String) {
+        var blockedReason: String? = null
         _studio.update { state ->
+            val compat = ModelStyleBrowserEngine.activeStyleModelOverrideCompatibility(state.activeStyles)
+            if (!compat.isAllowed) {
+                blockedReason = when (compat) {
+                    ModelOverrideCompatibility.LOCKED_BY_API_STYLE ->
+                        "Model is locked by the active API style"
+                    ModelOverrideCompatibility.UNSUPPORTED_API_STYLE ->
+                        "Active API style does not establish model override compatibility"
+                    ModelOverrideCompatibility.ALLOWED -> null
+                }
+                return@update state
+            }
             val pseudo = PseudoModels.fromModelName(modelName)
             if (pseudo != null) {
                 return@update applyPseudoModelToState(state, pseudo)
@@ -1902,6 +1914,143 @@ class MainViewModel internal constructor(
             ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
             withAutoSuggestedModelSize(previousState = state, nextState = updated)
         }
+        blockedReason?.let(::showToast)
+    }
+
+    /**
+     * Selects the given model without overwriting unrelated user settings or defaults.
+     * Respects active API style model-override compatibility.
+     */
+    fun useModelOnly(model: HordeModel) {
+        var blockedReason: String? = null
+        _studio.update { state ->
+            val compat = ModelStyleBrowserEngine.activeStyleModelOverrideCompatibility(state.activeStyles)
+            if (!compat.isAllowed) {
+                blockedReason = when (compat) {
+                    ModelOverrideCompatibility.LOCKED_BY_API_STYLE ->
+                        "Model is locked by the active API style"
+                    ModelOverrideCompatibility.UNSUPPORTED_API_STYLE ->
+                        "Active API style does not establish model override compatibility"
+                    ModelOverrideCompatibility.ALLOWED -> null
+                }
+                return@update state
+            }
+            val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) "none" else state.selectedStyleId
+            val cleanedStyleIds = state.selectedStyleIds
+                .filterNot { PseudoModels.isPseudoStyleId(it) }
+                .ifEmpty { listOf("none") }
+            val updatedModels = if (state.models.any { it.name == model.name }) state.models else state.models + model
+            state.copy(
+                models = updatedModels,
+                selectedModels = listOf(model.name),
+                multiModelEnabled = false,
+                selectedStyleId = cleanedStyleId,
+                selectedStyleIds = cleanedStyleIds,
+                omittedRequestFields = state.omittedRequestFields - "models",
+            ).withRecomputedClipSkipLocation()
+        }
+        blockedReason?.let(::showToast)
+    }
+
+    fun applyModelsSelection(modelNames: List<String>, multiEnabled: Boolean) {
+        val cleaned = modelNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isEmpty()) return
+        var blockedReason: String? = null
+        _studio.update { state ->
+            val compat = ModelStyleBrowserEngine.activeStyleModelOverrideCompatibility(state.activeStyles)
+            if (!compat.isAllowed) {
+                blockedReason = when (compat) {
+                    ModelOverrideCompatibility.LOCKED_BY_API_STYLE ->
+                        "Model is locked by the active API style"
+                    ModelOverrideCompatibility.UNSUPPORTED_API_STYLE ->
+                        "Active API style does not establish model override compatibility"
+                    ModelOverrideCompatibility.ALLOWED -> null
+                }
+                return@update state
+            }
+            val singlePseudo = cleaned.singleOrNull()?.let { PseudoModels.fromModelName(it) }
+            if (singlePseudo != null) {
+                return@update applyPseudoModelToState(state, singlePseudo)
+            }
+            val realModels = cleaned.filterNot { PseudoModels.isPseudoModelName(it) }.ifEmpty { return@update state }
+            val finalModels = if (multiEnabled) realModels else listOf(realModels.first())
+            val cleanedStyleId = if (PseudoModels.isPseudoStyleId(state.selectedStyleId)) "none" else state.selectedStyleId
+            val cleanedStyleIds = state.selectedStyleIds
+                .filterNot { PseudoModels.isPseudoStyleId(it) }
+                .ifEmpty { listOf("none") }
+            val updated = state.copy(
+                selectedModels = finalModels,
+                multiModelEnabled = multiEnabled,
+                selectedStyleId = cleanedStyleId,
+                selectedStyleIds = cleanedStyleIds,
+                omittedRequestFields = state.omittedRequestFields - "models",
+            ).withResolvedStyleSize(previousState = state).withRecomputedClipSkipLocation()
+            withAutoSuggestedModelSize(previousState = state, nextState = updated)
+        }
+        blockedReason?.let(::showToast)
+    }
+
+    fun applyStylesSelection(selectedStyles: List<HordeStyle>, multiEnabled: Boolean) {
+        if (selectedStyles.isEmpty()) return
+        if (!multiEnabled) {
+            selectStyle(selectedStyles.first())
+            return
+        }
+        _studio.update { state ->
+            val realStyles = selectedStyles.filter { it.id != "none" && !PseudoModels.isPseudoStyle(it) }
+            if (realStyles.isEmpty()) {
+                return@update applyRawPromptStyleToState(state).copy(multiStyleEnabled = false)
+            }
+            val mergedCatalog = state.styles.toMutableList()
+            realStyles.forEach { st ->
+                if (mergedCatalog.none { it.id == st.id }) mergedCatalog.add(st)
+            }
+            val nextIds = realStyles.map { it.id }.distinct()
+            val lead = realStyles.first()
+            state.copy(
+                styles = mergedCatalog,
+                multiStyleEnabled = true,
+                selectedStyleId = nextIds.first(),
+                selectedStyleIds = nextIds,
+                steps = lead.steps ?: state.steps,
+                cfg = lead.cfg ?: state.cfg,
+                sampler = lead.sampler ?: state.sampler,
+                scheduler = lead.scheduler ?: state.scheduler,
+                clipSkip = lead.clipSkip ?: state.clipSkip,
+                hasManualGenerationOverrides = false,
+            ).withResolvedStyleSize(previousState = state)
+                .withRecomputedClipSkipLocation()
+                .enforcingReplacementFilterLimit(previousFilterEnabled = state.replacementFilter)
+        }
+    }
+
+    /**
+     * Copies a style's generation parameters into the Studio draft without activating the style
+     * or locking any copied values so every parameter remains editable.
+     */
+    fun applyStyleSettingsWithoutActivation(style: HordeStyle) {
+        _studio.update { state ->
+            val hasW = style.hasValidWidth()
+            val hasH = style.hasValidHeight()
+            val nextWidth = if (hasW) style.width!! else state.manualWidth
+            val nextHeight = if (hasH) style.height!! else state.manualHeight
+            val nextWOverride = if (hasW) true else state.hasManualWidthOverride
+            val nextHOverride = if (hasH) true else state.hasManualHeightOverride
+            state.copy(
+                steps = style.steps ?: state.steps,
+                cfg = style.cfg ?: state.cfg,
+                sampler = style.sampler?.takeIf { it.isNotBlank() } ?: state.sampler,
+                scheduler = style.scheduler?.takeIf { it.isNotBlank() } ?: state.scheduler,
+                clipSkip = style.clipSkip ?: state.clipSkip,
+                manualWidth = nextWidth,
+                manualHeight = nextHeight,
+                hasManualWidthOverride = nextWOverride,
+                hasManualHeightOverride = nextHOverride,
+                hasManualSizeOverride = nextWOverride || nextHOverride,
+                hasManualGenerationOverrides = true,
+            ).withRecomputedClipSkipLocation()
+        }
+        showToast("Applied settings from ${style.name}")
     }
 
     private fun applyPseudoModelToState(state: StudioUiState, pseudo: PseudoModel): StudioUiState =
@@ -3452,6 +3601,21 @@ class MainViewModel internal constructor(
         transform: (GalleryFilterPreferences) -> GalleryFilterPreferences,
     ) {
         app.container.updateGalleryFilter(transform)
+    }
+
+    fun filterGalleryByModel(modelName: String) {
+        val clean = modelName.trim()
+        if (clean.isEmpty()) return
+        app.container.updateGalleryFilter { it.withModelIdentityFilter(clean) }
+    }
+
+    fun filterGalleryByStyle(style: HordeStyle) {
+        if (style.id.isBlank()) return
+        app.container.updateGalleryFilter { it.withStyleIdentityFilter(style) }
+    }
+
+    fun clearGalleryIdentityFilter() {
+        app.container.updateGalleryFilter { it.clearIdentityFilter() }
     }
 
     fun setAiNoticeDismissed(dismissed: Boolean) {

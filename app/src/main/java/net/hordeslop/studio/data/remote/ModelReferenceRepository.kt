@@ -1231,6 +1231,10 @@ class ModelReferenceRepository(
             isUserCreated = matchesCurrentUserCreator(dto.creator, currentUsername),
             inApi = true,
             inRepo = false,
+            modelOverrideSupported = resolveModelOverrideSupported(
+                parameterPolicy = dto.parameterPolicy,
+                hasModels = dto.models.isNotEmpty(),
+            ),
         )
     }
 
@@ -1357,6 +1361,30 @@ class ModelReferenceRepository(
                 locks += StyleFieldLock.SIZE
             }
             return locks
+        }
+
+        fun resolveModelOverrideSupported(
+            parameterPolicy: JsonObject?,
+            hasModels: Boolean,
+        ): Boolean? {
+            val policy = parameterPolicy ?: return if (hasModels) false else null
+            val override = policy["override"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+            return when (override) {
+                "all" -> true
+                "listed" -> {
+                    if (!hasModels) {
+                        true
+                    } else {
+                        val overridable = (policy["overridable"] as? JsonArray)
+                            ?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull?.trim()?.lowercase() }.getOrNull() }
+                            ?.toSet()
+                            ?: emptySet()
+                        "models" in overridable || "model" in overridable
+                    }
+                }
+                "none" -> !hasModels
+                else -> if (hasModels) false else null
+            }
         }
 
         fun resolveLockedFields(

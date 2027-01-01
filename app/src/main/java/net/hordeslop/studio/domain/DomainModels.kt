@@ -705,6 +705,7 @@ data class HordeStyle(
     val isUserCreated: Boolean = false,
     val inApi: Boolean = false,
     val inRepo: Boolean = false,
+    val modelOverrideSupported: Boolean? = null,
 ) {
     fun hasValidWidth(): Boolean = width != null && width > 0
     fun hasValidHeight(): Boolean = height != null && height > 0
@@ -2543,7 +2544,11 @@ data class GalleryFilterPreferences(
     val favoritesOnly: Boolean = false,
     val filterState: GalleryFilterState = GalleryFilterState(),
     val nsfwDisplayModeKey: String? = null,
+    val identityFilter: GalleryIdentityFilter? = null,
 ) {
+    val hasIdentityFilter: Boolean
+        get() = identityFilter != null
+
     val nsfwDisplayModeOverride: GalleryNsfwDisplayMode?
         get() = nsfwDisplayModeKey?.let { key ->
             GalleryNsfwDisplayMode.entries.firstOrNull { it.storageKey == key }
@@ -2551,6 +2556,19 @@ data class GalleryFilterPreferences(
 
     fun withNsfwDisplayMode(mode: GalleryNsfwDisplayMode?): GalleryFilterPreferences =
         copy(nsfwDisplayModeKey = mode?.storageKey)
+
+    fun withModelIdentityFilter(modelName: String): GalleryFilterPreferences =
+        ensureCompleteGenerationsVisible().copy(
+            identityFilter = GalleryIdentityFilter.forModel(modelName),
+        )
+
+    fun withStyleIdentityFilter(style: HordeStyle): GalleryFilterPreferences =
+        ensureCompleteGenerationsVisible().copy(
+            identityFilter = GalleryIdentityFilter.forStyle(style),
+        )
+
+    fun clearIdentityFilter(): GalleryFilterPreferences =
+        copy(identityFilter = null)
 
     fun ensureCompleteGenerationsVisible(query: String = searchQuery): GalleryFilterPreferences {
         val nextFilter = if (filterState.includesCompleteGenerations) {
@@ -2750,7 +2768,23 @@ data class StylesPickerFilterState(
     val filterRepo: Boolean = false,
     override val selectedCategory: String = PickerFilterState.ALL_CATEGORY,
     override val twoColumns: Boolean = false,
+    val presentationKey: String = BrowserPresentation.COMPACT.storageKey,
+    val preferredColumns: Int = 0,
 ) : PickerFilterState {
+    fun effectivePresentation(): BrowserPresentation =
+        BrowserPresentation.fromKey(presentationKey)
+
+    fun effectiveColumns(): Int =
+        if (preferredColumns > 0) preferredColumns.coerceIn(ModelStyleBrowserEngine.MIN_COLUMNS, ModelStyleBrowserEngine.MAX_COLUMNS)
+        else if (twoColumns) 2 else 1
+
+    fun withPresentation(presentation: BrowserPresentation): StylesPickerFilterState =
+        copy(presentationKey = presentation.storageKey)
+
+    fun withColumns(columns: Int): StylesPickerFilterState {
+        val clamped = columns.coerceIn(ModelStyleBrowserEngine.MIN_COLUMNS, ModelStyleBrowserEngine.MAX_COLUMNS)
+        return copy(preferredColumns = clamped, twoColumns = clamped >= 2)
+    }
     val hasSourceFilter: Boolean
         get() = filterApi || filterRepo
 
@@ -2795,8 +2829,13 @@ data class StylesPickerFilterState(
         ) || matchesCreatorQuery(style.creator, trimmedQuery)
     }
 
-    fun filterStyles(styles: List<HordeStyle>): List<HordeStyle> =
-        styles.filter(::matches)
+    fun filterStyles(styles: List<HordeStyle>): List<HordeStyle> {
+        val matched = styles.filter(::matches)
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return matched
+        val (exact, rest) = matched.partition { it.name.trim().equals(trimmed, ignoreCase = true) }
+        return exact + rest
+    }
 
     private fun matchesCreatorQuery(creator: String?, rawQuery: String): Boolean {
         val cleanCreator = creator?.trim()?.takeIf { it.isNotEmpty() } ?: return false
@@ -2830,7 +2869,23 @@ data class ModelsPickerFilterState(
     val filterPseudo: Boolean = false,
     override val selectedCategory: String = PickerFilterState.ALL_CATEGORY,
     override val twoColumns: Boolean = false,
+    val presentationKey: String = BrowserPresentation.COMPACT.storageKey,
+    val preferredColumns: Int = 0,
 ) : PickerFilterState {
+    fun effectivePresentation(): BrowserPresentation =
+        BrowserPresentation.fromKey(presentationKey)
+
+    fun effectiveColumns(): Int =
+        if (preferredColumns > 0) preferredColumns.coerceIn(ModelStyleBrowserEngine.MIN_COLUMNS, ModelStyleBrowserEngine.MAX_COLUMNS)
+        else if (twoColumns) 2 else 1
+
+    fun withPresentation(presentation: BrowserPresentation): ModelsPickerFilterState =
+        copy(presentationKey = presentation.storageKey)
+
+    fun withColumns(columns: Int): ModelsPickerFilterState {
+        val clamped = columns.coerceIn(ModelStyleBrowserEngine.MIN_COLUMNS, ModelStyleBrowserEngine.MAX_COLUMNS)
+        return copy(preferredColumns = clamped, twoColumns = clamped >= 2)
+    }
     override val hasActiveFilters: Boolean
         get() = PickerFilterState.hasBaseFilters(query, selectedCategory) || filterPseudo
 
@@ -2878,9 +2933,16 @@ data class ModelsPickerFilterState(
         pinNonSdModels: Boolean = false,
     ): List<HordeModel> {
         val matched = models.filter(::matchesModel)
-        if (!pinNonSdModels) return matched
-        val (sdFamily, nonSd) = matched.partition { ModelBaselines.isSdFamily(it) }
-        return nonSd.sortedByDescending { it.workers } + sdFamily.sortedByDescending { it.workers }
+        val ordered = if (!pinNonSdModels) {
+            matched
+        } else {
+            val (sdFamily, nonSd) = matched.partition { ModelBaselines.isSdFamily(it) }
+            nonSd.sortedByDescending { it.workers } + sdFamily.sortedByDescending { it.workers }
+        }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return ordered
+        val (exact, rest) = ordered.partition { it.name.trim().equals(trimmed, ignoreCase = true) }
+        return exact + rest
     }
 
     companion object {

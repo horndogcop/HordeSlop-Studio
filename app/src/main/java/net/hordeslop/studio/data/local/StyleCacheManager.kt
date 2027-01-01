@@ -41,6 +41,7 @@ data class CachedStyleDto(
     @SerialName("is_user_created") val isUserCreated: Boolean = false,
     @SerialName("in_api") val inApi: Boolean = false,
     @SerialName("in_repo") val inRepo: Boolean = false,
+    @SerialName("model_override_supported") val modelOverrideSupported: Boolean? = null,
 ) {
     fun toHordeStyle(currentUsername: String? = null): HordeStyle {
         return HordeStyle(
@@ -84,6 +85,7 @@ data class CachedStyleDto(
             },
             inApi = inApi,
             inRepo = inRepo,
+            modelOverrideSupported = modelOverrideSupported,
         )
     }
 
@@ -112,6 +114,7 @@ data class CachedStyleDto(
                 isUserCreated = style.isUserCreated,
                 inApi = style.inApi,
                 inRepo = style.inRepo,
+                modelOverrideSupported = style.modelOverrideSupported,
             )
         }
     }

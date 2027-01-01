@@ -50,6 +50,7 @@ object GalleryPaginationEngine {
         favoritesOnly: Boolean,
         filterState: GalleryFilterState,
         nsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+        identityFilter: GalleryIdentityFilter? = null,
     ): List<SavedImage> {
         if (!filterState.includesCompleteGenerations) {
             return emptyList()
@@ -57,6 +58,7 @@ object GalleryPaginationEngine {
         return images.filter { img ->
             if (favoritesOnly && !img.isFavorite) return@filter false
             if (nsfwDisplayMode == GalleryNsfwDisplayMode.HIDE && img.effectiveIsNsfw) return@filter false
+            if (identityFilter != null && !identityFilter.matches(img)) return@filter false
             GallerySearchFilter.matches(img, searchQuery)
         }
     }
@@ -66,7 +68,12 @@ object GalleryPaginationEngine {
         searchQuery: String,
         favoritesOnly: Boolean,
         filterState: GalleryFilterState,
+        identityFilter: GalleryIdentityFilter? = null,
     ): List<HordeJob> {
+        // Uncompleted jobs do not have a confirmed actual result model/style yet.
+        if (identityFilter != null) {
+            return emptyList()
+        }
         if (filterState.includesCompleteGenerations && favoritesOnly) {
             return emptyList()
         }
@@ -82,6 +89,7 @@ object GalleryPaginationEngine {
         favoritesOnly: Boolean,
         filterState: GalleryFilterState,
         nsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+        identityFilter: GalleryIdentityFilter? = null,
     ): List<GalleryGridEntry> {
         val completed = filterCompleted(
             images = images,
@@ -89,9 +97,16 @@ object GalleryPaginationEngine {
             favoritesOnly = favoritesOnly,
             filterState = filterState,
             nsfwDisplayMode = nsfwDisplayMode,
+            identityFilter = identityFilter,
         )
             .map { GalleryGridEntry.Completed(it) }
-        val jobItems = filterJobs(jobs, searchQuery, favoritesOnly, filterState)
+        val jobItems = filterJobs(
+            jobs = jobs,
+            searchQuery = searchQuery,
+            favoritesOnly = favoritesOnly,
+            filterState = filterState,
+            identityFilter = identityFilter,
+        )
             .map { GalleryGridEntry.JobItem(it) }
         return sortEntries(completed + jobItems)
     }

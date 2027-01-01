@@ -184,6 +184,7 @@ import net.hordeslop.studio.data.local.ShareMetadataAction
 import net.hordeslop.studio.domain.ActivityDestination
 import net.hordeslop.studio.domain.GalleryFilterState
 import net.hordeslop.studio.domain.GalleryGridEntry
+import net.hordeslop.studio.domain.GalleryIdentityFilter
 import net.hordeslop.studio.domain.GalleryDeleteImagePreference
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.GalleryPageAnchor
@@ -230,6 +231,7 @@ fun GalleryScreen(
     val searchQuery = galleryFilter.searchQuery
     val favoritesOnly = galleryFilter.favoritesOnly
     val filterState = galleryFilter.filterState
+    val identityFilter = galleryFilter.identityFilter
     val nsfwDisplayMode = galleryFilter.nsfwDisplayModeOverride ?: settings.galleryNsfwDisplayMode
     var filterMenuExpanded by remember { mutableStateOf(false) }
     var revealedNsfwIds by remember { mutableStateOf(emptySet<String>()) }
@@ -244,7 +246,7 @@ fun GalleryScreen(
     var inspectedJobId by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var fullscreenHudVisible by remember { mutableStateOf(false) }
-    var pageAnchor by remember(searchQuery, favoritesOnly, filterState, nsfwDisplayMode, settings.galleryPagedMode) {
+    var pageAnchor by remember(searchQuery, favoritesOnly, filterState, identityFilter, nsfwDisplayMode, settings.galleryPagedMode) {
         mutableStateOf<GalleryPageAnchor?>(null)
     }
 
@@ -293,22 +295,24 @@ fun GalleryScreen(
         }
     }
 
-    val filteredImages = remember(images, searchQuery, favoritesOnly, filterState, nsfwDisplayMode) {
+    val filteredImages = remember(images, searchQuery, favoritesOnly, filterState, identityFilter, nsfwDisplayMode) {
         GalleryPaginationEngine.filterCompleted(
             images = images,
             searchQuery = searchQuery,
             favoritesOnly = favoritesOnly,
             filterState = filterState,
             nsfwDisplayMode = nsfwDisplayMode,
+            identityFilter = identityFilter,
         )
     }
 
-    val filteredJobs = remember(jobs, searchQuery, favoritesOnly, filterState) {
+    val filteredJobs = remember(jobs, searchQuery, favoritesOnly, filterState, identityFilter) {
         GalleryPaginationEngine.filterJobs(
             jobs = jobs,
             searchQuery = searchQuery,
             favoritesOnly = favoritesOnly,
             filterState = filterState,
+            identityFilter = identityFilter,
         )
     }
 
@@ -328,13 +332,14 @@ fun GalleryScreen(
         }
     }
 
-    val modalFilteredImages = remember(images, searchQuery, favoritesOnly, filterState) {
+    val modalFilteredImages = remember(images, searchQuery, favoritesOnly, filterState, identityFilter) {
         GalleryPaginationEngine.filterCompleted(
             images = images,
             searchQuery = searchQuery,
             favoritesOnly = favoritesOnly,
             filterState = filterState,
             nsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+            identityFilter = identityFilter,
         )
     }
 
@@ -355,6 +360,7 @@ fun GalleryScreen(
         searchQuery,
         favoritesOnly,
         filterState,
+        identityFilter,
         nsfwDisplayMode,
         gridEntries.isNotEmpty(),
     ) {
@@ -613,6 +619,68 @@ fun GalleryScreen(
             }
         }
 
+        if (identityFilter != null) {
+            Surface(
+                color = HordeColors.TealContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, HordeColors.TealPrimary, RoundedCornerShape(10.dp))
+                    .testTag("gallery_identity_filter_chip"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = identityFilter.label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HordeColors.TealSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("gallery_identity_filter_label"),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HordeTextButton(
+                            tooltip = "Replace active model or style filter",
+                            onClick = {
+                                val target = when (identityFilter) {
+                                    is GalleryIdentityFilter.Model -> ActivityDestination.MODELS
+                                    is GalleryIdentityFilter.Style -> ActivityDestination.STYLES
+                                }
+                                launchActivityForDestination(context, target)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("gallery_identity_filter_replace_button"),
+                        ) {
+                            Text("Replace", fontSize = 11.sp, color = HordeColors.TealSoft)
+                        }
+                        HordeTextButton(
+                            tooltip = "Clear active model or style filter",
+                            onClick = { vm.clearGalleryIdentityFilter() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("gallery_identity_filter_clear_button"),
+                        ) {
+                            Text("Clear", fontSize = 11.sp, color = HordeColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             if (maxWidth >= 560.dp) {
                 Row(
@@ -721,7 +789,7 @@ fun GalleryScreen(
                     Text(
                         text = when {
                             filterState.selectedCategories.isEmpty() -> "No filter categories selected"
-                            !filterState.isDefault || searchQuery.isNotBlank() || (favoritesEnabled && favoritesOnly) ->
+                            !filterState.isDefault || identityFilter != null || searchQuery.isNotBlank() || (favoritesEnabled && favoritesOnly) ->
                                 "No matching items"
                             else -> "No saved WebP images yet"
                         },

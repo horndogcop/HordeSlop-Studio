@@ -480,13 +480,13 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("style_select_control_api-dup-2").assertIsDisplayed()
         composeTestRule.onNodeWithTag("style_select_control_repo_1234abcd::SharedStyle").assertIsDisplayed()
 
-        // Subtitle/tags stay isolated to each style card
-        composeTestRule.onNodeWithText("Styles API · AlphaTag").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Styles API · BetaTag").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Styles repo · RepoCat").assertIsDisplayed()
+        // Subtitle/tags stay isolated to each style card with exact Issue #71 source labels
+        composeTestRule.onNodeWithText("API — SharedStyle · AlphaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("API — SharedStyle · BetaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Repo · RepoCat").assertIsDisplayed()
 
         // Tapping the subtitle area selects the style without opening info
-        composeTestRule.onNodeWithText("Styles API · BetaTag").performClick()
+        composeTestRule.onNodeWithText("API — SharedStyle · BetaTag").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
         assertEquals(listOf("api-dup-2"), selected)
