@@ -451,7 +451,7 @@ class ModelStyleBrowserUiTest {
         vm.updateSteps(39)
         vm.updateCfg(8.0f)
 
-        // Metadata-supported API style allows model override while preserving draft and style
+        // Model override preserves the active API style; style activation governs its parameters.
         val supportedApi = apiStyle.copy(id = "supported_api_override", model = "Short", modelOverrideSupported = true)
         vm.selectStyle(supportedApi)
         vm.useModelOnly(wrappingModel)
@@ -459,7 +459,7 @@ class ModelStyleBrowserUiTest {
         assertEquals(listOf(wrappingModel.name), afterSupported.selectedModels)
         assertEquals("supported_api_override", afterSupported.selectedStyleId)
         assertEquals("keep draft across api override", afterSupported.prompt)
-        assertEquals(39, afterSupported.steps)
+        assertEquals(32, afterSupported.steps)
         assertEquals(8.0f, afterSupported.cfg)
 
         // Unsupported API style (pinned model with no metadata permitting override) blocks silent model replacement
