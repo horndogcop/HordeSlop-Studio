@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -309,6 +311,8 @@ class CivitaiSearchGridUiTest {
         assertEquals(assetChip.getUnclippedBoundsInRoot().top, previewChip.getUnclippedBoundsInRoot().top)
 
         composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").performClick()
+        assertEquals(true, filter.nsfw)
+        composeTestRule.onRoot(useUnmergedTree = true).printToLog("CIVITAI_FILTER_AFTER_SFW")
         composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").assertIsOn()
         composeTestRule.onNodeWithTag("civitai_browser_preview_mode_blur").assertIsOn()
         composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide").performClick()

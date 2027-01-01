@@ -93,6 +93,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -3639,6 +3641,11 @@ fun ToggleChipButton(
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .onGloballyPositioned {
+                if (text in listOf("SFW", "NSFW", "Both", "Blur", "Reveal", "Hide")) {
+                    println("CIVITAI_FILTER_LAYOUT $text selected=$selected bounds=${it.boundsInRoot()}")
+                }
+            }
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) HordeColors.TealContainer else HordeColors.ElevatedButton)
             .border(
@@ -3647,7 +3654,10 @@ fun ToggleChipButton(
                 RoundedCornerShape(8.dp),
             )
             .alpha(if (enabled) 1.0f else 0.5f)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClick = {
+                println("CIVITAI_FILTER_CLICK $text")
+                onClick()
+            })
             .semantics { this.selected = selected }
             .then(if (square) Modifier else Modifier.padding(contentPadding)),
         contentAlignment = Alignment.Center,
