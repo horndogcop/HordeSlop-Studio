@@ -336,8 +336,11 @@ object ModelStyleBrowserEngine {
             is BrowserEntry.PseudoModelEntry -> {
                 val p = entry.pseudo
                 PickerFilterState.matchesQuery(
-                    query = trimmed,
-                    directCandidates = listOf(p.displayName, p.subtitle, p.styleId, PseudoModels.STYLE_CATEGORY),
+                    trimmed,
+                    p.displayName,
+                    p.subtitle,
+                    p.styleId,
+                    PseudoModels.STYLE_CATEGORY,
                 )
             }
             is BrowserEntry.StyleEntry -> {

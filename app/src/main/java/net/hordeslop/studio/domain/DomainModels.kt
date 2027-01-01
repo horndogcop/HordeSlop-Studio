@@ -2744,7 +2744,7 @@ interface PickerFilterState {
         internal fun matchesQuery(
             query: String,
             directCandidates: List<String?>,
-            listCandidates: List<String>,
+            listCandidates: List<String> = emptyList(),
         ): Boolean =
             query.isBlank() ||
                 directCandidates.any { it?.contains(query, ignoreCase = true) == true } ||
