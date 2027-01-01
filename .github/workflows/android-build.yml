@@ -239,14 +239,15 @@ jobs:
           HORDE_SHARED_KEY_MAX_USES: ${{ secrets.HORDE_SHARED_KEY_MAX_USES || vars.HORDE_SHARED_KEY_MAX_USES || '0' }}
         run: python3 scripts/validate_shared_key.py
 
-      - name: Run unit tests & build Debug APK
+      - name: Build Debug APK
+        id: build_apk
         if: steps.dedupe.outputs.skip != 'true'
         env:
           HORDE_SHARED_API_KEY: ${{ env.EMBEDDED_SHARED_API_KEY }}
           HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ env.EMBEDDED_SHARED_KEY_MAX_CONCURRENT }}
           HORDE_SHARED_KEY_MAX_USES: ${{ env.EMBEDDED_SHARED_KEY_MAX_USES }}
         run: |
-          gradle testDebugUnitTest assembleDebug \
+          gradle assembleDebug \
             --no-daemon --stacktrace \
             -PversionCode="${{ steps.build_version.outputs.version_code }}"
 
@@ -255,24 +256,36 @@ jobs:
         shell: bash
         run: rm -f "${{ runner.temp }}/debug.keystore"
 
-      - name: Run Android Lint
-        if: steps.dedupe.outputs.skip != 'true'
-        run: gradle lintDebug --no-daemon
-
       - name: Stage Debug APK
-        if: success() && steps.dedupe.outputs.skip != 'true'
+        id: stage_apk
+        if: "!cancelled() && steps.dedupe.outputs.skip != 'true' && steps.build_apk.outcome == 'success'"
         shell: bash
         run: |
           mkdir -p build-assets
           cp app/build/outputs/apk/debug/app-debug.apk build-assets/hordeslop-studio-debug.apk
 
       - name: Upload Debug APK
-        if: success() && steps.dedupe.outputs.skip != 'true'
+        if: "!cancelled() && steps.dedupe.outputs.skip != 'true' && steps.stage_apk.outcome == 'success'"
         uses: actions/upload-artifact@v7
         with:
           path: build-assets/hordeslop-studio-debug.apk
           archive: false
           if-no-files-found: error
+
+      - name: Run unit tests
+        if: "!cancelled() && steps.dedupe.outputs.skip != 'true' && steps.build_apk.outcome == 'success'"
+        env:
+          HORDE_SHARED_API_KEY: ${{ env.EMBEDDED_SHARED_API_KEY }}
+          HORDE_SHARED_KEY_MAX_CONCURRENT: ${{ env.EMBEDDED_SHARED_KEY_MAX_CONCURRENT }}
+          HORDE_SHARED_KEY_MAX_USES: ${{ env.EMBEDDED_SHARED_KEY_MAX_USES }}
+        run: |
+          gradle testDebugUnitTest \
+            --no-daemon --stacktrace \
+            -PversionCode="${{ steps.build_version.outputs.version_code }}"
+
+      - name: Run Android Lint
+        if: "!cancelled() && steps.dedupe.outputs.skip != 'true' && steps.build_apk.outcome == 'success'"
+        run: gradle lintDebug --no-daemon
 
       - name: Upload test & lint reports
         if: always() && steps.dedupe.outputs.skip != 'true'
