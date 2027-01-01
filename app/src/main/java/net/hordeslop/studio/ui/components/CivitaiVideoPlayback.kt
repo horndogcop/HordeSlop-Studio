@@ -25,11 +25,13 @@ internal interface CivitaiVideoPlaybackDriver {
     fun play()
     fun pause()
     fun release()
+    val isPlaying: Boolean
 }
 
 internal interface CivitaiVideoPlaybackCallback {
     fun onPrepared()
     fun onError(errorCode: Int, errorCodeName: String)
+    fun onPlaybackRequested(requested: Boolean) {}
 }
 
 internal class CivitaiVideoPlaybackCoordinator(
@@ -48,16 +50,20 @@ internal class CivitaiVideoPlaybackCoordinator(
     private var isActivePage = true
     private var isForeground = true
     private var isReleased = false
+    private var isInitialPrepare = true
+    private var playbackRequested = true
 
     fun load(videoUrl: String) {
         activeUrl = videoUrl
         isReleased = false
+        playbackRequested = true
         replaceDriver(videoUrl)
     }
 
     fun retry() {
+        if (isReleased) return
         val url = activeUrl ?: return
-        isReleased = false
+        playbackRequested = true
         replaceDriver(url)
     }
 
@@ -71,11 +77,18 @@ internal class CivitaiVideoPlaybackCoordinator(
         updatePlaybackIntent()
     }
 
+    fun setPlaybackRequested(requested: Boolean) {
+        playbackRequested = requested
+    }
+
     private fun updatePlaybackIntent() {
         val currentDriver = driver ?: return
-        if (isActivePage && isForeground && state.isPrepared && !isReleased) {
+        if (isActivePage && isForeground && state.isPrepared && playbackRequested &&
+            !isReleased && (isInitialPrepare || !currentDriver.isPlaying)
+        ) {
+            isInitialPrepare = false
             runDriverCommand(currentDriver) { play() }
-        } else if (!isActivePage || !isForeground) {
+        } else if ((!isActivePage || !isForeground) && currentDriver.isPlaying) {
             runCatching { currentDriver.pause() }
         }
     }
@@ -87,6 +100,8 @@ internal class CivitaiVideoPlaybackCoordinator(
     }
 
     private fun replaceDriver(videoUrl: String) {
+        playbackRequested = true
+        isInitialPrepare = true
         releaseDriver()
         val nextGeneration = generation
         updateState(CivitaiVideoPlaybackState(CivitaiVideoPlaybackStatus.LOADING))
@@ -102,6 +117,10 @@ internal class CivitaiVideoPlaybackCoordinator(
                     override fun onError(errorCode: Int, errorCodeName: String) {
                         if (nextGeneration != generation) return
                         fail(errorCode, errorCodeName)
+                    }
+                    override fun onPlaybackRequested(requested: Boolean) {
+                        if (isReleased || nextGeneration != generation) return
+                        setPlaybackRequested(requested)
                     }
                 },
             )

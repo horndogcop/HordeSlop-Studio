@@ -5841,6 +5841,17 @@ fun CivitaiPreviewDetailDialog(
         fullscreenHudVisible = true
     }
 
+    var videoSurfaceDimensions by remember(resolvedPreview.url) { mutableStateOf(IntSize.Zero) }
+
+    fun zoomedMediaTranslation(desired: Offset, scale: Float = zoomScale): Offset {
+        val mediaSize = if (basePreview.isVideo) videoSurfaceDimensions else IntSize.Zero
+        return if (mediaSize.width > 0 && mediaSize.height > 0) {
+            boundedMediaZoomOffset(desired, scale, mediaSize, previewViewportSize)
+        } else {
+            boundedPreviewPan(desired, scale, previewViewportSize)
+        }
+    }
+
     fun resetZoom() {
         zoomScale = 1f
         offsetX = 0f
@@ -5850,7 +5861,7 @@ fun CivitaiPreviewDetailDialog(
     fun setPreviewScale(nextScale: Float) {
         val boundedScale = nextScale.coerceIn(1f, 5f)
         zoomScale = boundedScale
-        val offset = boundedPreviewPan(Offset(offsetX, offsetY), boundedScale, previewViewportSize)
+        val offset = zoomedMediaTranslation(Offset(offsetX, offsetY), boundedScale)
         offsetX = offset.x
         offsetY = offset.y
     }
@@ -5860,11 +5871,7 @@ fun CivitaiPreviewDetailDialog(
         val offset = if (nextScale <= 1f) {
             Offset.Zero
         } else {
-            boundedPreviewPan(
-                Offset(offsetX + panChange.x, offsetY + panChange.y),
-                nextScale,
-                previewViewportSize,
-            )
+            zoomedMediaTranslation(Offset(offsetX + panChange.x, offsetY + panChange.y), nextScale)
         }
         zoomScale = nextScale
         offsetX = offset.x
@@ -6086,6 +6093,7 @@ fun CivitaiPreviewDetailDialog(
                         },
                         zoomScale = zoomScale,
                         zoomOffset = Offset(offsetX, offsetY),
+                        onVideoSurfaceSizeChanged = { videoSurfaceDimensions = it },
                     )
                 } else {
                     CivitaiPreviewThumbnail(

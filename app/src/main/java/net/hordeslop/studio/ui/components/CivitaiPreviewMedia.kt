@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayCircleOutline
@@ -41,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -186,6 +186,7 @@ internal fun CivitaiVideoPreviewPlayer(
     zoomScale: Float = 1f,
     zoomOffset: Offset = Offset.Zero,
     driverFactory: ((CivitaiVideoPlaybackCallback) -> CivitaiVideoPlaybackDriver)? = null,
+    onVideoSurfaceSizeChanged: (IntSize) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -265,6 +266,7 @@ internal fun CivitaiVideoPreviewPlayer(
             update = { playerView ->
                 playerView.player = media3Driver?.player
                 playerView.videoSurfaceView?.apply {
+                    onVideoSurfaceSizeChanged(IntSize(width, height))
                     scaleX = zoomScale
                     scaleY = zoomScale
                     translationX = zoomOffset.x
@@ -273,7 +275,7 @@ internal fun CivitaiVideoPreviewPlayer(
             },
             onRelease = { playerView ->
                 // PlayerView must detach its listeners before the coordinator releases its player.
-                playerView.setControllerVisibilityListener(null)
+                playerView.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
                 playerView.player = null
             },
         )
@@ -353,10 +355,15 @@ private class Media3CivitaiVideoPlaybackDriver(
     callbacks: CivitaiVideoPlaybackCallback,
 ) : CivitaiVideoPlaybackDriver {
     val player: ExoPlayer = ExoPlayer.Builder(context).build()
+    override val isPlaying: Boolean get() = player.isPlaying
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) callbacks.onPrepared()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!suspendingForLifecycle) callbacks.onPlaybackRequested(playWhenReady)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -368,6 +375,8 @@ private class Media3CivitaiVideoPlaybackDriver(
             callbacks.onError(error.errorCode, error.errorCodeName)
         }
     }
+
+    private var suspendingForLifecycle = false
 
     init {
         player.repeatMode = Player.REPEAT_MODE_ONE
@@ -386,7 +395,15 @@ private class Media3CivitaiVideoPlaybackDriver(
 
     override fun play() = player.play()
 
-    override fun pause() = player.pause()
+    /** ExoPlayer pauses change playWhenReady too; do not mistake a lifecycle pause for a user pause. */
+    override fun pause() {
+        suspendingForLifecycle = true
+        try {
+            player.pause()
+        } finally {
+            suspendingForLifecycle = false
+        }
+    }
 
     override fun release() {
         player.removeListener(listener)

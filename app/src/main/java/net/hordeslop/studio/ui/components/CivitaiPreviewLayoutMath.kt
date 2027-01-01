@@ -25,3 +25,22 @@ internal fun boundedPreviewPan(offset: Offset, scale: Float, viewportSize: IntSi
         y = if (maxY > 0f) offset.y.coerceIn(-maxY.absoluteValue, maxY.absoluteValue) else 0f,
     )
 }
+
+/** Bound zoom against the actual fitted TextureView rather than its outer letterboxed container. */
+internal fun boundedMediaZoomOffset(
+    desired: Offset,
+    scale: Float,
+    mediaSize: IntSize,
+    viewportSize: IntSize,
+): Offset {
+    if (scale <= 1f) return Offset.Zero
+    fun limitFor(surfaceSize: Int, viewportSize: Int): Float = when {
+        surfaceSize <= 0 -> 0f
+        viewportSize <= 0 -> surfaceSize * (scale - 1f) / 2f
+        else -> ((surfaceSize * scale - viewportSize).coerceAtLeast(0)) / 2f
+    }
+    return Offset(
+        x = desired.x.coerceIn(-limitFor(mediaSize.width, viewportSize.width), limitFor(mediaSize.width, viewportSize.width)),
+        y = desired.y.coerceIn(-limitFor(mediaSize.height, viewportSize.height), limitFor(mediaSize.height, viewportSize.height)),
+    )
+}

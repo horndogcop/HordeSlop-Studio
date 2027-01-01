@@ -246,6 +246,7 @@ class CivitaiVideoPreviewTest {
     ) : CivitaiVideoPlaybackDriver {
         var preparedUrl: String? = null
         var releaseCalls = 0
+        override val isPlaying: Boolean get() = false
 
         override fun prepare(videoUrl: String) {
             preparedUrl = videoUrl

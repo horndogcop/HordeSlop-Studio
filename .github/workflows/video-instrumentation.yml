@@ -1,0 +1,72 @@
+name: Native Media3 local-resource playback
+
+on:
+  pull_request:
+    paths:
+      - 'app/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'app/src/main/java/net/hordeslop/studio/ui/components/Civitai*.kt'
+      - 'app/src/main/java/net/hordeslop/studio/ui/screens/StudioModals.kt'
+      - 'app/src/androidTest/java/net/hordeslop/studio/ui/screens/CivitaiNativeVideoProbeTest.kt'
+      - 'app/src/debug/java/net/hordeslop/studio/ui/screens/CivitaiVideoProbeActivity.kt'
+      - 'app/src/debug/AndroidManifest.xml'
+      - 'app/src/main/res/layout/civitai_video_player.xml'
+      - 'app/src/main/res/raw/civitai_playback_probe.mp4'
+      - '.github/workflows/video-instrumentation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-video:
+    name: Decode bundled H264 and exercise native controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: native-media3-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start Android emulator and run real Media3 probe
+        id: emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 4096M
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest --no-daemon --stacktrace
+      - name: Save probe outcomes and emulator diagnostics
+        if: always()
+        run: |
+          mkdir -p probe-evidence
+          adb devices -l > probe-evidence/devices.txt
+          adb pull /sdcard/Android/data/net.hordeslop.studio.debug/files/video-probe/ probe-evidence/ 2>&1 | tee probe-evidence/screenshot-pull.txt || true
+          adb logcat -d > probe-evidence/logcat.txt
+          {
+            echo 'Real Media3 decoding/interaction test using the bundled H264/AAC local resource.'
+            echo 'This does NOT test or establish playback of a live Civitai URL.'
+            grep 'CIVITAIVideoProbe' probe-evidence/logcat.txt || true
+          } > probe-evidence/README.txt
+      - name: Upload local-resource playback evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-media3-local-resource-proof
+          path: |
+            probe-evidence/
+            app/build/reports/androidTests/
+          if-no-files-found: warn

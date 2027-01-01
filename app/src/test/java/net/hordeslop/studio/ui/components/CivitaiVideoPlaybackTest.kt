@@ -31,12 +31,36 @@ class CivitaiVideoPlaybackTest {
         assertEquals(2, drivers.single().pauseCalls)
         coordinator.setActivePage(true)
         assertEquals(3, drivers.single().playCalls)
+        drivers.single().playFromNativeController()
+        assertEquals(3, drivers.single().playCalls)
         coordinator.release()
         assertEquals(1, drivers.single().releaseCalls)
 
         drivers.single().callbacks.onPrepared()
         assertEquals(3, drivers.single().playCalls)
         assertEquals(CivitaiVideoPlaybackStatus.RELEASED, coordinator.state.status)
+    }
+
+    @Test
+    fun explicitNativePauseSurvivesReadyAndBackgroundResume() {
+        val drivers = mutableListOf<FakeDriver>()
+        val coordinator = CivitaiVideoPlaybackCoordinator { FakeDriver(it).also(drivers::add) }
+        coordinator.load("probe")
+        drivers.single().callbacks.onPrepared()
+        drivers.single().pauseFromNativeController()
+        assertEquals(1, drivers.single().playCalls)
+
+        // Buffering -> READY must not override the user's pause.
+        drivers.single().callbacks.onPrepared()
+        assertEquals(1, drivers.single().playCalls)
+        coordinator.setForeground(false)
+        coordinator.setForeground(true)
+        coordinator.setActivePage(false)
+        coordinator.setActivePage(true)
+        assertEquals(1, drivers.single().playCalls)
+        assertEquals(0, drivers.last().pauseCalls)
+        coordinator.release()
+        assertEquals(1, drivers.single().releaseCalls)
     }
 
     @Test
@@ -108,6 +132,23 @@ class CivitaiVideoPlaybackTest {
         coordinator.setActivePage(true)
         assertEquals(CivitaiVideoPlaybackStatus.ERROR, coordinator.state.status)
         assertEquals(1, drivers.last().releaseCalls)
+        coordinator.release()
+    }
+
+    @Test
+    fun playbackCommandsAreNotRepeatedWithoutIntentOrActivityChanges() {
+        val drivers = mutableListOf<FakeDriver>()
+        val coordinator = CivitaiVideoPlaybackCoordinator { callbacks ->
+            FakeDriver(callbacks).also(drivers::add)
+        }
+        coordinator.load("probe")
+        val driver = drivers.single()
+        driver.callbacks.onPrepared()
+        driver.callbacks.onPrepared()
+        coordinator.setForeground(true)
+        assertEquals(1, driver.playCalls)
+        coordinator.release()
+        assertEquals(1, driver.releaseCalls)
     }
 
     private class FakeDriver(
@@ -119,6 +160,8 @@ class CivitaiVideoPlaybackTest {
         var pauseCalls = 0
         var releaseCalls = 0
         var failPlay = false
+        override var isPlaying = false
+            private set
 
         override fun prepare(videoUrl: String) {
             if (failPrepare) throw IllegalArgumentException("Invalid stream")
@@ -128,10 +171,23 @@ class CivitaiVideoPlaybackTest {
         override fun play() {
             if (failPlay) throw IllegalStateException("Decoder failed")
             playCalls++
+            isPlaying = true
+            callbacks.onPlaybackRequested(true)
         }
 
         override fun pause() {
             pauseCalls++
+            isPlaying = false
+        }
+
+        fun pauseFromNativeController() {
+            isPlaying = false
+            callbacks.onPlaybackRequested(false)
+        }
+
+        fun playFromNativeController() {
+            isPlaying = true
+            callbacks.onPlaybackRequested(true)
         }
 
         override fun release() {

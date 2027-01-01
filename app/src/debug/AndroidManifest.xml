@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only in the debug CI APK. Accept a portrait/landscape tablet rotation without relaunch. -->
+        <activity
+            android:name=".ui.screens.CivitaiVideoProbeActivity"
+            android:exported="true"
+            android:screenOrientation="unspecified" />
+    </application>
+</manifest>
