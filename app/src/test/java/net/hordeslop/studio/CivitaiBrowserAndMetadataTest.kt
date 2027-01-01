@@ -502,7 +502,7 @@ class CivitaiBrowserAndMetadataTest {
     }
 
     @Test
-    fun backupRoundtripPreservesIsNsfwAndCivitaiLinkPreference() {
+    fun backupRoundtripPreservesDisplayFlagAndIndependentCivitaiPreviewPreference() {
         val bundle = DatabaseBackupCodec.buildBundle(
             promptHistory = emptyList(),
             modelDefaults = emptyList(),
@@ -518,14 +518,23 @@ class CivitaiBrowserAndMetadataTest {
                     strengthModel = 1.0f,
                     strengthClip = 1.0f,
                     isNsfw = true,
+                    displayInStudio = true,
                 ),
             ),
-            settings = AppSettings(civitaiLinkPreference = CivitaiLinkOpenPreference.WEBVIEW),
+            settings = AppSettings(
+                civitaiLinkPreference = CivitaiLinkOpenPreference.WEBVIEW,
+                civitaiPreviewNsfwDisplayMode = net.hordeslop.studio.domain.GalleryNsfwDisplayMode.HIDE,
+            ),
         )
 
         val encoded = DatabaseBackupCodec.encodeJson(bundle)
         val decoded = DatabaseBackupCodec.decodeJson(encoded)
         assertEquals(true, decoded.assetFavorites.first().isNsfw)
+        assertEquals(true, decoded.assetFavorites.first().displayInStudio)
+        assertEquals(
+            net.hordeslop.studio.domain.GalleryNsfwDisplayMode.HIDE.storageKey,
+            decoded.appSettings?.civitaiPreviewNsfwDisplayMode,
+        )
         assertEquals(CivitaiLinkOpenPreference.WEBVIEW.storageKey, decoded.appSettings?.civitaiLinkPreference)
 
         val merged = DatabaseBackupCodec.mergeSettings(
@@ -727,7 +736,7 @@ class CivitaiBrowserAndMetadataTest {
     }
 
     @Test
-    fun civitaiImageDtoIsMatureHandlesLevelsStringsAndModelNsfw() {
+    fun civitaiImageDtoIsMatureHandlesLevelsStringsIndependentlyOfModelNsfw() {
         assertFalse(CivitaiImageDto(nsfwLevel = "None").isMature())
         assertFalse(CivitaiImageDto(nsfwLevel = "Soft").isMature())
         assertFalse(CivitaiImageDto(nsfwLevel = "Soft", nsfw = "true").isMature())
@@ -746,7 +755,41 @@ class CivitaiBrowserAndMetadataTest {
         assertTrue(CivitaiImageDto(nsfw = "Blocked").isMature())
         assertTrue(CivitaiImageDto(nsfw = "XXX").isMature())
         assertTrue(CivitaiImageDto(nsfw = "R").isMature())
-        assertTrue(CivitaiImageDto(nsfwLevel = "1", nsfw = "None").isMature(modelNsfw = true))
+        // Parent-model NSFW is an asset filter concern, never an image maturity override.
+        assertFalse(CivitaiImageDto(nsfwLevel = "None").isMature())
+    }
+
+    @Test
+    fun parentModelNsfwDoesNotOverrideIndividualPreviewMaturity() = runBlocking {
+        fakeCivitaiApi.searchItems = listOf(
+            CivitaiModelDto(
+                id = 77L,
+                name = "NSFW asset with mixed previews",
+                type = "LORA",
+                nsfw = true,
+                modelVersions = listOf(
+                    CivitaiModelVersionDto(
+                        id = 770L,
+                        name = "v1",
+                        baseModel = "SDXL 1.0",
+                        images = listOf(
+                            CivitaiImageDto(url = "https://img/safe.png", nsfwLevel = "None"),
+                            CivitaiImageDto(url = "https://img/mature.png", nsfwLevel = "Mature"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val result = repository.searchCivitaiLoras(
+            query = "",
+            allModels = true,
+            selectedGroupIds = emptySet(),
+            nsfwFilter = TriStateNsfwFilter.BOTH,
+        ).single()
+
+        assertTrue(result.isNsfw)
+        assertEquals(listOf(false, true), result.previews.map { it.isMature })
     }
 
     @Test

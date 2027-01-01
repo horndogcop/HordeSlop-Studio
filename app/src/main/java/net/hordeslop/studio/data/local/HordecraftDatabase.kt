@@ -160,6 +160,7 @@ data class AssetFavoriteEntity(
     val sortOrder: Int = 0,
     val isAvailable: Boolean = true,
     val isNsfw: Boolean = false,
+    val displayInStudio: Boolean = false,
 )
 
 fun PromptHistoryEntity.toDomain(): PromptRecord = PromptRecord(
@@ -262,6 +263,7 @@ fun AssetFavoriteEntity.toDomain(): AssetFavorite {
             sortOrder = sortOrder,
             isAvailable = isAvailable && modelId > 0L,
             isNsfw = isNsfw,
+            displayInStudio = displayInStudio,
         )
         AssetFavoriteType.TEXTUAL_INVERSION -> AssetFavorite.TextualInversion(
             id = id,
@@ -278,6 +280,7 @@ fun AssetFavoriteEntity.toDomain(): AssetFavorite {
             sortOrder = sortOrder,
             isAvailable = isAvailable && modelId > 0L,
             isNsfw = isNsfw,
+            displayInStudio = displayInStudio,
         )
     }
 }
@@ -300,6 +303,7 @@ fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
         sortOrder = sortOrder,
         isAvailable = isAvailable,
         isNsfw = isNsfw,
+        displayInStudio = displayInStudio,
     )
     is AssetFavorite.TextualInversion -> AssetFavoriteEntity(
         id = id,
@@ -318,6 +322,7 @@ fun AssetFavorite.toEntity(): AssetFavoriteEntity = when (this) {
         sortOrder = sortOrder,
         isAvailable = isAvailable,
         isNsfw = isNsfw,
+        displayInStudio = displayInStudio,
     )
 }
 
@@ -553,7 +558,7 @@ interface ActiveJobDao {
         ActiveJobEntity::class,
         AssetFavoriteEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class HordecraftDatabase : RoomDatabase() {
@@ -660,6 +665,12 @@ abstract class HordecraftDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE asset_favorites ADD COLUMN displayInStudio INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): HordecraftDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -676,6 +687,7 @@ abstract class HordecraftDatabase : RoomDatabase() {
                 MIGRATION_8_9,
                 MIGRATION_9_10,
                 MIGRATION_10_11,
+                MIGRATION_11_12,
             )
                 .fallbackToDestructiveMigration()
                 .build()

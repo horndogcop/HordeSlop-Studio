@@ -1,6 +1,7 @@
 package net.hordeslop.studio.ui.components
 
 import android.net.Uri
+import android.os.Build
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -8,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -47,6 +52,37 @@ import coil.compose.AsyncImage
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.ui.theme.HordeColors
 
+@Composable
+fun CivitaiPreviewBlurOverlay(
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+) {
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.22f else 0.94f))
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VisibilityOff,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "NSFW · Tap to reveal",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 /**
  * Lightweight still-thumbnail preview for Civitai search cards and detail strips.
  * For video previews, renders the derived still poster URL with a subtle play badge
@@ -57,6 +93,8 @@ fun CivitaiPreviewThumbnail(
     preview: CivitaiPreview,
     contentDescription: String,
     contentScale: ContentScale = ContentScale.Crop,
+    blurred: Boolean = false,
+    blurTestTag: String? = null,
     modifier: Modifier = Modifier,
 ) {
     var thumbnailFailed by remember(preview.displayThumbnailUrl) { mutableStateOf(false) }
@@ -68,10 +106,24 @@ fun CivitaiPreviewThumbnail(
         if (!thumbnailFailed) {
             AsyncImage(
                 model = preview.displayThumbnailUrl,
-                contentDescription = contentDescription,
+                contentDescription = if (blurred) "Blurred NSFW preview" else contentDescription,
                 contentScale = contentScale,
                 onError = { thumbnailFailed = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+        if (blurred) {
+            CivitaiPreviewBlurOverlay(
                 modifier = Modifier.fillMaxSize(),
+                testTag = blurTestTag,
             )
         }
         if (preview.isVideo && thumbnailFailed) {

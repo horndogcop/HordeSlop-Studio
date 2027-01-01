@@ -8,6 +8,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.hordeslop.studio.data.local.AssetFavoriteDao
+import net.hordeslop.studio.data.local.DatabaseBackupCodec
 import net.hordeslop.studio.data.local.AssetFavoriteEntity
 import net.hordeslop.studio.data.local.HordecraftDatabase
 import net.hordeslop.studio.data.local.toDomain
@@ -78,6 +79,7 @@ class AssetFavoritesTest {
             assertEquals(1, all.size)
             assertTrue(all.first() is AssetFavorite.Lora)
             assertEquals("My Fav Lora", all.first().name)
+            assertFalse(all.first().displayInStudio)
         }
     }
 
@@ -104,6 +106,7 @@ class AssetFavoritesTest {
             val all = repository.assetFavoritesFlow.first()
             assertEquals(1, all.size)
             assertTrue(all.first() is AssetFavorite.TextualInversion)
+            assertFalse(all.first().displayInStudio)
         }
     }
 
@@ -115,8 +118,13 @@ class AssetFavoritesTest {
             val favA1 = repository.saveLoraFavorite(loraA)
             val favB = repository.saveLoraFavorite(loraB)
             // Saving same (type, modelId, modelVersionId) updates existing instead of creating duplicate
+            repository.updateAssetFavorite(favA1.copy(displayInStudio = true))
             val favA2 = repository.saveLoraFavorite(loraA, customName = "Alpha Renamed", strengthModel = 0.6f)
 
+            assertTrue(favA2.displayInStudio)
+            assertTrue(repository.findAssetFavorite(favA2.id)!!.displayInStudio)
+            repository.markAssetFavoriteAvailability(favA2.id, false)
+            assertTrue(repository.findAssetFavorite(favA2.id)!!.displayInStudio)
             assertEquals(favA1.id, favA2.id)
             assertEquals(2, repository.getAssetFavorites().size)
             assertEquals(listOf("Alpha Renamed", "Beta"), repository.getAssetFavorites().map { it.name })
@@ -208,6 +216,50 @@ class AssetFavoritesTest {
 
         val result = AssetFavoritePolicy.deduplicate(listOf(first, dup, otherVersion))
         assertEquals(listOf("First", "Other Version"), result.map { it.name })
+    }
+
+    @Test
+    fun displayFilterAndPreviewModesStayIndependentOfAssetSafety() {
+        val lora = AssetFavorite.Lora(
+            id = "display_lora",
+            modelId = 1L,
+            modelVersionId = 2L,
+            name = "Displayed",
+            assetName = "Asset",
+            versionLabel = "v1",
+            baseModel = "SDXL 1.0",
+            isNsfw = true,
+            displayInStudio = true,
+        )
+        val ti = AssetFavorite.TextualInversion(
+            id = "hidden_ti",
+            modelId = 3L,
+            modelVersionId = 4L,
+            name = "Modal only",
+            assetName = "Embedding",
+            baseModel = "SD 1.5",
+        )
+        val sdxlGroup = net.hordeslop.studio.domain.HordeConstants.CIVITAI_LORA_GROUPS
+            .first { it.apiValues.contains("SDXL 1.0") }
+        val displayed = AssetFavoritePolicy.filterFavorites(
+            favorites = listOf(lora, ti),
+            displayInStudioOnly = true,
+            allBaseModels = false,
+            baseModelGroupIds = setOf(sdxlGroup.id),
+            baseModelGroups = listOf(sdxlGroup),
+        )
+        assertEquals(listOf<AssetFavorite>(lora), displayed)
+        assertEquals(2, AssetFavoritePolicy.filterFavorites(listOf(lora, ti)).size)
+
+        val safe = CivitaiPreview(url = "https://img/safe.png", isMature = false)
+        val mature = CivitaiPreview(url = "https://img/mature.png", isMature = true)
+        val previews = listOf(safe, mature)
+        assertEquals(previews, net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.visiblePreviews(previews, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.SHOW_ALL))
+        assertEquals(previews, net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.visiblePreviews(previews, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.BLUR))
+        assertEquals(listOf(safe), net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.visiblePreviews(previews, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.HIDE))
+        assertFalse(net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.shouldBlur(safe, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.BLUR, emptySet()))
+        assertTrue(net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.shouldBlur(mature, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.BLUR, emptySet()))
+        assertFalse(net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy.shouldBlur(mature, net.hordeslop.studio.domain.GalleryNsfwDisplayMode.BLUR, setOf(mature.url)))
     }
 
     @Test
@@ -376,6 +428,73 @@ class AssetFavoritesTest {
     }
 
     @Test
+    fun roomMigration11To12DefaultsExistingFavoritesToHiddenInStudio() {
+        val dbFile = File.createTempFile("migration_11_12_", ".db", context.cacheDir)
+        try {
+            val factory = FrameworkSQLiteOpenHelperFactory()
+            val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(11) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                """
+                                CREATE TABLE asset_favorites (
+                                    id TEXT NOT NULL PRIMARY KEY,
+                                    type TEXT NOT NULL,
+                                    modelId INTEGER NOT NULL,
+                                    modelVersionId INTEGER NOT NULL,
+                                    name TEXT NOT NULL,
+                                    assetName TEXT NOT NULL,
+                                    versionLabel TEXT NOT NULL,
+                                    baseModel TEXT NOT NULL,
+                                    strengthModel REAL NOT NULL,
+                                    strengthClip REAL NOT NULL,
+                                    triggerText TEXT NOT NULL,
+                                    sourceUrl TEXT NOT NULL,
+                                    createdAtMillis INTEGER NOT NULL,
+                                    sortOrder INTEGER NOT NULL DEFAULT 0,
+                                    isAvailable INTEGER NOT NULL DEFAULT 1,
+                                    isNsfw INTEGER NOT NULL DEFAULT 0
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                """
+                                INSERT INTO asset_favorites VALUES (
+                                    'existing', 'LORA', 1, 2, 'Existing', 'Asset', 'v1', 'SDXL 1.0',
+                                    1.0, 1.0, '', '', 0, 0, 1, 0
+                                )
+                                """.trimIndent(),
+                            )
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    },
+                )
+                .build()
+            factory.create(config).use { helper ->
+                val db = helper.writableDatabase
+                HordecraftDatabase.MIGRATION_11_12.migrate(db)
+                db.query("SELECT displayInStudio FROM asset_favorites WHERE id = 'existing'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(0, cursor.getInt(0))
+                }
+            }
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun olderJsonBackupDefaultsDisplayInStudioToFalse() {
+        val bundle = DatabaseBackupCodec.decodeJson(
+            """{"assetFavorites":[{"id":"old","type":"LORA","modelId":1,"name":"Old favorite"}]}""",
+        )
+        assertFalse(bundle.assetFavorites.single().displayInStudio)
+    }
+
+    @Test
     fun databaseBackupExportAndImportRoundTripPreservesFavoritesAndOrder() {
         runBlocking {
             val lora = AttachedLora(
@@ -395,7 +514,8 @@ class AssetFavoritesTest {
                 versionLabel = "v1",
                 strength = 1.1f,
             )
-            repository.saveLoraFavorite(lora, customName = "First Favorite")
+            val first = repository.saveLoraFavorite(lora, customName = "First Favorite")
+            repository.updateAssetFavorite(first.copy(displayInStudio = true))
             repository.saveTiFavorite(ti, customName = "Second Favorite", triggerText = "bak_ti")
             assertEquals(2, repository.assetFavoritesFlow.first().size)
 
@@ -415,6 +535,8 @@ class AssetFavoritesTest {
                 assertEquals(2, restored.size)
                 assertEquals("First Favorite", restored[0].name)
                 assertEquals(0.9f, (restored[0] as AssetFavorite.Lora).strengthModel)
+            assertTrue(restored[0].displayInStudio)
+            assertFalse(restored[1].displayInStudio)
                 assertEquals("Second Favorite", restored[1].name)
                 assertEquals("bak_ti", (restored[1] as AssetFavorite.TextualInversion).triggerText)
             } finally {

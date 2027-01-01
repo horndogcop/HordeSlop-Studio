@@ -243,6 +243,12 @@ fun StudioScreen(
     var lockedSettingsCollapsed by rememberSaveable { mutableStateOf(false) }
 
     val assetFavorites by vm.assetFavorites.collectAsState()
+    val favoritePreviews by vm.favoritePreviews.collectAsState()
+    var revealedCivitaiPreviewUrls by rememberSaveable { mutableStateOf(setOf<String>()) }
+
+    fun revealCivitaiPreview(preview: CivitaiPreview) {
+        revealedCivitaiPreviewUrls = revealedCivitaiPreviewUrls + preview.url
+    }
 
     fun openFavoriteDetails(fav: AssetFavorite) {
         when (fav) {
@@ -1297,6 +1303,7 @@ fun StudioScreen(
                             AssetFavoritePolicy.filterFavorites(
                                 favorites = assetFavorites,
                                 nsfwFilter = sharedFavNsfwFilter,
+                                displayInStudioOnly = true,
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1315,7 +1322,7 @@ fun StudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Favorites (${assetFavorites.size})",
+                                    text = "Favorites (${filteredInlineFavorites.size})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = HordeColors.TextSecondary,
@@ -1343,7 +1350,7 @@ fun StudioScreen(
                                 }
                                 if (filteredInlineFavorites.isEmpty()) {
                                     Text(
-                                        text = "No favorites match the current safety filter.",
+                                        text = "No displayed favorites match the current safety filter.",
                                         fontSize = 11.sp,
                                         color = HordeColors.TextMuted,
                                     )
@@ -2015,6 +2022,19 @@ fun StudioScreen(
             onTiFilterStateChange = { tiFilterState = it },
             favNsfwFilter = sharedFavNsfwFilter,
             onFavNsfwFilterChange = { sharedFavNsfwFilter = it },
+            previewNsfwDisplayMode = settings.civitaiPreviewNsfwDisplayMode,
+            onPreviewNsfwDisplayModeChange = vm::setCivitaiPreviewNsfwDisplayMode,
+            favoritePreviews = favoritePreviews,
+            revealedPreviewUrls = revealedCivitaiPreviewUrls,
+            onRevealPreview = ::revealCivitaiPreview,
+            onToggleFavoriteDisplay = { favorite, display ->
+                val updated = when (favorite) {
+                    is AssetFavorite.Lora -> favorite.copy(displayInStudio = display)
+                    is AssetFavorite.TextualInversion -> favorite.copy(displayInStudio = display)
+                }
+                vm.updateAssetFavorite(updated)
+            },
+            onHydrateFavorites = vm::hydrateFavoritePreviews,
             onSearchLoras = vm::searchCivitaiLoras,
             onSearchTis = vm::searchCivitaiTis,
             onLoadMoreLoras = vm::loadMoreCivitaiLoras,
@@ -2065,7 +2085,10 @@ fun StudioScreen(
             selectedModels = studio.selectedModels,
             isFavorite = isDetailFavorite,
             confirmLabel = if (isAlreadyAttached) "Save" else "Add LoRA",
-            defaultIncludeMaturePreviews = civitaiSearchTab == "lora" && loraFilterState.nsfwFilter == TriStateNsfwFilter.NSFW,
+            previewDisplayMode = settings.civitaiPreviewNsfwDisplayMode,
+            onPreviewDisplayModeChange = vm::setCivitaiPreviewNsfwDisplayMode,
+            revealedPreviewUrls = revealedCivitaiPreviewUrls,
+            onRevealPreview = ::revealCivitaiPreview,
             onToggleFavorite = vm::toggleLoraFavorite,
             onAttachOrSave = { updated ->
                 vm.upsertLora(updated)
@@ -2106,7 +2129,10 @@ fun StudioScreen(
             ti = target,
             isFavorite = isDetailFavorite,
             confirmLabel = if (isAlreadyAttached) "Save" else "Add Embedding",
-            defaultIncludeMaturePreviews = civitaiSearchTab == "ti" && tiFilterState.nsfwFilter == TriStateNsfwFilter.NSFW,
+            previewDisplayMode = settings.civitaiPreviewNsfwDisplayMode,
+            onPreviewDisplayModeChange = vm::setCivitaiPreviewNsfwDisplayMode,
+            revealedPreviewUrls = revealedCivitaiPreviewUrls,
+            onRevealPreview = ::revealCivitaiPreview,
             onToggleFavorite = vm::toggleTiFavorite,
             onAttachOrSave = { updated ->
                 vm.upsertTi(updated)

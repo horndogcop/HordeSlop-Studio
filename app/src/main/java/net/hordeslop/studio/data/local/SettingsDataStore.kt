@@ -129,6 +129,7 @@ data class AppSettings(
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
+    val civitaiPreviewNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.BLUR,
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: BackgroundCollectorAutoMode = BackgroundCollectorAutoMode.NO,
     val backgroundCollectorLastEnabled: Boolean = false,
@@ -200,6 +201,7 @@ class SettingsDataStore(private val context: Context) {
         val GALLERY_PAGED_MODE = booleanPreferencesKey("gallery_paged_mode")
         val WORKERS_PAGED_MODE = booleanPreferencesKey("workers_paged_mode")
         val GALLERY_NSFW_DISPLAY_MODE = stringPreferencesKey("gallery_nsfw_display_mode")
+        val CIVITAI_PREVIEW_NSFW_DISPLAY_MODE = stringPreferencesKey("civitai_preview_nsfw_display_mode")
         val LOCK_STYLE_SIZE = booleanPreferencesKey("lock_style_size")
         val BACKGROUND_COLLECTOR_AUTO_MODE = stringPreferencesKey("background_collector_auto_mode")
         val BACKGROUND_COLLECTOR_LAST_ENABLED = booleanPreferencesKey("background_collector_last_enabled")
@@ -382,6 +384,7 @@ class SettingsDataStore(private val context: Context) {
             galleryPagedMode = galleryPagedMode,
             workersPagedMode = workersPagedMode,
             galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(prefs[Keys.GALLERY_NSFW_DISPLAY_MODE]),
+            civitaiPreviewNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(prefs[Keys.CIVITAI_PREVIEW_NSFW_DISPLAY_MODE]),
             lockStyleSize = prefs[Keys.LOCK_STYLE_SIZE] ?: false,
             backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(
                 prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE],
@@ -735,6 +738,10 @@ class SettingsDataStore(private val context: Context) {
         editPrefs { it[Keys.WORKERS_PAGED_MODE] = enabled }
     }
 
+    suspend fun setCivitaiPreviewNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
+        editPrefs { it[Keys.CIVITAI_PREVIEW_NSFW_DISPLAY_MODE] = mode.storageKey }
+    }
+
     suspend fun setGalleryNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
         editPrefs { it[Keys.GALLERY_NSFW_DISPLAY_MODE] = mode.storageKey }
     }
@@ -931,6 +938,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.GALLERY_PAGED_MODE] = merged.galleryPagedMode
                     prefs[Keys.WORKERS_PAGED_MODE] = merged.workersPagedMode
                     prefs[Keys.GALLERY_NSFW_DISPLAY_MODE] = merged.galleryNsfwDisplayMode.storageKey
+                    prefs[Keys.CIVITAI_PREVIEW_NSFW_DISPLAY_MODE] = merged.civitaiPreviewNsfwDisplayMode.storageKey
                     prefs[Keys.LOCK_STYLE_SIZE] = merged.lockStyleSize
                     prefs[Keys.BACKGROUND_COLLECTOR_AUTO_MODE] = merged.backgroundCollectorAutoMode.storageKey
                     prefs[Keys.EMBED_METADATA_ON_SAVE] = merged.embedMetadataOnSave
@@ -997,6 +1005,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs.remove(Keys.GALLERY_PAGED_MODE)
                     prefs.remove(Keys.WORKERS_PAGED_MODE)
                     prefs.remove(Keys.GALLERY_NSFW_DISPLAY_MODE)
+                    prefs.remove(Keys.CIVITAI_PREVIEW_NSFW_DISPLAY_MODE)
                     prefs.remove(Keys.LOCK_STYLE_SIZE)
                     prefs.remove(Keys.BACKGROUND_COLLECTOR_AUTO_MODE)
                     prefs.remove(Keys.BACKGROUND_COLLECTOR_LAST_ENABLED)

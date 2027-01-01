@@ -1,5 +1,7 @@
 package net.hordeslop.studio.ui.screens
 
+import android.os.Build
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,6 +115,7 @@ import net.hordeslop.studio.ui.components.shouldUseFullScreenModal
 import net.hordeslop.studio.ui.components.HordeOutlinedButton
 import net.hordeslop.studio.ui.components.MediaViewerDialogShell
 import net.hordeslop.studio.ui.components.CivitaiPreviewThumbnail
+import net.hordeslop.studio.ui.components.CivitaiPreviewBlurOverlay
 import net.hordeslop.studio.ui.components.CivitaiVideoPreviewPlayer
 import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.HordeTextButton
@@ -136,6 +139,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -183,6 +188,8 @@ import net.hordeslop.studio.domain.CivitaiImageMetadata
 import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelHelper
 import net.hordeslop.studio.domain.CivitaiPreview
+import net.hordeslop.studio.domain.CivitaiPreviewDisplayPolicy
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.CivitaiVersion
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeManagementPolicy
@@ -631,6 +638,9 @@ private fun PreviewOverlayCard(
     previewBgTestTag: String,
     onClickLabel: String,
     onClick: () -> Unit,
+    blurPreview: Boolean = false,
+    previewBlurTag: String? = null,
+    onRevealPreview: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     borderColor: Color? = null,
     content: @Composable () -> Unit,
@@ -649,7 +659,7 @@ private fun PreviewOverlayCard(
                 shape,
             )
             .clip(shape)
-            .clickable(onClickLabel = onClickLabel, onClick = onClick)
+            .clickable(onClickLabel = onClickLabel, onClick = if (blurPreview && onRevealPreview != null) onRevealPreview else onClick)
             .testTag(cardTestTag),
     ) {
         Box(
@@ -665,6 +675,13 @@ private fun PreviewOverlayCard(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(shape)
+                        .then(
+                            if (blurPreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .testTag(previewBgTestTag),
                 )
                 Box(
@@ -678,6 +695,12 @@ private fun PreviewOverlayCard(
                                 ),
                             ),
                         ),
+                )
+            }
+            if (blurPreview) {
+                CivitaiPreviewBlurOverlay(
+                    modifier = Modifier.matchParentSize(),
+                    testTag = previewBlurTag,
                 )
             }
             content()
@@ -3644,9 +3667,17 @@ private fun CivitaiSearchResultCard(
     onOpenCivitaiUrl: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenPreview: (CivitaiPreview) -> Unit,
+    previewNsfwDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+    revealedPreviewUrls: Set<String> = emptySet(),
+    onRevealPreview: (CivitaiPreview) -> Unit = {},
+    footerContent: (@Composable () -> Unit)? = null,
     extraMetadata: (@Composable (hasPreviewBg: Boolean) -> Unit)? = null,
 ) {
-    val bgPreviewUrl = if (showPreviewBackground) thumbs.firstOrNull()?.displayThumbnailUrl else null
+    val bgPreview = thumbs.firstOrNull()
+    val bgPreviewUrl = if (showPreviewBackground) bgPreview?.displayThumbnailUrl else null
+    val bgPreviewBlurred = bgPreview?.let {
+        CivitaiPreviewDisplayPolicy.shouldBlur(it, previewNsfwDisplayMode, revealedPreviewUrls)
+    } == true
     val hasPreviewBg = bgPreviewUrl != null
     val borderColor = when {
         selected -> HordeColors.TealPrimary
@@ -3667,6 +3698,9 @@ private fun CivitaiSearchResultCard(
         previewBgTestTag = previewBgTestTag,
         onClickLabel = "Inspect $name details",
         onClick = onSelect,
+        blurPreview = bgPreviewBlurred,
+        previewBlurTag = if (bgPreviewBlurred) "${previewBgTestTag}_blur" else null,
+        onRevealPreview = { bgPreview?.let(onRevealPreview) },
         borderColor = borderColor,
     ) {
         Column(
@@ -3751,22 +3785,160 @@ private fun CivitaiSearchResultCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     thumbs.forEachIndexed { idx, p ->
+                        val blurred = CivitaiPreviewDisplayPolicy.shouldBlur(
+                            preview = p,
+                            mode = previewNsfwDisplayMode,
+                            revealedPreviewUrls = revealedPreviewUrls,
+                        )
                         CivitaiPreviewThumbnail(
                             preview = p,
                             contentDescription = "Preview for $name",
                             contentScale = ContentScale.Crop,
+                            blurred = blurred,
+                            blurTestTag = if (blurred) "${thumbTagPrefix}_${idx}_blur" else null,
                             modifier = Modifier
                                 .size(width = thumbWidth, height = thumbHeight)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(8.dp))
                                 .testTag("${thumbTagPrefix}_$idx")
-                                .clickable { onOpenPreview(p) },
+                                .clickable {
+                                    if (blurred) onRevealPreview(p) else onOpenPreview(p)
+                                },
                         )
                     }
                 }
             }
+            footerContent?.invoke()
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FavoriteBrowserCard(
+    favorite: AssetFavorite,
+    previews: List<CivitaiPreview>,
+    available: Boolean,
+    selected: Boolean,
+    twoColumnsActive: Boolean,
+    showPreviewBackground: Boolean,
+    canReorder: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    previewNsfwDisplayMode: GalleryNsfwDisplayMode,
+    revealedPreviewUrls: Set<String>,
+    onApply: () -> Unit,
+    onViewDetails: () -> Unit,
+    onDisplayChange: (Boolean) -> Unit,
+    onMove: (Int) -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+    onOpenCivitai: () -> Unit,
+    onOpenPreview: (CivitaiPreview) -> Unit,
+    onRevealPreview: (CivitaiPreview) -> Unit,
+) {
+    val subtitle = when (favorite) {
+        is AssetFavorite.Lora -> "LoRA · M ${NumberFormatters.formatFixed(favorite.strengthModel, 2)} · C ${NumberFormatters.formatFixed(favorite.strengthClip, 2)}"
+        is AssetFavorite.TextualInversion -> "Embedding · W ${NumberFormatters.formatFixed(favorite.strength, 2)}"
+    } + " · ${favorite.baseModel.ifBlank { "Unknown base model" }}"
+    val canViewDetails = favorite.modelId > 0L || favorite.modelVersionId > 0L
+    CivitaiSearchResultCard(
+        name = favorite.name,
+        subtitle = subtitle,
+        selected = selected,
+        highlightBorder = !available,
+        isFavorite = true,
+        showPreviewBackground = showPreviewBackground,
+        twoColumnsActive = twoColumnsActive,
+        cardTestTag = "favorite_card_info_${favorite.id}",
+        previewBgTestTag = "favorite_preview_bg_${favorite.id}",
+        openButtonTestTag = "favorite_open_civitai_${favorite.id}",
+        thumbTagPrefix = "favorite_preview_thumb_${favorite.id}",
+        thumbs = previews.take(3),
+        onSelect = { if (canViewDetails) onViewDetails() },
+        onOpenCivitaiUrl = onOpenCivitai,
+        onToggleFavorite = onRemove,
+        onOpenPreview = onOpenPreview,
+        previewNsfwDisplayMode = previewNsfwDisplayMode,
+        revealedPreviewUrls = revealedPreviewUrls,
+        onRevealPreview = onRevealPreview,
+        footerContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PickerHeaderToggleCheckbox(
+                    label = "Display",
+                    checked = favorite.displayInStudio,
+                    onCheckedChange = onDisplayChange,
+                    modifier = Modifier.testTag("favorite_display_in_studio_${favorite.id}"),
+                    horizontalPadding = 4.dp,
+                    spacerWidth = 4.dp,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    HordeButton(
+                        tooltip = if (available) "Apply favorite to current draft" else "Favorite unavailable",
+                        onClick = onApply,
+                        enabled = available,
+                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("favorite_apply_${favorite.id}"),
+                    ) {
+                        Text(
+                            text = if (available) "Apply" else "Unavailable",
+                            color = HordeColors.OnPrimaryInk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (canViewDetails) {
+                        HordeIconButton(
+                            tooltip = "View asset details",
+                            onClick = onViewDetails,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("favorite_view_details_${favorite.id}"),
+                        ) {
+                            Icon(Icons.Outlined.Info, "View asset details", tint = HordeColors.TealSoft, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (canReorder) {
+                        HordeIconButton(
+                            tooltip = "Move favorite up",
+                            onClick = { onMove(-1) },
+                            enabled = canMoveUp,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.ArrowUpward, "Move favorite up", modifier = Modifier.size(18.dp))
+                        }
+                        HordeIconButton(
+                            tooltip = "Move favorite down",
+                            onClick = { onMove(1) },
+                            enabled = canMoveDown,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.ArrowDownward, "Move favorite down", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    HordeIconButton(
+                        tooltip = "Edit favorite",
+                        onClick = onEdit,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Edit, "Edit favorite", tint = HordeColors.TealSoft, modifier = Modifier.size(18.dp))
+                    }
+                    HordeIconButton(
+                        tooltip = "Remove favorite",
+                        onClick = onRemove,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Delete, "Remove favorite", tint = HordeColors.RoseText, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -3791,6 +3963,13 @@ fun CivitaiSearchDialog(
     onTiFilterStateChange: ((CivitaiTabFilterState) -> Unit)? = null,
     favNsfwFilter: TriStateNsfwFilter? = null,
     onFavNsfwFilterChange: ((TriStateNsfwFilter) -> Unit)? = null,
+    previewNsfwDisplayMode: GalleryNsfwDisplayMode? = null,
+    onPreviewNsfwDisplayModeChange: ((GalleryNsfwDisplayMode) -> Unit)? = null,
+    favoritePreviews: Map<String, List<CivitaiPreview>> = emptyMap(),
+    revealedPreviewUrls: Set<String> = emptySet(),
+    onRevealPreview: (CivitaiPreview) -> Unit = {},
+    onToggleFavoriteDisplay: (AssetFavorite, Boolean) -> Unit = { _, _ -> },
+    onHydrateFavorites: (List<AssetFavorite>) -> Unit = {},
     onSearchLoras: (String, Boolean, Set<String>, TriStateNsfwFilter) -> Unit,
     onSearchTis: (String, Boolean, Set<String>, TriStateNsfwFilter) -> Unit,
     onLoadMoreLoras: () -> Unit = {},
@@ -3812,6 +3991,8 @@ fun CivitaiSearchDialog(
     var internalLoraFilter by remember { mutableStateOf(loraFilterState ?: CivitaiTabFilterState()) }
     var internalTiFilter by remember { mutableStateOf(tiFilterState ?: CivitaiTabFilterState()) }
     var internalFavNsfwFilter by remember { mutableStateOf(favNsfwFilter ?: TriStateNsfwFilter.BOTH) }
+    var internalPreviewNsfwDisplayMode by remember { mutableStateOf(previewNsfwDisplayMode ?: GalleryNsfwDisplayMode.BLUR) }
+    var internalFavFilter by remember { mutableStateOf(CivitaiTabFilterState()) }
     var favQuery by remember { mutableStateOf("") }
     var favFilterType by remember { mutableStateOf<AssetFavoriteType?>(null) }
     var dropdownOpen by remember { mutableStateOf(false) }
@@ -3822,6 +4003,8 @@ fun CivitaiSearchDialog(
     val activeLoraFilter = loraFilterState ?: internalLoraFilter
     val activeTiFilter = tiFilterState ?: internalTiFilter
     val activeFavNsfwFilter = favNsfwFilter ?: internalFavNsfwFilter
+    val activePreviewNsfwDisplayMode = previewNsfwDisplayMode ?: internalPreviewNsfwDisplayMode
+    val activeFavFilter = internalFavFilter
 
     fun updateLoraFilter(next: CivitaiTabFilterState) {
         internalLoraFilter = next
@@ -3838,8 +4021,29 @@ fun CivitaiSearchDialog(
         onFavNsfwFilterChange?.invoke(next)
     }
 
-    val currentFilter = if (activeTab == "lora") activeLoraFilter else activeTiFilter
-    val groups = if (activeTab == "lora") HordeConstants.CIVITAI_LORA_GROUPS else HordeConstants.CIVITAI_TI_GROUPS
+    fun updateActiveTabFilter(next: CivitaiTabFilterState) {
+        when (activeTab) {
+            "lora" -> updateLoraFilter(next)
+            "ti" -> updateTiFilter(next)
+            else -> internalFavFilter = next
+        }
+    }
+
+    fun updatePreviewNsfwDisplayMode(next: GalleryNsfwDisplayMode) {
+        internalPreviewNsfwDisplayMode = next
+        onPreviewNsfwDisplayModeChange?.invoke(next)
+    }
+
+    val currentFilter = when (activeTab) {
+        "lora" -> activeLoraFilter
+        "ti" -> activeTiFilter
+        else -> activeFavFilter
+    }
+    val groups = when (activeTab) {
+        "lora" -> HordeConstants.CIVITAI_LORA_GROUPS
+        "ti" -> HordeConstants.CIVITAI_TI_GROUPS
+        else -> (HordeConstants.CIVITAI_LORA_GROUPS + HordeConstants.CIVITAI_TI_GROUPS).distinctBy { it.id }
+    }
 
     fun triggerSearchForTab(
         targetTab: String = activeTab,
@@ -3859,18 +4063,32 @@ fun CivitaiSearchDialog(
         }
     }
 
+    LaunchedEffect(activeTab, favorites) {
+        if (activeTab == "favorites") onHydrateFavorites(favorites)
+    }
+
     LaunchedEffect(activeTab) {
         if ((activeTab == "lora" || activeTab == "ti") && activeTab !in initializedSearchTabs) {
             triggerSearchForTab(activeTab)
         }
     }
 
-    val filteredFavorites = remember(favorites, favQuery, favFilterType, activeFavNsfwFilter) {
+    val filteredFavorites = remember(
+        favorites,
+        favQuery,
+        favFilterType,
+        activeFavNsfwFilter,
+        activeFavFilter.allModels,
+        activeFavFilter.groupIds,
+    ) {
         AssetFavoritePolicy.filterFavorites(
             favorites = favorites,
             typeFilter = favFilterType,
             nsfwFilter = activeFavNsfwFilter,
             query = favQuery,
+            allBaseModels = activeFavFilter.allModels,
+            baseModelGroupIds = activeFavFilter.groupIds,
+            baseModelGroups = groups,
         )
     }
 
@@ -3892,7 +4110,7 @@ fun CivitaiSearchDialog(
         onDismiss = onDismiss,
         maxWidth = 640.dp,
         minVerticalMargin = 32.dp,
-        twoColumnsRequested = activeTab != "favorites" && currentFilter.twoColumns,
+        twoColumnsRequested = currentFilter.twoColumns,
         header = { metrics ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -3927,35 +4145,33 @@ fun CivitaiSearchDialog(
                             onClick = { activeTab = "favorites" },
                         )
                     }
-                    if (activeTab != "favorites") {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PickerHeaderToggleCheckbox(
+                            label = "Previews",
+                            checked = currentFilter.showPreviewBackground,
+                            onCheckedChange = { checked ->
+                                val updated = currentFilter.copy(showPreviewBackground = checked)
+                                updateActiveTabFilter(updated)
+                            },
+                            modifier = Modifier.testTag("civitai_preview_background_checkbox"),
+                            horizontalPadding = 4.dp,
+                            spacerWidth = 4.dp,
+                        )
+                        if (metrics.supportsTwoColumns) {
                             PickerHeaderToggleCheckbox(
-                                label = "Previews",
-                                checked = currentFilter.showPreviewBackground,
+                                label = "2 columns",
+                                checked = currentFilter.twoColumns,
                                 onCheckedChange = { checked ->
-                                    val updated = currentFilter.copy(showPreviewBackground = checked)
-                                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
+                                    val updated = currentFilter.copy(twoColumns = checked)
+                                    updateActiveTabFilter(updated)
                                 },
-                                modifier = Modifier.testTag("civitai_preview_background_checkbox"),
+                                modifier = Modifier.testTag("civitai_two_columns_checkbox"),
                                 horizontalPadding = 4.dp,
                                 spacerWidth = 4.dp,
                             )
-                            if (metrics.supportsTwoColumns) {
-                                PickerHeaderToggleCheckbox(
-                                    label = "2 columns",
-                                    checked = currentFilter.twoColumns,
-                                    onCheckedChange = { checked ->
-                                        val updated = currentFilter.copy(twoColumns = checked)
-                                        if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                                    },
-                                    modifier = Modifier.testTag("civitai_two_columns_checkbox"),
-                                    horizontalPadding = 4.dp,
-                                    spacerWidth = 4.dp,
-                                )
-                            }
                         }
                     }
                 }
@@ -3965,7 +4181,7 @@ fun CivitaiSearchDialog(
             HordeTextButton(tooltip = "Close", onClick = onDismiss) { Text("Close") }
         },
     ) { metrics ->
-        val twoColumnsActive = activeTab != "favorites" && currentFilter.twoColumns && metrics.supportsTwoColumns
+        val twoColumnsActive = currentFilter.twoColumns && metrics.supportsTwoColumns
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val fieldValue = if (activeTab == "favorites") favQuery else currentFilter.query
@@ -4037,16 +4253,8 @@ fun CivitaiSearchDialog(
                     selected = favFilterType == AssetFavoriteType.TEXTUAL_INVERSION,
                     onClick = { favFilterType = AssetFavoriteType.TEXTUAL_INVERSION },
                 )
-                TriStateNsfwFilter.entries.forEach { nsfwOpt ->
-                    ToggleChipButton(
-                        text = nsfwOpt.label,
-                        selected = activeFavNsfwFilter == nsfwOpt,
-                        modifier = Modifier.testTag("civitai_fav_nsfw_filter_${nsfwOpt.storageKey}"),
-                        onClick = { updateFavNsfwFilter(nsfwOpt) },
-                    )
-                }
             }
-        } else {
+        }
             // Multi-select base model filter dropdown with "All models" bypass checkbox
             CivitaiModelGroupDropdown(
                 expanded = dropdownOpen,
@@ -4063,7 +4271,7 @@ fun CivitaiSearchDialog(
                     dropdownOpen = false
                     val changed = dropdownSnapshotAllModels != currentFilter.allModels ||
                         dropdownSnapshotGroupIds != currentFilter.groupIds
-                    if (changed) {
+                    if (changed && activeTab != "favorites") {
                         triggerSearchForTab(activeTab, currentFilter)
                     }
                 },
@@ -4072,7 +4280,7 @@ fun CivitaiSearchDialog(
                         allModels = checked,
                         groupIds = if (checked) emptySet() else currentFilter.groupIds,
                     )
-                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
+                    updateActiveTabFilter(updated)
                 },
                 onToggleGroup = { groupId ->
                     val nextGroups = if (groupId in currentFilter.groupIds) {
@@ -4081,7 +4289,7 @@ fun CivitaiSearchDialog(
                         currentFilter.groupIds + groupId
                     }
                     val updated = currentFilter.copy(groupIds = nextGroups)
-                    if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
+                    updateActiveTabFilter(updated)
                 },
             )
 
@@ -4094,223 +4302,53 @@ fun CivitaiSearchDialog(
                 TriStateNsfwFilter.entries.forEach { nsfwOpt ->
                     ToggleChipButton(
                         text = nsfwOpt.label,
-                        selected = currentFilter.nsfwFilter == nsfwOpt,
-                        modifier = Modifier.testTag("civitai_nsfw_filter_${nsfwOpt.storageKey}"),
+                        selected = if (activeTab == "favorites") activeFavNsfwFilter == nsfwOpt else currentFilter.nsfwFilter == nsfwOpt,
+                        modifier = Modifier.testTag(
+                            if (activeTab == "favorites") "civitai_fav_nsfw_filter_${nsfwOpt.storageKey}" else "civitai_nsfw_filter_${nsfwOpt.storageKey}",
+                        ),
                         onClick = {
-                            val updated = currentFilter.copy(nsfwFilter = nsfwOpt)
-                            if (activeTab == "lora") updateLoraFilter(updated) else updateTiFilter(updated)
-                            triggerSearchForTab(activeTab, updated)
+                            if (activeTab == "favorites") {
+                                updateFavNsfwFilter(nsfwOpt)
+                            } else {
+                                val updated = currentFilter.copy(nsfwFilter = nsfwOpt)
+                                updateActiveTabFilter(updated)
+                                triggerSearchForTab(activeTab, updated)
+                            }
                         },
                     )
                 }
             }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("Preview images:", fontSize = 11.sp, color = HordeColors.TextMuted)
+            GalleryNsfwDisplayMode.entries.forEach { mode ->
+                ToggleChipButton(
+                    text = mode.label,
+                    selected = activePreviewNsfwDisplayMode == mode,
+                    modifier = Modifier.testTag("civitai_browser_preview_mode_${mode.storageKey}"),
+                    onClick = { updatePreviewNsfwDisplayMode(mode) },
+                )
+            }
         }
 
-        if (activeTab == "favorites") {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (filteredFavorites.isEmpty()) {
-                    item(key = "empty_favs") {
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp)),
-                        ) {
-                            Text(
-                                text = if (favorites.isEmpty()) {
-                                    "No favorite LoRAs or embeddings yet. Tap the star icon on any asset to save it here."
-                                } else {
-                                    "No favorites match the current filter."
-                                },
-                                fontSize = 12.sp,
-                                color = HordeColors.TextMuted,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
-                    }
-                } else {
-                    val canReorder = favFilterType == null && favQuery.isBlank() && activeFavNsfwFilter == TriStateNsfwFilter.BOTH
-                    items(filteredFavorites.size, key = { idx -> filteredFavorites[idx].id }) { idx ->
-                        val fav = filteredFavorites[idx]
-                        val available = AssetFavoritePolicy.isAvailableInCatalog(fav, loras, tis)
-                        val isSelected = when (fav) {
-                            is AssetFavorite.Lora -> fav.modelId in attachedLoraIds
-                            is AssetFavorite.TextualInversion -> fav.modelId in attachedTiIds
-                        }
-                        val canViewDetails = fav.modelId > 0L || fav.modelVersionId > 0L
-                        Surface(
-                            color = HordeColors.SubCardSurface,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    when {
-                                        !available -> HordeColors.RoseText.copy(alpha = 0.6f)
-                                        isSelected -> HordeColors.TealPrimary
-                                        else -> HordeColors.BorderSubtle
-                                    },
-                                    RoundedCornerShape(10.dp),
-                                ),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable(enabled = canViewDetails) { onViewFavoriteDetails(fav) }
-                                            .padding(end = 4.dp)
-                                            .testTag("favorite_card_info_${fav.id}"),
-                                    ) {
-                                        Text(
-                                            text = fav.name,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = HordeColors.TextPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val typeLabel = if (fav.type == AssetFavoriteType.LORA) "LoRA" else "Embedding"
-                                        val statusBits = buildList {
-                                            add(typeLabel)
-                                            if (fav.isNsfw) add("NSFW")
-                                            if (fav.assetName.isNotBlank() && fav.assetName != fav.name) {
-                                                add(fav.assetName)
-                                            }
-                                            if (isSelected) add("Selected")
-                                            if (!available) add("Unavailable")
-                                        }
-                                        Text(
-                                            text = statusBits.joinToString(" · "),
-                                            fontSize = 11.sp,
-                                            color = if (!available) HordeColors.RoseText else HordeColors.TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val metaText = when (fav) {
-                                            is AssetFavorite.Lora ->
-                                                "M ${NumberFormatters.formatFixed(fav.strengthModel, 2)} · C ${NumberFormatters.formatFixed(fav.strengthClip, 2)} · #${fav.modelId} · v${fav.modelVersionId}"
-                                            is AssetFavorite.TextualInversion ->
-                                                "W ${NumberFormatters.formatFixed(fav.strength, 2)} · #${fav.modelId}${if (fav.triggerText.isNotBlank()) " · ${fav.triggerText}" else ""}"
-                                        }
-                                        Text(
-                                            text = metaText,
-                                            fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = HordeColors.TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        if (canViewDetails) {
-                                            HordeIconButton(
-                                                tooltip = "View asset details",
-                                                onClick = { onViewFavoriteDetails(fav) },
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .testTag("favorite_view_details_${fav.id}"),
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.Info,
-                                                    contentDescription = "View asset details",
-                                                    tint = HordeColors.TealSoft,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                        }
-                                        if (canReorder && filteredFavorites.size > 1) {
-                                            HordeIconButton(
-                                                tooltip = "Move favorite up",
-                                                onClick = { onMoveFavorite(fav.id, -1) },
-                                                enabled = idx > 0,
-                                                modifier = Modifier.size(28.dp),
-                                            ) {
-                                                Icon(Icons.Outlined.ArrowUpward, "Move favorite up", modifier = Modifier.size(16.dp))
-                                            }
-                                            HordeIconButton(
-                                                tooltip = "Move favorite down",
-                                                onClick = { onMoveFavorite(fav.id, 1) },
-                                                enabled = idx < filteredFavorites.lastIndex,
-                                                modifier = Modifier.size(28.dp),
-                                            ) {
-                                                Icon(Icons.Outlined.ArrowDownward, "Move favorite down", modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    HordeButton(
-                                        tooltip = if (available) "Apply favorite to current draft" else "Unavailable",
-                                        onClick = { onApplyFavorite(fav) },
-                                        enabled = available,
-                                        colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                                        wrapperModifier = Modifier.weight(1f),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = if (available) "Apply favorite" else "Unavailable",
-                                            color = HordeColors.OnPrimaryInk,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                    HordeIconButton(
-                                        tooltip = "Open ${fav.name} on Civitai",
-                                        onClick = {
-                                            val url = fav.sourceUrl.ifBlank {
-                                                CivitaiModelHelper.modelUrl(fav.modelId, fav.modelVersionId)
-                                            }
-                                            onOpenCivitaiUrl(url)
-                                        },
-                                    ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Outlined.OpenInNew,
-                                            contentDescription = "Open ${fav.name} on Civitai",
-                                            tint = HordeColors.TextSecondary,
-                                        )
-                                    }
-                                    HordeIconButton(tooltip = "Edit favorite", onClick = { onEditFavorite(fav) }) {
-                                        Icon(Icons.Outlined.Edit, "Edit favorite", tint = HordeColors.TealSoft)
-                                    }
-                                    HordeIconButton(tooltip = "Remove favorite", onClick = { onRemoveFavorite(fav) }) {
-                                        Icon(Icons.Outlined.Delete, "Remove favorite", tint = HordeColors.RoseText)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (loading) {
+        if (loading && activeTab != "favorites") {
             Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else {
-            val currentItemsCount = if (activeTab == "lora") loras.size else tis.size
-            val canLoadMore = if (activeTab == "lora") canLoadMoreLoras else canLoadMoreTis
-            val loadingMore = if (activeTab == "lora") loadingMoreLoras else loadingMoreTis
+            val currentItemsCount = when (activeTab) {
+                "lora" -> loras.size
+                "ti" -> tis.size
+                else -> filteredFavorites.size
+            }
+            val canLoadMore = when (activeTab) {
+                "lora" -> canLoadMoreLoras
+                "ti" -> canLoadMoreTis
+                else -> false
+            }
+            val loadingMore = activeTab == "lora" && loadingMoreLoras || activeTab == "ti" && loadingMoreTis
             val activeError = if (activeTab == "lora") loraError else tiError
             val triggerLoadMore: () -> Unit = {
                 if (activeTab == "lora") onLoadMoreLoras() else onLoadMoreTis()
@@ -4411,8 +4449,15 @@ fun CivitaiSearchDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = activeError
-                                        ?: if (activeTab == "lora") "No LoRAs found for this search." else "No embeddings found for this search.",
+                                        text = activeError ?: when (activeTab) {
+                                        "lora" -> "No LoRAs found for this search."
+                                        "ti" -> "No embeddings found for this search."
+                                        else -> if (favorites.isEmpty()) {
+                                            "No favorite LoRAs or embeddings yet. Tap the star icon on any asset to save it here."
+                                        } else {
+                                            "No favorites match the current filter."
+                                        }
+                                    },
                                     fontSize = 12.sp,
                                     color = if (activeError != null) HordeColors.RoseText else HordeColors.TextMuted,
                                 )
@@ -4440,10 +4485,10 @@ fun CivitaiSearchDialog(
                         val sizeRange = CivitaiModelHelper.formatMinMaxSizes(item.versions)
                         val hasOversized = item.versions.any { CivitaiModelHelper.isOversized(it.sizeKb) } ||
                             CivitaiModelHelper.isOversized(item.selectedVersion?.sizeKb)
-                        val showMatureInThumb = activeLoraFilter.nsfwFilter == TriStateNsfwFilter.NSFW ||
-                            activeLoraFilter.nsfwFilter == TriStateNsfwFilter.BOTH
-                        val allPreviews = item.previewsForSelectedVersion()
-                            .filter { showMatureInThumb || !it.isMature }
+                        val allPreviews = CivitaiPreviewDisplayPolicy.visiblePreviews(
+                            item.previewsForSelectedVersion(),
+                            activePreviewNsfwDisplayMode,
+                        )
                         val thumbs = allPreviews.take(3)
 
                         CivitaiSearchResultCard(
@@ -4459,6 +4504,9 @@ fun CivitaiSearchDialog(
                             openButtonTestTag = "civitai_open_lora_${item.modelId}",
                             thumbTagPrefix = "civitai_preview_thumb_${item.modelId}",
                             thumbs = thumbs,
+                            previewNsfwDisplayMode = activePreviewNsfwDisplayMode,
+                            revealedPreviewUrls = revealedPreviewUrls,
+                            onRevealPreview = onRevealPreview,
                             onSelect = { onSelectLora(item) },
                             onOpenCivitaiUrl = {
                                 onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId, item.modelVersionId))
@@ -4526,7 +4574,7 @@ fun CivitaiSearchDialog(
                             },
                         )
                     }
-                } else {
+                } else if (activeTab == "ti") {
                     gridItems(tis, key = { it.modelId }) { item ->
                         val isAttached = item.modelId in attachedTiIds
                         val isFav = favorites.any {
@@ -4534,10 +4582,10 @@ fun CivitaiSearchDialog(
                                 it.modelId == item.modelId &&
                                 it.modelVersionId == item.modelVersionId
                         }
-                        val showMatureInThumb = activeTiFilter.nsfwFilter == TriStateNsfwFilter.NSFW ||
-                            activeTiFilter.nsfwFilter == TriStateNsfwFilter.BOTH
-                        val allPreviews = item.previewsForDisplay()
-                            .filter { showMatureInThumb || !it.isMature }
+                        val allPreviews = CivitaiPreviewDisplayPolicy.visiblePreviews(
+                            item.previewsForDisplay(),
+                            activePreviewNsfwDisplayMode,
+                        )
                         val thumbs = allPreviews.take(3)
 
                         CivitaiSearchResultCard(
@@ -4553,6 +4601,9 @@ fun CivitaiSearchDialog(
                             openButtonTestTag = "civitai_open_ti_${item.modelId}",
                             thumbTagPrefix = "civitai_ti_preview_thumb_${item.modelId}",
                             thumbs = thumbs,
+                            previewNsfwDisplayMode = activePreviewNsfwDisplayMode,
+                            revealedPreviewUrls = revealedPreviewUrls,
+                            onRevealPreview = onRevealPreview,
                             onSelect = { onSelectTi(item) },
                             onOpenCivitaiUrl = {
                                 onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(item.modelId))
@@ -4588,6 +4639,63 @@ fun CivitaiSearchDialog(
                             } else {
                                 null
                             },
+                        )
+                    }
+                } else {
+                    val canReorder = favFilterType == null &&
+                        favQuery.isBlank() &&
+                        activeFavNsfwFilter == TriStateNsfwFilter.BOTH &&
+                        (activeFavFilter.allModels || activeFavFilter.groupIds.isEmpty())
+                    gridItems(filteredFavorites, key = { it.id }) { favorite ->
+                        val previews = CivitaiPreviewDisplayPolicy.visiblePreviews(
+                            favoritePreviews[favorite.id].orEmpty(),
+                            activePreviewNsfwDisplayMode,
+                        )
+                        val selected = when (favorite) {
+                            is AssetFavorite.Lora -> favorite.modelId in attachedLoraIds
+                            is AssetFavorite.TextualInversion -> favorite.modelId in attachedTiIds
+                        }
+                        FavoriteBrowserCard(
+                            favorite = favorite,
+                            previews = previews,
+                            available = AssetFavoritePolicy.isAvailableInCatalog(favorite, loras, tis),
+                            selected = selected,
+                            twoColumnsActive = twoColumnsActive,
+                            showPreviewBackground = activeFavFilter.showPreviewBackground,
+                            canReorder = canReorder && filteredFavorites.size > 1,
+                            canMoveUp = filteredFavorites.indexOf(favorite) > 0,
+                            canMoveDown = filteredFavorites.indexOf(favorite) < filteredFavorites.lastIndex,
+                            previewNsfwDisplayMode = activePreviewNsfwDisplayMode,
+                            revealedPreviewUrls = revealedPreviewUrls,
+                            onApply = { onApplyFavorite(favorite) },
+                            onViewDetails = { onViewFavoriteDetails(favorite) },
+                            onDisplayChange = { onToggleFavoriteDisplay(favorite, it) },
+                            onMove = { onMoveFavorite(favorite.id, it) },
+                            onEdit = { onEditFavorite(favorite) },
+                            onRemove = { onRemoveFavorite(favorite) },
+                            onOpenCivitai = {
+                                onOpenCivitaiUrl(
+                                    favorite.sourceUrl.ifBlank {
+                                        CivitaiModelHelper.modelUrl(favorite.modelId, favorite.modelVersionId)
+                                    },
+                                )
+                            },
+                            onOpenPreview = { preview ->
+                                onOpenPreview(
+                                    PreviewDetailTarget(
+                                        preview = preview,
+                                        modelId = favorite.modelId,
+                                        modelVersionId = favorite.modelVersionId,
+                                        assetName = favorite.name,
+                                        versionLabel = favorite.versionLabel,
+                                        previews = previews,
+                                        initialIndex = previews.indexOfFirst {
+                                            CivitaiModelHelper.previewMatches(it, preview)
+                                        }.coerceAtLeast(0),
+                                    ),
+                                )
+                            },
+                            onRevealPreview = onRevealPreview,
                         )
                     }
                 }
@@ -4661,6 +4769,7 @@ fun EditAssetFavoriteDialog(
 ) {
     var displayName by remember(favorite) { mutableStateOf(favorite.name) }
     var isNsfw by remember(favorite) { mutableStateOf(favorite.isNsfw) }
+    var displayInStudio by remember(favorite) { mutableStateOf(favorite.displayInStudio) }
     var strengthModel by remember(favorite) {
         mutableStateOf(
             when (favorite) {
@@ -4731,12 +4840,14 @@ fun EditAssetFavoriteDialog(
                             strengthModel = strengthModel,
                             strengthClip = strengthClip,
                             isNsfw = isNsfw,
+                            displayInStudio = displayInStudio,
                         )
                         is AssetFavorite.TextualInversion -> favorite.copy(
                             name = displayName.trim(),
                             strength = strengthModel,
                             triggerText = triggerText.trim(),
                             isNsfw = isNsfw,
+                            displayInStudio = displayInStudio,
                         )
                     }
                     onSave(updated)
@@ -4807,6 +4918,13 @@ fun EditAssetFavoriteDialog(
                 supportingText = nameError?.let { err -> { Text(err, color = HordeColors.RoseText) } },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+            )
+
+            PickerHeaderToggleCheckbox(
+                label = "Display",
+                checked = displayInStudio,
+                onCheckedChange = { displayInStudio = it },
+                modifier = Modifier.testTag("edit_favorite_display_in_studio"),
             )
 
             Row(
@@ -5028,6 +5146,7 @@ private fun CivitaiStrengthSliderRow(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CivitaiAssetDetailScaffold(
     assetName: String,
@@ -5037,8 +5156,10 @@ private fun CivitaiAssetDetailScaffold(
     confirmTooltip: String,
     confirmTestTag: String,
     previews: List<CivitaiPreview>,
-    includeMaturePreviews: Boolean,
-    onToggleIncludeMature: (Boolean) -> Unit,
+    previewDisplayMode: GalleryNsfwDisplayMode,
+    onPreviewDisplayModeChange: (GalleryNsfwDisplayMode) -> Unit,
+    revealedPreviewUrls: Set<String>,
+    onRevealPreview: (CivitaiPreview) -> Unit,
     previewTagPrefix: String,
     emptyPreviewsMessage: String? = null,
     onOpenCivitaiUrl: () -> Unit,
@@ -5109,18 +5230,20 @@ private fun CivitaiAssetDetailScaffold(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Previews (${previews.size})", fontSize = 12.sp, color = HordeColors.TextMuted)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { onToggleIncludeMature(!includeMaturePreviews) },
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Checkbox(checked = includeMaturePreviews, onCheckedChange = onToggleIncludeMature)
-                    Text("Include mature previews", fontSize = 11.sp, color = HordeColors.TextSecondary)
+                    GalleryNsfwDisplayMode.entries.forEach { mode ->
+                        ToggleChipButton(
+                            text = mode.label,
+                            selected = previewDisplayMode == mode,
+                            modifier = Modifier.testTag("${previewTagPrefix}_mode_${mode.storageKey}"),
+                            onClick = { onPreviewDisplayModeChange(mode) },
+                        )
+                    }
                 }
             }
 
@@ -5130,16 +5253,25 @@ private fun CivitaiAssetDetailScaffold(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     previews.forEachIndexed { idx, p ->
+                        val blurred = CivitaiPreviewDisplayPolicy.shouldBlur(
+                            preview = p,
+                            mode = previewDisplayMode,
+                            revealedPreviewUrls = revealedPreviewUrls,
+                        )
                         CivitaiPreviewThumbnail(
                             preview = p,
                             contentDescription = "Preview for $assetName",
                             contentScale = ContentScale.Crop,
+                            blurred = blurred,
+                            blurTestTag = if (blurred) "${previewTagPrefix}_${idx}_blur" else null,
                             modifier = Modifier
                                 .size(width = 120.dp, height = 150.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(10.dp))
                                 .testTag("${previewTagPrefix}_$idx")
-                                .clickable { onOpenPreview(p) },
+                                .clickable {
+                                    if (blurred) onRevealPreview(p) else onOpenPreview(p)
+                                },
                         )
                     }
                 }
@@ -5162,7 +5294,10 @@ fun LoraDetailDialog(
     selectedModels: List<String>,
     isFavorite: Boolean = false,
     confirmLabel: String = "Add LoRA",
-    defaultIncludeMaturePreviews: Boolean = false,
+    previewDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+    onPreviewDisplayModeChange: (GalleryNsfwDisplayMode) -> Unit = {},
+    revealedPreviewUrls: Set<String> = emptySet(),
+    onRevealPreview: (CivitaiPreview) -> Unit = {},
     onToggleFavorite: (AttachedLora) -> Unit = {},
     onAttachOrSave: (AttachedLora) -> Unit,
     onInsertPrompt: (List<String>) -> Unit,
@@ -5201,9 +5336,6 @@ fun LoraDetailDialog(
             )
         }
     }
-    var includeMaturePreviews by remember(lora.id, lora.modelId, defaultIncludeMaturePreviews) {
-        mutableStateOf(defaultIncludeMaturePreviews || lora.isNsfw)
-    }
     var versionMenuOpen by remember { mutableStateOf(false) }
     var acknowledgedOversizedVersionId by remember(lora.id, lora.modelId) { mutableStateOf<Long?>(null) }
     var pendingOversized by remember { mutableStateOf<PendingOversizedLoraConfirmation?>(null) }
@@ -5212,7 +5344,7 @@ fun LoraDetailDialog(
     val activeVersionSizeLabel = CivitaiModelHelper.formatFileSize(selectedVersion?.sizeKb)
     val activeIsOversized = CivitaiModelHelper.isOversized(selectedVersion?.sizeKb)
     val versionPreviews = draft.previewsForSelectedVersion()
-    val visiblePreviews = versionPreviews.filter { includeMaturePreviews || !it.isMature }
+    val visiblePreviews = CivitaiPreviewDisplayPolicy.visiblePreviews(versionPreviews, previewDisplayMode)
 
     val cleanVersionDesc = remember(selectedVersion?.description) {
         CivitaiModelHelper.formatDescription(selectedVersion?.description)
@@ -5239,8 +5371,10 @@ fun LoraDetailDialog(
         confirmTooltip = "Confirm LoRA settings",
         confirmTestTag = "lora_detail_confirm_button",
         previews = visiblePreviews,
-        includeMaturePreviews = includeMaturePreviews,
-        onToggleIncludeMature = { includeMaturePreviews = it },
+        previewDisplayMode = previewDisplayMode,
+        onPreviewDisplayModeChange = onPreviewDisplayModeChange,
+        revealedPreviewUrls = revealedPreviewUrls,
+        onRevealPreview = onRevealPreview,
         previewTagPrefix = "lora_detail_preview",
         emptyPreviewsMessage = "No previews available for this version.",
         onOpenCivitaiUrl = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId, draft.modelVersionId)) },
@@ -5427,7 +5561,10 @@ fun TiDetailDialog(
     ti: AttachedTi,
     isFavorite: Boolean = false,
     confirmLabel: String = "Add Embedding",
-    defaultIncludeMaturePreviews: Boolean = false,
+    previewDisplayMode: GalleryNsfwDisplayMode = GalleryNsfwDisplayMode.SHOW_ALL,
+    onPreviewDisplayModeChange: (GalleryNsfwDisplayMode) -> Unit = {},
+    revealedPreviewUrls: Set<String> = emptySet(),
+    onRevealPreview: (CivitaiPreview) -> Unit = {},
     onToggleFavorite: (AttachedTi) -> Unit = {},
     onAttachOrSave: (AttachedTi) -> Unit,
     onInsertPrompt: (String) -> Unit,
@@ -5465,10 +5602,7 @@ fun TiDetailDialog(
             )
         }
     }
-    var includeMaturePreviews by remember(ti.id, ti.modelId, defaultIncludeMaturePreviews) {
-        mutableStateOf(defaultIncludeMaturePreviews || ti.isNsfw)
-    }
-    val previews = draft.previewsForDisplay().filter { includeMaturePreviews || !it.isMature }
+    val previews = CivitaiPreviewDisplayPolicy.visiblePreviews(draft.previewsForDisplay(), previewDisplayMode)
     val cleanVersionDesc = remember(draft.selectedVersion?.description) {
         CivitaiModelHelper.formatDescription(draft.selectedVersion?.description)
     }
@@ -5486,8 +5620,10 @@ fun TiDetailDialog(
         confirmTooltip = "Confirm embedding settings",
         confirmTestTag = "ti_detail_confirm_button",
         previews = previews,
-        includeMaturePreviews = includeMaturePreviews,
-        onToggleIncludeMature = { includeMaturePreviews = it },
+        previewDisplayMode = previewDisplayMode,
+        onPreviewDisplayModeChange = onPreviewDisplayModeChange,
+        revealedPreviewUrls = revealedPreviewUrls,
+        onRevealPreview = onRevealPreview,
         previewTagPrefix = "ti_detail_preview",
         onOpenCivitaiUrl = { onOpenCivitaiUrl(CivitaiModelHelper.modelUrl(draft.modelId)) },
         onToggleFavorite = { onToggleFavorite(draft) },

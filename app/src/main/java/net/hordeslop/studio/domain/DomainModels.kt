@@ -515,6 +515,25 @@ enum class GalleryNsfwDisplayMode(override val storageKey: String, val label: St
     }
 }
 
+object CivitaiPreviewDisplayPolicy {
+    fun visiblePreviews(
+        previews: List<CivitaiPreview>,
+        mode: GalleryNsfwDisplayMode,
+    ): List<CivitaiPreview> = if (mode == GalleryNsfwDisplayMode.HIDE) {
+        previews.filterNot { it.isMature }
+    } else {
+        previews
+    }
+
+    fun shouldBlur(
+        preview: CivitaiPreview,
+        mode: GalleryNsfwDisplayMode,
+        revealedPreviewUrls: Set<String>,
+    ): Boolean = preview.isMature &&
+        mode == GalleryNsfwDisplayMode.BLUR &&
+        preview.url !in revealedPreviewUrls
+}
+
 object HordeNsfwDetector {
     private val TOP_LEVEL_NSFW_KEYS = listOf("nsfw", "is_nsfw", "isNsfw", "nsfw_detected")
     private val SAFETY_METADATA_TYPES = setOf(
@@ -824,6 +843,7 @@ sealed interface AssetFavorite {
     val sortOrder: Int
     val isAvailable: Boolean
     val isNsfw: Boolean
+    val displayInStudio: Boolean
 
     @Serializable
     data class Lora(
@@ -841,6 +861,7 @@ sealed interface AssetFavorite {
         override val sortOrder: Int = 0,
         override val isAvailable: Boolean = true,
         override val isNsfw: Boolean = false,
+        override val displayInStudio: Boolean = false,
     ) : AssetFavorite {
         override val type: AssetFavoriteType get() = AssetFavoriteType.LORA
     }
@@ -861,6 +882,7 @@ sealed interface AssetFavorite {
         override val sortOrder: Int = 0,
         override val isAvailable: Boolean = true,
         override val isNsfw: Boolean = false,
+        override val displayInStudio: Boolean = false,
     ) : AssetFavorite {
         override val type: AssetFavoriteType get() = AssetFavoriteType.TEXTUAL_INVERSION
     }
@@ -919,9 +941,19 @@ object AssetFavoritePolicy {
         typeFilter: AssetFavoriteType? = null,
         nsfwFilter: TriStateNsfwFilter = TriStateNsfwFilter.BOTH,
         query: String = "",
+        displayInStudioOnly: Boolean = false,
+        allBaseModels: Boolean = true,
+        baseModelGroupIds: Set<String> = emptySet(),
+        baseModelGroups: List<CivitaiBaseModelGroup> = emptyList(),
     ): List<AssetFavorite> {
-        val q = query.trim()
+        val matchingBaseModels = baseModelGroups
+            .filter { it.id in baseModelGroupIds }
+            .flatMap { it.apiValues }
         return favorites.filter { fav ->
+            val displayOk = !displayInStudioOnly || fav.displayInStudio
+            val baseModelOk = allBaseModels || baseModelGroupIds.isEmpty() ||
+                matchingBaseModels.any { it.equals(fav.baseModel, ignoreCase = true) }
+            val q = query.trim()
             val typeOk = typeFilter == null || fav.type == typeFilter
             val nsfwOk = nsfwFilter.matches(fav.isNsfw)
             val queryOk = q.isEmpty() ||
@@ -929,7 +961,7 @@ object AssetFavoritePolicy {
                 fav.assetName.contains(q, ignoreCase = true) ||
                 fav.modelId.toString().contains(q) ||
                 (fav is AssetFavorite.TextualInversion && fav.triggerText.contains(q, ignoreCase = true))
-            typeOk && nsfwOk && queryOk
+            typeOk && nsfwOk && queryOk && displayOk && baseModelOk
         }
     }
 

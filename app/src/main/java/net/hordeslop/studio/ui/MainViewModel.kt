@@ -8,7 +8,10 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import net.hordeslop.studio.data.storage.ImageRelinkOptions
@@ -1272,6 +1275,85 @@ class MainViewModel internal constructor(
         SharingStarted.WhileSubscribed(5_000),
         emptyList(),
     )
+
+    private val _favoritePreviews = MutableStateFlow<Map<String, List<CivitaiPreview>>>(emptyMap())
+    val favoritePreviews: StateFlow<Map<String, List<CivitaiPreview>>> = _favoritePreviews.asStateFlow()
+    private val favoritePreviewRequests = mutableSetOf<String>()
+    private val favoritePreviewSemaphore = Semaphore(MAX_FAVORITE_PREVIEW_REQUESTS)
+
+    fun setCivitaiPreviewNsfwDisplayMode(mode: GalleryNsfwDisplayMode) {
+        viewModelScope.launch { repo.settingsStore.setCivitaiPreviewNsfwDisplayMode(mode) }
+    }
+
+    fun hydrateFavoritePreviews(favorites: List<AssetFavorite>) {
+        val state = _studio.value
+        val immediate = favorites.associate { favorite ->
+            val previews = when (favorite) {
+                is AssetFavorite.Lora -> AssetFavoritePolicy.resolveLoraDetailTarget(
+                    favorite = favorite,
+                    attachedLoras = state.loras,
+                    catalogLoras = state.civitaiResultsLoras,
+                ).previewsForSelectedVersion()
+                is AssetFavorite.TextualInversion -> AssetFavoritePolicy.resolveTiDetailTarget(
+                    favorite = favorite,
+                    attachedTis = state.tis,
+                    catalogTis = state.civitaiResultsTis,
+                ).previewsForDisplay()
+            }
+            favorite.id to previews
+        }
+        val available = immediate.filterValues { it.isNotEmpty() }
+        if (available.isNotEmpty()) {
+            _favoritePreviews.update { cache -> boundedFavoritePreviews(cache + available) }
+        }
+
+        val pending = favorites.filter { favorite ->
+            val key = favorite.id
+            immediate[key].isNullOrEmpty() &&
+                key !in _favoritePreviews.value &&
+                synchronized(favoritePreviewRequests) { favoritePreviewRequests.add(key) }
+        }
+        if (pending.isEmpty()) return
+
+        val pendingIds = pending.mapTo(mutableSetOf()) { it.id }
+        viewModelScope.launch {
+            try {
+                val fetched = coroutineScope {
+                    pending.map { favorite ->
+                        async {
+                            favoritePreviewSemaphore.withPermit {
+                                val previews = when (favorite) {
+                                    is AssetFavorite.Lora -> runCatchingCancellable {
+                                        hydrateLoraDetails(
+                                            AssetFavoritePolicy.resolveLoraDetailTarget(
+                                                favorite = favorite,
+                                                attachedLoras = state.loras,
+                                                catalogLoras = state.civitaiResultsLoras,
+                                            ),
+                                        )
+                                    }.getOrNull()?.previewsForSelectedVersion().orEmpty()
+                                    is AssetFavorite.TextualInversion -> runCatchingCancellable {
+                                        hydrateTiDetails(
+                                            AssetFavoritePolicy.resolveTiDetailTarget(
+                                                favorite = favorite,
+                                                attachedTis = state.tis,
+                                                catalogTis = state.civitaiResultsTis,
+                                            ),
+                                        )
+                                    }.getOrNull()?.previewsForDisplay().orEmpty()
+                                }
+                                // Empty or failed hydration must remain retryable on a later dialog opening.
+                                previews.takeIf { it.isNotEmpty() }?.let { favorite.id to it }
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                _favoritePreviews.update { cache -> boundedFavoritePreviews(cache + fetched) }
+            } finally {
+                synchronized(favoritePreviewRequests) { favoritePreviewRequests.removeAll(pendingIds) }
+            }
+        }
+    }
 
     val assetFavorites: StateFlow<List<AssetFavorite>> = repo.assetFavoritesFlow.stateIn(
         viewModelScope,
@@ -2548,7 +2630,7 @@ class MainViewModel internal constructor(
 
     suspend fun hydrateLoraDetails(lora: AttachedLora): AttachedLora {
         if (lora.modelVersionId <= 0L && lora.modelId <= 0L) return lora
-        if (lora.versions.size > 1 && lora.modelId > 0L && !LoraVersionResolver.isPlaceholderName(lora.name)) {
+        if (lora.versions.size > 1 && lora.modelId > 0L && !LoraVersionResolver.isPlaceholderName(lora.name) && lora.previewsForSelectedVersion().isNotEmpty()) {
             return lora
         }
         val fetched = repo.fetchCivitaiLoraById(
@@ -3632,6 +3714,17 @@ class MainViewModel internal constructor(
     }
 
     companion object {
+        private const val MAX_FAVORITE_PREVIEW_REQUESTS = 4
+        private const val MAX_FAVORITE_PREVIEW_CACHE = 128
+
+        private fun boundedFavoritePreviews(
+            cache: Map<String, List<CivitaiPreview>>,
+        ): Map<String, List<CivitaiPreview>> = if (cache.size <= MAX_FAVORITE_PREVIEW_CACHE) {
+            cache
+        } else {
+            cache.entries.toList().takeLast(MAX_FAVORITE_PREVIEW_CACHE).associate { it.key to it.value }
+        }
+
         internal fun withAutoSuggestedModelSize(
             previousState: StudioUiState,
             nextState: StudioUiState,

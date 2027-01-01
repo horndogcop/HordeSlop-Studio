@@ -131,12 +131,11 @@ data class CivitaiImageDto(
     fun isVideo(): Boolean = net.hordeslop.studio.domain.CivitaiMediaHelper.isVideoPreview(url = url, type = type)
 
     /**
-     * Classifies image maturity per Civitai's `NsfwLevel` enum:
+     * Classifies image maturity independently of the parent model's NSFW status:
      * `None` and `Soft` (plus numeric `0..2` / `PG` / `PG-13`) are SFW;
      * `Mature`, `X`, and `Blocked` (plus legacy `R` / `XXX` and numeric `> 2`) are NSFW.
      */
-    fun isMature(modelNsfw: Boolean = false): Boolean {
-        if (modelNsfw) return true
+    fun isMature(): Boolean {
         val level = nsfwLevel?.trim()?.takeIf { it.isNotEmpty() }
         return if (level != null) {
             isCivitaiImageLevelMature(level)

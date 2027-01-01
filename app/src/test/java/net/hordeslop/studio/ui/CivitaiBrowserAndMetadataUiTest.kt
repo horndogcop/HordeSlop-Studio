@@ -401,6 +401,7 @@ class CivitaiBrowserAndMetadataUiTest {
                     assetName = sfwFav.assetName,
                     versionLabel = sfwFav.versionLabel,
                     isNsfw = false,
+                    displayInStudio = true,
                 ),
             )
             app.container.database.assetFavoriteDao().upsert(
@@ -413,6 +414,7 @@ class CivitaiBrowserAndMetadataUiTest {
                     assetName = nsfwFav.assetName,
                     versionLabel = nsfwFav.versionLabel,
                     isNsfw = true,
+                    displayInStudio = true,
                 ),
             )
         }

@@ -1235,7 +1235,7 @@ class HordecraftRepository(
         if (versionDto != null) {
             val resolvedVersionId = versionDto.id
             val parentId = versionDto.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
-            val mappedVersion = mapVersionDto(versionDto, modelNsfw = versionDto.model?.nsfw == true)
+            val mappedVersion = mapVersionDto(versionDto)
             val fallbackName = versionDto.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "LoRA #$resolvedVersionId"
             return AttachedLora(
                 id = "lora_${parentId ?: 0L}_$resolvedVersionId",
@@ -1273,7 +1273,7 @@ class HordecraftRepository(
         if (versionDto != null) {
             val resolvedVersionId = versionDto.id
             val parentId = versionDto.modelId?.takeIf { it > 0L } ?: modelId.takeIf { it > 0L }
-            val mappedVersion = mapVersionDto(versionDto, modelNsfw = versionDto.model?.nsfw == true)
+            val mappedVersion = mapVersionDto(versionDto)
             val fallbackName = versionDto.model?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Embedding #${parentId ?: resolvedVersionId}"
             val resolvedBaseModel = versionDto.baseModel.ifBlank { "SD 1.5" }
             return AttachedTi(
@@ -1574,7 +1574,6 @@ class HordecraftRepository(
 
     private fun mapVersionDto(
         v: CivitaiModelVersionDto,
-        modelNsfw: Boolean,
     ): CivitaiVersion {
         val primaryFile = v.files.firstOrNull { it.primary == true && (it.sizeKB ?: 0.0) > 0.0 }
             ?: v.files.firstOrNull { it.type.equals("Model", ignoreCase = true) && (it.sizeKB ?: 0.0) > 0.0 }
@@ -1583,7 +1582,7 @@ class HordecraftRepository(
             if (img.url.isBlank()) return@mapNotNull null
             CivitaiPreview(
                 url = img.url,
-                isMature = img.isMature(modelNsfw),
+                isMature = img.isMature(),
                 width = img.width,
                 height = img.height,
                 imageId = CivitaiModelHelper.extractImageId(img.id, img.url),
@@ -1620,7 +1619,7 @@ class HordecraftRepository(
         preferredVersionId: Long? = null,
         preferredBaseModels: List<String>? = null,
     ): MappedCivitaiAsset? {
-        val mappedVersions = dto.modelVersions.map { mapVersionDto(it, dto.nsfw) }
+        val mappedVersions = dto.modelVersions.map { mapVersionDto(it) }
         val activeVersion = preferredVersionId?.let { vid ->
             dto.modelVersions.firstOrNull { it.id == vid }
         } ?: preferredBaseModels?.let { bases ->
@@ -2788,6 +2787,7 @@ class HordecraftRepository(
             sortOrder = nextSortOrder,
             isAvailable = existing?.isAvailable ?: (lora.modelId > 0L),
             isNsfw = lora.isNsfw,
+            displayInStudio = existing?.displayInStudio ?: false,
         )
         val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.Lora
         assetFavoriteDao.upsert(validated.toEntity())
@@ -2819,6 +2819,7 @@ class HordecraftRepository(
             sortOrder = nextSortOrder,
             isAvailable = existing?.isAvailable ?: (ti.modelId > 0L),
             isNsfw = ti.isNsfw,
+            displayInStudio = existing?.displayInStudio ?: false,
         )
         val validated = AssetFavoritePolicy.validate(candidate).getOrThrow() as AssetFavorite.TextualInversion
         assetFavoriteDao.upsert(validated.toEntity())

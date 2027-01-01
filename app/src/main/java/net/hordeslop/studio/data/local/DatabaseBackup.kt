@@ -78,6 +78,7 @@ data class AppSettingsBackupDto(
     val galleryPagedMode: Boolean = false,
     val workersPagedMode: Boolean = false,
     val galleryNsfwDisplayMode: String = GalleryNsfwDisplayMode.BLUR.storageKey,
+    val civitaiPreviewNsfwDisplayMode: String = GalleryNsfwDisplayMode.BLUR.storageKey,
     val lockStyleSize: Boolean = false,
     val backgroundCollectorAutoMode: String = BackgroundCollectorAutoMode.NO.storageKey,
     val embedMetadataOnSave: Boolean = true,
@@ -121,6 +122,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     galleryPagedMode = galleryPagedMode,
     workersPagedMode = workersPagedMode,
     galleryNsfwDisplayMode = galleryNsfwDisplayMode.storageKey,
+    civitaiPreviewNsfwDisplayMode = civitaiPreviewNsfwDisplayMode.storageKey,
     lockStyleSize = lockStyleSize,
     backgroundCollectorAutoMode = backgroundCollectorAutoMode.storageKey,
     embedMetadataOnSave = embedMetadataOnSave,
@@ -243,6 +245,7 @@ object DatabaseBackupCodec {
         galleryPagedMode = dto.galleryPagedMode,
         workersPagedMode = dto.workersPagedMode,
         galleryNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(dto.galleryNsfwDisplayMode),
+        civitaiPreviewNsfwDisplayMode = GalleryNsfwDisplayMode.fromKey(dto.civitaiPreviewNsfwDisplayMode),
         lockStyleSize = dto.lockStyleSize,
         backgroundCollectorAutoMode = BackgroundCollectorAutoMode.fromKey(dto.backgroundCollectorAutoMode),
         embedMetadataOnSave = dto.embedMetadataOnSave,
@@ -446,6 +449,7 @@ object DatabaseBackupCodec {
                     sortOrder = c.int("sortOrder", 0),
                     isAvailable = c.bool("isAvailable", true),
                     isNsfw = c.bool("isNsfw", false),
+                    displayInStudio = c.bool("displayInStudio", false),
                 )
             }
 

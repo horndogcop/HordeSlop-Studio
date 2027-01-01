@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import net.hordeslop.studio.domain.AttachedLora
+import net.hordeslop.studio.domain.AssetFavorite
+import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.domain.CivitaiVersion
@@ -199,5 +201,72 @@ class CivitaiSearchGridUiTest {
         composeTestRule.onNodeWithText("Retry loading more").assertIsDisplayed()
         composeTestRule.onNodeWithTag("civitai_load_more_button").performClick()
         assertEquals(1, retryClicks)
+    }
+
+    @Test
+    fun favoritesGridSupportsCompactActionsDisplayAndPerPreviewPrivacy() {
+        val safe = CivitaiPreview(url = "https://img/safe.png", isMature = false)
+        val mature = CivitaiPreview(url = "https://img/mature.png", isMature = true)
+        val favorite = AssetFavorite.Lora(
+            id = "fav_mixed",
+            modelId = 42L,
+            modelVersionId = 420L,
+            name = "Mixed previews on NSFW asset",
+            assetName = "Mixed",
+            versionLabel = "v1",
+            baseModel = "SDXL 1.0",
+            isNsfw = true,
+        )
+        var applied = 0
+        var hydrationCalls = 0
+        composeTestRule.setContent {
+            var favorites by remember { mutableStateOf(listOf<AssetFavorite>(favorite)) }
+            var previewMode by remember { mutableStateOf(GalleryNsfwDisplayMode.BLUR) }
+            var revealed by remember { mutableStateOf(setOf<String>()) }
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "favorites",
+                    loras = emptyList(),
+                    tis = emptyList(),
+                    favorites = favorites,
+                    favoritePreviews = mapOf(favorite.id to listOf(safe, mature)),
+                    previewNsfwDisplayMode = previewMode,
+                    onPreviewNsfwDisplayModeChange = { previewMode = it },
+                    revealedPreviewUrls = revealed,
+                    onRevealPreview = { revealed = revealed + it.url },
+                    loading = false,
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onApplyFavorite = { applied++ },
+                    onHydrateFavorites = { hydrationCalls++ },
+                    onToggleFavoriteDisplay = { target, display ->
+                        favorites = listOf((target as AssetFavorite.Lora).copy(displayInStudio = display))
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("civitai_results_grid_1col").assertIsDisplayed()
+        assertEquals(1, hydrationCalls)
+        composeTestRule.onNodeWithTag("favorite_display_in_studio_fav_mixed").assertIsOff().performClick()
+        composeTestRule.onNodeWithTag("favorite_display_in_studio_fav_mixed").assertIsOn()
+        composeTestRule.onNodeWithTag("favorite_apply_fav_mixed").performClick()
+        assertEquals(1, applied)
+
+        // Parent NSFW keeps the SFW thumbnail clear; only the mature image is blurred.
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0_blur").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").performClick()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide").performClick()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").performClick()
+        composeTestRule.onNodeWithTag("civitai_results_grid_2col").assertIsDisplayed()
     }
 }
