@@ -1184,61 +1184,65 @@ class ModelReferenceRepository(
     fun mapApiStyle(
         dto: HordeStyleDto,
         currentUsername: String? = null,
-    ): HordeStyle {
-        val (promptTemplate, negativeTemplate) = HordePromptFormat.splitPromptTemplate(dto.prompt)
-        val params = dto.params
-        val modelName = dto.models.firstOrNull()
-
-        val styleParams = extractStyleParams(params)
-        val locks = resolveLockedFields(
-            parameterPolicy = dto.parameterPolicy,
-            hasModels = dto.models.isNotEmpty(),
-            hasWidth = styleParams.width != null && styleParams.width > 0,
-            hasHeight = styleParams.height != null && styleParams.height > 0,
-        )
-
-        // API styles use only their own primary preview from allowlisted hosts (never repo previews)
-        // and only their own API tags (never repo categories).
-        val primaryPreviewUrls = (dto.previews + dto.examples)
-            .filter { it.primary }
-            .mapNotNull { it.url?.trim()?.takeIf(::isAllowedApiStylePreviewUrl) }
-            .distinct()
-        val apiTags = dto.tags
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-
-        return HordeStyle(
-            id = dto.id.ifBlank { dto.name },
-            name = dto.name,
-            source = "Styles API",
-            model = modelName,
-            promptTemplate = promptTemplate,
-            negativeTemplate = negativeTemplate,
-            steps = styleParams.steps,
-            cfg = styleParams.cfg,
-            sampler = styleParams.sampler,
-            scheduler = styleParams.scheduler,
-            clipSkip = styleParams.clipSkip,
-            width = styleParams.width,
-            height = styleParams.height,
-            lockedFields = locks,
-            previewImageUrl = primaryPreviewUrls.firstOrNull(),
-            previewImageUrls = primaryPreviewUrls,
-            rawPromptTemplate = dto.prompt,
-            categories = apiTags,
-            creator = dto.creator?.trim()?.takeIf { it.isNotEmpty() },
-            isUserCreated = matchesCurrentUserCreator(dto.creator, currentUsername),
-            inApi = true,
-            inRepo = false,
-            modelOverrideSupported = resolveModelOverrideSupported(
-                parameterPolicy = dto.parameterPolicy,
-                hasModels = dto.models.isNotEmpty(),
-            ),
-        )
-    }
+    ): HordeStyle = Companion.mapApiStyle(dto, currentUsername)
 
     companion object {
+        fun mapApiStyle(
+            dto: HordeStyleDto,
+            currentUsername: String? = null,
+        ): HordeStyle {
+            val (promptTemplate, negativeTemplate) = HordePromptFormat.splitPromptTemplate(dto.prompt)
+            val params = dto.params
+            val modelName = dto.models.firstOrNull()
+
+            val styleParams = extractStyleParams(params)
+            val locks = resolveLockedFields(
+                parameterPolicy = dto.parameterPolicy,
+                hasModels = dto.models.isNotEmpty(),
+                hasWidth = styleParams.width != null && styleParams.width > 0,
+                hasHeight = styleParams.height != null && styleParams.height > 0,
+            )
+
+            // API styles use only their own primary preview from allowlisted hosts (never repo previews)
+            // and only their own API tags (never repo categories).
+            val primaryPreviewUrls = (dto.previews + dto.examples)
+                .filter { it.primary }
+                .mapNotNull { it.url?.trim()?.takeIf(::isAllowedApiStylePreviewUrl) }
+                .distinct()
+            val apiTags = dto.tags
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+
+            return HordeStyle(
+                id = dto.id.ifBlank { dto.name },
+                name = dto.name,
+                source = "Styles API",
+                model = modelName,
+                promptTemplate = promptTemplate,
+                negativeTemplate = negativeTemplate,
+                steps = styleParams.steps,
+                cfg = styleParams.cfg,
+                sampler = styleParams.sampler,
+                scheduler = styleParams.scheduler,
+                clipSkip = styleParams.clipSkip,
+                width = styleParams.width,
+                height = styleParams.height,
+                lockedFields = locks,
+                previewImageUrl = primaryPreviewUrls.firstOrNull(),
+                previewImageUrls = primaryPreviewUrls,
+                rawPromptTemplate = dto.prompt,
+                categories = apiTags,
+                creator = dto.creator?.trim()?.takeIf { it.isNotEmpty() },
+                isUserCreated = matchesCurrentUserCreator(dto.creator, currentUsername),
+                inApi = true,
+                inRepo = false,
+                modelOverrideSupported = resolveModelOverrideSupported(
+                    parameterPolicy = dto.parameterPolicy,
+                    hasModels = dto.models.isNotEmpty(),
+                ),
+            )
+        }
         const val DEFAULT_MODEL_REF_URL =
             "https://models.aihorde.net/api/model_references/v2/image_generation"
         const val LEGACY_MODEL_REF_URL =
