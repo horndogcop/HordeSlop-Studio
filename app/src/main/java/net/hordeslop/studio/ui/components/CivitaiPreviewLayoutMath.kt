@@ -37,7 +37,7 @@ internal fun boundedMediaZoomOffset(
     fun limitFor(surfaceSize: Int, viewportSize: Int): Float = when {
         surfaceSize <= 0 -> 0f
         viewportSize <= 0 -> surfaceSize * (scale - 1f) / 2f
-        else -> ((surfaceSize * scale - viewportSize).coerceAtLeast(0)) / 2f
+        else -> (surfaceSize * scale - viewportSize).coerceAtLeast(0f) / 2f
     }
     return Offset(
         x = desired.x.coerceIn(-limitFor(mediaSize.width, viewportSize.width), limitFor(mediaSize.width, viewportSize.width)),

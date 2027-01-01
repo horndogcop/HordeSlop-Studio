@@ -118,6 +118,7 @@ import net.hordeslop.studio.ui.components.CivitaiPreviewThumbnail
 import net.hordeslop.studio.ui.components.CivitaiPreviewBlurOverlay
 import net.hordeslop.studio.ui.components.CivitaiVideoPreviewPlayer
 import net.hordeslop.studio.ui.components.boundedPreviewPan
+import net.hordeslop.studio.ui.components.boundedMediaZoomOffset
 import net.hordeslop.studio.ui.components.civitaiPreviewViewportHeight
 import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.HordeTextButton

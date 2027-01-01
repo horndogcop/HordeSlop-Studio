@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -352,7 +354,7 @@ private fun CivitaiVideoError(
 @OptIn(UnstableApi::class)
 private class Media3CivitaiVideoPlaybackDriver(
     context: Context,
-    callbacks: CivitaiVideoPlaybackCallback,
+    private val callbacks: CivitaiVideoPlaybackCallback,
 ) : CivitaiVideoPlaybackDriver {
     val player: ExoPlayer = ExoPlayer.Builder(context).build()
     override val isPlaying: Boolean get() = player.isPlaying
