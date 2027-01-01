@@ -21,7 +21,7 @@ permissions:
 jobs:
   native-video:
     name: Decode bundled H264 and exercise native controls
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
       group: native-media3-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

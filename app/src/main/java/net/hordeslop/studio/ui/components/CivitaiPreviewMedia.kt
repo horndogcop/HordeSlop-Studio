@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -199,6 +200,7 @@ internal fun CivitaiVideoPreviewPlayer(
         }
     }
     val currentVisibilityCallback by rememberUpdatedState(onControllerVisibilityChanged)
+    val currentSurfaceSizeCallback by rememberUpdatedState(onVideoSurfaceSizeChanged)
 
     DisposableEffect(lifecycleOwner, coordinator) {
         coordinator.onStateChanged = { playbackState = it }
@@ -260,15 +262,35 @@ internal fun CivitaiVideoPreviewPlayer(
                             },
                         )
                     }
-                    if (videoSurfaceView !is TextureView) {
-                        media3Driver?.onUnsupportedVideoSurface()
+                    // Let a zoomed TextureView expand past its unzoomed AspectRatioFrameLayout
+                    // while clipping cleanly to the outer PlayerView viewport.
+                    (videoSurfaceView?.parent as? ViewGroup)?.clipChildren = false
+                    clipChildren = true
+                    clipToPadding = false
+                    val surfaceView = videoSurfaceView
+                    if (surfaceView !is TextureView) {
+                        post { media3Driver?.onUnsupportedVideoSurface() }
+                    } else {
+                        var lastReportedSize = IntSize.Zero
+                        val sizeListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                            val nextSize = IntSize(view.width, view.height)
+                            if (nextSize.width > 0 && nextSize.height > 0 && nextSize != lastReportedSize) {
+                                lastReportedSize = nextSize
+                                currentSurfaceSizeCallback(nextSize)
+                            }
+                        }
+                        surfaceView.addOnLayoutChangeListener(sizeListener)
+                        setTag(R.id.civitai_preview_player_view, sizeListener)
+                        if (surfaceView.width > 0 && surfaceView.height > 0) {
+                            lastReportedSize = IntSize(surfaceView.width, surfaceView.height)
+                            post { currentSurfaceSizeCallback(lastReportedSize) }
+                        }
                     }
                 }
             },
             update = { playerView ->
                 playerView.player = media3Driver?.player
                 playerView.videoSurfaceView?.apply {
-                    onVideoSurfaceSizeChanged(IntSize(width, height))
                     scaleX = zoomScale
                     scaleY = zoomScale
                     translationX = zoomOffset.x
@@ -277,6 +299,11 @@ internal fun CivitaiVideoPreviewPlayer(
             },
             onRelease = { playerView ->
                 // PlayerView must detach its listeners before the coordinator releases its player.
+                val sizeListener = playerView.getTag(R.id.civitai_preview_player_view) as? View.OnLayoutChangeListener
+                if (sizeListener != null) {
+                    playerView.videoSurfaceView?.removeOnLayoutChangeListener(sizeListener)
+                    playerView.setTag(R.id.civitai_preview_player_view, null)
+                }
                 playerView.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
                 playerView.player = null
             },

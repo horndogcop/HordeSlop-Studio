@@ -4315,8 +4315,8 @@ fun CivitaiSearchDialog(
                 },
             )
 
-            // Asset NSFW eligibility and per-preview display policy remain separate state,
-            // but share one naturally wrapping line so wide layouts do not stack two chip rows.
+        // Asset NSFW eligibility and per-preview display policy remain separate state,
+        // but share one naturally wrapping line so wide layouts do not stack two chip rows.
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -6031,10 +6031,7 @@ fun CivitaiPreviewDetailDialog(
                     Text("${(zoomScale * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
                 OutlinedButton(
-                    onClick = {
-                    setPreviewScale(zoomScale + 0.5f)
-                    println("CIVITAI_PREVIEW_ZOOM requested=${(zoomScale * 100).roundToInt()}")
-                },
+                    onClick = { setPreviewScale(zoomScale + 0.5f) },
                     enabled = zoomScale < 5f,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier

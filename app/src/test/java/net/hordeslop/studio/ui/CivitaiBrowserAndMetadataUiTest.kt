@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -358,17 +357,12 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithTag("preview_detail_open_civitai").performClick()
         assertEquals("https://civitai.com/images/321", openedUrl)
 
-        println("CIVITAI_METADATA_INITIAL viewport=$initialViewport")
-        composeTestRule.onNodeWithText("Switch no meta").printToLog("CIVITAI_SWITCH_BEFORE")
         composeTestRule.onNodeWithText("Switch no meta").performClick()
-        println("CIVITAI_METADATA_AFTER_SWITCH_CLICK")
         composeTestRule.waitForIdle()
         composeTestRule.waitForIdle()
-        println("CIVITAI_METADATA_SHOWN")
         composeTestRule.onNodeWithText("No Civitai generation metadata available for this preview.").performScrollTo().assertIsDisplayed()
         val updatedViewport = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        println("CIVITAI_METADATA_BOUNDS before=$initialViewport after=$updatedViewport")
         assertEquals(
             (initialViewport.bottom - initialViewport.top).value,
             (updatedViewport.bottom - updatedViewport.top).value,

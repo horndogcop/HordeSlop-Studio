@@ -171,14 +171,15 @@ fun MediaViewerDialogShell(
                         maxModalHeight,
                         (modalLayout.metrics.availableHeight * 0.56f).coerceAtLeast(180.dp),
                     )
+                    val clampedFixedHeight = windowedFixedHeight?.coerceAtMost(maxModalHeight)
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = HordeColors.CardSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = modalLayout.targetDialogWidth)
-                            .heightIn(min = windowedFixedHeight ?: 0.dp, max = maxModalHeight)
-                            .then(windowedFixedHeight?.let { Modifier.height(it) } ?: Modifier.wrapContentHeight())
+                            .heightIn(min = clampedFixedHeight ?: 0.dp, max = maxModalHeight)
+                            .then(clampedFixedHeight?.let { Modifier.height(it) } ?: Modifier.wrapContentHeight())
                             .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
                             .pointerInput(Unit) { detectTapGestures { } }
                             .then(windowedSurfaceModifier),
