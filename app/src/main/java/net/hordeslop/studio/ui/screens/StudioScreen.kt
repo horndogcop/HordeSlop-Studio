@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -99,6 +100,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -3641,11 +3643,6 @@ fun ToggleChipButton(
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .onGloballyPositioned {
-                if (text in listOf("SFW", "NSFW", "Both", "Blur", "Reveal", "Hide")) {
-                    println("CIVITAI_FILTER_LAYOUT $text selected=$selected bounds=${it.boundsInRoot()}")
-                }
-            }
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) HordeColors.TealContainer else HordeColors.ElevatedButton)
             .border(
@@ -3654,11 +3651,12 @@ fun ToggleChipButton(
                 RoundedCornerShape(8.dp),
             )
             .alpha(if (enabled) 1.0f else 0.5f)
-            .clickable(enabled = enabled, onClick = {
-                println("CIVITAI_FILTER_CLICK $text")
-                onClick()
-            })
-            .semantics { this.selected = selected }
+            .toggleable(
+                value = selected,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
             .then(if (square) Modifier else Modifier.padding(contentPadding)),
         contentAlignment = Alignment.Center,
     ) {

@@ -359,7 +359,8 @@ class CivitaiBrowserAndMetadataUiTest {
         assertEquals("https://civitai.com/images/321", openedUrl)
 
         println("CIVITAI_METADATA_INITIAL viewport=$initialViewport")
-        composeTestRule.onNodeWithText("Switch no meta").printToLog("CIVITAI_SWITCH_BEFORE").performClick()
+        composeTestRule.onNodeWithText("Switch no meta").printToLog("CIVITAI_SWITCH_BEFORE")
+        composeTestRule.onNodeWithText("Switch no meta").performClick()
         println("CIVITAI_METADATA_AFTER_SWITCH_CLICK")
         composeTestRule.waitForIdle()
         composeTestRule.waitForIdle()

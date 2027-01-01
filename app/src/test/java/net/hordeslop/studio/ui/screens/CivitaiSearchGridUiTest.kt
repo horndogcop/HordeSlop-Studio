@@ -310,7 +310,7 @@ class CivitaiSearchGridUiTest {
         previewChip.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         assertEquals(assetChip.getUnclippedBoundsInRoot().top, previewChip.getUnclippedBoundsInRoot().top)
 
-        composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").performClick()
+        composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").performScrollTo().performClick()
         assertEquals(true, filter.nsfw)
         composeTestRule.onRoot(useUnmergedTree = true).printToLog("CIVITAI_FILTER_AFTER_SFW")
         composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").assertIsOn()

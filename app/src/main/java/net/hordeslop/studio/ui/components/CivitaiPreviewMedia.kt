@@ -205,7 +205,7 @@ internal fun CivitaiVideoPreviewPlayer(
         coordinator.setForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> coordinator.setForeground(true)
+                Lifecycle.Event.ON_RESUME -> coordinator.setForeground(true)
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> coordinator.setForeground(false)
                 else -> Unit
             }

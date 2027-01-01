@@ -6031,7 +6031,10 @@ fun CivitaiPreviewDetailDialog(
                     Text("${(zoomScale * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
                 OutlinedButton(
-                    onClick = { setPreviewScale(zoomScale + 0.5f) },
+                    onClick = {
+                    setPreviewScale(zoomScale + 0.5f)
+                    println("CIVITAI_PREVIEW_ZOOM requested=${(zoomScale * 100).roundToInt()}")
+                },
                     enabled = zoomScale < 5f,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -6326,6 +6329,14 @@ fun CivitaiPreviewDetailDialog(
         }
     }
 
+    // Pin the dialog, not the media, so description/metadata length changes cannot shift controls.
+    val config = LocalConfiguration.current
+    val maxDialogHeight = config.screenHeightDp.dp * 0.92f - 32.dp
+    val desiredDialogHeight = civitaiPreviewViewportHeight(
+        maxPagerHeight = maxDialogHeight,
+        screenWidthDp = config.screenWidthDp,
+    ) + if (config.screenWidthDp > 620) 440.dp else 240.dp
+
     MediaViewerDialogShell(
         isFullscreen = isFullscreen,
         fullscreenHudVisible = fullscreenHudVisible,
@@ -6333,6 +6344,7 @@ fun CivitaiPreviewDetailDialog(
         onExitFullscreen = ::exitFullscreenToModal,
         windowedMaxWidth = 900.dp,
         windowedMaxHeightFraction = 0.92f,
+        windowedFixedHeight = minOf(desiredDialogHeight, maxDialogHeight),
         fullscreenContainerModifier = Modifier
             .testTag("preview_detail_fullscreen_container"),
         fullscreenTopBarModifier = Modifier.testTag("preview_detail_fullscreen_topbar"),

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
@@ -65,6 +66,7 @@ fun MediaViewerDialogShell(
     onExitFullscreen: () -> Unit,
     windowedMaxWidth: Dp = 620.dp,
     windowedMaxHeightFraction: Float = 0.88f,
+    windowedFixedHeight: Dp? = null,
     fullscreenContainerModifier: Modifier = Modifier,
     fullscreenTopBarModifier: Modifier = Modifier,
     fullscreenBottomBarModifier: Modifier = Modifier,
@@ -175,8 +177,8 @@ fun MediaViewerDialogShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = modalLayout.targetDialogWidth)
-                            .heightIn(max = maxModalHeight)
-                            .wrapContentHeight()
+                            .heightIn(min = windowedFixedHeight ?: 0.dp, max = maxModalHeight)
+                            .then(windowedFixedHeight?.let { Modifier.height(it) } ?: Modifier.wrapContentHeight())
                             .border(1.dp, HordeColors.BorderStrong, RoundedCornerShape(20.dp))
                             .pointerInput(Unit) { detectTapGestures { } }
                             .then(windowedSurfaceModifier),

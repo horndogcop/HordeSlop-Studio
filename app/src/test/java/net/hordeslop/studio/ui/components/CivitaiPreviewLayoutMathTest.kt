@@ -28,8 +28,8 @@ class CivitaiPreviewLayoutMathTest {
             boundedPreviewPan(Offset(100f, 100f), 1f, IntSize(400, 300)),
         )
         assertEquals(
-            Offset(0f, 0f),
-            boundedPreviewPan(Offset(100f, 100f), 2f, IntSize.Zero),
+            Offset(100f, 0f),
+            boundedMediaZoomOffset(Offset(500f, -500f), 2f, IntSize(600, 150), IntSize(400, 400)),
         )
     }
 

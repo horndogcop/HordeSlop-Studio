@@ -2,13 +2,10 @@ package net.hordeslop.studio.ui.screens
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.down
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.moveTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.up
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -47,7 +44,7 @@ class CivitaiNativeVideoProbeTest {
         val end = read { firstPlayer.currentPosition }
         val texture = requireNotNull(firstView.videoSurfaceView) as android.view.TextureView
         val frame = texture.bitmap ?: error("TextureView reported no decoded bitmap")
-val distinctPixels = HashSet<Int>()
+        val distinctPixels = HashSet<Int>()
         for (x in 0 until frame.width step 16) {
             for (y in 0 until frame.height step 16) distinctPixels += frame.getPixel(x, y)
         }
@@ -137,7 +134,6 @@ val distinctPixels = HashSet<Int>()
         return result as T
     }
 
-    private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     private fun await(timeoutMs: Long, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
