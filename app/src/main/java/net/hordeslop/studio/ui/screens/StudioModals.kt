@@ -3852,8 +3852,7 @@ fun StyleInfoDialog(
         previewTagPrefix = "style_preview_thumbnail",
         onDismiss = onDismiss,
     ) {
-        DetailRow(label = "Source", value = sourceLabel)
-            style.creator?.trim()?.takeIf { it.isNotEmpty() }?.let { creatorRaw ->
+        style.creator?.trim()?.takeIf { it.isNotEmpty() }?.let { creatorRaw ->
                 val creatorId = HordeManagementPolicy.parseUserIdLookupQuery(creatorRaw)
                 if (creatorId != null && onInspectCreator != null) {
                     DetailRow(
