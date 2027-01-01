@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -11,6 +12,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AssetFavorite
 import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
@@ -269,5 +274,72 @@ class CivitaiSearchGridUiTest {
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").assertDoesNotExist()
         composeTestRule.onNodeWithTag("civitai_two_columns_checkbox").performClick()
         composeTestRule.onNodeWithTag("civitai_results_grid_2col").assertIsDisplayed()
+    }
+
+    @Test
+    fun displayPoliciesShareWideRowWithoutConflatingAssetAndPreviewFilters() {
+        composeTestRule.setContent {
+            var filter by remember { mutableStateOf(CivitaiTabFilterState()) }
+            var previewMode by remember { mutableStateOf(GalleryNsfwDisplayMode.BLUR) }
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "lora",
+                    loras = listOf(sampleLora(10L, "FilterLayout")),
+                    tis = emptyList(),
+                    loading = false,
+                    loraFilterState = filter,
+                    onLoraFilterStateChange = { filter = it },
+                    previewNsfwDisplayMode = previewMode,
+                    onPreviewNsfwDisplayModeChange = { previewMode = it },
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Display:").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Safety:").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Preview images:").assertDoesNotExist()
+        val assetChip = composeTestRule.onNodeWithTag("civitai_nsfw_filter_both")
+        val previewChip = composeTestRule.onNodeWithTag("civitai_browser_preview_mode_blur")
+        assetChip.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        previewChip.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        assertEquals(assetChip.getUnclippedBoundsInRoot().top, previewChip.getUnclippedBoundsInRoot().top)
+
+        composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").performClick()
+        composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_browser_preview_mode_blur").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide").performClick()
+        composeTestRule.onNodeWithTag("civitai_nsfw_filter_sfw").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide").assertIsOn()
+        composeTestRule.onNodeWithTag("civitai_display_filter_group").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp-mdpi")
+    fun displayPoliciesWrapNaturallyOnNarrowWidthsWithoutClippingTouchTargets() {
+        composeTestRule.setContent {
+            HordecraftTheme {
+                CivitaiSearchDialog(
+                    tab = "lora",
+                    loras = listOf(sampleLora(10L, "FilterLayout")),
+                    tis = emptyList(),
+                    loading = false,
+                    onSearchLoras = { _, _, _, _ -> },
+                    onSearchTis = { _, _, _, _ -> },
+                    onSelectLora = {},
+                    onSelectTi = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        val first = composeTestRule.onNodeWithTag("civitai_nsfw_filter_both")
+        val last = composeTestRule.onNodeWithTag("civitai_browser_preview_mode_hide")
+        val group = composeTestRule.onNodeWithTag("civitai_display_filter_group").getUnclippedBoundsInRoot()
+        last.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        assertTrue(last.getUnclippedBoundsInRoot().top > first.getUnclippedBoundsInRoot().top)
+        assertTrue(last.getUnclippedBoundsInRoot().bottom <= group.bottom)
     }
 }

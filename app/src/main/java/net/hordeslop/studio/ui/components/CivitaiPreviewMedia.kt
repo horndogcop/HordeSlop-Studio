@@ -1,17 +1,22 @@
 package net.hordeslop.studio.ui.components
 
-import android.net.Uri
+import android.content.Context
 import android.os.Build
-import android.widget.MediaController
-import android.widget.VideoView
+import android.util.Log
+import android.view.LayoutInflater
+import android.view.TextureView
+import android.view.View
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,18 +32,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,7 +54,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import net.hordeslop.studio.R
 import net.hordeslop.studio.domain.CivitaiPreview
 import net.hordeslop.studio.ui.theme.HordeColors
 
@@ -156,49 +170,50 @@ fun CivitaiPreviewThumbnail(
 }
 
 /**
- * Lifecycle-bound platform video player used only for the active video page inside
- * the unified Civitai preview viewer. Releases playback immediately when swiped away,
- * paused, or dismissed, and degrades cleanly to Retry / Open on Civitai on errors.
+ * Native Media3 playback. PlayerView owns all single-tap controls; Compose never places a click
+ * overlay on top of them. Its TextureView supports zoom without scaling the controller chrome.
  */
+@OptIn(UnstableApi::class)
 @Composable
-fun CivitaiVideoPreviewPlayer(
+internal fun CivitaiVideoPreviewPlayer(
     videoUrl: String,
     assetName: String,
     civitaiImageUrl: String,
     onOpenCivitaiUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onSingleTap: (() -> Unit)? = null,
+    fullscreenMode: Boolean = false,
+    onControllerVisibilityChanged: ((Boolean) -> Unit)? = null,
+    zoomScale: Float = 1f,
+    zoomOffset: Offset = Offset.Zero,
+    driverFactory: ((CivitaiVideoPlaybackCallback) -> CivitaiVideoPlaybackDriver)? = null,
 ) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var retryNonce by remember(videoUrl) { mutableIntStateOf(0) }
-    var isPrepared by remember(videoUrl, retryNonce) { mutableStateOf(false) }
-    var playbackError by remember(videoUrl, retryNonce) { mutableStateOf<String?>(null) }
-    var videoViewRef by remember(videoUrl, retryNonce) { mutableStateOf<VideoView?>(null) }
+    var playbackState by remember(videoUrl) { mutableStateOf(CivitaiVideoPlaybackState()) }
+    val coordinator = remember(videoUrl, driverFactory) {
+        CivitaiVideoPlaybackCoordinator { callbacks ->
+            driverFactory?.invoke(callbacks) ?: Media3CivitaiVideoPlaybackDriver(context, callbacks)
+        }
+    }
+    val currentVisibilityCallback by rememberUpdatedState(onControllerVisibilityChanged)
 
-    DisposableEffect(lifecycleOwner, videoViewRef, playbackError) {
+    DisposableEffect(lifecycleOwner, coordinator) {
+        coordinator.onStateChanged = { playbackState = it }
+        coordinator.setForeground(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
-            val vv = videoViewRef ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
-                    runCatching { if (vv.isPlaying) vv.pause() }
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (playbackError == null && isPrepared) {
-                        runCatching { vv.start() }
-                    }
-                }
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> coordinator.setForeground(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> coordinator.setForeground(false)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        coordinator.setActivePage(true)
+        coordinator.load(videoUrl)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching {
-                videoViewRef?.setOnPreparedListener(null)
-                videoViewRef?.setOnErrorListener(null)
-                videoViewRef?.stopPlayback()
-            }
-            videoViewRef = null
+            coordinator.onStateChanged = null
+            coordinator.release()
         }
     }
 
@@ -206,111 +221,180 @@ fun CivitaiVideoPreviewPlayer(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag("preview_detail_video_player")
-            .then(
-                if (onSingleTap != null) {
-                    Modifier.clickable(onClick = onSingleTap)
-                } else {
-                    Modifier
-                },
-            ),
+            .testTag("preview_detail_video_player"),
         contentAlignment = Alignment.Center,
     ) {
-        if (playbackError != null) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (playbackState.errorMessage != null) {
+            CivitaiVideoError(
+                message = playbackState.errorMessage ?: "Unable to play this video preview on this device.",
+                onRetry = coordinator::retry,
+                onOpenCivitai = { onOpenCivitaiUrl(civitaiImageUrl) },
+            )
+            return@Box
+        }
+
+        val media3Driver = coordinator.driver as? Media3CivitaiVideoPlaybackDriver
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("preview_detail_native_video_surface"),
+            factory = { ctx ->
+                // Media3 1.8.0 exposes surface_type through XML rather than a Java setter.
+                (LayoutInflater.from(ctx).inflate(R.layout.civitai_video_player, null, false) as PlayerView).apply {
+                    useController = true
+                    controllerAutoShow = true
+                    controllerShowTimeoutMs = 3000
+                    controllerHideOnTouch = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    contentDescription = "Video preview of $assetName"
+                    keepScreenOn = true
+                    player = media3Driver?.player
+                    if (fullscreenMode) {
+                        setControllerVisibilityListener(
+                            PlayerView.ControllerVisibilityListener { visibility ->
+                                currentVisibilityCallback?.invoke(visibility == View.VISIBLE)
+                            },
+                        )
+                    }
+                    if (videoSurfaceView !is TextureView) {
+                        media3Driver?.onUnsupportedVideoSurface()
+                    }
+                }
+            },
+            update = { playerView ->
+                playerView.player = media3Driver?.player
+                playerView.videoSurfaceView?.apply {
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                    translationX = zoomOffset.x
+                    translationY = zoomOffset.y
+                }
+            },
+            onRelease = { playerView ->
+                // PlayerView must detach its listeners before the coordinator releases its player.
+                playerView.setControllerVisibilityListener(null)
+                playerView.player = null
+            },
+        )
+        if (playbackState.isLoading || playbackState.status == CivitaiVideoPlaybackStatus.IDLE) {
+            CircularProgressIndicator(
+                color = HordeColors.TealPrimary,
                 modifier = Modifier
-                    .padding(16.dp)
-                    .testTag("preview_video_error"),
+                    .size(28.dp)
+                    .testTag("preview_video_loading"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CivitaiVideoError(
+    message: String,
+    onRetry: () -> Unit,
+    onOpenCivitai: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("preview_video_error"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(modifier = Modifier.weight(1f, fill = false))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Videocam,
+                contentDescription = null,
+                tint = HordeColors.AmberText,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                text = message,
+                fontSize = 12.sp,
+                color = HordeColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("preview_video_retry"),
+            ) {
+                Text("Retry", fontWeight = FontWeight.Medium)
+            }
+            OutlinedButton(
+                onClick = onOpenCivitai,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("preview_video_open_civitai"),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Videocam,
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                     contentDescription = null,
-                    tint = HordeColors.AmberText,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(16.dp),
                 )
-                Text(
-                    text = playbackError ?: "Unable to play this video preview on this device.",
-                    fontSize = 12.sp,
-                    color = HordeColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-                OutlinedButton(
-                    onClick = {
-                        playbackError = null
-                        isPrepared = false
-                        retryNonce += 1
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("preview_video_retry"),
-                ) {
-                    Text("Retry", fontWeight = FontWeight.Medium)
-                }
-                OutlinedButton(
-                    onClick = { onOpenCivitaiUrl(civitaiImageUrl) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("preview_video_open_civitai"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text("  Open on Civitai", fontSize = 12.sp)
-                }
-            }
-        } else {
-            key(videoUrl, retryNonce) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val controller = MediaController(ctx)
-                            controller.setAnchorView(this)
-                            setMediaController(controller)
-                            contentDescription = "Video preview of $assetName"
-                            setOnPreparedListener { mp ->
-                                mp.isLooping = true
-                                isPrepared = true
-                                playbackError = null
-                                runCatching { start() }
-                            }
-                            setOnErrorListener { _, _, _ ->
-                                isPrepared = false
-                                playbackError = "This video format or stream could not be played."
-                                true
-                            }
-                            runCatching {
-                                setVideoURI(Uri.parse(videoUrl))
-                            }.onFailure {
-                                playbackError = "Invalid video preview URL."
-                            }
-                            videoViewRef = this
-                        }
-                    },
-                    update = { vv ->
-                        videoViewRef = vv
-                    },
-                    onRelease = { vv ->
-                        runCatching {
-                            vv.setOnPreparedListener(null)
-                            vv.setOnErrorListener(null)
-                            vv.stopPlayback()
-                        }
-                    },
-                )
-            }
-            if (!isPrepared) {
-                CircularProgressIndicator(
-                    color = HordeColors.TealPrimary,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("preview_video_loading"),
-                )
+                Text("  Open on Civitai", fontSize = 12.sp)
             }
         }
+        Spacer(modifier = Modifier.weight(1f, fill = false))
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class Media3CivitaiVideoPlaybackDriver(
+    context: Context,
+    callbacks: CivitaiVideoPlaybackCallback,
+) : CivitaiVideoPlaybackDriver {
+    val player: ExoPlayer = ExoPlayer.Builder(context).build()
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) callbacks.onPrepared()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.w(
+                PLAYBACK_LOG_TAG,
+                "Civitai video error ${error.errorCode} (${error.errorCodeName}); " +
+                    "cause=${error.cause?.javaClass?.simpleName ?: "unknown"}",
+            )
+            callbacks.onError(error.errorCode, error.errorCodeName)
+        }
+    }
+
+    init {
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.addListener(listener)
+    }
+
+    fun onUnsupportedVideoSurface() {
+        callbacks.onError(ERROR_UNSUPPORTED_SURFACE, "Native video surface could not be created")
+    }
+
+    override fun prepare(videoUrl: String) {
+        require(videoUrl.isNotBlank()) { "Video URL must not be blank" }
+        player.setMediaItem(MediaItem.fromUri(videoUrl))
+        player.prepare()
+    }
+
+    override fun play() = player.play()
+
+    override fun pause() = player.pause()
+
+    override fun release() {
+        player.removeListener(listener)
+        player.release()
+    }
+
+    private companion object {
+        const val PLAYBACK_LOG_TAG = "CivitaiVideo"
+        const val ERROR_UNSUPPORTED_SURFACE = -10001
     }
 }

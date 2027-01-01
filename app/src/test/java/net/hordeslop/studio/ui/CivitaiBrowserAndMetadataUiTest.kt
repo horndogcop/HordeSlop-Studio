@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -350,6 +351,8 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithTag("preview_zoom_reset").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("preview_zoom_reset").assertTextContains("100%")
+        val initialViewport = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
 
         composeTestRule.onNodeWithTag("preview_detail_open_civitai").performClick()
         assertEquals("https://civitai.com/images/321", openedUrl)
@@ -357,6 +360,10 @@ class CivitaiBrowserAndMetadataUiTest {
         composeTestRule.onNodeWithText("Switch no meta").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("No Civitai generation metadata available for this preview.").assertIsDisplayed()
+        val updatedViewport = composeTestRule.onNodeWithTag("preview_detail_media_viewport", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals(initialViewport.height.value, updatedViewport.height.value, 0.01f)
+        assertEquals(initialViewport.top.value, updatedViewport.top.value, 0.01f)
     }
 
     @Test

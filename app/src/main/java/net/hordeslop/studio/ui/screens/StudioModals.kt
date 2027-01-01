@@ -117,6 +117,8 @@ import net.hordeslop.studio.ui.components.MediaViewerDialogShell
 import net.hordeslop.studio.ui.components.CivitaiPreviewThumbnail
 import net.hordeslop.studio.ui.components.CivitaiPreviewBlurOverlay
 import net.hordeslop.studio.ui.components.CivitaiVideoPreviewPlayer
+import net.hordeslop.studio.ui.components.boundedPreviewPan
+import net.hordeslop.studio.ui.components.civitaiPreviewViewportHeight
 import net.hordeslop.studio.ui.components.MediaViewerPagerChevrons
 import net.hordeslop.studio.ui.components.HordeTextButton
 import net.hordeslop.studio.ui.components.HordeTooltipBox
@@ -137,6 +139,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -154,6 +157,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -165,6 +169,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -4309,36 +4314,34 @@ fun CivitaiSearchDialog(
                 },
             )
 
-            // Tri-state NSFW filter chips
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Safety:", fontSize = 11.sp, color = HordeColors.TextMuted)
-                TriStateNsfwFilter.entries.forEach { nsfwOpt ->
-                    ToggleChipButton(
-                        text = nsfwOpt.label,
-                        selected = if (activeTab == "favorites") activeFavNsfwFilter == nsfwOpt else currentFilter.nsfwFilter == nsfwOpt,
-                        modifier = Modifier.testTag(
-                            if (activeTab == "favorites") "civitai_fav_nsfw_filter_${nsfwOpt.storageKey}" else "civitai_nsfw_filter_${nsfwOpt.storageKey}",
-                        ),
-                        onClick = {
-                            if (activeTab == "favorites") {
-                                updateFavNsfwFilter(nsfwOpt)
-                            } else {
-                                val updated = currentFilter.copy(nsfwFilter = nsfwOpt)
-                                updateActiveTabFilter(updated)
-                                triggerSearchForTab(activeTab, updated)
-                            }
-                        },
-                    )
-                }
-            }
+            // Asset NSFW eligibility and per-preview display policy remain separate state,
+            // but share one naturally wrapping line so wide layouts do not stack two chip rows.
         FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("civitai_display_filter_group"),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("Preview images:", fontSize = 11.sp, color = HordeColors.TextMuted)
+            Text("Display:", fontSize = 11.sp, color = HordeColors.TextMuted)
+            TriStateNsfwFilter.entries.forEach { nsfwOpt ->
+                ToggleChipButton(
+                    text = nsfwOpt.label,
+                    selected = if (activeTab == "favorites") activeFavNsfwFilter == nsfwOpt else currentFilter.nsfwFilter == nsfwOpt,
+                    modifier = Modifier.testTag(
+                        if (activeTab == "favorites") "civitai_fav_nsfw_filter_${nsfwOpt.storageKey}" else "civitai_nsfw_filter_${nsfwOpt.storageKey}",
+                    ),
+                    onClick = {
+                        if (activeTab == "favorites") {
+                            updateFavNsfwFilter(nsfwOpt)
+                        } else {
+                            val updated = currentFilter.copy(nsfwFilter = nsfwOpt)
+                            updateActiveTabFilter(updated)
+                            triggerSearchForTab(activeTab, updated)
+                        }
+                    },
+                )
+            }
             GalleryNsfwDisplayMode.entries.forEach { mode ->
                 ToggleChipButton(
                     text = mode.label,
@@ -5793,6 +5796,7 @@ fun CivitaiPreviewDetailDialog(
     var zoomScale by remember(activeUrl) { mutableFloatStateOf(1f) }
     var offsetX by remember(activeUrl) { mutableFloatStateOf(0f) }
     var offsetY by remember(activeUrl) { mutableFloatStateOf(0f) }
+    var previewViewportSize by remember(activeUrl) { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(activeUrl, activeRetryNonce) {
         val current = resolvedPreview
@@ -5841,6 +5845,36 @@ fun CivitaiPreviewDetailDialog(
         zoomScale = 1f
         offsetX = 0f
         offsetY = 0f
+    }
+
+    fun setPreviewScale(nextScale: Float) {
+        val boundedScale = nextScale.coerceIn(1f, 5f)
+        zoomScale = boundedScale
+        val offset = boundedPreviewPan(Offset(offsetX, offsetY), boundedScale, previewViewportSize)
+        offsetX = offset.x
+        offsetY = offset.y
+    }
+
+    fun applyPreviewZoomGesture(zoomChange: Float, panChange: Offset) {
+        val nextScale = (zoomScale * zoomChange).coerceIn(1f, 5f)
+        val offset = if (nextScale <= 1f) {
+            Offset.Zero
+        } else {
+            boundedPreviewPan(
+                Offset(offsetX + panChange.x, offsetY + panChange.y),
+                nextScale,
+                previewViewportSize,
+            )
+        }
+        zoomScale = nextScale
+        offsetX = offset.x
+        offsetY = offset.y
+    }
+
+    fun updatePreviewViewportSize(size: IntSize) {
+        if (previewViewportSize == size) return
+        previewViewportSize = size
+        setPreviewScale(zoomScale)
     }
 
     @Composable
@@ -5968,14 +6002,7 @@ fun CivitaiPreviewDetailDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
-                    onClick = {
-                        val next = (zoomScale - 0.5f).coerceAtLeast(1f)
-                        zoomScale = next
-                        if (next <= 1f) {
-                            offsetX = 0f
-                            offsetY = 0f
-                        }
-                    },
+                    onClick = { setPreviewScale(zoomScale - 0.5f) },
                     enabled = zoomScale > 1f,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -5994,7 +6021,7 @@ fun CivitaiPreviewDetailDialog(
                     Text("${(zoomScale * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
                 OutlinedButton(
-                    onClick = { zoomScale = (zoomScale + 0.5f).coerceAtMost(5f) },
+                    onClick = { setPreviewScale(zoomScale + 0.5f) },
                     enabled = zoomScale < 5f,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -6004,14 +6031,14 @@ fun CivitaiPreviewDetailDialog(
                     Icon(Icons.Outlined.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(16.dp))
                 }
             }
-            if (dims != null) {
-                Text(
-                    text = dims,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (fullscreenMode) Color.White.copy(alpha = 0.8f) else HordeColors.TextMuted,
-                )
-            }
+            Text(
+                text = listOfNotNull(if (resolvedPreview.isVideo) "Video preview" else null, dims)
+                    .joinToString(" · "),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (fullscreenMode) Color.White.copy(alpha = 0.8f) else HordeColors.TextMuted,
+                modifier = if (resolvedPreview.isVideo) Modifier.testTag("preview_video_label") else Modifier,
+            )
         }
     }
 
@@ -6022,7 +6049,7 @@ fun CivitaiPreviewDetailDialog(
     ) {
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = resolvedPreview.isVideo || zoomScale <= 1.05f,
+            userScrollEnabled = zoomScale <= 1.05f,
             modifier = modifier
                 .fillMaxSize()
                 .testTag("preview_detail_pager"),
@@ -6040,11 +6067,25 @@ fun CivitaiPreviewDetailDialog(
                             target.modelVersionId,
                         ),
                         onOpenCivitaiUrl = onOpenCivitaiUrl,
-                        onSingleTap = if (fullscreenMode) {
-                            { fullscreenHudVisible = !fullscreenHudVisible }
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clipToBounds()
+                            .onSizeChanged(::updatePreviewViewportSize)
+                            .then(if (isCurrentPage) Modifier.testTag("preview_detail_zoom_viewport") else Modifier)
+                            .previewZoomPanGesture(
+                                itemUrl = pagePreview.url,
+                                allowSingleFingerPan = false,
+                                currentScale = { zoomScale },
+                                onGesture = ::applyPreviewZoomGesture,
+                            ),
+                        fullscreenMode = fullscreenMode,
+                        onControllerVisibilityChanged = if (fullscreenMode) {
+                            { visible -> fullscreenHudVisible = visible }
                         } else {
                             null
                         },
+                        zoomScale = zoomScale,
+                        zoomOffset = Offset(offsetX, offsetY),
                     )
                 } else {
                     CivitaiPreviewThumbnail(
@@ -6059,7 +6100,14 @@ fun CivitaiPreviewDetailDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .clipToBounds()
+                        .onSizeChanged(::updatePreviewViewportSize)
                         .then(if (isCurrentPage) Modifier.testTag("preview_detail_zoom_viewport") else Modifier)
+                        .previewZoomPanGesture(
+                            itemUrl = pagePreview.url,
+                            allowSingleFingerPan = true,
+                            currentScale = { zoomScale },
+                            onGesture = ::applyPreviewZoomGesture,
+                        )
                         .pointerInput(pagePreview.url, fullscreenMode) {
                             detectTapGestures(
                                 onTap = {
@@ -6074,34 +6122,12 @@ fun CivitaiPreviewDetailDialog(
                                     if (zoomScale > 1.05f) {
                                         resetZoom()
                                     } else {
-                                        zoomScale = 2.5f
+                                        setPreviewScale(2.5f)
                                     }
                                 },
                             )
                         }
-                        .pointerInput(pagePreview.url) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                do {
-                                    val event = awaitPointerEvent()
-                                    val zoomChange = event.calculateZoom()
-                                    val panChange = event.calculatePan()
-                                    val pointerCount = event.changes.count { it.pressed }
-                                    if (pointerCount > 1 || zoomScale > 1.05f) {
-                                        val nextScale = (zoomScale * zoomChange).coerceIn(1f, 5f)
-                                        zoomScale = nextScale
-                                        if (nextScale <= 1f) {
-                                            offsetX = 0f
-                                            offsetY = 0f
-                                        } else {
-                                            offsetX += panChange.x
-                                            offsetY += panChange.y
-                                        }
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                } while (event.changes.any { it.pressed })
-                            }
-                        },
+,
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
@@ -6335,17 +6361,7 @@ fun CivitaiPreviewDetailDialog(
                 modifier = barMod.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (!resolvedPreview.isVideo) {
-                    PreviewZoomControls(fullscreenMode = true)
-                } else {
-                    Text(
-                        text = listOfNotNull("Video preview", dims).joinToString(" · "),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.testTag("preview_video_label"),
-                    )
-                }
+                PreviewZoomControls(fullscreenMode = true)
                 meta?.prompt?.takeIf { it.isNotBlank() }?.let { prompt ->
                     Text(
                         text = prompt,
@@ -6367,11 +6383,15 @@ fun CivitaiPreviewDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val compactMaxPreviewHeight = (maxPagerHeight * 0.45f).coerceIn(120.dp, 240.dp)
+                val previewHeight = civitaiPreviewViewportHeight(
+                    maxPagerHeight = maxPagerHeight,
+                    screenWidthDp = LocalConfiguration.current.screenWidthDp,
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 136.dp, max = compactMaxPreviewHeight)
+                        .height(previewHeight)
+                        .testTag("preview_detail_media_viewport")
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF070A0E))
                         .border(1.dp, HordeColors.BorderSubtle, RoundedCornerShape(12.dp)),
@@ -6391,22 +6411,35 @@ fun CivitaiPreviewDetailDialog(
                     )
                 }
 
-                if (!resolvedPreview.isVideo) {
-                    PreviewZoomControls(fullscreenMode = false)
-                } else {
-                    Text(
-                        text = listOfNotNull("Video preview", dims).joinToString(" · "),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = HordeColors.TextMuted,
-                        modifier = Modifier.testTag("preview_video_label"),
-                    )
-                }
+                PreviewZoomControls(fullscreenMode = false)
 
                 PreviewMetadataCard()
             }
         },
     )
+}
+
+/**
+ * Shared pinch/pan handling for stills and video. Video requires two fingers for transforms so
+ * single-finger native controller taps and seek interactions are never consumed by Compose.
+ */
+private fun Modifier.previewZoomPanGesture(
+    itemUrl: String,
+    allowSingleFingerPan: Boolean,
+    currentScale: () -> Float,
+    onGesture: (zoomChange: Float, panChange: Offset) -> Unit,
+): Modifier = pointerInput(itemUrl, allowSingleFingerPan) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            val pointerCount = event.changes.count { it.pressed }
+            if (pointerCount > 1 || (allowSingleFingerPan && currentScale() > 1.05f)) {
+                onGesture(event.calculateZoom(), event.calculatePan().let { Offset(it.x, it.y) })
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
 }
 
 @Composable
