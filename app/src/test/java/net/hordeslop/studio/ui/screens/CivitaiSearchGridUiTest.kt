@@ -260,7 +260,7 @@ class CivitaiSearchGridUiTest {
         // Parent NSFW keeps the SFW thumbnail clear; only the mature image is blurred.
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_0_blur").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("favorite_preview_thumb_fav_mixed_1_blur").assertDoesNotExist()
 
