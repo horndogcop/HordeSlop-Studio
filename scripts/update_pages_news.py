@@ -301,7 +301,7 @@ def render_news_section_html(items: list[dict[str, Any]]) -> str:
                     f'target="_blank" rel="noopener noreferrer">{safe_title}</a>'
                 )
             lines.append('        <details class="news-item">')
-            lines.append("          <summary>")
+            lines.append('          <summary class="news-item-summary">')
             lines.append(f'            <h3 class="news-item-title">{title_html}</h3>')
             lines.append("          </summary>")
             lines.append('          <div class="news-item-content">')

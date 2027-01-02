@@ -139,7 +139,7 @@ class UpdatePagesNewsTest(unittest.TestCase):
         self.assertNotIn('<article class="news-item">', rendered)
         expected_summary = (
             '        <details class="news-item">\n'
-            '          <summary>\n'
+            '          <summary class="news-item-summary">\n'
             '            <h3 class="news-item-title">'
             '<a class="news-item-title-link" href="https://example.com/read?a=1&amp;b=2" '
             'target="_blank" rel="noopener noreferrer">Read &lt;this&gt; &amp; learn</a></h3>\n'
