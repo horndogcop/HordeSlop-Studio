@@ -95,6 +95,8 @@ internal object SettingsLayoutSpec {
 }
 
 object SettingsTestTags {
+    const val STYLES_REPO_NAME_INPUT = "styles_repo_name_input"
+    const val STYLES_REPO_URL_INPUT = "styles_repo_url_input"
     const val SECTION_AI_HORDE = "settings_section_ai_horde"
     const val SECTION_INTERFACE = "settings_section_interface"
     const val SECTION_CIVITAI = "settings_section_civitai"
@@ -280,6 +282,7 @@ data class SettingsCallbacks(
     val saveCivitaiApiKey: (String) -> Unit,
     val setCivitaiLinkPreference: (CivitaiLinkOpenPreference) -> Unit = {},
     val saveStylesRepoUrls: (List<String>) -> Unit,
+    val saveStylesRepository: (name: String, url: String, originalUrl: String?) -> Unit = { _, _, _ -> },
     val resetStylesRepoUrls: () -> Unit,
     val clearStylesCache: () -> Unit = {},
     val setStorageDownloads: () -> Unit,
@@ -344,6 +347,7 @@ fun MainViewModel.toSettingsCallbacks(): SettingsCallbacks = SettingsCallbacks(
     saveCivitaiApiKey = ::saveCivitaiApiKey,
     setCivitaiLinkPreference = ::setCivitaiLinkPreference,
     saveStylesRepoUrls = ::saveStylesRepoUrls,
+    saveStylesRepository = ::saveStylesRepository,
     resetStylesRepoUrls = ::resetStylesRepoUrls,
     clearStylesCache = ::clearStylesCache,
     setStorageDownloads = ::setStorageDownloads,

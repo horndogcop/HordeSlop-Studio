@@ -2,6 +2,7 @@ package net.hordeslop.studio.ui.screens
 
 import android.os.Build
 
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -773,7 +774,7 @@ private fun AssetPreviewStrip(
 @Composable
 private fun AssetInfoModalScaffold(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     subtitleColor: Color,
     dialogTestTag: String,
     closeTooltip: String,
@@ -809,11 +810,13 @@ private fun AssetInfoModalScaffold(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    text = subtitle,
-                    color = subtitleColor,
-                    fontSize = 11.sp,
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = subtitleColor,
+                        fontSize = 11.sp,
+                    )
+                }
             }
         },
         footer = {
@@ -3049,6 +3052,7 @@ fun StylesPickerDialog(
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
     onInspectCreator: ((String) -> Unit)? = null,
+    repositoryNameForStyle: (HordeStyle) -> String? = { null },
     onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
@@ -3079,6 +3083,7 @@ fun StylesPickerDialog(
             style = style,
             onDismiss = { inspectedStyle = null },
             onInspectCreator = onInspectCreator,
+            repositoryName = repositoryNameForStyle(style),
         )
     }
 
@@ -3141,6 +3146,7 @@ fun StylesPickerDialog(
             },
             pagedMode = pagedMode,
             onInspectCreator = onInspectCreator,
+            repositoryNameForStyle = repositoryNameForStyle,
             onApplyStyleSettings = onApplyStyleSettings,
         )
     }
@@ -3161,6 +3167,7 @@ fun StylesBrowserContent(
     onTapStyle: ((HordeStyle) -> Unit)? = null,
     defaultPagedMode: Boolean = false,
     onInspectCreator: ((String) -> Unit)? = null,
+    repositoryNameForStyle: (HordeStyle) -> String? = { null },
     onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
     onUseStyle: ((HordeStyle) -> Unit)? = null,
     onFilterGalleryStyle: ((HordeStyle) -> Unit)? = null,
@@ -3198,6 +3205,7 @@ fun StylesBrowserContent(
             style = style,
             onDismiss = { inspectedStyle = null },
             onInspectCreator = onInspectCreator,
+            repositoryName = repositoryNameForStyle(style),
         )
     }
 
@@ -3258,6 +3266,7 @@ fun StylesBrowserContent(
                 },
                 pagedMode = pagedMode,
                 onInspectCreator = onInspectCreator,
+                repositoryNameForStyle = repositoryNameForStyle,
                 onApplyStyleSettings = onApplyStyleSettings,
                 onUseStyle = onUseStyle,
                 onFilterGalleryStyle = onFilterGalleryStyle,
@@ -3363,6 +3372,7 @@ private fun StylesBrowserBody(
     pagedMode: Boolean = false,
     pageSize: Int = BrowserPaginationEngine.DEFAULT_BROWSER_PAGE_SIZE,
     onInspectCreator: ((String) -> Unit)? = null,
+    repositoryNameForStyle: (HordeStyle) -> String? = { null },
     onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
     onUseStyle: ((HordeStyle) -> Unit)? = null,
     onFilterGalleryStyle: ((HordeStyle) -> Unit)? = null,
@@ -3514,8 +3524,19 @@ private fun StylesBrowserBody(
             val isLargePresentation = activeFilter.effectivePresentation() == BrowserPresentation.LARGE
             val previewUrl = previews.firstOrNull()
             val hasCompactPreview = !isLargePresentation && previewUrl != null && style.id != "none"
+            val repositoryName = repositoryNameForStyle(style)
             val textOutline = !isLargePresentation && hasCompactPreview
-            val subtitle = ModelStyleBrowserEngine.formatStyleCardSubtitle(style)
+            val subtitle = buildList {
+                if (PseudoModels.isPseudoStyle(style)) {
+                    add(style.source)
+                } else {
+                    repositoryName?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+                style.model?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                if (style.categories.isNotEmpty()) {
+                    add(style.categories.take(2).joinToString(", "))
+                }
+            }.joinToString(" · ")
             val cardPadding = if (twoColumnsActive) 8.dp else 10.dp
 
             val cardInnerContent: @Composable () -> Unit = {
@@ -3594,15 +3615,17 @@ private fun StylesBrowserBody(
                                     )
                                 }
                             }
-                            OutlinedText(
-                                text = subtitle,
-                                fontSize = 11.sp,
-                                color = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
-                                outlineColor = Color.Black,
-                                hasOutline = textOutline,
-                                maxLines = if (!isLargePresentation || twoColumnsActive) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (subtitle.isNotBlank()) {
+                                OutlinedText(
+                                    text = subtitle,
+                                    fontSize = 11.sp,
+                                    color = if (textOutline) Color.White.copy(alpha = 0.9f) else HordeColors.TextMuted,
+                                    outlineColor = Color.Black,
+                                    hasOutline = textOutline,
+                                    maxLines = if (!isLargePresentation || twoColumnsActive) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             val creatorRaw = style.creator?.trim()?.takeIf { it.isNotEmpty() }
                             val creatorId = creatorRaw?.let { HordeManagementPolicy.parseUserIdLookupQuery(it) }
                             if (style.id != "none" && creatorRaw != null && creatorId != null && onInspectCreator != null) {
@@ -3696,7 +3719,11 @@ private fun StylesBrowserBody(
                     previewUrl = if (style.id != "none") previewUrl else null,
                     previewContentDescription = style.name,
                     showEmptyPreviewPlaceholder = style.id != "none",
-                    emptyPlaceholderText = ModelStyleBrowserEngine.formatStyleSourceLabel(style),
+                    emptyPlaceholderText = if (PseudoModels.isPseudoStyle(style)) {
+                        "Pseudo-model"
+                    } else {
+                        repositoryName.orEmpty()
+                    },
                     cardTestTag = "style_card_${style.id}",
                     previewTestTag = "style_large_preview_${style.id}",
                     onClickLabel = when {
@@ -3767,8 +3794,13 @@ fun StyleInfoDialog(
     style: HordeStyle,
     onDismiss: () -> Unit,
     onInspectCreator: ((String) -> Unit)? = null,
+    repositoryName: String? = null,
 ) {
-    val sourceLabel = ModelStyleBrowserEngine.formatStyleSourceLabel(style)
+    val sourceLabel = when {
+        PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
+        !repositoryName.isNullOrBlank() -> repositoryName
+        else -> null
+    }
     val previews = style.previewImageUrls.ifEmpty { listOfNotNull(style.previewImageUrl) }
     val parameterSummary = buildList {
         style.steps?.let { add("Steps: $it") }

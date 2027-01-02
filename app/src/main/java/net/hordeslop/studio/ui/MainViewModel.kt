@@ -3434,6 +3434,20 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun saveStylesRepository(name: String, url: String, originalUrl: String?) {
+        val oldNormalized = originalUrl
+            ?.let { net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(it) }
+            .orEmpty()
+        val newNormalized = net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(url)
+        if (newNormalized.isBlank()) return
+        viewModelScope.launch {
+            runCatchingCancellable { app.container.saveStylesRepository(name, url, originalUrl) }
+                .onSuccess {
+                    if (!newNormalized.equals(oldNormalized, ignoreCase = true)) refreshCatalogs(force = true)
+                }
+        }
+    }
+
     fun resetStylesRepoUrls() {
         viewModelScope.launch {
             runCatchingCancellable { app.container.resetStylesRepoUrls() }

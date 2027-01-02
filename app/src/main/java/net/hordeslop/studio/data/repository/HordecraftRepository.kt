@@ -237,7 +237,9 @@ class HordecraftRepository(
             .map { ModelReferenceRepository.normalizeStylesRepoUrl(it) }
             .filter { it.isNotBlank() }
             .flatMap { url ->
-                styleCacheManager.getCachedRepoBundle(url)?.styles?.map { it.toHordeStyle() }.orEmpty()
+                styleCacheManager.getCachedRepoBundle(url)?.let { bundle ->
+                    bundle.styles.map { it.toHordeStyle(defaultRepositoryUrl = bundle.sourceUrl?.takeIf { s -> s.isNotBlank() } ?: url) }
+                }.orEmpty()
             }
         if (apiStyles.isEmpty() && repoStyles.isEmpty()) return@withContext null
         val rawStyle = HordeStyle(id = "none", name = "Raw Prompt", source = "None")

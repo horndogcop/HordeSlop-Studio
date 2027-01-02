@@ -8,6 +8,9 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -461,8 +464,8 @@ class ModelsAndStylesBrowserUiTest {
             categories = listOf("RepoCat"),
             promptTemplate = "{p}, secondary repo style",
             inRepo = true,
+            repositoryUrl = "https://raw.githubusercontent.com/horndogcop/AI-Horde-Styles/other/styles.json",
         )
-
         val selected = mutableListOf<String>()
 
         composeTestRule.setContent {
@@ -471,6 +474,9 @@ class ModelsAndStylesBrowserUiTest {
                     styles = listOf(rawStyle, apiStyleOne, apiStyleTwo, secondaryRepoStyle),
                     onSelect = { selected += it.id },
                     selectable = true,
+                    repositoryNameForStyle = { style ->
+                        if (style.inRepo) "Fork B" else null
+                    },
                 )
             }
         }
@@ -480,13 +486,13 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithTag("style_select_control_api-dup-2").assertIsDisplayed()
         composeTestRule.onNodeWithTag("style_select_control_repo_1234abcd::SharedStyle").assertIsDisplayed()
 
-        // Subtitle/tags stay isolated to each style card with exact Issue #71 source labels
-        composeTestRule.onNodeWithText("API — SharedStyle · AlphaTag").assertIsDisplayed()
-        composeTestRule.onNodeWithText("API — SharedStyle · BetaTag").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Repo · RepoCat").assertIsDisplayed()
+        // Subtitle/tags stay isolated to each style card.
+        composeTestRule.onNodeWithText("AlphaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("BetaTag").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fork B · RepoCat").assertIsDisplayed()
 
         // Tapping the subtitle area selects the style without opening info
-        composeTestRule.onNodeWithText("API — SharedStyle · BetaTag").performClick()
+        composeTestRule.onNodeWithText("BetaTag").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertDoesNotExist()
         assertEquals(listOf("api-dup-2"), selected)
@@ -496,7 +502,9 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithText("{p}, style two").assertIsDisplayed()
-        composeTestRule.onNodeWithText("BetaTag").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("style_info_dialog")) and hasTextExactly("BetaTag"),
+        ).assertIsDisplayed()
         assertEquals(listOf("api-dup-2"), selected)
         composeTestRule.onNodeWithTag("style_info_close_button").performClick()
         composeTestRule.waitForIdle()

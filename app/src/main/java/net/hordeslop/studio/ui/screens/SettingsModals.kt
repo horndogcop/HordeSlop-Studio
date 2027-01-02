@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import net.hordeslop.studio.domain.ActiveSharedKeyStatus
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeManagementPolicy
@@ -91,35 +92,28 @@ import net.hordeslop.studio.ui.theme.HordeColors
 @Composable
 internal fun AddEditStylesRepoDialog(
     isAdd: Boolean,
+    draftRepoName: String,
+    onDraftRepoNameChange: (String) -> Unit,
     draftRepoUrl: String,
     onDraftRepoUrlChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HordeColors.CardSurface,
-        title = { Text(if (isAdd) "Add Styles Repo" else "Edit Styles Repo", color = HordeColors.TextPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Enter a GitHub repository URL or raw styles.json URL.",
-                    fontSize = 12.sp,
-                    color = HordeColors.TextSecondary,
-                )
-                OutlinedTextField(
-                    value = draftRepoUrl,
-                    onValueChange = onDraftRepoUrlChange,
-                    singleLine = true,
-                    placeholder = { Text("https://github.com/...") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+    val suggestedName = if (draftRepoUrl.isNotBlank()) RepositoryNames.suggestName(draftRepoUrl) else ""
+    HordeModalDialog(
+        onDismiss = onDismiss,
+        maxWidth = 480.dp,
+        header = {
+            Text(
+                if (isAdd) "Add Styles Repo" else "Edit Styles Repo",
+                color = HordeColors.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         },
-        dismissButton = {
+        footer = {
             HordeOutlinedButton(tooltip = "Discard changes", onClick = onDismiss) { Text("Cancel") }
-        },
-        confirmButton = {
+            Spacer(Modifier.width(8.dp))
             HordeButton(
                 tooltip = "Save styles repository URL",
                 colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
@@ -128,7 +122,42 @@ internal fun AddEditStylesRepoDialog(
                 Text("Save", color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
             }
         },
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Enter a GitHub repository URL or raw styles.json URL.",
+                fontSize = 12.sp,
+                color = HordeColors.TextSecondary,
+            )
+            OutlinedTextField(
+                value = draftRepoName,
+                onValueChange = onDraftRepoNameChange,
+                singleLine = true,
+                label = { Text("Repository name (optional)") },
+                placeholder = {
+                    Text(
+                        if (suggestedName.isNotEmpty()) {
+                            "Leave blank for $suggestedName"
+                        } else {
+                            "Leave blank to derive a name"
+                        },
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SettingsTestTags.STYLES_REPO_NAME_INPUT),
+            )
+            OutlinedTextField(
+                value = draftRepoUrl,
+                onValueChange = onDraftRepoUrlChange,
+                singleLine = true,
+                placeholder = { Text("https://github.com/...") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SettingsTestTags.STYLES_REPO_URL_INPUT),
+            )
+        }
+    }
 }
 
 @Composable

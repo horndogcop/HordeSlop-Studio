@@ -705,6 +705,7 @@ data class HordeStyle(
     val isUserCreated: Boolean = false,
     val inApi: Boolean = false,
     val inRepo: Boolean = false,
+    val repositoryUrl: String? = null,
     val modelOverrideSupported: Boolean? = null,
 ) {
     fun hasValidWidth(): Boolean = width != null && width > 0

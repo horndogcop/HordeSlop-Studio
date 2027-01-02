@@ -421,14 +421,96 @@ class AppContainer(
     suspend fun saveStylesRepoUrls(urls: List<String>): AppSettings {
         val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(stylesRepoUrls = clean) },
+            transform = { current ->
+                current.copy(
+                    stylesRepoUrls = clean,
+                    stylesRepoNames = net.hordeslop.studio.data.remote.StylesRepositoryNames.pruneNames(
+                        current.stylesRepoNames,
+                        clean,
+                    ),
+                )
+            },
             persist = { settingsStore.setStylesRepoUrls(clean) },
+        )
+    }
+
+    /**
+     * Atomically replaces or adds one repository and its optional display alias.
+     * URL normalization changes only how aliases are associated; the saved URL list remains intact.
+     */
+    suspend fun saveStylesRepository(
+        name: String,
+        url: String,
+        originalUrl: String?,
+    ): AppSettings {
+        val trimmedUrl = url.trim()
+        val canonicalUrl = net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(trimmedUrl)
+        if (canonicalUrl.isBlank()) return _settings.value
+        val originalCanonical = originalUrl
+            ?.let { net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(it) }
+            .orEmpty()
+        val explicitName = name.trim()
+        val clearedUrls = mutableSetOf<String>()
+        return mutateSettingsAndPersistAndAwait(
+            transform = { current ->
+                val updatedUrls = current.stylesRepoUrls.toMutableList()
+                val updatedNames = current.stylesRepoNames.toMutableMap()
+                val targetIndex = if (originalUrl != null) {
+                    updatedUrls.indexOfFirst {
+                        net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(it)
+                            .equals(originalCanonical, ignoreCase = true)
+                    }
+                } else {
+                    -1
+                }
+                if (originalUrl != null && targetIndex < 0) {
+                    current
+                } else {
+                    if (originalUrl != null) {
+                        updatedUrls[targetIndex] = trimmedUrl
+                        val stillContainsOriginal = updatedUrls.any {
+                            net.hordeslop.studio.data.remote.ModelReferenceRepository.normalizeStylesRepoUrl(it)
+                                .equals(originalCanonical, ignoreCase = true)
+                        }
+                        if (!stillContainsOriginal) {
+                            clearedUrls += originalCanonical
+                            updatedNames.keys.removeAll { it.equals(originalCanonical, ignoreCase = true) }
+                        }
+                    } else {
+                        updatedUrls += trimmedUrl
+                    }
+                    val normalizedUrls = net.hordeslop.studio.domain.SettingsPolicy.normalizeStylesRepoUrls(updatedUrls)
+                    updatedNames.keys.removeAll { it.equals(canonicalUrl, ignoreCase = true) }
+                    if (explicitName.isNotEmpty()) {
+                        updatedNames[canonicalUrl] = explicitName
+                    } else {
+                        clearedUrls += canonicalUrl
+                    }
+                    current.copy(
+                        stylesRepoUrls = normalizedUrls,
+                        stylesRepoNames = net.hordeslop.studio.data.remote.StylesRepositoryNames.pruneNames(
+                            updatedNames,
+                            normalizedUrls,
+                        ),
+                    )
+                }
+            },
+            persist = { updated ->
+                settingsStore.setStylesRepository(
+                    urls = updated.stylesRepoUrls,
+                    names = updated.stylesRepoNames,
+                    clearedUrls = clearedUrls.toSet(),
+                )
+            },
         )
     }
 
     suspend fun resetStylesRepoUrls(): AppSettings =
         mutateSettingsAndPersistAndAwait(
-            transform = { it.copy(stylesRepoUrls = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL)) },
+            transform = { it.copy(
+                stylesRepoUrls = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
+                stylesRepoNames = emptyMap(),
+            ) },
             persist = { settingsStore.resetStylesRepoUrls() },
         )
 

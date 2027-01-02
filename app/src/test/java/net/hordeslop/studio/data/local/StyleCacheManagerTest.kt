@@ -122,6 +122,25 @@ class StyleCacheManagerTest {
         assertEquals(1, loaded.styles.size)
         assertEquals("Oil Painting", loaded.styles[0].name)
         assertEquals(listOf("Traditional Art"), loaded.categories["oil painting"])
+        val restored = loaded.styles.first().toHordeStyle(defaultRepositoryUrl = loaded.sourceUrl)
+        assertEquals(repoUrl, restored.repositoryUrl)
+    }
+
+    @Test
+    fun legacyRepositoryBundleStillRestoresItsSourceUrl() : Unit = runBlocking {
+        val repoUrl = "https://example.com/custom/styles.json"
+        cacheManager.saveCachedRepoBundle(repoUrl, listOf(HordeStyle(
+            id = "legacy_style",
+            name = "Legacy Style",
+            source = "Styles repo",
+            inRepo = true,
+        )), emptyMap())
+
+        val freshManager = StyleCacheManager(json = json, baseCacheDir = cacheDir)
+        val cached = freshManager.getCachedRepoBundle(repoUrl)
+        assertNotNull(cached)
+        val restored = cached!!.styles.first().toHordeStyle(defaultRepositoryUrl = cached.sourceUrl)
+        assertEquals(repoUrl, restored.repositoryUrl)
     }
 
     @Test

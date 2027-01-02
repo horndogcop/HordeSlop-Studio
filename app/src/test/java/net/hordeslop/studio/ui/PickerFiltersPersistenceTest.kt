@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import net.hordeslop.studio.testing.createCleanComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -271,7 +272,7 @@ class PickerFiltersPersistenceTest {
         composeTestRule.onNodeWithTag("styles_search_input").performTextInput("Cinematic")
         composeTestRule.onNodeWithTag("styles_category_dropdown").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Photorealistic").performClick()
+        composeTestRule.onNodeWithTag("styles_category_dropdown_item_Photorealistic").performClick()
         composeTestRule.waitForIdle()
 
         assertTrue(vm.stylesPickerFilter.value.filterApi)
@@ -313,7 +314,9 @@ class PickerFiltersPersistenceTest {
         assertTrue(vm.stylesPickerFilter.value.filterApi)
         assertEquals("Photorealistic", vm.stylesPickerFilter.value.selectedCategory)
         composeTestRule.onNodeWithTag("styles_picker_grid_2col").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Photorealistic").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("styles_category_dropdown")
+            .assertTextEquals("Photorealistic")
+            .assertIsDisplayed()
 
         // Reset button clears filters while keeping 2-column layout
         composeTestRule.onNodeWithTag("styles_reset_filters_button").performClick()

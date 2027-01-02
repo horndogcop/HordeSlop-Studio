@@ -15,6 +15,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -97,6 +100,7 @@ class ModelStyleBrowserUiTest {
         source = "Styles repo",
         categories = listOf("Painting"),
         inRepo = true,
+        repositoryUrl = "https://raw.githubusercontent.com/horndogcop/AI-Horde-Styles/other/styles.json",
     )
 
     @Test
@@ -260,7 +264,7 @@ class ModelStyleBrowserUiTest {
     }
 
     @Test
-    fun fullPageAndModalStylesBrowserExposeIssue71SourceLabelsAndActionsCleanly() {
+    fun fullPageAndModalStylesBrowserExposesActionsAndRepositoryAliases() {
         var usedStyleId: String? = null
         var appliedStyleId: String? = null
         var filteredStyleId: String? = null
@@ -274,14 +278,17 @@ class ModelStyleBrowserUiTest {
                         onUseStyle = { usedStyleId = it.id },
                         onApplyStyleSettings = { appliedStyleId = it.id },
                         onFilterGalleryStyle = { filteredStyleId = it.id },
+                        repositoryNameForStyle = { style ->
+                            if (style.inRepo) "Fork B" else null
+                        },
                     )
                 }
             }
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("API — Cinematic Realism (artist123) · Short · Photo").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Repo · Painting").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Short · Photo").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fork B · Painting").assertIsDisplayed()
         composeTestRule.onNodeWithTag("style_use_button_api_style_1").performClick()
         composeTestRule.onNodeWithTag("style_apply_settings_button_api_style_1").performClick()
         composeTestRule.onNodeWithTag("style_filter_gallery_button_api_style_1").performClick()
@@ -292,8 +299,21 @@ class ModelStyleBrowserUiTest {
         composeTestRule.onNodeWithTag("style_name_button_api_style_1").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("style_info_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithText("API — Cinematic Realism (artist123)").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("style_info_dialog")) and hasTextExactly("Cinematic Realism"),
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("style_info_dialog")) and hasTextExactly("Styles API"),
+        ).assertDoesNotExist()
         composeTestRule.onNodeWithTag("style_info_close_button").performClick()
+        composeTestRule.onNodeWithTag("style_name_button_repo_style_1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("style_info_dialog")) and hasTextExactly("Fork B"),
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("style_info_dialog")) and hasTextExactly("Styles repo"),
+        ).assertDoesNotExist()
     }
 
     @Test

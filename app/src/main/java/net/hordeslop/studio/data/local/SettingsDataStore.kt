@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import net.hordeslop.studio.domain.HordeJson
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import net.hordeslop.studio.domain.BackgroundCollectorAutoMode
 import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
 import net.hordeslop.studio.domain.CollapsibleSectionsState
@@ -99,6 +100,7 @@ data class AppSettings(
     val useSeparateActivities: Boolean = false,
     val showRawRequestReview: Boolean = false,
     val stylesRepoUrls: List<String> = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
+    val stylesRepoNames: Map<String, String> = emptyMap(),
     val launcherIcon: LauncherIconChoice = LauncherIconChoice.SLIME_PENCIL,
     val storageMode: StorageMode = StorageMode.DOWNLOADS,
     val safTreeUri: String? = null,
@@ -170,6 +172,7 @@ class SettingsDataStore(private val context: Context) {
         val USE_SEPARATE_ACTIVITIES = booleanPreferencesKey("use_separate_activities")
         val SHOW_RAW_REQUEST_REVIEW = booleanPreferencesKey("show_raw_request_review")
         val STYLES_REPO_URLS = stringPreferencesKey("styles_repo_urls")
+        val STYLES_REPO_NAMES_JSON = stringPreferencesKey("styles_repo_names_json")
         val LAUNCHER_ICON = stringPreferencesKey("launcher_icon")
         val STORAGE_MODE = stringPreferencesKey("storage_mode")
         val SAF_TREE_URI = stringPreferencesKey("saf_tree_uri")
@@ -223,6 +226,13 @@ class SettingsDataStore(private val context: Context) {
     }
 
     private val sectionsJson = HordeJson.app
+
+    private fun decodeStyleRepoNames(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching { sectionsJson.decodeFromString<Map<String, String>>(raw) }
+            .map { RepositoryNames.normalizeNames(it) }
+            .getOrDefault(emptyMap())
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -340,6 +350,7 @@ class SettingsDataStore(private val context: Context) {
             useSeparateActivities = prefs[Keys.USE_SEPARATE_ACTIVITIES] ?: false,
             showRawRequestReview = prefs[Keys.SHOW_RAW_REQUEST_REVIEW] ?: false,
             stylesRepoUrls = parsedRepos,
+            stylesRepoNames = decodeStyleRepoNames(prefs[Keys.STYLES_REPO_NAMES_JSON]),
             launcherIcon = LauncherIconChoice.fromKey(prefs[Keys.LAUNCHER_ICON]),
             storageMode = StorageMode.fromKey(prefs[Keys.STORAGE_MODE]),
             safTreeUri = prefs[Keys.SAF_TREE_URI],
@@ -514,11 +525,47 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setStylesRepoUrls(urls: List<String>) {
         val clean = SettingsPolicy.normalizeStylesRepoUrls(urls)
-        editPrefs { it[Keys.STYLES_REPO_URLS] = clean.joinToString("\n") }
+        editPrefs { prefs ->
+            val keptNames = RepositoryNames.pruneNames(
+                decodeStyleRepoNames(prefs[Keys.STYLES_REPO_NAMES_JSON]),
+                clean,
+            )
+            prefs[Keys.STYLES_REPO_URLS] = clean.joinToString("\n")
+            prefs[Keys.STYLES_REPO_NAMES_JSON] = sectionsJson.encodeToString(keptNames)
+        }
+    }
+
+    suspend fun setStylesRepository(
+        urls: List<String>,
+        names: Map<String, String>,
+        clearedUrls: Set<String> = emptySet(),
+    ) {
+        val cleanUrls = SettingsPolicy.normalizeStylesRepoUrls(urls)
+        val clearedLower = clearedUrls
+            .map(RepositoryNames::canonicalize)
+            .filter { it.isNotEmpty() }
+            .map { it.lowercase() }
+            .toSet()
+        editPrefs { prefs ->
+            val aliases = decodeStyleRepoNames(prefs[Keys.STYLES_REPO_NAMES_JSON]).toMutableMap()
+            if (clearedLower.isNotEmpty()) {
+                aliases.keys.removeAll { it.lowercase() in clearedLower }
+            }
+            val incoming = RepositoryNames.normalizeNames(names)
+            val incomingLower = incoming.keys.map { it.lowercase() }.toSet()
+            aliases.keys.removeAll { it.lowercase() in incomingLower }
+            aliases.putAll(incoming)
+            val cleanNames = RepositoryNames.pruneNames(aliases, cleanUrls)
+            prefs[Keys.STYLES_REPO_URLS] = cleanUrls.joinToString("\n")
+            prefs[Keys.STYLES_REPO_NAMES_JSON] = sectionsJson.encodeToString(cleanNames)
+        }
     }
 
     suspend fun resetStylesRepoUrls() {
-        editPrefs { it.remove(Keys.STYLES_REPO_URLS) }
+        editPrefs {
+            it.remove(Keys.STYLES_REPO_URLS)
+            it.remove(Keys.STYLES_REPO_NAMES_JSON)
+        }
     }
 
     suspend fun setLauncherIcon(icon: LauncherIconChoice) {
@@ -919,8 +966,11 @@ class SettingsDataStore(private val context: Context) {
                     prefs[Keys.SKIP_GALLERY_TO_FULLSCREEN] = merged.skipGalleryModalToFullscreen
                     prefs[Keys.AUTO_CLEAR_COMPLETED_QUEUE] = merged.autoClearCompletedQueue
                     prefs[Keys.SHOW_RAW_REQUEST_REVIEW] = merged.showRawRequestReview
-                    prefs[Keys.STYLES_REPO_URLS] = SettingsPolicy.normalizeStylesRepoUrls(merged.stylesRepoUrls)
-                        .joinToString("\n")
+                    val normalizedRepos = SettingsPolicy.normalizeStylesRepoUrls(merged.stylesRepoUrls)
+                    prefs[Keys.STYLES_REPO_URLS] = normalizedRepos.joinToString("\n")
+                    prefs[Keys.STYLES_REPO_NAMES_JSON] = sectionsJson.encodeToString(
+                        RepositoryNames.pruneNames(merged.stylesRepoNames, normalizedRepos),
+                    )
                     prefs[Keys.PREVENT_MEDIA_INDEXING] = merged.preventMediaIndexing
                     prefs[Keys.PERSIST_COLLAPSED_SECTIONS] = merged.persistCollapsedSections
                     if (!merged.persistCollapsedSections) {
@@ -986,6 +1036,7 @@ class SettingsDataStore(private val context: Context) {
                     prefs.remove(Keys.USE_SEPARATE_ACTIVITIES)
                     prefs.remove(Keys.SHOW_RAW_REQUEST_REVIEW)
                     prefs.remove(Keys.STYLES_REPO_URLS)
+                    prefs.remove(Keys.STYLES_REPO_NAMES_JSON)
                     prefs.remove(Keys.PREVENT_MEDIA_INDEXING)
                     prefs.remove(Keys.ADVANCED_COLLAPSED)
                     prefs.remove(Keys.PERSIST_COLLAPSED_SECTIONS)

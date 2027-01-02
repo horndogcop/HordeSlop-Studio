@@ -1,6 +1,7 @@
 package net.hordeslop.studio.ui.screens
 
 import android.content.Context
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -2017,6 +2018,9 @@ fun StudioScreen(
             defaultPagedMode = settings.listDisplayMode.isPaged,
             onInspectCreator = vm::openUserProfileByOwner,
             onApplyStyleSettings = vm::applyStyleSettingsWithoutActivation,
+            repositoryNameForStyle = { style ->
+                RepositoryNames.labelForStyle(style, settings.stylesRepoUrls, settings.stylesRepoNames)
+            },
         )
     }
 

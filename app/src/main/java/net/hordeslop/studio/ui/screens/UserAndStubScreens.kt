@@ -1,5 +1,6 @@
 package net.hordeslop.studio.ui.screens
 
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -1635,6 +1636,9 @@ fun StylesScreen(
         filterState = stylesPickerFilter,
         onFilterStateChange = { next -> vm.updateStylesPickerFilter { next } },
         defaultPagedMode = settings.listDisplayMode.isPaged,
+        repositoryNameForStyle = { style ->
+            RepositoryNames.labelForStyle(style, settings.stylesRepoUrls, settings.stylesRepoNames)
+        },
         onInspectCreator = vm::openUserProfileByOwner,
         onUseStyle = { style ->
             vm.selectStyle(style)

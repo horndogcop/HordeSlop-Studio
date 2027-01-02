@@ -87,7 +87,10 @@ class SettingsResetToDefaultsTest {
         store.setAutoClearCompletedQueue(true)
         store.setUseSeparateActivities(true)
         store.setShowRawRequestReview(true)
-        store.setStylesRepoUrls(listOf("https://example.com/styles.json"))
+        store.setStylesRepository(
+            urls = listOf("https://example.com/styles.json"),
+            names = mapOf("https://example.com/styles.json" to "Example styles"),
+        )
         store.setPreventMediaIndexing(true)
         store.setPersistCollapsedSections(false, CollapsibleSectionsState(studioModelsCollapsed = true))
         store.setCollapsibleSections(CollapsibleSectionsState(studioModelsCollapsed = true))
@@ -139,6 +142,7 @@ class SettingsResetToDefaultsTest {
         assertEquals(defaults.useSeparateActivities, reset.useSeparateActivities)
         assertEquals(defaults.showRawRequestReview, reset.showRawRequestReview)
         assertEquals(defaults.stylesRepoUrls, reset.stylesRepoUrls)
+        assertEquals(defaults.stylesRepoNames, reset.stylesRepoNames)
         assertEquals(defaults.preventMediaIndexing, reset.preventMediaIndexing)
         assertEquals(defaults.persistCollapsedSections, reset.persistCollapsedSections)
         assertEquals(CollapsibleSectionsState(), reset.collapsibleSections)

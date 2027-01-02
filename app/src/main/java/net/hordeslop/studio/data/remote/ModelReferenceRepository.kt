@@ -1072,6 +1072,7 @@ class ModelReferenceRepository(
                     previewImageUrls = allowedPreviews,
                     inApi = false,
                     inRepo = true,
+                    repositoryUrl = stylesUrl,
                 )
             }
 

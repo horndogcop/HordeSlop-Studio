@@ -43,7 +43,7 @@ data class CachedStyleDto(
     @SerialName("in_repo") val inRepo: Boolean = false,
     @SerialName("model_override_supported") val modelOverrideSupported: Boolean? = null,
 ) {
-    fun toHordeStyle(currentUsername: String? = null): HordeStyle {
+    fun toHordeStyle(currentUsername: String? = null, defaultRepositoryUrl: String? = null): HordeStyle {
         return HordeStyle(
             id = id,
             name = name,
@@ -85,6 +85,7 @@ data class CachedStyleDto(
             },
             inApi = inApi,
             inRepo = inRepo,
+            repositoryUrl = defaultRepositoryUrl,
             modelOverrideSupported = modelOverrideSupported,
         )
     }

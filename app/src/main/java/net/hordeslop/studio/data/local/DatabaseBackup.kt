@@ -65,6 +65,7 @@ data class AppSettingsBackupDto(
     val autoClearCompletedQueue: Boolean = false,
     val showRawRequestReview: Boolean = false,
     val stylesRepoUrls: List<String> = listOf(HordeConstants.DEFAULT_STYLES_REPO_URL),
+    val stylesRepoNames: Map<String, String> = emptyMap(),
     val preventMediaIndexing: Boolean = false,
     val persistCollapsedSections: Boolean = true,
     val globalRateLimitSeconds: Int = SettingsPolicy.DEFAULT_RATE_LIMIT_SECONDS,
@@ -109,6 +110,7 @@ fun AppSettings.toBackupDto(includeApiKeys: Boolean = false): AppSettingsBackupD
     autoClearCompletedQueue = autoClearCompletedQueue,
     showRawRequestReview = showRawRequestReview,
     stylesRepoUrls = stylesRepoUrls,
+    stylesRepoNames = stylesRepoNames,
     preventMediaIndexing = preventMediaIndexing,
     persistCollapsedSections = persistCollapsedSections,
     globalRateLimitSeconds = globalRateLimitSeconds,
@@ -229,6 +231,11 @@ object DatabaseBackupCodec {
         showRawRequestReview = dto.showRawRequestReview,
         stylesRepoUrls = SettingsPolicy.normalizeStylesRepoUrls(dto.stylesRepoUrls)
             .ifEmpty { listOf(HordeConstants.DEFAULT_STYLES_REPO_URL) },
+        stylesRepoNames = net.hordeslop.studio.data.remote.StylesRepositoryNames.pruneNames(
+            dto.stylesRepoNames,
+            SettingsPolicy.normalizeStylesRepoUrls(dto.stylesRepoUrls)
+                .ifEmpty { listOf(HordeConstants.DEFAULT_STYLES_REPO_URL) },
+        ),
         preventMediaIndexing = dto.preventMediaIndexing,
         persistCollapsedSections = dto.persistCollapsedSections,
         globalRateLimitSeconds = SettingsPolicy.clampRateLimit(dto.globalRateLimitSeconds),

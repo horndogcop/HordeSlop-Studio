@@ -3,6 +3,7 @@ package net.hordeslop.studio.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import net.hordeslop.studio.data.remote.StylesRepositoryNames as RepositoryNames
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -256,6 +257,7 @@ fun SettingsScreen(
 
     var editingRepoIndex by remember { mutableStateOf<Int?>(null) } // -1 for add, >=0 for edit
     var draftRepoUrl by remember { mutableStateOf("") }
+    var draftRepoName by remember { mutableStateOf("") }
     var showExportDialog by remember { mutableStateOf(false) }
     var includeApiKeysOnExport by remember { mutableStateOf(false) }
     var pendingExportIncludeApiKeys by remember { mutableStateOf(false) }
@@ -1186,6 +1188,7 @@ fun SettingsScreen(
                             tooltip = "Add a new styles repository",
                             onClick = {
                                 draftRepoUrl = ""
+                                draftRepoName = ""
                                 editingRepoIndex = -1
                             },
                             shape = SettingsLayoutSpec.InputShape,
@@ -1277,7 +1280,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = displayRepoUrl,
+                                    text = "${RepositoryNames.resolveName(repoUrl, settings.stylesRepoNames)}: $displayRepoUrl",
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = HordeColors.TextPrimary,
@@ -1337,6 +1340,7 @@ fun SettingsScreen(
                                         tooltip = "Edit repository URL",
                                         onClick = {
                                             draftRepoUrl = repoUrl
+                                            draftRepoName = RepositoryNames.associatedNameOrNull(repoUrl, settings.stylesRepoNames).orEmpty()
                                             editingRepoIndex = idx
                                         },
                                         modifier = Modifier.testTag(SettingsTestTags.stylesRepoEdit(idx)),
@@ -1781,19 +1785,19 @@ fun SettingsScreen(
     editingRepoIndex?.let { targetIdx ->
         AddEditStylesRepoDialog(
             isAdd = targetIdx < 0,
+            draftRepoName = draftRepoName,
+            onDraftRepoNameChange = { draftRepoName = it },
             draftRepoUrl = draftRepoUrl,
             onDraftRepoUrlChange = { draftRepoUrl = it },
             onDismiss = { editingRepoIndex = null },
             onSave = {
                 val trimmed = draftRepoUrl.trim()
                 if (trimmed.isNotEmpty()) {
-                    val list = settings.stylesRepoUrls.toMutableList()
-                    if (targetIdx < 0) {
-                        list += trimmed
-                    } else if (targetIdx in list.indices) {
-                        list[targetIdx] = trimmed
-                    }
-                    callbacks.saveStylesRepoUrls(list)
+                    callbacks.saveStylesRepository(
+                        draftRepoName.trim(),
+                        trimmed,
+                        if (targetIdx >= 0) settings.stylesRepoUrls.getOrNull(targetIdx) else null,
+                    )
                 }
                 editingRepoIndex = null
             },

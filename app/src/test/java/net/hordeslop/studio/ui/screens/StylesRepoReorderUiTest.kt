@@ -1,8 +1,10 @@
 package net.hordeslop.studio.ui.screens
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +15,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -24,6 +28,7 @@ import net.hordeslop.studio.data.local.toBackupDto
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.domain.CollapsibleSectionsState
 import net.hordeslop.studio.domain.HordeConstants
+import net.hordeslop.studio.data.remote.StylesRepositoryNames
 import net.hordeslop.studio.domain.StylesRepoListPolicy
 import net.hordeslop.studio.testing.createCleanComposeRule
 import net.hordeslop.studio.ui.theme.HordecraftTheme
@@ -159,7 +164,7 @@ class StylesRepoReorderUiTest {
         }
 
         // URL sits to the left of action controls on the same row on narrow 360dp width
-        val urlBounds = composeTestRule.onNodeWithText(repoB, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val urlBounds = composeTestRule.onNodeWithText(repoB, substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val actionsBounds = composeTestRule.onNodeWithTag(SettingsTestTags.stylesRepoMoveUp(1), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(
             "Expected URL ($urlBounds) to sit to the left of action controls ($actionsBounds) on same row",
@@ -187,11 +192,74 @@ class StylesRepoReorderUiTest {
     }
 
     @Test
-    fun backupRoundTrip_preservesCustomRepoOrder() {
+    fun repositoryDialogCapturesNamesAndUrlsAndKeepsExplicitName() {
+        val captured = mutableListOf<Triple<String, String, String>>()
+        var editingRepoIndex by mutableStateOf<Int?>(-1)
+        composeTestRule.setContent {
+            HordecraftTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    editingRepoIndex?.let { index ->
+                        var draftName by remember(index) {
+                            mutableStateOf(
+                                if (index >= 0) StylesRepositoryNames.resolveName(repoA, emptyMap()) else "",
+                            )
+                        }
+                        var draftUrl by remember(index) { mutableStateOf(if (index >= 0) repoA else "") }
+                        val originalUrl = if (index >= 0) repoA else null
+                        AddEditStylesRepoDialog(
+                            isAdd = index < 0,
+                            draftRepoName = draftName,
+                            onDraftRepoNameChange = { draftName = it },
+                            draftRepoUrl = draftUrl,
+                            onDraftRepoUrlChange = { draftUrl = it },
+                            onDismiss = { editingRepoIndex = null },
+                            onSave = {
+                                captured += Triple(draftName.trim(), draftUrl, originalUrl.orEmpty())
+                                editingRepoIndex = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        val forkUrl = "https://raw.githubusercontent.com/horndogcop/AI-Horde-Styles/other/styles.json"
+        composeTestRule.onNodeWithText("Add Styles Repo").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.STYLES_REPO_URL_INPUT).performTextInput(forkUrl)
+        composeTestRule.onNodeWithText("Save").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(Triple("", forkUrl, "")), captured)
+
+        editingRepoIndex = 0
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Edit Styles Repo").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Official Repo").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SettingsTestTags.STYLES_REPO_NAME_INPUT).performTextReplacement("My fork")
+        composeTestRule.onNodeWithText("Save").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(Triple("My fork", repoA, repoA), captured.last())
+    }
+
+    @Test
+    fun backupRoundTrip_preservesCustomRepoOrderAndNames() {
         val customOrder = listOf(repoC, repoA, repoB)
-        val dto = AppSettings(stylesRepoUrls = customOrder).toBackupDto(includeApiKeys = false)
+        val aliases = mapOf(repoB to "Custom Alpha")
+        val dto = AppSettings(
+            stylesRepoUrls = customOrder,
+            stylesRepoNames = aliases + ("https://example.com/removed/styles.json" to "Removed"),
+        ).toBackupDto(includeApiKeys = false)
         val merged = DatabaseBackupCodec.mergeSettings(dto, AppSettings())
         assertEquals(customOrder, merged.stylesRepoUrls)
+        assertEquals(aliases, merged.stylesRepoNames)
+
+        val olderDto = net.hordeslop.studio.data.local.AppSettingsBackupDto(
+            stylesRepoUrls = customOrder,
+        )
+        val mergedFromLegacy = DatabaseBackupCodec.mergeSettings(
+            olderDto,
+            AppSettings(stylesRepoNames = aliases),
+        )
+        assertEquals(emptyMap<String, String>(), mergedFromLegacy.stylesRepoNames)
     }
 
     @Test
@@ -239,8 +307,10 @@ class StylesRepoReorderUiTest {
             val customWhenSecondary = officialPrimary.first { it.promptTemplate.contains("custom") }
             assertEquals("Watercolor", officialWhenPrimary.id)
             assertEquals(expectedPreview, officialWhenPrimary.previewImageUrl)
+            assertEquals(repoA, officialWhenPrimary.repositoryUrl)
             assertTrue(customWhenSecondary.id != "Watercolor")
             assertNull(customWhenSecondary.previewImageUrl)
+            assertEquals(repoB, customWhenSecondary.repositoryUrl)
 
             // Swap so custom repo is primary -> custom gets unprefixed ID (still no previews),
             // official gets prefixed ID and keeps built-in previews
@@ -256,6 +326,7 @@ class StylesRepoReorderUiTest {
             assertNull(customWhenPrimary.previewImageUrl)
             assertTrue(officialWhenSecondary.id != "Watercolor")
             assertEquals(expectedPreview, officialWhenSecondary.previewImageUrl)
+            assertEquals(repoA, officialWhenSecondary.repositoryUrl)
         } finally {
             cacheRoot.deleteRecursively()
         }
