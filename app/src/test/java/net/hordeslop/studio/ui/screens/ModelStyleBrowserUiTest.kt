@@ -31,6 +31,7 @@ import net.hordeslop.studio.domain.GalleryNsfwDisplayMode
 import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeStyle
 import net.hordeslop.studio.domain.ModelOverrideCompatibility
+import net.hordeslop.studio.domain.ModelStyleBrowserEngine
 import net.hordeslop.studio.domain.ModelsPickerFilterState
 import net.hordeslop.studio.domain.MultiModelDispatchMode
 import net.hordeslop.studio.domain.PseudoModel
@@ -107,6 +108,8 @@ class ModelStyleBrowserUiTest {
             preferredColumns = 2,
             twoColumns = true,
         )
+        assertEquals(4, ModelStyleBrowserEngine.maxColumnsForWidth(1020f))
+        assertEquals(4, ModelStyleBrowserEngine.clampColumns(4, 1020f))
 
         composeTestRule.setContent {
             var currentFilter by remember { mutableStateOf(initialFilter) }

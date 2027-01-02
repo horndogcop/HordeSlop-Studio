@@ -44,7 +44,7 @@ class PickerNarrowWidthTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("styles_columns_dropdown").assertDoesNotExist()
         composeTestRule.onNodeWithTag("styles_picker_grid_1col").assertIsDisplayed()
         composeTestRule.onNodeWithTag("styles_picker_grid_2col").assertDoesNotExist()
     }
@@ -95,7 +95,7 @@ class PickerNarrowWidthTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("models_two_columns_checkbox").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("models_columns_dropdown").assertDoesNotExist()
         composeTestRule.onNodeWithTag("models_picker_grid_1col").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_picker_grid_2col").assertDoesNotExist()
     }

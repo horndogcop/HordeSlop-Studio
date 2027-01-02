@@ -1774,13 +1774,11 @@ fun ModelPickerDialog(
                 selectable = true,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
-                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -1961,7 +1959,6 @@ fun ModelBrowserContent(
     ) {
         val availableWidth = if (maxWidth != Dp.Infinity) maxWidth else LocalConfiguration.current.screenWidthDp.dp
         val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(availableWidth.value)
-        val supportsTwoColumns = maxColumns >= 2
         val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
             requested = effectiveFilter.effectiveColumns(),
             availableWidthDp = availableWidth.value,
@@ -1986,13 +1983,10 @@ fun ModelBrowserContent(
                 selectable = selectable,
                 multiModelEnabled = multiModelEnabled,
                 showModelPreviews = showModelPreviews,
-                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
-                supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiModel = onToggleMultiModel,
                 onTogglePreviews = onTogglePreviews,
-                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -2061,13 +2055,10 @@ private fun ModelBrowserHeader(
     selectable: Boolean,
     multiModelEnabled: Boolean,
     showModelPreviews: Boolean,
-    twoColumns: Boolean,
     pagedMode: Boolean,
     hasActiveFilters: Boolean,
-    supportsTwoColumns: Boolean,
     onToggleMultiModel: (Boolean) -> Unit,
     onTogglePreviews: ((Boolean) -> Unit)?,
-    onToggleTwoColumns: (Boolean) -> Unit,
     onTogglePagedMode: () -> Unit,
     onResetFilters: () -> Unit,
 ) {
@@ -2117,16 +2108,6 @@ private fun ModelBrowserHeader(
                     checked = showModelPreviews,
                     onCheckedChange = onTogglePreviews,
                     modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-            if (supportsTwoColumns) {
-                PickerHeaderToggleCheckbox(
-                    label = "2 columns",
-                    checked = twoColumns,
-                    onCheckedChange = onToggleTwoColumns,
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .testTag("models_two_columns_checkbox"),
                 )
             }
             PagedScrollToggleChip(
@@ -3113,12 +3094,10 @@ fun StylesPickerDialog(
                 title = "Select Style (${filtered.count { it.id != "none" }})",
                 selectable = true,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
                 supportsTwoColumns = metrics.supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
-                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -3231,7 +3210,6 @@ fun StylesBrowserContent(
     ) {
         val availableWidth = if (maxWidth != Dp.Infinity) maxWidth else LocalConfiguration.current.screenWidthDp.dp
         val maxColumns = ModelStyleBrowserEngine.maxColumnsForWidth(availableWidth.value)
-        val supportsTwoColumns = maxColumns >= 2
         val resolvedColumns = ModelStyleBrowserEngine.clampColumns(
             requested = effectiveFilter.effectiveColumns(),
             availableWidthDp = availableWidth.value,
@@ -3251,12 +3229,9 @@ fun StylesBrowserContent(
                 },
                 selectable = selectable,
                 multiStyleEnabled = multiStyleEnabled,
-                twoColumns = effectiveFilter.effectiveColumns() >= 2,
                 pagedMode = pagedMode,
                 hasActiveFilters = effectiveFilter.hasActiveFilters,
-                supportsTwoColumns = supportsTwoColumns,
                 onToggleMultiStyle = onToggleMultiStyle,
-                onToggleTwoColumns = { checked -> updateFilter { it.withColumns(if (checked) 2 else 1) } },
                 onTogglePagedMode = { pagedMode = !pagedMode },
                 onResetFilters = { updateFilter { it.resetFilters() } },
             )
@@ -3299,12 +3274,9 @@ private fun StylesBrowserHeader(
     title: String,
     selectable: Boolean,
     multiStyleEnabled: Boolean,
-    twoColumns: Boolean,
     pagedMode: Boolean,
     hasActiveFilters: Boolean,
-    supportsTwoColumns: Boolean,
     onToggleMultiStyle: (Boolean) -> Unit,
-    onToggleTwoColumns: (Boolean) -> Unit,
     onTogglePagedMode: () -> Unit,
     onResetFilters: () -> Unit,
 ) {
@@ -3346,29 +3318,6 @@ private fun StylesBrowserHeader(
                     Checkbox(checked = multiStyleEnabled, onCheckedChange = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Multistyle", fontSize = 12.sp, color = HordeColors.TextSecondary)
-                }
-            }
-            if (supportsTwoColumns) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .toggleable(
-                            value = twoColumns,
-                            role = Role.Checkbox,
-                            onValueChange = onToggleTwoColumns,
-                        )
-                        .padding(horizontal = 4.dp)
-                        .testTag("styles_two_columns_checkbox"),
-                ) {
-                    Checkbox(
-                        checked = twoColumns,
-                        onCheckedChange = null,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Columns", fontSize = 12.sp, color = HordeColors.TextSecondary)
                 }
             }
             PagedScrollToggleChip(

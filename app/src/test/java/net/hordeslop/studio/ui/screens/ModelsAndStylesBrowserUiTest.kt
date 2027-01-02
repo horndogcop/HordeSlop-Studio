@@ -855,12 +855,12 @@ class ModelsAndStylesBrowserUiTest {
 
         val titleBounds = composeTestRule.onNodeWithTag("styles_browser_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val multistyleBounds = composeTestRule.onNodeWithTag("styles_multistyle_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val columnsBounds = composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val columnsBounds = composeTestRule.onNodeWithTag("styles_columns_dropdown").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val resetBounds = composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
-        // "2 columns" label should be replaced with "Columns" and text "Reset" replaced with an icon
+        // The legacy "2 columns" checkbox is replaced with the shared column-count dropdown.
         composeTestRule.onNodeWithText("2 columns").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Columns").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cols: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Reset").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Reset all filters").assertIsDisplayed()
         composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsNotEnabled()
@@ -937,10 +937,10 @@ class ModelsAndStylesBrowserUiTest {
 
         val modalTitle = composeTestRule.onNodeWithTag("styles_browser_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val modalMultistyle = composeTestRule.onNodeWithTag("styles_multistyle_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val modalColumns = composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val modalColumns = composeTestRule.onNodeWithTag("styles_columns_dropdown").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val modalReset = composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
-        composeTestRule.onNodeWithText("Columns").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cols: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("2 columns").assertDoesNotExist()
         composeTestRule.onNodeWithText("Reset").assertDoesNotExist()
         assertTrue(abs(modalTitle.center.y - modalMultistyle.center.y) <= 12f)

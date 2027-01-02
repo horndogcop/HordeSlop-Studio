@@ -256,7 +256,7 @@ class PickerFiltersPersistenceTest {
         composeTestRule.onNodeWithTag("styles_filter_api_checkbox").assertIsDisplayed()
         composeTestRule.onNodeWithTag("styles_reset_filters_button").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("styles_picker_grid_1col").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithTag("styles_columns_dropdown").assertIsDisplayed()
 
         // Category dropdown is vertically aligned with filter checkboxes in FlowRow
         val checkboxBounds = composeTestRule.onNodeWithTag("styles_filter_api_checkbox").fetchSemanticsNode().boundsInRoot
@@ -287,9 +287,11 @@ class PickerFiltersPersistenceTest {
         assertEquals("Photorealistic", vm.stylesPickerFilter.value.selectedCategory)
 
         // Enable 2 columns on tablet -> minimal side margins & generous top/bottom dismissal room
-        composeTestRule.onNodeWithTag("styles_two_columns_checkbox").performClick()
+        composeTestRule.onNodeWithTag("styles_columns_dropdown").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("styles_two_columns_checkbox").assertIsOn()
+        composeTestRule.onNodeWithTag("styles_columns_dropdown_item_2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Cols: 2").assertIsDisplayed()
         composeTestRule.onNodeWithTag("styles_picker_grid_2col").assertIsDisplayed()
 
         val dialogBounds = composeTestRule.onNodeWithTag("styles_picker_dialog").fetchSemanticsNode().boundsInRoot
@@ -359,7 +361,7 @@ class PickerFiltersPersistenceTest {
 
         composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").assertIsDisplayed().assertIsOff()
         composeTestRule.onNodeWithTag("models_category_dropdown").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("models_two_columns_checkbox").assertIsDisplayed().assertIsOff()
+        composeTestRule.onNodeWithTag("models_columns_dropdown").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_reset_filters_button").assertIsNotEnabled()
 
         val checkboxBounds = composeTestRule.onNodeWithTag("models_filter_pseudo_checkbox").fetchSemanticsNode().boundsInRoot
@@ -387,10 +389,12 @@ class PickerFiltersPersistenceTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("models_category_dropdown_item_${PseudoModels.STYLE_CATEGORY}").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_category_dropdown_item_SDXL").performClick()
-        composeTestRule.onNodeWithTag("models_two_columns_checkbox").performClick()
+        composeTestRule.onNodeWithTag("models_columns_dropdown").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("models_columns_dropdown_item_2").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("models_two_columns_checkbox").assertIsOn()
+        composeTestRule.onNodeWithText("Cols: 2").assertIsDisplayed()
         composeTestRule.onNodeWithTag("models_picker_grid_2col").assertIsDisplayed()
         composeTestRule.onNodeWithText("Juggernaut XL").assertIsDisplayed()
 
