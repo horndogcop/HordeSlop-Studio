@@ -7,7 +7,7 @@
     "package_id": "net.hordeslop.studio.debug",
     "repo_url": "https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo",
     "updated_at": "2027-01-02",
-    "version_code": 612879
+    "version_code": 612885
   },
   "release": {
     "fdroidrepos_url": "fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid/repo?fingerprint=6964CA3460AC74B1231FD63D3B55D8F81D25DB7FD583DE86FD358A6E004ABD83",
