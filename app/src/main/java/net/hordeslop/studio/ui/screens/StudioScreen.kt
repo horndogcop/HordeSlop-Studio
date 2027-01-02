@@ -1016,7 +1016,7 @@ fun StudioScreen(
                             color = HordeColors.BorderSubtle,
                             modifier = Modifier.testTag("studio_advanced_locked_settings_divider"),
                         )
-                        Column(modifier = Modifier.testTag("studio_section_locked_settings")) {
+                        Column(modifier = Modifier.fillMaxWidth().testTag("studio_section_locked_settings")) {
                             CollapsibleSectionHeader(
                                 title = "Locked Settings",
                                 collapsed = sections.studioLockedSettingsCollapsed,
