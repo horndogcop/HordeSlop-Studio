@@ -313,36 +313,46 @@ class PromptHistoryApplyTest {
             ),
         )
 
+        composeTestRule.setContent {
+            val studioState by vm.studio.collectAsStateWithLifecycle()
+            HordecraftTheme {
+                StudioScreen(
+                    vm = vm,
+                    studio = studioState,
+                    settings = AppSettings(),
+                    history = records,
+                    jobs = emptyList(),
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        fun waitUntilHistoryFavoritesDialogDisplayed() {
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                shadowOf(Looper.getMainLooper()).idle()
+                runCatching {
+                    composeTestRule.onNodeWithTag("history_favorites_dialog").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+        }
+
+        // 1. History mode: search by negative prompt term and select record
+        composeTestRule.onNodeWithTag("studio_history_button").performClick()
+        waitUntilHistoryFavoritesDialogDisplayed()
+        composeTestRule.onNodeWithTag("history_favorites_search_input").performTextInput("extra limbs")
+        composeTestRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.onNodeWithTag("history_record_h_plain").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_record_h_fav").assertDoesNotExist()
+
         composeTestRule.mainClock.autoAdvance = false
         try {
-            composeTestRule.setContent {
-                val studioState by vm.studio.collectAsStateWithLifecycle()
-                HordecraftTheme {
-                    StudioScreen(
-                        vm = vm,
-                        studio = studioState,
-                        settings = AppSettings(),
-                        history = records,
-                        jobs = emptyList(),
-                    )
-                }
-            }
-            composeTestRule.mainClock.advanceTimeBy(100)
-            composeTestRule.waitForIdle()
-
-            // 1. History mode: search by negative prompt term and select record
-            composeTestRule.onNodeWithTag("studio_history_button").performClick()
-            composeTestRule.mainClock.advanceTimeBy(100)
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("history_favorites_dialog").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("history_favorites_search_input").performTextInput("extra limbs")
-            composeTestRule.mainClock.advanceTimeBy(100)
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("history_record_h_plain").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("history_record_h_fav").assertDoesNotExist()
-
             composeTestRule.onNodeWithTag("history_record_h_plain").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.mainClock.advanceTimeBy(100)
+            shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("history_favorites_dialog").assertDoesNotExist()
@@ -350,25 +360,30 @@ class PromptHistoryApplyTest {
             assertEquals("extra limbs, jpeg artifacts", vm.studio.value.negativePrompt)
             assertEquals("Applied prompt from history", vm.studio.value.toastMessage)
             composeTestRule.onNodeWithText("Applied prompt from history").assertIsDisplayed()
-            assertEquals(expectedModel, vm.studio.value.selectedModels)
-            assertEquals(expectedStyle, vm.studio.value.selectedStyleId)
-            assertEquals(expectedSteps, vm.studio.value.steps)
-            assertEquals(expectedWidth, vm.studio.value.width)
-            assertEquals(expectedHeight, vm.studio.value.height)
-            assertEquals(expectedLoras, vm.studio.value.loras)
-            assertEquals(expectedTis, vm.studio.value.tis)
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+        assertEquals(expectedModel, vm.studio.value.selectedModels)
+        assertEquals(expectedStyle, vm.studio.value.selectedStyleId)
+        assertEquals(expectedSteps, vm.studio.value.steps)
+        assertEquals(expectedWidth, vm.studio.value.width)
+        assertEquals(expectedHeight, vm.studio.value.height)
+        assertEquals(expectedLoras, vm.studio.value.loras)
+        assertEquals(expectedTis, vm.studio.value.tis)
 
-            // 2. Favorites mode: shows favorite only, previews & applies rawPrompt/rawNegativePrompt
-            composeTestRule.onNodeWithTag("studio_favorites_button").performClick()
-            composeTestRule.mainClock.advanceTimeBy(100)
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("history_favorites_dialog").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("history_record_h_fav").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("history_record_h_plain").assertDoesNotExist()
-            composeTestRule.onNodeWithText("lantern fox").assertIsDisplayed()
+        // 2. Favorites mode: shows favorite only, previews & applies rawPrompt/rawNegativePrompt
+        composeTestRule.onNodeWithTag("studio_favorites_button").performClick()
+        waitUntilHistoryFavoritesDialogDisplayed()
+        composeTestRule.onNodeWithTag("history_record_h_fav").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_record_h_plain").assertDoesNotExist()
+        composeTestRule.onNodeWithText("lantern fox").assertIsDisplayed()
 
+        composeTestRule.mainClock.autoAdvance = false
+        try {
             composeTestRule.onNodeWithTag("history_record_h_fav").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.mainClock.advanceTimeBy(100)
+            shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("history_favorites_dialog").assertDoesNotExist()
@@ -376,15 +391,15 @@ class PromptHistoryApplyTest {
             assertEquals("washed out", vm.studio.value.negativePrompt)
             assertEquals("Applied prompt from favorites", vm.studio.value.toastMessage)
             composeTestRule.onNodeWithText("Applied prompt from favorites").assertIsDisplayed()
-            assertEquals(expectedModel, vm.studio.value.selectedModels)
-            assertEquals(expectedStyle, vm.studio.value.selectedStyleId)
-            assertEquals(expectedSteps, vm.studio.value.steps)
-            assertEquals(expectedWidth, vm.studio.value.width)
-            assertEquals(expectedHeight, vm.studio.value.height)
-            assertEquals(expectedLoras, vm.studio.value.loras)
-            assertEquals(expectedTis, vm.studio.value.tis)
         } finally {
             composeTestRule.mainClock.autoAdvance = true
         }
+        assertEquals(expectedModel, vm.studio.value.selectedModels)
+        assertEquals(expectedStyle, vm.studio.value.selectedStyleId)
+        assertEquals(expectedSteps, vm.studio.value.steps)
+        assertEquals(expectedWidth, vm.studio.value.width)
+        assertEquals(expectedHeight, vm.studio.value.height)
+        assertEquals(expectedLoras, vm.studio.value.loras)
+        assertEquals(expectedTis, vm.studio.value.tis)
     }
 }
