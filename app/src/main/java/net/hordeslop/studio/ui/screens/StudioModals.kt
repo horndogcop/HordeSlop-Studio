@@ -2851,7 +2851,7 @@ private fun ModelBrowserBody(
                             onTapModel(model)
                         }
                     },
-                    modifier = Modifier.height(compactCardHeight),
+                    modifier = Modifier.heightIn(min = compactCardHeight),
                     fillHeight = true,
                     content = cardInnerContent,
                 )
