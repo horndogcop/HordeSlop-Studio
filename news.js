@@ -76,9 +76,38 @@
   }
 
   function buildItemElement(item) {
-    const article = document.createElement("article");
-    article.className = "news-item";
+    const details = document.createElement("details");
+    details.className = "news-item";
 
+    const summary = document.createElement("summary");
+    summary.className = "news-item-summary";
+    const title = document.createElement("h3");
+    title.className = "news-item-title";
+    const urls = Array.isArray(item.more_info_urls)
+      ? [...new Set(
+          item.more_info_urls
+            .filter((u) => typeof u === "string")
+            .map((u) => u.trim())
+            .filter((u) => isSafeHttpUrl(u)),
+        )]
+      : [];
+    if (urls.length === 1) {
+      const titleLink = document.createElement("a");
+      titleLink.className = "news-item-title-link";
+      titleLink.href = urls[0].trim();
+      titleLink.target = "_blank";
+      titleLink.rel = "noopener noreferrer";
+      titleLink.textContent = String(item.title || "").trim();
+      titleLink.addEventListener("click", (event) => event.stopPropagation());
+      title.appendChild(titleLink);
+    } else {
+      title.textContent = String(item.title || "").trim();
+    }
+    summary.appendChild(title);
+    details.appendChild(summary);
+
+    const content = document.createElement("div");
+    content.className = "news-item-content";
     const meta = document.createElement("div");
     meta.className = "news-item-meta";
 
@@ -101,23 +130,14 @@
       time.textContent = dateStr;
       meta.appendChild(time);
     }
-
-    article.appendChild(meta);
-
-    const title = document.createElement("h3");
-    title.className = "news-item-title";
-    title.textContent = String(item.title || "").trim();
-    article.appendChild(title);
+    content.appendChild(meta);
 
     const body = document.createElement("p");
     body.className = "news-item-body";
     appendMarkdownText(body, item.newspiece);
-    article.appendChild(body);
+    content.appendChild(body);
 
-    const urls = Array.isArray(item.more_info_urls)
-      ? item.more_info_urls.filter((u) => typeof u === "string" && isSafeHttpUrl(u))
-      : [];
-    if (urls.length > 0) {
+    if (urls.length > 1) {
       const linksRow = document.createElement("div");
       linksRow.className = "news-item-links";
       urls.forEach((url) => {
@@ -129,7 +149,7 @@
         btn.textContent = "More info";
         linksRow.appendChild(btn);
       });
-      article.appendChild(linksRow);
+      content.appendChild(linksRow);
     }
 
     const tags = Array.isArray(item.tags)
@@ -144,10 +164,11 @@
         span.textContent = "#" + tag;
         tagsRow.appendChild(span);
       });
-      article.appendChild(tagsRow);
+      content.appendChild(tagsRow);
     }
 
-    return article;
+    details.appendChild(content);
+    return details;
   }
 
   function renderNews(items) {
@@ -173,6 +194,54 @@
     }
     container.replaceChildren(fragment);
   }
+
+  async function writeClipboardText(text) {
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch (_) {
+        // Try the legacy copy mechanism when permission or browser policy rejects modern clipboard access.
+      }
+    }
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.setAttribute("readonly", "");
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.appendChild(helper);
+    helper.select();
+    const copied = document.execCommand && document.execCommand("copy");
+    helper.remove();
+    if (!copied) throw new Error("Clipboard unavailable");
+  }
+
+  function bindFingerprintCopyButtons() {
+    document.querySelectorAll("button[data-copy-fingerprint]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const originalLabel = button.getAttribute("aria-label") || "Copy SHA-256 fingerprint";
+        button.disabled = true;
+        try {
+          await writeClipboardText(button.dataset.copyValue || "");
+          button.textContent = "Copied";
+          button.classList.add("is-copied");
+        } catch (_) {
+          button.textContent = "Copy failed";
+        }
+        window.setTimeout(() => {
+          button.textContent = "Copy SHA-256";
+          button.classList.remove("is-copied");
+          button.disabled = false;
+          button.setAttribute("aria-label", originalLabel);
+        }, 1600);
+      });
+    });
+  }
+
+  document.querySelectorAll(".news-item-title-link").forEach((link) => {
+    link.addEventListener("click", (event) => event.stopPropagation());
+  });
+  bindFingerprintCopyButtons();
 
   if (typeof fetch !== "function") return;
   fetch("./news.json", { cache: "no-cache" })
