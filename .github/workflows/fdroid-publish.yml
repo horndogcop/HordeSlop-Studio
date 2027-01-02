@@ -1,0 +1,213 @@
+name: Publish F-Droid Repository
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "F-Droid repository channel ('release' or 'debug')"
+        required: true
+        type: string
+      apk_source:
+        description: "Where to fetch the already-signed APK ('release' or 'artifact')"
+        required: true
+        type: string
+      apk_filename:
+        description: "Exact APK filename to publish without rebuilding or re-signing"
+        required: true
+        type: string
+      apk_run_id:
+        description: "Workflow run ID hosting the artifact (when apk_source is 'artifact')"
+        required: false
+        default: ""
+        type: string
+      release_tag:
+        description: "GitHub Release tag (when apk_source is 'release')"
+        required: false
+        default: ""
+        type: string
+      release_url:
+        description: "GitHub Release URL (optional metadata)"
+        required: false
+        default: ""
+        type: string
+      codename:
+        description: "Release codename (optional metadata)"
+        required: false
+        default: ""
+        type: string
+      version_code:
+        description: "Android versionCode (optional; auto-detected from APK if empty)"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "Android versionName (optional; auto-detected from APK if empty)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  publish:
+    name: Update & Sign F-Droid (${{ inputs.channel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: github-pages-publish
+      cancel-in-progress: false
+    steps:
+      - name: Checkout source scripts and icons
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: repo-source
+          fetch-depth: 1
+
+      - name: Checkout github_pages
+        uses: actions/checkout@v4
+        with:
+          ref: github_pages
+          path: repo-pages
+          fetch-depth: 0
+
+      - name: Download signed APK from CI artifact
+        if: inputs.apk_source == 'artifact'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.apk_filename }}
+          run-id: ${{ inputs.apk_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/apk-in
+
+      - name: Download signed APK from GitHub Release
+        if: inputs.apk_source == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          APK_FILENAME: ${{ inputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ runner.temp }}/apk-in"
+          gh release download "$RELEASE_TAG" \
+            --pattern "$APK_FILENAME" \
+            --dir "${{ runner.temp }}/apk-in"
+          gh release view "$RELEASE_TAG" --json body --jq '.body // ""' > "${{ runner.temp }}/release-notes.txt" || true
+
+      - name: Set up JDK 17 (keytool & jarsigner)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install fdroidserver in isolated virtualenv
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "${{ runner.temp }}/fdroid-venv"
+          "${{ runner.temp }}/fdroid-venv/bin/pip" install --no-cache-dir --upgrade pip
+          "${{ runner.temp }}/fdroid-venv/bin/pip" install --no-cache-dir fdroidserver
+          echo "${{ runner.temp }}/fdroid-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Decode F-Droid repository signing keystore
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
+          FDROID_RELEASE_KEY_ALIAS: ${{ secrets.FDROID_RELEASE_KEY_ALIAS }}
+          FDROID_DEBUG_KEY_ALIAS: ${{ secrets.FDROID_DEBUG_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FDROID_KEYSTORE_BASE64" ] || [ -z "$FDROID_KEYSTORE_PASSWORD" ] || [ -z "$FDROID_KEY_PASSWORD" ]; then
+            echo "Missing required F-Droid keystore secrets." >&2
+            exit 1
+          fi
+          if [ "$CHANNEL" = "release" ]; then
+            alias_val="$FDROID_RELEASE_KEY_ALIAS"
+          elif [ "$CHANNEL" = "debug" ]; then
+            alias_val="$FDROID_DEBUG_KEY_ALIAS"
+          else
+            echo "Unsupported F-Droid channel: $CHANNEL" >&2
+            exit 1
+          fi
+          if [ -z "$alias_val" ]; then
+            echo "Missing F-Droid key alias secret for channel: $CHANNEL" >&2
+            exit 1
+          fi
+          printf '%s' "$FDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/fdroid.keystore"
+          chmod 600 "${{ runner.temp }}/fdroid.keystore"
+
+      - name: Update & sign F-Droid repository index
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          APK_FILENAME: ${{ inputs.apk_filename }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_URL: ${{ inputs.release_url }}
+          CODENAME: ${{ inputs.codename }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
+          FDROID_KEY_ALIAS: ${{ inputs.channel == 'release' && secrets.FDROID_RELEASE_KEY_ALIAS || secrets.FDROID_DEBUG_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          python3 repo-source/scripts/publish_fdroid_repo.py \
+            --pages-dir repo-pages \
+            --source-dir repo-source \
+            --work-dir "${{ runner.temp }}/fdroid-work" \
+            --channel "$CHANNEL" \
+            --apk-path "${{ runner.temp }}/apk-in/${APK_FILENAME}" \
+            --keystore-path "${{ runner.temp }}/fdroid.keystore" \
+            --release-tag "$RELEASE_TAG" \
+            --release-url "$RELEASE_URL" \
+            --codename "$CODENAME" \
+            --version-code "$VERSION_CODE" \
+            --version-name "$VERSION_NAME" \
+            --release-notes-file "${{ runner.temp }}/release-notes.txt"
+
+      - name: Clean up temporary keystore and F-Droid staging files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf \
+            "${{ runner.temp }}/fdroid.keystore" \
+            "${{ runner.temp }}/fdroid-work" \
+            "${{ runner.temp }}/apk-in" \
+            "${{ runner.temp }}/release-notes.txt"
+
+      - name: Commit and push F-Droid update to github_pages
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" = "release" ]; then
+            subdir="fdroid"
+          else
+            subdir="fdroid-debug"
+          fi
+          cd repo-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "${subdir}/repo" "fdroid-channels.json" "index.html"
+          if git diff --cached --quiet; then
+            echo "No F-Droid repository changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(fdroid): publish ${CHANNEL} repository update [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:github_pages; then
+              echo "Pushed ${CHANNEL} F-Droid repository update to github_pages."
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; rebasing onto latest github_pages..."
+            git fetch origin github_pages
+            git rebase origin/github_pages
+          done
+          echo "Failed to push ${CHANNEL} F-Droid update to github_pages after 3 attempts." >&2
+          exit 1

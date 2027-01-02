@@ -15,6 +15,20 @@ You don't need a high-end graphics card, a subscription, or an account to get st
 
 ---
 
+## Install & Automatic Updates (F-Droid)
+
+You can download APKs directly from [GitHub Releases](https://github.com/horndogcop/HordeSlop-Studio/releases), or add one of the official F-Droid repositories in **F-Droid**, **Droid-ify**, **Neo Store**, or **Obtainium** to receive automatic updates:
+
+- **Release channel (`net.hordeslop.studio`)**: `https://horndogcop.github.io/HordeSlop-Studio/fdroid/repo`
+- **Debug / Main CI channel (`net.hordeslop.studio.debug`)**: `https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo` *(installs side-by-side with the release app)*
+
+To add a repository:
+1. Open the [HordeSlop Studio project page](https://horndogcop.github.io/HordeSlop-Studio/) and tap **Add to F-Droid / Droid-ify** under your chosen channel (or copy the repository URL and SHA-256 signing fingerprint shown there).
+2. Confirm the matching SHA-256 fingerprint in your client when prompted.
+3. Install HordeSlop Studio from the repository to get in-place updates for new builds.
+
+---
+
 ## Getting Started
 
 1. **Open the app**: You start in anonymous mode immediately—no registration, ~~credit card~~, or setup required.

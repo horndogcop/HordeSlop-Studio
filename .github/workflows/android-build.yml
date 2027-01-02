@@ -19,6 +19,11 @@ on:
         required: false
         default: ""
         type: string
+      publish_fdroid:
+        description: "Publish built debug APK to F-Droid debug repository on github_pages"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -33,6 +38,12 @@ jobs:
     timeout-minutes: 15
     name: Test & Build Debug APK
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      apk_run_id: ${{ steps.dedupe.outputs.skip == 'true' && steps.dedupe.outputs.matched_run_id || (steps.upload_apk.outcome == 'success' && github.run_id || '') }}
+      version_code: ${{ steps.build_version.outputs.version_code }}
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
@@ -101,6 +112,28 @@ jobs:
                           and run.get("status") == "completed"
                           and run.get("conclusion") == "success"
                       ):
+                          if event_name == "push":
+                              head_repo = (run.get("head_repository") or {}).get("full_name")
+                              if head_repo != repo:
+                                  continue
+                              art_url = f"{api_url}/repos/{repo}/actions/runs/{run.get('id')}/artifacts?name=hordeslop-studio-debug.apk"
+                              art_req = urllib.request.Request(
+                                  art_url,
+                                  headers={
+                                      "Authorization": f"Bearer {token}",
+                                      "Accept": "application/vnd.github+json",
+                                      "X-GitHub-Api-Version": "2022-11-28",
+                                      "User-Agent": "github-actions-dedupe",
+                                  },
+                              )
+                              with urllib.request.urlopen(art_req, timeout=15) as art_resp:
+                                  art_payload = json.loads(art_resp.read().decode("utf-8"))
+                              valid_arts = [
+                                  a for a in art_payload.get("artifacts", [])
+                                  if not a.get("expired", False)
+                              ]
+                              if not valid_arts:
+                                  continue
                           skip = True
                           matched_run = run
                           break
@@ -113,6 +146,8 @@ jobs:
 
           with open(output_path, "a", encoding="utf-8") as fh:
               fh.write(f"skip={'true' if skip else 'false'}\n")
+              if skip and matched_run is not None:
+                  fh.write(f"matched_run_id={matched_run.get('id')}\n")
 
           if skip and matched_run is not None:
               run_url = matched_run.get("html_url", "")
@@ -265,6 +300,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk build-assets/hordeslop-studio-debug.apk
 
       - name: Upload Debug APK
+        id: upload_apk
         if: "!cancelled() && steps.dedupe.outputs.skip != 'true' && steps.stage_apk.outcome == 'success'"
         uses: actions/upload-artifact@v7
         with:
@@ -294,3 +330,26 @@ jobs:
           name: build-reports
           path: app/build/reports/
           if-no-files-found: ignore
+
+  publish_fdroid_debug:
+    name: Publish Debug APK to F-Droid (github_pages)
+    needs: build
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success' &&
+      needs.build.outputs.apk_run_id != '' &&
+      (
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish_fdroid == true)
+      )
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/fdroid-publish.yml
+    with:
+      channel: debug
+      apk_source: artifact
+      apk_filename: hordeslop-studio-debug.apk
+      apk_run_id: ${{ needs.build.outputs.apk_run_id }}
+      version_code: ${{ needs.build.outputs.version_code }}
+    secrets: inherit

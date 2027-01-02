@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.version.outputs.release_tag }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
       codename: ${{ steps.version.outputs.codename }}
       is_prerelease: ${{ steps.version.outputs.is_prerelease }}
       release_url: ${{ steps.publish.outputs.release_url }}
@@ -287,3 +289,22 @@ jobs:
           done
           echo "Failed to push release news to github_pages after 3 attempts." >&2
           exit 1
+
+  publish_fdroid_release:
+    name: Publish Release APK to F-Droid (github_pages)
+    needs: release
+    if: inputs.draft != true
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/fdroid-publish.yml
+    with:
+      channel: release
+      apk_source: release
+      apk_filename: hordeslop-studio-${{ needs.release.outputs.release_tag }}.apk
+      release_tag: ${{ needs.release.outputs.release_tag }}
+      release_url: ${{ needs.release.outputs.release_url }}
+      codename: ${{ needs.release.outputs.codename }}
+      version_code: ${{ needs.release.outputs.version_code }}
+      version_name: ${{ needs.release.outputs.version_name }}
+    secrets: inherit
