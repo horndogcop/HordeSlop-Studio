@@ -184,7 +184,7 @@ class StudioLockedSettingsUiTest {
         shadowOf(Looper.getMainLooper()).idle()
         composeTestRule.onAllNodesWithTag("studio_locked_field_steps").assertCountEquals(0)
         assertTrue(vm.collapsibleSections.value.studioLockedSettingsCollapsed)
-        listOf("Models", "Size", "Steps", "CFG", "Clip Skip", "Sampler", "Scheduler").forEach { title ->
+        listOf("Models", "Size", "Steps", "CFG", "Clip", "Sampler", "Sched").forEach { title ->
             composeTestRule.onNode(
                 hasText(title) and hasAnyAncestor(hasTestTag("studio_header_locked_settings_summary")),
                 useUnmergedTree = true,

@@ -1016,7 +1016,10 @@ fun StudioScreen(
                             color = HordeColors.BorderSubtle,
                             modifier = Modifier.testTag("studio_advanced_locked_settings_divider"),
                         )
-                        Column(modifier = Modifier.fillMaxWidth().testTag("studio_section_locked_settings")) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().testTag("studio_section_locked_settings"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             CollapsibleSectionHeader(
                                 title = "Locked Settings",
                                 collapsed = sections.studioLockedSettingsCollapsed,
@@ -2945,7 +2948,12 @@ private data class LockedStudioField(
 )
 
 private val LockedStudioField.summaryTitle: String
-    get() = if (key == "cfg") "CFG" else label
+    get() = when (key) {
+        "cfg" -> "CFG"
+        "clip_skip" -> "Clip"
+        "scheduler" -> "Sched"
+        else -> label
+    }
 
 private fun resolveStyleLockReason(studio: StudioUiState, lock: StyleFieldLock): String {
     val styleNames = studio.activeStyles
