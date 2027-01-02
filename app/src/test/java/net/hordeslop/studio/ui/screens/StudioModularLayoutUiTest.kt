@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -262,6 +263,25 @@ class StudioModularLayoutUiTest {
         val multiLineNeg = "line1\nline2\nline3\nline4\nline5\nline6"
         vm.updateNegativePrompt(multiLineNeg)
         shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PromptExpandMode.WHEN_FOCUSED, vm.settings.value.promptExpandMode)
+
+        // Focus the real input and verify WHEN_FOCUSED grows beyond its collapsed three-line limit.
+        val whenFocusedCollapsedHeight = composeTestRule.onNodeWithTag("studio_negative_prompt_input")
+            .fetchSemanticsNode().boundsInRoot.height
+        composeTestRule.onNodeWithTag("studio_negative_prompt_input")
+            .performClick()
+            .assertIsFocused()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onNodeWithTag("studio_negative_prompt_input")
+                .fetchSemanticsNode().boundsInRoot.height > whenFocusedCollapsedHeight
+        }
+        val whenFocusedExpandedHeight = composeTestRule.onNodeWithTag("studio_negative_prompt_input")
+            .fetchSemanticsNode().boundsInRoot.height
+        assertTrue(
+            "Expected focus to expand negative prompt ($whenFocusedExpandedHeight) > collapsed ($whenFocusedCollapsedHeight)",
+            whenFocusedExpandedHeight > whenFocusedCollapsedHeight,
+        )
 
         // WHEN_FOCUSED -> ALWAYS
         composeTestRule.onNodeWithTag("studio_negative_prompt_expand_mode_button").performClick()
