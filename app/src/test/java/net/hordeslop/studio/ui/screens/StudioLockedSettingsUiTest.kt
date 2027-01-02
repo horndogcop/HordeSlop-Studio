@@ -182,13 +182,21 @@ class StudioLockedSettingsUiTest {
         // Header toggles the shared, persisted collapse state cleanly
         composeTestRule.onNodeWithTag("studio_header_locked_settings").performScrollTo().performClick()
         shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitForIdle()
+        val summaryBounds = composeTestRule.onNodeWithTag(
+            "studio_header_locked_settings_summary",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        println("LOCKED_SUMMARY bounds=$summaryBounds")
         composeTestRule.onAllNodesWithTag("studio_locked_field_steps").assertCountEquals(0)
         assertTrue(vm.collapsibleSections.value.studioLockedSettingsCollapsed)
         listOf("Models", "Size", "Steps", "CFG", "Clip", "Sampler", "Sched").forEach { title ->
-            composeTestRule.onNode(
+            val summaryTitleNode = composeTestRule.onNode(
                 hasText(title) and hasAnyAncestor(hasTestTag("studio_header_locked_settings_summary")),
                 useUnmergedTree = true,
-            ).assertIsDisplayed()
+            )
+            println("LOCKED_SUMMARY title=$title bounds=${summaryTitleNode.fetchSemanticsNode().boundsInRoot}")
+            summaryTitleNode.assertIsDisplayed()
         }
 
         // Clear locked style -> section disappears and editable controls return
