@@ -269,52 +269,69 @@ def render_news_section_html(items: list[dict[str, Any]]) -> str:
     sorted_items = sort_items(items)[:MAX_BAKED_ITEMS]
     lines: list[str] = [
         NEWS_START_MARKER,
-        '    <section id="news-section" class="card news-card" aria-labelledby="news-heading">',
-        '      <div class="news-header">',
+        '    <details id="news-section" class="card news-card collapsible-section" open>',
+        '      <summary class="news-header">',
         '        <h2 id="news-heading">News &amp; Announcements</h2>',
         '        <a class="news-feed-link" href="./news.json" target="_blank" rel="noopener noreferrer">JSON feed</a>',
-        "      </div>",
+        "      </summary>",
         '      <div id="news-items" class="news-list" aria-live="polite">',
     ]
     if not sorted_items:
         lines.append('        <p class="news-empty">No announcements yet.</p>')
     else:
         for item in sorted_items:
+            # Filter before choosing title behavior so unsafe entries cannot suppress a sole safe link.
+            urls = list(
+                dict.fromkeys(
+                    str(url).strip()
+                    for url in (item.get("more_info_urls") or [])
+                    if is_safe_http_url(str(url))
+                )
+            )
             safe_title = html.escape(item["title"], quote=True)
             safe_date = html.escape(item["date_published"], quote=True)
             safe_importance = html.escape(item["importance"], quote=True)
             badge_cls = importance_badge_class(item["importance"])
             body_html = render_inline_markdown_html(item["newspiece"])
-            lines.append('        <article class="news-item">')
-            lines.append('          <div class="news-item-meta">')
-            lines.append('            <span class="pill-badge pill-studio">HordeSlop Studio</span>')
-            lines.append(f'            <span class="{badge_cls}">{safe_importance}</span>')
-            lines.append(f'            <time class="news-date" datetime="{safe_date}">{safe_date}</time>')
-            lines.append("          </div>")
-            lines.append(f'          <h3 class="news-item-title">{safe_title}</h3>')
-            lines.append(f'          <p class="news-item-body">{body_html}</p>')
-            urls = item.get("more_info_urls") or []
-            if urls:
-                lines.append('          <div class="news-item-links">')
+            title_html = safe_title
+            if len(urls) == 1:
+                safe_url = html.escape(urls[0], quote=True)
+                title_html = (
+                    f'<a class="news-item-title-link" href="{safe_url}" '
+                    f'target="_blank" rel="noopener noreferrer">{safe_title}</a>'
+                )
+            lines.append('        <details class="news-item">')
+            lines.append("          <summary>")
+            lines.append(f'            <h3 class="news-item-title">{title_html}</h3>')
+            lines.append("          </summary>")
+            lines.append('          <div class="news-item-content">')
+            lines.append('            <div class="news-item-meta">')
+            lines.append('              <span class="pill-badge pill-studio">HordeSlop Studio</span>')
+            lines.append(f'              <span class="{badge_cls}">{safe_importance}</span>')
+            lines.append(f'              <time class="news-date" datetime="{safe_date}">{safe_date}</time>')
+            lines.append("            </div>")
+            lines.append(f'            <p class="news-item-body">{body_html}</p>')
+            if len(urls) > 1:
+                lines.append('            <div class="news-item-links">')
                 for url in urls:
-                    if is_safe_http_url(url):
-                        safe_url = html.escape(url, quote=True)
-                        lines.append(
-                            f'            <a class="btn btn-sm" href="{safe_url}" target="_blank" rel="noopener noreferrer">More info</a>'
-                        )
-                lines.append("          </div>")
+                    safe_url = html.escape(url, quote=True)
+                    lines.append(
+                        f'              <a class="btn btn-sm" href="{safe_url}" target="_blank" rel="noopener noreferrer">More info</a>'
+                    )
+                lines.append("            </div>")
             tags = item.get("tags") or []
             if tags:
-                lines.append('          <div class="news-item-tags">')
+                lines.append('            <div class="news-item-tags">')
                 for tag in tags:
                     safe_tag = html.escape(tag, quote=True)
-                    lines.append(f'            <span class="news-tag">#{safe_tag}</span>')
-                lines.append("          </div>")
-            lines.append("        </article>")
+                    lines.append(f'              <span class="news-tag">#{safe_tag}</span>')
+                lines.append("            </div>")
+            lines.append("          </div>")
+            lines.append("        </details>")
     lines.extend(
         [
             "      </div>",
-            "    </section>",
+            "    </details>",
             f"    {NEWS_END_MARKER}",
         ]
     )

@@ -520,11 +520,11 @@ def save_channels_state(state_path: pathlib.Path, state: dict[str, Any]) -> None
 def render_fdroid_section_html(channels_state: dict[str, Any]) -> str:
     lines: list[str] = [
         FDROID_START_MARKER,
-        '    <section id="fdroid-section" class="card" aria-labelledby="fdroid-heading">',
-        '      <div class="news-header">',
+        '    <details id="fdroid-section" class="card collapsible-section">',
+        '      <summary class="news-header">',
         '        <h2 id="fdroid-heading">F-Droid &amp; Obtainium Repositories</h2>',
         '        <span class="pill-badge pill-teal">Signed APK Channels</span>',
-        "      </div>",
+        "      </summary>",
         '      <p class="news-empty" style="margin-bottom: 0.85rem;">',
         "        Subscribe in <strong>F-Droid</strong>, <strong>Droid-ify</strong>, <strong>Neo Store</strong>, or <strong>Obtainium</strong> for automatic, signature-verified updates.",
         "      </p>",
@@ -579,7 +579,9 @@ def render_fdroid_section_html(channels_state: dict[str, Any]) -> str:
             lines.append(
                 '          <div class="field-label" style="margin-bottom: 0.2rem;">SHA-256 Fingerprint</div>'
             )
-            lines.append(f'          <code class="converter-url-box">{safe_fp_colon}</code>')
+            lines.append(
+                f'          <code class="converter-url-box converter-fingerprint" title="{safe_fp_colon}">{safe_fp_colon}</code>'
+            )
             if updated_at:
                 lines.append(
                     f'          <div class="news-date">Updated: {html.escape(updated_at, quote=True)}</div>'
@@ -591,6 +593,9 @@ def render_fdroid_section_html(channels_state: dict[str, Any]) -> str:
             lines.append(
                 f'            <a class="btn btn-sm" href="{safe_url}/index-v2.json" target="_blank" rel="noopener noreferrer">index-v2.json</a>'
             )
+            lines.append(
+                f'            <button class="btn btn-sm" type="button" data-copy-fingerprint data-copy-value="{safe_fp_colon}" aria-label="Copy SHA-256 fingerprint">Copy SHA-256</button>'
+            )
             lines.append("          </div>")
         else:
             lines.append(
@@ -601,7 +606,7 @@ def render_fdroid_section_html(channels_state: dict[str, Any]) -> str:
     lines.extend(
         [
             "      </div>",
-            "    </section>",
+            "    </details>",
             f"    {FDROID_END_MARKER}",
         ]
     )
