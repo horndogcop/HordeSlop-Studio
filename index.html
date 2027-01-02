@@ -26,45 +26,47 @@
 
   <main class="container">
     <!-- NEWS_SECTION_START -->
-    <section id="news-section" class="card news-card" aria-labelledby="news-heading">
-      <div class="news-header">
+    <details id="news-section" class="card news-card collapsible-section" open>
+      <summary class="news-header">
         <h2 id="news-heading">News &amp; Announcements</h2>
         <a class="news-feed-link" href="./news.json" target="_blank" rel="noopener noreferrer">JSON feed</a>
-      </div>
+      </summary>
       <div id="news-items" class="news-list" aria-live="polite">
-        <article class="news-item">
-          <div class="news-item-meta">
-            <span class="pill-badge pill-studio">HordeSlop Studio</span>
-            <span class="pill-badge pill-teal">Information</span>
-            <time class="news-date" datetime="2026-12-31">2026-12-31</time>
+        <details class="news-item">
+          <summary class="news-item-summary">
+            <h3 class="news-item-title"><a class="news-item-title-link" href="https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">HordeSlop Studio v1.1.0 (Negative Weight) Released</a></h3>
+          </summary>
+          <div class="news-item-content">
+            <div class="news-item-meta">
+              <span class="pill-badge pill-studio">HordeSlop Studio</span>
+              <span class="pill-badge pill-teal">Information</span>
+              <time class="news-date" datetime="2026-12-31">2026-12-31</time>
+            </div>
+            <p class="news-item-body">A new full release (v1.1.0) is now available! Download the signed APK and view release notes on the <a href="https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">GitHub Releases page</a>.</p>
+            <div class="news-item-tags">
+              <span class="news-tag">#release</span>
+            </div>
           </div>
-          <h3 class="news-item-title">HordeSlop Studio v1.1.0 (Negative Weight) Released</h3>
-          <p class="news-item-body">A new full release (v1.1.0) is now available! Download the signed APK and view release notes on the <a href="https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">GitHub Releases page</a>.</p>
-          <div class="news-item-links">
-            <a class="btn btn-sm" href="https://github.com/horndogcop/HordeSlop-Studio/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">More info</a>
+        </details>
+        <details class="news-item">
+          <summary class="news-item-summary">
+            <h3 class="news-item-title"><a class="news-item-title-link" href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">Support AI Horde</a></h3>
+          </summary>
+          <div class="news-item-content">
+            <div class="news-item-meta">
+              <span class="pill-badge pill-studio">HordeSlop Studio</span>
+              <span class="pill-badge pill-teal">Information</span>
+              <time class="news-date" datetime="2026-12-22">2026-12-22</time>
+            </div>
+            <p class="news-item-body">HordeSlop Studio runs on the free, crowd-sourced AI Horde network operated by Haidra. If you enjoy generating images, please consider supporting AI Horde directly on the <a href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">Haidra donation page</a>.</p>
+            <div class="news-item-tags">
+              <span class="news-tag">#ai-horde</span>
+              <span class="news-tag">#support</span>
+            </div>
           </div>
-          <div class="news-item-tags">
-            <span class="news-tag">#release</span>
-          </div>
-        </article>
-        <article class="news-item">
-          <div class="news-item-meta">
-            <span class="pill-badge pill-studio">HordeSlop Studio</span>
-            <span class="pill-badge pill-teal">Information</span>
-            <time class="news-date" datetime="2026-12-22">2026-12-22</time>
-          </div>
-          <h3 class="news-item-title">Support AI Horde</h3>
-          <p class="news-item-body">HordeSlop Studio runs on the free, crowd-sourced AI Horde network operated by Haidra. If you enjoy generating images, please consider supporting AI Horde directly on the <a href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">Haidra donation page</a>.</p>
-          <div class="news-item-links">
-            <a class="btn btn-sm" href="https://haidra.net/donate/" target="_blank" rel="noopener noreferrer">More info</a>
-          </div>
-          <div class="news-item-tags">
-            <span class="news-tag">#ai-horde</span>
-            <span class="news-tag">#support</span>
-          </div>
-        </article>
+        </details>
       </div>
-    </section>
+    </details>
     <!-- NEWS_SECTION_END -->
 
     <section class="hero">
@@ -97,11 +99,11 @@
     </aside>
 
     <!-- FDROID_SECTION_START -->
-    <section id="fdroid-section" class="card" aria-labelledby="fdroid-heading">
-      <div class="news-header">
+    <details id="fdroid-section" class="card collapsible-section">
+      <summary class="news-header">
         <h2 id="fdroid-heading">F-Droid &amp; Obtainium Repositories</h2>
         <span class="pill-badge pill-teal">Signed APK Channels</span>
-      </div>
+      </summary>
       <p class="news-empty" style="margin-bottom: 0.85rem;">
         Subscribe in <strong>F-Droid</strong>, <strong>Droid-ify</strong>, <strong>Neo Store</strong>, or <strong>Obtainium</strong> for automatic, signature-verified updates.
       </p>
@@ -130,15 +132,16 @@
           <div class="field-label" style="margin-bottom: 0.2rem;">Repo URL</div>
           <code class="converter-url-box">https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo</code>
           <div class="field-label" style="margin-bottom: 0.2rem;">SHA-256 Fingerprint</div>
-          <code class="converter-url-box">A9:B1:8C:25:D4:AF:EC:A7:AA:35:B8:21:3A:1C:4D:60:09:47:F0:1E:F9:D3:5C:A0:96:7F:8F:EC:ED:CA:B9:14</code>
+          <code class="converter-url-box converter-fingerprint" title="A9:B1:8C:25:D4:AF:EC:A7:AA:35:B8:21:3A:1C:4D:60:09:47:F0:1E:F9:D3:5C:A0:96:7F:8F:EC:ED:CA:B9:14">A9:B1:8C:25:D4:AF:EC:A7:AA:35:B8:21:3A:1C:4D:60:09:47:F0:1E:F9:D3:5C:A0:96:7F:8F:EC:ED:CA:B9:14</code>
           <div class="news-date">Updated: 2027-01-02</div>
           <div class="converter-actions">
             <a class="btn btn-primary btn-sm" href="fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo?fingerprint=A9B18C25D4AFECA7AA35B8213A1C4D600947F01EF9D35CA0967F8FECEDCAB914">Add to F-Droid / Droid-ify</a>
             <a class="btn btn-sm" href="https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo/index-v2.json" target="_blank" rel="noopener noreferrer">index-v2.json</a>
+            <button class="btn btn-sm" type="button" data-copy-fingerprint data-copy-value="A9:B1:8C:25:D4:AF:EC:A7:AA:35:B8:21:3A:1C:4D:60:09:47:F0:1E:F9:D3:5C:A0:96:7F:8F:EC:ED:CA:B9:14" aria-label="Copy SHA-256 fingerprint">Copy SHA-256</button>
           </div>
         </div>
       </div>
-    </section>
+    </details>
     <!-- FDROID_SECTION_END -->
     <section class="card">
       <h2>Getting Started</h2>
