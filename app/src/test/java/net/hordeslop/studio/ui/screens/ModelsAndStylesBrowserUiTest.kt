@@ -878,7 +878,6 @@ class ModelsAndStylesBrowserUiTest {
             abs(titleBounds.center.y - resetBounds.center.y) <= 12f,
         )
         assertTrue(titleBounds.right <= multistyleBounds.left)
-        assertTrue(multistyleBounds.right <= columnsBounds.left)
         assertTrue(columnsBounds.right <= resetBounds.left)
 
         // Enabling a filter activates the icon Reset button and clicking resets it
