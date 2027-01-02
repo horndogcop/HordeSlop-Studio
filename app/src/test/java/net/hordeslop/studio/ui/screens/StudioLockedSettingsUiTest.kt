@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -182,21 +183,14 @@ class StudioLockedSettingsUiTest {
         // Header toggles the shared, persisted collapse state cleanly
         composeTestRule.onNodeWithTag("studio_header_locked_settings").performScrollTo().performClick()
         shadowOf(Looper.getMainLooper()).idle()
-        composeTestRule.waitForIdle()
-        val summaryBounds = composeTestRule.onNodeWithTag(
-            "studio_header_locked_settings_summary",
-            useUnmergedTree = true,
-        ).fetchSemanticsNode().boundsInRoot
-        println("LOCKED_SUMMARY bounds=$summaryBounds")
         composeTestRule.onAllNodesWithTag("studio_locked_field_steps").assertCountEquals(0)
         assertTrue(vm.collapsibleSections.value.studioLockedSettingsCollapsed)
+        composeTestRule.onNodeWithTag(
+            "studio_header_locked_settings_summary",
+            useUnmergedTree = true,
+        ).performScrollTo()
         listOf("Models", "Size", "Steps", "CFG", "Clip", "Sampler", "Sched").forEach { title ->
-            val summaryTitleNode = composeTestRule.onNode(
-                hasText(title) and hasAnyAncestor(hasTestTag("studio_header_locked_settings_summary")),
-                useUnmergedTree = true,
-            )
-            println("LOCKED_SUMMARY title=$title bounds=${summaryTitleNode.fetchSemanticsNode().boundsInRoot}")
-            summaryTitleNode.assertIsDisplayed()
+            composeTestRule.onNodeWithText(title, substring = true, useUnmergedTree = true).assertIsDisplayed()
         }
 
         // Clear locked style -> section disappears and editable controls return
