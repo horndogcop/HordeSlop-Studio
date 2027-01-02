@@ -456,7 +456,7 @@ class ModelStyleBrowserUiTest {
         assertEquals("supported_api_override", afterSupported.selectedStyleId)
         assertEquals("keep draft across api override", afterSupported.prompt)
         assertEquals(32, afterSupported.steps)
-        assertEquals(8.0f, afterSupported.cfg)
+        assertEquals(6.5f, afterSupported.cfg)
 
         // Unsupported API style (pinned model with no metadata permitting override) blocks silent model replacement
         val unsupportedApi = apiStyle.copy(
