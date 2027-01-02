@@ -8,5 +8,15 @@
     "repo_url": "https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo",
     "updated_at": "2027-01-02",
     "version_code": 612879
+  },
+  "release": {
+    "fdroidrepos_url": "fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid/repo?fingerprint=6964CA3460AC74B1231FD63D3B55D8F81D25DB7FD583DE86FD358A6E004ABD83",
+    "fingerprint_colon": "69:64:CA:34:60:AC:74:B1:23:1F:D6:3D:3B:55:D8:F8:1D:25:DB:7F:D5:83:DE:86:FD:35:8A:6E:00:4A:BD:83",
+    "fingerprint_sha256": "6964CA3460AC74B1231FD63D3B55D8F81D25DB7FD583DE86FD358A6E004ABD83",
+    "latest_version": "v1.2.0-beta.2",
+    "package_id": "net.hordeslop.studio",
+    "repo_url": "https://horndogcop.github.io/HordeSlop-Studio/fdroid/repo",
+    "updated_at": "2027-01-02",
+    "version_code": 601
   }
 }
