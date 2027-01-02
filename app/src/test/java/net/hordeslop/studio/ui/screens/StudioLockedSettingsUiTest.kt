@@ -59,7 +59,7 @@ class StudioLockedSettingsUiTest {
     }
 
     @Test
-    fun hardLockedFieldsRelocateBelowHordeSettingsAndRestoreWhenCleared() {
+    fun hardLockedFieldsNestBelowAdvancedInSamplingAndRestoreWhenCleared() {
         val vm = MainViewModel(app)
         val ponyModel = HordeModel(name = "Pony Diffusion V6 XL", baseline = "pony", workers = 8)
         val lockedStyle = HordeStyle(
@@ -141,8 +141,11 @@ class StudioLockedSettingsUiTest {
         composeTestRule.onAllNodesWithTag("studio_size_picker_button").assertCountEquals(0)
         composeTestRule.onAllNodesWithTag("studio_wide_sampler_pair_row").assertCountEquals(0)
 
-        // Read-only Locked Settings section appears below Horde Settings with all locked entries
-        composeTestRule.onNodeWithTag("studio_section_locked_settings").performScrollTo().assertIsDisplayed()
+        // Read-only Locked Settings appears inside Sampling, below Advanced, with all locked entries
+        composeTestRule.onNode(
+            hasTestTag("studio_section_locked_settings") and
+                hasAnyAncestor(hasTestTag("studio_section_sampling")),
+        ).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_locked_settings_grid").performScrollTo().assertIsDisplayed()
         for (rowIndex in 0..3) {
             composeTestRule.onNodeWithTag("studio_wide_locked_settings_row_$rowIndex").performScrollTo().assertIsDisplayed()
@@ -175,10 +178,11 @@ class StudioLockedSettingsUiTest {
             useUnmergedTree = true,
         ).assertIsDisplayed()
 
-        // Header toggles collapsed state cleanly
+        // Header toggles the shared, persisted collapse state cleanly
         composeTestRule.onNodeWithTag("studio_header_locked_settings").performScrollTo().performClick()
         shadowOf(Looper.getMainLooper()).idle()
         composeTestRule.onAllNodesWithTag("studio_locked_field_steps").assertCountEquals(0)
+        assertTrue(vm.collapsibleSections.value.studioLockedSettingsCollapsed)
 
         // Clear locked style -> section disappears and editable controls return
         styleActive = false

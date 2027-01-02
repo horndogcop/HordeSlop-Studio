@@ -2669,6 +2669,7 @@ data class CollapsibleSectionsState(
     val studioModelsCollapsed: Boolean = false,
     val studioSamplingCollapsed: Boolean = false,
     val studioAdvancedCollapsed: Boolean = true,
+    val studioLockedSettingsCollapsed: Boolean = false,
     val studioPostProcessingCollapsed: Boolean = true,
     val studioHordeSettingsCollapsed: Boolean = true,
     val studioLorasCollapsed: Boolean = true,

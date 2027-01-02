@@ -242,7 +242,6 @@ fun StudioScreen(
     var pendingRemoveFavorite by remember { mutableStateOf<AssetFavorite?>(null) }
     var pendingRawReviewPayloads by remember { mutableStateOf<List<String>?>(null) }
     var viewOnlyRawJsonPayloads by remember { mutableStateOf<List<String>?>(null) }
-    var lockedSettingsCollapsed by rememberSaveable { mutableStateOf(false) }
 
     val assetFavorites by vm.assetFavorites.collectAsState()
     val favoritePreviews by vm.favoritePreviews.collectAsState()
@@ -1011,6 +1010,66 @@ fun StudioScreen(
                         }
 
                     }
+                    // Locked settings belong to Sampling, immediately below Advanced.
+                    if (lockedStudioFields.isNotEmpty()) {
+                        Column(modifier = Modifier.testTag("studio_section_locked_settings")) {
+                            CollapsibleSectionHeader(
+                                title = "Locked Settings",
+                                collapsed = sections.studioLockedSettingsCollapsed,
+                                onToggle = {
+                                    vm.updateCollapsibleSections {
+                                        it.copy(studioLockedSettingsCollapsed = !it.studioLockedSettingsCollapsed)
+                                    }
+                                },
+                                headerTestTag = "studio_header_locked_settings",
+                                iconAtEnd = true,
+                                collapsedSummary = listOf(
+                                    SummaryIndicator(
+                                        text = "${lockedStudioFields.size} locked",
+                                        tone = SummaryIndicatorTone.DISABLED,
+                                    ),
+                                ),
+                            )
+                            if (!sections.studioLockedSettingsCollapsed) {
+                                if (isWideLayout) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("studio_wide_locked_settings_grid"),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        lockedStudioFields.chunked(2).forEachIndexed { rowIndex, rowFields ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("studio_wide_locked_settings_row_$rowIndex"),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                rowFields.forEach { field ->
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        LockedSettingReadOnlyRow(field = field)
+                                                    }
+                                                }
+                                                if (rowFields.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        lockedStudioFields.forEach { field ->
+                                            LockedSettingReadOnlyRow(field = field)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     HorizontalDivider(color = HordeColors.BorderSubtle)
                     val postProcessingSummary = remember(
                         studio.faceFixer,
@@ -1193,63 +1252,6 @@ fun StudioScreen(
                             testTag = "studio_prompt_filter_row",
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    }
-                }
-            }
-
-            // 3b. Read-only Locked Settings (shown only when one or more parameters are hard-locked)
-            if (lockedStudioFields.isNotEmpty()) {
-                StudioCard(modifier = Modifier.testTag("studio_section_locked_settings")) {
-                    CollapsibleSectionHeader(
-                        title = "Locked Settings",
-                        collapsed = lockedSettingsCollapsed,
-                        onToggle = { lockedSettingsCollapsed = !lockedSettingsCollapsed },
-                        headerTestTag = "studio_header_locked_settings",
-                        iconAtEnd = true,
-                        collapsedSummary = listOf(
-                            SummaryIndicator(
-                                text = "${lockedStudioFields.size} locked",
-                                tone = SummaryIndicatorTone.DISABLED,
-                            ),
-                        ),
-                    )
-                    if (!lockedSettingsCollapsed) {
-                        if (isWideLayout) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("studio_wide_locked_settings_grid"),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                lockedStudioFields.chunked(2).forEachIndexed { rowIndex, rowFields ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("studio_wide_locked_settings_row_$rowIndex"),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        rowFields.forEach { field ->
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                LockedSettingReadOnlyRow(field = field)
-                                            }
-                                        }
-                                        if (rowFields.size == 1) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                lockedStudioFields.forEach { field ->
-                                    LockedSettingReadOnlyRow(field = field)
-                                }
-                            }
-                        }
                     }
                 }
             }
