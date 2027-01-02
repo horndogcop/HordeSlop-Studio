@@ -870,8 +870,8 @@ class ModelsAndStylesBrowserUiTest {
             abs(titleBounds.center.y - multistyleBounds.center.y) <= 12f,
         )
         assertTrue(
-            "Expected Columns inline with title (${titleBounds.center.y} vs ${columnsBounds.center.y})",
-            abs(titleBounds.center.y - columnsBounds.center.y) <= 12f,
+            "Expected Columns below the title row",
+            columnsBounds.top > titleBounds.bottom,
         )
         assertTrue(
             "Expected Reset icon inline with title (${titleBounds.center.y} vs ${resetBounds.center.y})",
@@ -944,7 +944,7 @@ class ModelsAndStylesBrowserUiTest {
         composeTestRule.onNodeWithText("2 columns").assertDoesNotExist()
         composeTestRule.onNodeWithText("Reset").assertDoesNotExist()
         assertTrue(abs(modalTitle.center.y - modalMultistyle.center.y) <= 12f)
-        assertTrue(abs(modalTitle.center.y - modalColumns.center.y) <= 12f)
+        assertTrue(modalTitle.bottom < modalColumns.top)
         assertTrue(abs(modalTitle.center.y - modalReset.center.y) <= 12f)
     }
 
