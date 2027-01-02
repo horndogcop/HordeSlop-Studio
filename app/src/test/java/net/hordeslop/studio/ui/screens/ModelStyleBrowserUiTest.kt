@@ -145,12 +145,12 @@ class ModelStyleBrowserUiTest {
         composeTestRule.onNodeWithTag("model_filter_gallery_button_Short").performClick()
         assertEquals("Short", filteredModel)
 
-        // Switch to 3 columns independently while staying in Compact view
+        // Switch to a different supported column count independently while staying in Compact view
         composeTestRule.onNodeWithTag("models_columns_dropdown").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("models_columns_dropdown_item_3").performClick()
+        composeTestRule.onNodeWithTag("models_columns_dropdown_item_1").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("models_picker_grid_3col").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("models_picker_grid_1col").assertIsDisplayed()
     }
 
     @Test
