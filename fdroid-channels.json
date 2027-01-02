@@ -1,0 +1,12 @@
+{
+  "debug": {
+    "fdroidrepos_url": "fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo?fingerprint=A9B18C25D4AFECA7AA35B8213A1C4D600947F01EF9D35CA0967F8FECEDCAB914",
+    "fingerprint_colon": "A9:B1:8C:25:D4:AF:EC:A7:AA:35:B8:21:3A:1C:4D:60:09:47:F0:1E:F9:D3:5C:A0:96:7F:8F:EC:ED:CA:B9:14",
+    "fingerprint_sha256": "A9B18C25D4AFECA7AA35B8213A1C4D600947F01EF9D35CA0967F8FECEDCAB914",
+    "latest_version": "1.1.0-beta.3-debug",
+    "package_id": "net.hordeslop.studio.debug",
+    "repo_url": "https://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo",
+    "updated_at": "2027-01-02",
+    "version_code": 612879
+  }
+}
