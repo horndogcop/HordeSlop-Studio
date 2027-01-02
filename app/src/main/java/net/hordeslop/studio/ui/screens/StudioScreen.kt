@@ -1012,6 +1012,10 @@ fun StudioScreen(
                     }
                     // Locked settings belong to Sampling, immediately below Advanced.
                     if (lockedStudioFields.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = HordeColors.BorderSubtle,
+                            modifier = Modifier.testTag("studio_advanced_locked_settings_divider"),
+                        )
                         Column(modifier = Modifier.testTag("studio_section_locked_settings")) {
                             CollapsibleSectionHeader(
                                 title = "Locked Settings",
@@ -1023,12 +1027,17 @@ fun StudioScreen(
                                 },
                                 headerTestTag = "studio_header_locked_settings",
                                 iconAtEnd = true,
-                                collapsedSummary = listOf(
-                                    SummaryIndicator(
-                                        text = "${lockedStudioFields.size} locked",
-                                        tone = SummaryIndicatorTone.DISABLED,
-                                    ),
-                                ),
+                                collapsedSummary = buildList {
+                                    add(
+                                        SummaryIndicator(
+                                            text = "${lockedStudioFields.size} locked",
+                                            tone = SummaryIndicatorTone.DISABLED,
+                                        ),
+                                    )
+                                    lockedStudioFields.forEach { field ->
+                                        add(SummaryIndicator(text = field.summaryTitle, tone = SummaryIndicatorTone.DISABLED))
+                                    }
+                                },
                             )
                             if (!sections.studioLockedSettingsCollapsed) {
                                 if (isWideLayout) {
@@ -2934,6 +2943,9 @@ private data class LockedStudioField(
     val value: String,
     val reason: String,
 )
+
+private val LockedStudioField.summaryTitle: String
+    get() = if (key == "cfg") "CFG" else label
 
 private fun resolveStyleLockReason(studio: StudioUiState, lock: StyleFieldLock): String {
     val styleNames = studio.activeStyles

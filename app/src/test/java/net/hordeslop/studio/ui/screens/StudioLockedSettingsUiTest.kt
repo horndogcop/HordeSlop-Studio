@@ -146,6 +146,7 @@ class StudioLockedSettingsUiTest {
             hasTestTag("studio_section_locked_settings") and
                 hasAnyAncestor(hasTestTag("studio_section_sampling")),
         ).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_advanced_locked_settings_divider").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_wide_locked_settings_grid").performScrollTo().assertIsDisplayed()
         for (rowIndex in 0..3) {
             composeTestRule.onNodeWithTag("studio_wide_locked_settings_row_$rowIndex").performScrollTo().assertIsDisplayed()
@@ -183,6 +184,12 @@ class StudioLockedSettingsUiTest {
         shadowOf(Looper.getMainLooper()).idle()
         composeTestRule.onAllNodesWithTag("studio_locked_field_steps").assertCountEquals(0)
         assertTrue(vm.collapsibleSections.value.studioLockedSettingsCollapsed)
+        listOf("Models", "Size", "Steps", "CFG", "Clip Skip", "Sampler", "Scheduler").forEach { title ->
+            composeTestRule.onNode(
+                hasText(title) and hasAnyAncestor(hasTestTag("studio_header_locked_settings_summary")),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+        }
 
         // Clear locked style -> section disappears and editable controls return
         styleActive = false
