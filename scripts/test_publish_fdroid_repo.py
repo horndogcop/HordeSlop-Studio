@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import pathlib
 import sys
@@ -123,7 +124,11 @@ class PublishFdroidRepoTests(unittest.TestCase):
             work_dir = root / "work"
             work_dir.mkdir()
             icon = root / "ic_launcher_slime_pencil.png"
-            icon.write_bytes(b"\x89PNG\r\n\x1a\n")
+            icon.write_bytes(
+                base64.b64decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                )
+            )
             keystore = root / "fdroid.keystore"
             keystore.write_bytes(b"ks")
 
@@ -183,6 +188,34 @@ class PublishFdroidRepoTests(unittest.TestCase):
             self.assertIn("Sample News", first_pass)
             self.assertIn("https://horndogcop.github.io/HordeSlop-Studio/fdroid/repo", first_pass)
             self.assertIn("fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid/repo?fingerprint=" + ("A" * 64), first_pass)
+            self.assertIn(
+                '<details id="fdroid-section" class="card collapsible-section">',
+                first_pass,
+            )
+            self.assertNotIn('<details id="fdroid-section" class="card collapsible-section" open>', first_pass)
+            summary = first_pass.split('<summary class="news-header">', 1)[1].split("</summary>", 1)[0]
+            self.assertIn('<h2 id="fdroid-heading">F-Droid &amp; Obtainium Repositories</h2>', summary)
+            self.assertIn('<span class="pill-badge pill-teal">Signed APK Channels</span>', summary)
+            full_fingerprint = pfr.format_fingerprint_colons("A" * 64)
+            self.assertIn(
+                f'<code class="converter-url-box converter-fingerprint" title="{full_fingerprint}">{full_fingerprint}</code>',
+                first_pass,
+            )
+            self.assertIn(
+                f'<button class="btn btn-sm" type="button" data-copy-fingerprint data-copy-value="{full_fingerprint}" aria-label="Copy SHA-256 fingerprint">Copy SHA-256</button>',
+                first_pass,
+            )
+            self.assertEqual(first_pass.count("data-copy-fingerprint"), 1)
+            actions = first_pass.split('<div class="converter-actions">', 1)[1].split("</div>", 1)[0]
+            self.assertIn(
+                "fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid/repo?fingerprint=" + ("A" * 64),
+                actions,
+            )
+            self.assertIn(
+                'href="https://horndogcop.github.io/HordeSlop-Studio/fdroid/repo/index-v2.json"',
+                actions,
+            )
+            self.assertIn(f'data-copy-value="{full_fingerprint}"', actions)
             self.assertIn("Pending first automated publish", first_pass)
 
             state["debug"] = {
@@ -195,11 +228,35 @@ class PublishFdroidRepoTests(unittest.TestCase):
             self.assertEqual(second_pass.count(pfr.FDROID_START_MARKER), 1)
             self.assertIn("fdroidrepos://horndogcop.github.io/HordeSlop-Studio/fdroid-debug/repo?fingerprint=" + ("B" * 64), second_pass)
             self.assertNotIn("Pending first automated publish", second_pass)
+            self.assertEqual(second_pass.count("data-copy-fingerprint"), 2)
+            self.assertIn(f'data-copy-value="{pfr.format_fingerprint_colons("B" * 64)}"', second_pass)
             self.assertIn('<a href="./.well-known/assetlinks.json">assetlinks</a>', second_pass)
 
             # Re-baking identical state is strictly idempotent.
             pfr.bake_fdroid_index_html(index_path, state)
             self.assertEqual(index_path.read_text(encoding="utf-8"), second_pass)
+
+    def test_fdroid_section_escapes_state_fields(self) -> None:
+        rendered = pfr.render_fdroid_section_html(
+            {
+                "release": {
+                    "fingerprint_sha256": "A" * 64,
+                    "latest_version": 'v1.2.0 <img src=x onerror="alert(1)">',
+                    "updated_at": '2027-01-02 & <script>alert("date")</script>',
+                }
+            }
+        )
+
+        self.assertNotIn('<img src=x onerror="alert(1)">', rendered)
+        self.assertNotIn('<script>alert("date")</script>', rendered)
+        self.assertIn(
+            "v1.2.0 &lt;img src=x onerror=&quot;alert(1)&quot;&gt;",
+            rendered,
+        )
+        self.assertIn(
+            "2027-01-02 &amp; &lt;script&gt;alert(&quot;date&quot;)&lt;/script&gt;",
+            rendered,
+        )
 
     def test_sync_repo_dir_does_not_leak_config_or_other_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
