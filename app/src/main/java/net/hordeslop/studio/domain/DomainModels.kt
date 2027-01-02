@@ -682,6 +682,23 @@ data class HordeModel(
     val isPending: Boolean = false,
 )
 
+@Serializable
+data class HordeStyleLoraParam(
+    val name: String,
+    val modelStrength: Float? = null,
+    val clipStrength: Float? = null,
+    val isVersion: Boolean? = null,
+    val injectTrigger: String? = null,
+    val injectTriggerTarget: String? = null,
+)
+
+@Serializable
+data class HordeStyleTiParam(
+    val name: String,
+    val strength: Float? = null,
+    val injectTi: String? = null,
+)
+
 data class HordeStyle(
     val id: String,
     val name: String,
@@ -707,6 +724,8 @@ data class HordeStyle(
     val inRepo: Boolean = false,
     val repositoryUrl: String? = null,
     val modelOverrideSupported: Boolean? = null,
+    val loras: List<HordeStyleLoraParam> = emptyList(),
+    val tis: List<HordeStyleTiParam> = emptyList(),
 ) {
     fun hasValidWidth(): Boolean = width != null && width > 0
     fun hasValidHeight(): Boolean = height != null && height > 0

@@ -164,6 +164,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -196,6 +197,10 @@ import net.hordeslop.studio.domain.AssetFavoriteType
 import net.hordeslop.studio.domain.AttachedLora
 import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.CivitaiBaseModelGroup
+import net.hordeslop.studio.domain.CivitaiLinkOpenPreference
+import net.hordeslop.studio.domain.GenerationUrlParser
+import net.hordeslop.studio.domain.StyleAssetResolver
+import net.hordeslop.studio.domain.runCatchingCancellable
 import net.hordeslop.studio.domain.CivitaiImageMetadata
 import net.hordeslop.studio.domain.CivitaiMetadataFetchResult
 import net.hordeslop.studio.domain.CivitaiModelHelper
@@ -3054,6 +3059,12 @@ fun StylesPickerDialog(
     onInspectCreator: ((String) -> Unit)? = null,
     repositoryNameForStyle: (HordeStyle) -> String? = { null },
     onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
+    attachedLoras: List<AttachedLora> = emptyList(),
+    catalogLoras: List<AttachedLora> = emptyList(),
+    attachedTis: List<AttachedTi> = emptyList(),
+    catalogTis: List<AttachedTi> = emptyList(),
+    onInspectLora: ((AttachedLora) -> Unit)? = null,
+    onInspectTi: ((AttachedTi) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -3084,6 +3095,12 @@ fun StylesPickerDialog(
             onDismiss = { inspectedStyle = null },
             onInspectCreator = onInspectCreator,
             repositoryName = repositoryNameForStyle(style),
+            attachedLoras = attachedLoras,
+            catalogLoras = catalogLoras,
+            attachedTis = attachedTis,
+            catalogTis = catalogTis,
+            onInspectLora = onInspectLora,
+            onInspectTi = onInspectTi,
         )
     }
 
@@ -3171,6 +3188,12 @@ fun StylesBrowserContent(
     onApplyStyleSettings: ((HordeStyle) -> Unit)? = null,
     onUseStyle: ((HordeStyle) -> Unit)? = null,
     onFilterGalleryStyle: ((HordeStyle) -> Unit)? = null,
+    attachedLoras: List<AttachedLora> = emptyList(),
+    catalogLoras: List<AttachedLora> = emptyList(),
+    attachedTis: List<AttachedTi> = emptyList(),
+    catalogTis: List<AttachedTi> = emptyList(),
+    onInspectLora: ((AttachedLora) -> Unit)? = null,
+    onInspectTi: ((AttachedTi) -> Unit)? = null,
 ) {
     var pagedMode by remember(defaultPagedMode) { mutableStateOf(defaultPagedMode) }
     val (activeFilter, updateFilter) = rememberSyncedFilterState(
@@ -3206,6 +3229,12 @@ fun StylesBrowserContent(
             onDismiss = { inspectedStyle = null },
             onInspectCreator = onInspectCreator,
             repositoryName = repositoryNameForStyle(style),
+            attachedLoras = attachedLoras,
+            catalogLoras = catalogLoras,
+            attachedTis = attachedTis,
+            catalogTis = catalogTis,
+            onInspectLora = onInspectLora,
+            onInspectTi = onInspectTi,
         )
     }
 
@@ -3795,6 +3824,12 @@ fun StyleInfoDialog(
     onDismiss: () -> Unit,
     onInspectCreator: ((String) -> Unit)? = null,
     repositoryName: String? = null,
+    attachedLoras: List<AttachedLora> = emptyList(),
+    catalogLoras: List<AttachedLora> = emptyList(),
+    attachedTis: List<AttachedTi> = emptyList(),
+    catalogTis: List<AttachedTi> = emptyList(),
+    onInspectLora: ((AttachedLora) -> Unit)? = null,
+    onInspectTi: ((AttachedTi) -> Unit)? = null,
 ) {
     val sourceLabel = when {
         PseudoModels.isPseudoStyle(style) -> "Pseudo-model"
@@ -3816,6 +3851,28 @@ fun StyleInfoDialog(
             add("Height: ${style.height}")
         }
     }
+    val displayedPromptTemplate = style.rawPromptTemplate?.takeIf { it.isNotBlank() }
+        ?: style.promptTemplate.takeIf { it.isNotBlank() }
+    val resolvedLoras = remember(style.loras, attachedLoras, catalogLoras) {
+        style.loras.mapIndexed { index, param ->
+            StyleAssetResolver.resolveLoraTarget(
+                param = param,
+                index = index,
+                attachedLoras = attachedLoras,
+                catalogLoras = catalogLoras,
+            )
+        }
+    }
+    val resolvedTis = remember(style.tis, attachedTis, catalogTis) {
+        style.tis.mapIndexed { index, param ->
+            StyleAssetResolver.resolveTiTarget(
+                param = param,
+                index = index,
+                attachedTis = attachedTis,
+                catalogTis = catalogTis,
+            )
+        }
+    }
 
     AssetInfoModalScaffold(
         title = style.name,
@@ -3832,49 +3889,159 @@ fun StyleInfoDialog(
         onDismiss = onDismiss,
     ) {
         style.creator?.trim()?.takeIf { it.isNotEmpty() }?.let { creatorRaw ->
-                val creatorId = HordeManagementPolicy.parseUserIdLookupQuery(creatorRaw)
-                if (creatorId != null && onInspectCreator != null) {
-                    DetailRow(
-                        label = "Creator",
-                        value = creatorRaw,
-                        valueColor = HordeColors.TealSoft,
-                        onClick = { onInspectCreator(creatorRaw) },
-                        tooltip = "Inspect profile for $creatorRaw",
-                        onClickLabel = "Inspect profile for $creatorRaw",
-                        valueTestTag = "style_creator_lookup_button",
+            val creatorId = HordeManagementPolicy.parseUserIdLookupQuery(creatorRaw)
+            if (creatorId != null && onInspectCreator != null) {
+                DetailRow(
+                    label = "Creator",
+                    value = creatorRaw,
+                    valueColor = HordeColors.TealSoft,
+                    onClick = { onInspectCreator(creatorRaw) },
+                    tooltip = "Inspect profile for $creatorRaw",
+                    onClickLabel = "Inspect profile for $creatorRaw",
+                    valueTestTag = "style_creator_lookup_button",
+                )
+            } else {
+                DetailRow(label = "Creator", value = creatorRaw)
+            }
+        }
+        style.model?.takeIf { it.isNotBlank() }?.let {
+            DetailRow(label = "Model", value = it)
+        }
+        if (style.categories.isNotEmpty()) {
+            DetailRow(label = "Categories", value = style.categories.joinToString(", "))
+        }
+        if (displayedPromptTemplate != null) {
+            DetailRow(label = "Prompt Template", value = displayedPromptTemplate, monospace = true)
+        }
+        if (parameterSummary.isNotEmpty() || resolvedLoras.isNotEmpty() || resolvedTis.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Style Parameters",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HordeColors.TextMuted,
+                )
+                if (parameterSummary.isNotEmpty()) {
+                    Text(
+                        text = parameterSummary.joinToString(" · "),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = HordeColors.TextPrimary,
                     )
-                } else {
-                    DetailRow(label = "Creator", value = creatorRaw)
+                }
+                if (resolvedLoras.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "LoRAs",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HordeColors.TextMuted,
+                        )
+                        resolvedLoras.forEachIndexed { index, entry ->
+                            StyleAssetParameterRow(
+                                title = entry.title,
+                                metadata = entry.metadata,
+                                testTag = "style_lora_item_$index",
+                                onClick = if (entry.detailTarget != null && onInspectLora != null) {
+                                    { onInspectLora(entry.detailTarget) }
+                                } else {
+                                    null
+                                },
+                                tooltip = "Inspect LoRA ${entry.title}",
+                            )
+                        }
+                    }
+                }
+                if (resolvedTis.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "TIs",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HordeColors.TextMuted,
+                        )
+                        resolvedTis.forEachIndexed { index, entry ->
+                            StyleAssetParameterRow(
+                                title = entry.title,
+                                metadata = entry.metadata,
+                                testTag = "style_ti_item_$index",
+                                onClick = if (entry.detailTarget != null && onInspectTi != null) {
+                                    { onInspectTi(entry.detailTarget) }
+                                } else {
+                                    null
+                                },
+                                tooltip = "Inspect embedding ${entry.title}",
+                            )
+                        }
+                    }
                 }
             }
-            style.model?.takeIf { it.isNotBlank() }?.let {
-                DetailRow(label = "Model", value = it)
-            }
-            if (style.categories.isNotEmpty()) {
-                DetailRow(label = "Categories", value = style.categories.joinToString(", "))
-            }
-            if (style.promptTemplate.isNotBlank()) {
-                DetailRow(label = "Prompt Template", value = style.promptTemplate, monospace = true)
-            }
-            style.negativeTemplate.takeIf { it.isNotBlank() && it != "{np}" }?.let {
-                DetailRow(label = "Negative Prompt Template", value = it, monospace = true)
-            }
-            style.rawPromptTemplate?.takeIf { it.isNotBlank() && it != style.promptTemplate }?.let {
-                DetailRow(label = "Raw Prompt Template", value = it, monospace = true)
-            }
-            if (parameterSummary.isNotEmpty()) {
-                DetailRow(
-                    label = "Style Parameters",
-                    value = parameterSummary.joinToString(" · "),
-                    monospace = true,
+        }
+        if (style.lockedFields.isNotEmpty()) {
+            DetailRow(
+                label = "Locked Fields",
+                value = style.lockedFields.joinToString(", ") { it.name },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StyleAssetParameterRow(
+    title: String,
+    metadata: String,
+    testTag: String,
+    onClick: (() -> Unit)?,
+    tooltip: String,
+) {
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = if (onClick != null) FontWeight.Medium else FontWeight.Normal,
+                color = if (onClick != null) HordeColors.TealSoft else HordeColors.TextPrimary,
+            )
+            if (metadata.isNotBlank()) {
+                Text(
+                    text = metadata,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = HordeColors.TextSecondary,
                 )
             }
-            if (style.lockedFields.isNotEmpty()) {
-                DetailRow(
-                    label = "Locked Fields",
-                    value = style.lockedFields.joinToString(", ") { it.name },
-                )
+        }
+    }
+    if (onClick != null) {
+        HordeTooltipBox(tooltip = tooltip) {
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(testTag)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = tooltip,
+                        onClick = onClick,
+                    )
+                    .heightIn(min = 48.dp),
+            ) {
+                content()
             }
+        }
+    } else {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+        ) {
+            content()
+        }
     }
 }
 
@@ -5561,6 +5728,9 @@ private fun CivitaiAssetDetailScaffold(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onOpenPreview: (CivitaiPreview) -> Unit,
+    readOnly: Boolean = false,
+    showOpenCivitaiButton: Boolean = true,
+    closeTestTag: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     HordeModalDialog(
@@ -5580,40 +5750,54 @@ private fun CivitaiAssetDetailScaffold(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                HordeIconButton(
-                    tooltip = "Open $assetName on Civitai",
-                    onClick = onOpenCivitaiUrl,
-                    modifier = Modifier.testTag(openCivitaiTestTag),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "Open $assetName on Civitai",
-                        tint = HordeColors.TextSecondary,
-                    )
+                if (showOpenCivitaiButton) {
+                    HordeIconButton(
+                        tooltip = "Open $assetName on Civitai",
+                        onClick = onOpenCivitaiUrl,
+                        modifier = Modifier.testTag(openCivitaiTestTag),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = "Open $assetName on Civitai",
+                            tint = HordeColors.TextSecondary,
+                        )
+                    }
                 }
-                HordeIconButton(
-                    tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
-                    onClick = onToggleFavorite,
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                        contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
-                        tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
-                    )
+                if (!readOnly) {
+                    HordeIconButton(
+                        tooltip = if (isFavorite) "Remove favorite" else "Add to favorites",
+                        onClick = onToggleFavorite,
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (isFavorite) "Remove favorite" else "Add to favorites",
+                            tint = if (isFavorite) HordeColors.TealPrimary else HordeColors.TextMuted,
+                        )
+                    }
                 }
                 HordeIconButton(tooltip = "Close", onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
             }
         },
         footer = {
-            HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            HordeButton(
-                tooltip = confirmTooltip,
-                colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
-                modifier = Modifier.testTag(confirmTestTag),
-                onClick = onConfirm,
-            ) {
-                Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
+            if (readOnly) {
+                HordeTextButton(
+                    tooltip = "Close",
+                    onClick = onDismiss,
+                    modifier = if (closeTestTag != null) Modifier.testTag(closeTestTag) else Modifier,
+                ) {
+                    Text("Close", color = HordeColors.TealSoft)
+                }
+            } else {
+                HordeOutlinedButton(tooltip = "Cancel", onClick = onDismiss) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                HordeButton(
+                    tooltip = confirmTooltip,
+                    colors = ButtonDefaults.buttonColors(containerColor = HordeColors.TealPrimary),
+                    modifier = Modifier.testTag(confirmTestTag),
+                    onClick = onConfirm,
+                ) {
+                    Text(confirmLabel, color = HordeColors.OnPrimaryInk, fontWeight = FontWeight.SemiBold)
+                }
             }
         },
     ) {
@@ -5693,11 +5877,13 @@ fun LoraDetailDialog(
     revealedPreviewUrls: Set<String> = emptySet(),
     onRevealPreview: (CivitaiPreview) -> Unit = {},
     onToggleFavorite: (AttachedLora) -> Unit = {},
-    onAttachOrSave: (AttachedLora) -> Unit,
-    onInsertPrompt: (List<String>) -> Unit,
-    onInsertNegative: (List<String>) -> Unit,
+    onAttachOrSave: (AttachedLora) -> Unit = {},
+    onInsertPrompt: (List<String>) -> Unit = {},
+    onInsertNegative: (List<String>) -> Unit = {},
     onOpenPreview: (PreviewDetailTarget) -> Unit = {},
     onOpenCivitaiUrl: (String) -> Unit = {},
+    readOnly: Boolean = false,
+    readOnlyStatusNote: String? = null,
     onDismiss: () -> Unit,
 ) {
     var draft by remember(lora.id, lora.modelId, lora.modelVersionId) { mutableStateOf(lora) }
@@ -5781,6 +5967,9 @@ fun LoraDetailDialog(
             }
         },
         onDismiss = onDismiss,
+        readOnly = readOnly,
+        showOpenCivitaiButton = !readOnly || draft.modelId > 0L,
+        closeTestTag = "lora_detail_close_button",
         onOpenPreview = { p ->
             onOpenPreview(
                 PreviewDetailTarget(
@@ -5802,10 +5991,19 @@ fun LoraDetailDialog(
 
             // Active version summary + size
             val sizeSuffix = activeVersionSizeLabel?.let { " · $it" } ?: ""
+            val baseModelPart = draft.baseModel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             val versionSummary = if (draft.useModelId && draft.modelId > 0L) {
-                "Model ID: ${draft.modelId} (${draft.baseModel})$sizeSuffix"
+                "Model ID: ${draft.modelId}$baseModelPart$sizeSuffix"
             } else {
-                "Version: ${draft.versionName} (${draft.baseModel}) · v${draft.modelVersionId}$sizeSuffix"
+                "Version: ${draft.versionName}$baseModelPart · v${draft.modelVersionId}$sizeSuffix"
+            }
+            if (readOnly && !readOnlyStatusNote.isNullOrBlank()) {
+                Text(
+                    text = readOnlyStatusNote,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextMuted,
+                    modifier = Modifier.testTag("lora_detail_readonly_status"),
+                )
             }
             Text(
                 text = versionSummary,
@@ -5842,8 +6040,8 @@ fun LoraDetailDialog(
                 }
             }
 
-            // Version selector: only shown when multiple versions exist
-            if (draft.versions.size > 1) {
+            // Version selector: only shown when editable and multiple versions exist
+            if (!readOnly && draft.versions.size > 1) {
                 Box {
                     HordeOutlinedButton(
                         tooltip = "Switch LoRA version",
@@ -5895,30 +6093,44 @@ fun LoraDetailDialog(
                 testTag = "lora_detail_description",
             )
 
-            CivitaiStrengthSliderRow(
-                label = "Model weight",
-                value = draft.strengthModel,
-                onValueChange = { v -> draft = draft.copy(strengthModel = v) },
-            )
-
-            CivitaiStrengthSliderRow(
-                label = "Clip weight",
-                value = draft.strengthClip,
-                onValueChange = { v -> draft = draft.copy(strengthClip = v) },
-            )
-
-            if (draft.trainedWords.isNotEmpty()) {
-                LoraTriggerControls(
-                    lora = draft,
-                    selectedModels = selectedModels,
-                    onUpdateLora = { transform -> draft = transform(draft) },
-                    onInsertPrompt = onInsertPrompt,
-                    onInsertNegative = onInsertNegative,
+            if (readOnly) {
+                DetailRow(
+                    label = "Weights",
+                    value = "Model ${NumberFormatters.formatTrimmed(draft.strengthModel, decimals = 2)} · Clip ${NumberFormatters.formatTrimmed(draft.strengthClip, decimals = 2)}",
+                    monospace = true,
                 )
+                if (draft.trainedWords.isNotEmpty()) {
+                    DetailRow(
+                        label = "Trigger Words",
+                        value = draft.trainedWords.joinToString(", "),
+                    )
+                }
+            } else {
+                CivitaiStrengthSliderRow(
+                    label = "Model weight",
+                    value = draft.strengthModel,
+                    onValueChange = { v -> draft = draft.copy(strengthModel = v) },
+                )
+
+                CivitaiStrengthSliderRow(
+                    label = "Clip weight",
+                    value = draft.strengthClip,
+                    onValueChange = { v -> draft = draft.copy(strengthClip = v) },
+                )
+
+                if (draft.trainedWords.isNotEmpty()) {
+                    LoraTriggerControls(
+                        lora = draft,
+                        selectedModels = selectedModels,
+                        onUpdateLora = { transform -> draft = transform(draft) },
+                        onInsertPrompt = onInsertPrompt,
+                        onInsertNegative = onInsertNegative,
+                    )
+                }
             }
     }
 
-    when (val action = pendingOversized) {
+    if (!readOnly) when (val action = pendingOversized) {
         is PendingOversizedLoraConfirmation.VersionSwitch -> {
             val v = action.version
             val sizeText = CivitaiModelHelper.formatFileSize(v.sizeKb) ?: ">400 MB"
@@ -5960,11 +6172,13 @@ fun TiDetailDialog(
     revealedPreviewUrls: Set<String> = emptySet(),
     onRevealPreview: (CivitaiPreview) -> Unit = {},
     onToggleFavorite: (AttachedTi) -> Unit = {},
-    onAttachOrSave: (AttachedTi) -> Unit,
-    onInsertPrompt: (String) -> Unit,
-    onInsertNegative: (String) -> Unit,
+    onAttachOrSave: (AttachedTi) -> Unit = {},
+    onInsertPrompt: (String) -> Unit = {},
+    onInsertNegative: (String) -> Unit = {},
     onOpenPreview: (PreviewDetailTarget) -> Unit = {},
     onOpenCivitaiUrl: (String) -> Unit = {},
+    readOnly: Boolean = false,
+    readOnlyStatusNote: String? = null,
     onDismiss: () -> Unit,
 ) {
     var draft by remember(ti.id, ti.modelId, ti.modelVersionId) { mutableStateOf(ti) }
@@ -6023,6 +6237,9 @@ fun TiDetailDialog(
         onToggleFavorite = { onToggleFavorite(draft) },
         onConfirm = { onAttachOrSave(draft) },
         onDismiss = onDismiss,
+        readOnly = readOnly,
+        showOpenCivitaiButton = !readOnly || draft.modelId > 0L,
+        closeTestTag = "ti_detail_close_button",
         onOpenPreview = { p ->
             onOpenPreview(
                 PreviewDetailTarget(
@@ -6042,12 +6259,24 @@ fun TiDetailDialog(
         },
     ) {
 
+            val tiSummary = buildString {
+                draft.baseModel.takeIf { it.isNotBlank() }?.let { append("$it · ") }
+                append("Model #${draft.modelId}")
+            }
             Text(
-                text = "${draft.baseModel} · Model #${draft.modelId}",
+                text = tiSummary,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 color = HordeColors.TextSecondary,
             )
+            if (readOnly && !readOnlyStatusNote.isNullOrBlank()) {
+                Text(
+                    text = readOnlyStatusNote,
+                    fontSize = 11.sp,
+                    color = HordeColors.TextMuted,
+                    modifier = Modifier.testTag("ti_detail_readonly_status"),
+                )
+            }
 
             // Explain AI Horde does not support selecting embedding versions when multiple versions exist
             if (draft.versions.size > 1) {
@@ -6085,40 +6314,196 @@ fun TiDetailDialog(
                 testTag = "ti_detail_description",
             )
 
-            CivitaiStrengthSliderRow(
-                label = "Weight",
-                value = draft.strength,
-                onValueChange = { v -> draft = draft.copy(strength = v) },
-            )
+            if (readOnly) {
+                DetailRow(
+                    label = "Weight",
+                    value = NumberFormatters.formatTrimmed(draft.strength, decimals = 2),
+                    monospace = true,
+                )
+                if (draft.injectTi != TiInjectMode.NONE) {
+                    DetailRow(
+                        label = "Injection",
+                        value = draft.injectTi.apiValue,
+                        monospace = true,
+                    )
+                }
+            } else {
+                CivitaiStrengthSliderRow(
+                    label = "Weight",
+                    value = draft.strength,
+                    onValueChange = { v -> draft = draft.copy(strength = v) },
+                )
 
-            PromptInjectionTriad(
-                apiActive = apiActive,
-                promptSelected = apiActive && draft.injectTi == TiInjectMode.PROMPT,
-                negSelected = apiActive && draft.injectTi == TiInjectMode.NEGPROMPT,
-                onToggleApi = {
-                    draft = if (draft.injectTi == TiInjectMode.NONE) {
-                        draft.copy(
-                            injectTi = if (draft.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
-                        )
-                    } else {
-                        draft.copy(injectTi = TiInjectMode.NONE)
+                PromptInjectionTriad(
+                    apiActive = apiActive,
+                    promptSelected = apiActive && draft.injectTi == TiInjectMode.PROMPT,
+                    negSelected = apiActive && draft.injectTi == TiInjectMode.NEGPROMPT,
+                    onToggleApi = {
+                        draft = if (draft.injectTi == TiInjectMode.NONE) {
+                            draft.copy(
+                                injectTi = if (draft.lastTarget == PromptTarget.PROMPT) TiInjectMode.PROMPT else TiInjectMode.NEGPROMPT,
+                            )
+                        } else {
+                            draft.copy(injectTi = TiInjectMode.NONE)
+                        }
+                    },
+                    onSelectPrompt = {
+                        if (apiActive) {
+                            draft = draft.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT)
+                        } else {
+                            onInsertPrompt(snippet)
+                        }
+                    },
+                    onSelectNeg = {
+                        if (apiActive) {
+                            draft = draft.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT)
+                        } else {
+                            onInsertNegative(snippet)
+                        }
+                    },
+                )
+            }
+    }
+}
+
+@Composable
+fun StyleAssetInspectionHost(
+    inspectedLora: AttachedLora?,
+    inspectedTi: AttachedTi?,
+    onUpdateLora: (AttachedLora) -> Unit,
+    onUpdateTi: (AttachedTi) -> Unit,
+    onDismissLora: () -> Unit,
+    onDismissTi: () -> Unit,
+    selectedModels: List<String>,
+    initialPreviewDisplayMode: GalleryNsfwDisplayMode,
+    civitaiLinkPreference: CivitaiLinkOpenPreference,
+    onSetCivitaiLinkPreference: (CivitaiLinkOpenPreference) -> Unit,
+    onHydrateLora: suspend (AttachedLora) -> AttachedLora,
+    onHydrateTi: suspend (AttachedTi) -> AttachedTi,
+    onResolvePreviewMetadataResult: (suspend (CivitaiPreview, Long) -> CivitaiMetadataFetchResult)? = null,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
+    onShowToast: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val currentLoraId by rememberUpdatedState(inspectedLora?.id)
+    val currentTiId by rememberUpdatedState(inspectedTi?.id)
+    var previewDisplayMode by remember(initialPreviewDisplayMode) { mutableStateOf(initialPreviewDisplayMode) }
+    var revealedPreviewUrls by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var previewDetailTarget by remember { mutableStateOf<PreviewDetailTarget?>(null) }
+    var pendingCivitaiLinkUrl by remember { mutableStateOf<String?>(null) }
+    var activeCivitaiWebViewUrl by remember { mutableStateOf<String?>(null) }
+    var loraStatusNote by remember(inspectedLora?.id) { mutableStateOf<String?>(null) }
+    var tiStatusNote by remember(inspectedTi?.id) { mutableStateOf<String?>(null) }
+
+    fun openCivitaiUrl(url: String) {
+        when (civitaiLinkPreference) {
+            CivitaiLinkOpenPreference.ASK -> pendingCivitaiLinkUrl = url
+            CivitaiLinkOpenPreference.WEBVIEW -> activeCivitaiWebViewUrl = url
+            CivitaiLinkOpenPreference.BROWSER -> {
+                if (!GenerationUrlParser.forwardToBrowser(context, url)) {
+                    onShowToast("No external browser available")
+                }
+            }
+        }
+    }
+
+    inspectedLora?.let { target ->
+        LaunchedEffect(target.id, target.modelId, target.modelVersionId) {
+            val needsHydration = (target.versions.isEmpty() || target.description.isBlank() || target.previewsForSelectedVersion().isEmpty()) &&
+                (target.modelVersionId > 0L || target.modelId > 0L)
+            if (needsHydration) {
+                val hydrated = runCatchingCancellable { onHydrateLora(target) }.getOrNull()
+                if (currentLoraId == target.id) {
+                    if (hydrated != null && hydrated != target) {
+                        loraStatusNote = null
+                        onUpdateLora(hydrated)
+                    } else if (hydrated == null || (hydrated.versions.isEmpty() && hydrated.description.isBlank() && hydrated.previews.isEmpty())) {
+                        loraStatusNote = "Civitai details unavailable"
                     }
-                },
-                onSelectPrompt = {
-                    if (apiActive) {
-                        draft = draft.copy(injectTi = TiInjectMode.PROMPT, lastTarget = PromptTarget.PROMPT)
-                    } else {
-                        onInsertPrompt(snippet)
+                }
+            }
+        }
+        LoraDetailDialog(
+            lora = target,
+            selectedModels = selectedModels,
+            previewDisplayMode = previewDisplayMode,
+            onPreviewDisplayModeChange = { previewDisplayMode = it },
+            revealedPreviewUrls = revealedPreviewUrls,
+            onRevealPreview = { preview -> revealedPreviewUrls = revealedPreviewUrls + preview.url },
+            onOpenPreview = { previewDetailTarget = it },
+            onOpenCivitaiUrl = ::openCivitaiUrl,
+            readOnly = true,
+            readOnlyStatusNote = loraStatusNote,
+            onDismiss = onDismissLora,
+        )
+    }
+
+    inspectedTi?.let { target ->
+        LaunchedEffect(target.id, target.modelId, target.modelVersionId) {
+            val needsHydration = (target.versions.isEmpty() || target.description.isBlank() || target.previews.isEmpty()) &&
+                (target.modelId > 0L || target.modelVersionId > 0L)
+            if (needsHydration) {
+                val hydrated = runCatchingCancellable { onHydrateTi(target) }.getOrNull()
+                if (currentTiId == target.id) {
+                    if (hydrated != null && hydrated != target) {
+                        tiStatusNote = null
+                        onUpdateTi(hydrated)
+                    } else if (hydrated == null || (hydrated.versions.isEmpty() && hydrated.description.isBlank() && hydrated.previews.isEmpty())) {
+                        tiStatusNote = "Civitai details unavailable"
                     }
-                },
-                onSelectNeg = {
-                    if (apiActive) {
-                        draft = draft.copy(injectTi = TiInjectMode.NEGPROMPT, lastTarget = PromptTarget.NEGPROMPT)
-                    } else {
-                        onInsertNegative(snippet)
-                    }
-                },
-            )
+                }
+            }
+        }
+        TiDetailDialog(
+            ti = target,
+            previewDisplayMode = previewDisplayMode,
+            onPreviewDisplayModeChange = { previewDisplayMode = it },
+            revealedPreviewUrls = revealedPreviewUrls,
+            onRevealPreview = { preview -> revealedPreviewUrls = revealedPreviewUrls + preview.url },
+            onOpenPreview = { previewDetailTarget = it },
+            onOpenCivitaiUrl = ::openCivitaiUrl,
+            readOnly = true,
+            readOnlyStatusNote = tiStatusNote,
+            onDismiss = onDismissTi,
+        )
+    }
+
+    previewDetailTarget?.let { target ->
+        CivitaiPreviewDetailDialog(
+            target = target,
+            onResolveMetadataResult = onResolvePreviewMetadataResult,
+            onCopyText = onCopyText,
+            onOpenCivitaiUrl = ::openCivitaiUrl,
+            onDismiss = { previewDetailTarget = null },
+        )
+    }
+
+    pendingCivitaiLinkUrl?.let { url ->
+        CivitaiLinkChooserDialog(
+            url = url,
+            onChooseWebView = {
+                onSetCivitaiLinkPreference(CivitaiLinkOpenPreference.WEBVIEW)
+                pendingCivitaiLinkUrl = null
+                activeCivitaiWebViewUrl = url
+            },
+            onChooseBrowser = {
+                onSetCivitaiLinkPreference(CivitaiLinkOpenPreference.BROWSER)
+                pendingCivitaiLinkUrl = null
+                if (!GenerationUrlParser.forwardToBrowser(context, url)) {
+                    onShowToast("No external browser available")
+                }
+            },
+            onDismiss = { pendingCivitaiLinkUrl = null },
+        )
+    }
+
+    activeCivitaiWebViewUrl?.let { url ->
+        CivitaiWebViewDialog(
+            url = url,
+            onApplyParsedMetadata = { _, _ -> activeCivitaiWebViewUrl = null },
+            onShowMessage = onShowToast,
+            onDismiss = { activeCivitaiWebViewUrl = null },
+        )
     }
 }
 

@@ -232,6 +232,8 @@ fun StudioScreen(
     var civitaiSearchTab by remember { mutableStateOf<String?>(null) } // "lora" | "ti" | "favorites" | null
     var loraDetailTarget by remember { mutableStateOf<AttachedLora?>(null) }
     var tiDetailTarget by remember { mutableStateOf<AttachedTi?>(null) }
+    var inspectedStyleLora by remember { mutableStateOf<AttachedLora?>(null) }
+    var inspectedStyleTi by remember { mutableStateOf<AttachedTi?>(null) }
     var previewDetailTarget by remember { mutableStateOf<PreviewDetailTarget?>(null) }
     var pendingCivitaiLinkUrl by remember { mutableStateOf<String?>(null) }
     var activeCivitaiWebViewUrl by remember { mutableStateOf<String?>(null) }
@@ -2021,8 +2023,32 @@ fun StudioScreen(
             repositoryNameForStyle = { style ->
                 RepositoryNames.labelForStyle(style, settings.stylesRepoUrls, settings.stylesRepoNames)
             },
+            attachedLoras = studio.loras,
+            catalogLoras = studio.civitaiResultsLoras,
+            attachedTis = studio.tis,
+            catalogTis = studio.civitaiResultsTis,
+            onInspectLora = { inspectedStyleLora = it },
+            onInspectTi = { inspectedStyleTi = it },
         )
     }
+
+    StyleAssetInspectionHost(
+        inspectedLora = inspectedStyleLora,
+        inspectedTi = inspectedStyleTi,
+        onUpdateLora = { inspectedStyleLora = it },
+        onUpdateTi = { inspectedStyleTi = it },
+        onDismissLora = { inspectedStyleLora = null },
+        onDismissTi = { inspectedStyleTi = null },
+        selectedModels = studio.selectedModels,
+        initialPreviewDisplayMode = settings.civitaiPreviewNsfwDisplayMode,
+        civitaiLinkPreference = settings.civitaiLinkPreference,
+        onSetCivitaiLinkPreference = vm::setCivitaiLinkPreference,
+        onHydrateLora = vm::hydrateLoraDetails,
+        onHydrateTi = vm::hydrateTiDetails,
+        onResolvePreviewMetadataResult = vm::resolveCivitaiPreviewMetadataResult,
+        onCopyText = vm::copyText,
+        onShowToast = vm::showToast,
+    )
 
 
     civitaiSearchTab?.let { tab ->

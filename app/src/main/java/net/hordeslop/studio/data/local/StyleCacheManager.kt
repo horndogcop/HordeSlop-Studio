@@ -12,6 +12,8 @@ import kotlinx.serialization.json.Json
 import net.hordeslop.studio.data.remote.ModelReferenceRepository
 import net.hordeslop.studio.domain.HordeConstants
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.HordeStyleLoraParam
+import net.hordeslop.studio.domain.HordeStyleTiParam
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.sha256Hex
 import java.io.File
@@ -42,6 +44,8 @@ data class CachedStyleDto(
     @SerialName("in_api") val inApi: Boolean = false,
     @SerialName("in_repo") val inRepo: Boolean = false,
     @SerialName("model_override_supported") val modelOverrideSupported: Boolean? = null,
+    @SerialName("loras") val loras: List<HordeStyleLoraParam> = emptyList(),
+    @SerialName("tis") val tis: List<HordeStyleTiParam> = emptyList(),
 ) {
     fun toHordeStyle(currentUsername: String? = null, defaultRepositoryUrl: String? = null): HordeStyle {
         return HordeStyle(
@@ -87,6 +91,8 @@ data class CachedStyleDto(
             inRepo = inRepo,
             repositoryUrl = defaultRepositoryUrl,
             modelOverrideSupported = modelOverrideSupported,
+            loras = loras,
+            tis = tis,
         )
     }
 
@@ -116,6 +122,8 @@ data class CachedStyleDto(
                 inApi = style.inApi,
                 inRepo = style.inRepo,
                 modelOverrideSupported = style.modelOverrideSupported,
+                loras = style.loras,
+                tis = style.tis,
             )
         }
     }

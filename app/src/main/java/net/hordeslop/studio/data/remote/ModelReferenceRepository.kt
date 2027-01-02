@@ -27,7 +27,11 @@ import net.hordeslop.studio.domain.HordeModel
 import net.hordeslop.studio.domain.HordeModelAvailability
 import net.hordeslop.studio.domain.HordePromptFormat
 import net.hordeslop.studio.domain.HordeStyle
+import net.hordeslop.studio.domain.HordeStyleLoraParam
+import net.hordeslop.studio.domain.HordeStyleTiParam
+import net.hordeslop.studio.domain.LoraVersionResolver
 import net.hordeslop.studio.domain.ModelBaselineKind
+import net.hordeslop.studio.domain.arrayOrNull
 import net.hordeslop.studio.domain.ModelBaselines
 import net.hordeslop.studio.domain.StyleFieldLock
 import net.hordeslop.studio.domain.jsonPrimitiveOrNull
@@ -1029,6 +1033,8 @@ class ModelReferenceRepository(
                 categories = cats,
                 inApi = false,
                 inRepo = true,
+                loras = styleParams.loras,
+                tis = styleParams.tis,
             )
         }
         return list
@@ -1242,6 +1248,8 @@ class ModelReferenceRepository(
                     parameterPolicy = dto.parameterPolicy,
                     hasModels = dto.models.isNotEmpty(),
                 ),
+                loras = styleParams.loras,
+                tis = styleParams.tis,
             )
         }
         const val DEFAULT_MODEL_REF_URL =
@@ -1307,6 +1315,8 @@ class ModelReferenceRepository(
             val clipSkip: Int? = null,
             val width: Int? = null,
             val height: Int? = null,
+            val loras: List<HordeStyleLoraParam> = emptyList(),
+            val tis: List<HordeStyleTiParam> = emptyList(),
         )
 
         private fun extractStyleParams(params: JsonObject?): StyleParams {
@@ -1321,6 +1331,8 @@ class ModelReferenceRepository(
                 clipSkip = params?.get("clip_skip")?.jsonPrimitiveOrNull()?.intOrNull,
                 width = params?.get("width")?.jsonPrimitiveOrNull()?.intOrNull,
                 height = params?.get("height")?.jsonPrimitiveOrNull()?.intOrNull,
+                loras = LoraVersionResolver.parseStyleLoraParams(params?.arrayOrNull("loras")),
+                tis = LoraVersionResolver.parseStyleTiParams(params?.arrayOrNull("tis")),
             )
         }
 

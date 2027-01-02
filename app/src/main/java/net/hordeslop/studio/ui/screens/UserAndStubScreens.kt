@@ -109,6 +109,8 @@ import androidx.compose.ui.unit.sp
 import net.hordeslop.studio.BuildConfig
 import net.hordeslop.studio.data.local.AppSettings
 import net.hordeslop.studio.domain.ActivityDestination
+import net.hordeslop.studio.domain.AttachedLora
+import net.hordeslop.studio.domain.AttachedTi
 import net.hordeslop.studio.domain.ModelStyleBrowserEngine
 import net.hordeslop.studio.domain.AuthMode
 import net.hordeslop.studio.domain.HordeJob
@@ -1630,6 +1632,27 @@ fun StylesScreen(
 ) {
     val context = LocalContext.current
     val stylesPickerFilter by vm.stylesPickerFilter.collectAsStateWithLifecycle()
+    var inspectedStyleLora by remember { mutableStateOf<AttachedLora?>(null) }
+    var inspectedStyleTi by remember { mutableStateOf<AttachedTi?>(null) }
+
+    StyleAssetInspectionHost(
+        inspectedLora = inspectedStyleLora,
+        inspectedTi = inspectedStyleTi,
+        onUpdateLora = { inspectedStyleLora = it },
+        onUpdateTi = { inspectedStyleTi = it },
+        onDismissLora = { inspectedStyleLora = null },
+        onDismissTi = { inspectedStyleTi = null },
+        selectedModels = studio.selectedModels,
+        initialPreviewDisplayMode = settings.civitaiPreviewNsfwDisplayMode,
+        civitaiLinkPreference = settings.civitaiLinkPreference,
+        onSetCivitaiLinkPreference = vm::setCivitaiLinkPreference,
+        onHydrateLora = vm::hydrateLoraDetails,
+        onHydrateTi = vm::hydrateTiDetails,
+        onResolvePreviewMetadataResult = vm::resolveCivitaiPreviewMetadataResult,
+        onCopyText = vm::copyText,
+        onShowToast = vm::showToast,
+    )
+
     StylesBrowserContent(
         styles = studio.styles,
         selectable = false,
@@ -1649,6 +1672,12 @@ fun StylesScreen(
             vm.filterGalleryByStyle(style)
             launchActivityForDestination(context, ActivityDestination.GALLERY)
         },
+        attachedLoras = studio.loras,
+        catalogLoras = studio.civitaiResultsLoras,
+        attachedTis = studio.tis,
+        catalogTis = studio.civitaiResultsTis,
+        onInspectLora = { inspectedStyleLora = it },
+        onInspectTi = { inspectedStyleTi = it },
     )
 }
 
