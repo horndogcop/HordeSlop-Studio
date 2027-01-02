@@ -1,6 +1,17 @@
 name: Publish F-Droid Repository
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub Release tag to publish to F-Droid (e.g. v1.2.0-beta.2)"
+        required: true
+        type: string
+      codename:
+        description: "Optional release codename"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       channel:
@@ -48,7 +59,7 @@ on:
 
 jobs:
   publish:
-    name: Update & Sign F-Droid (${{ inputs.channel }})
+    name: Update & Sign F-Droid (${{ inputs.channel || 'release' }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -73,7 +84,7 @@ jobs:
           fetch-depth: 0
 
       - name: Download signed APK from CI artifact
-        if: inputs.apk_source == 'artifact'
+        if: (inputs.apk_source || 'release') == 'artifact'
         uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.apk_filename }}
@@ -82,7 +93,7 @@ jobs:
           path: ${{ runner.temp }}/apk-in
 
       - name: Download signed APK from GitHub Release
-        if: inputs.apk_source == 'release'
+        if: (inputs.apk_source || 'release') == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,11 +101,19 @@ jobs:
           APK_FILENAME: ${{ inputs.apk_filename }}
         run: |
           set -euo pipefail
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "Missing required release_tag." >&2
+            exit 1
+          fi
+          apk_name="${APK_FILENAME:-hordeslop-studio-${RELEASE_TAG}.apk}"
           mkdir -p "${{ runner.temp }}/apk-in"
           gh release download "$RELEASE_TAG" \
-            --pattern "$APK_FILENAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$apk_name" \
             --dir "${{ runner.temp }}/apk-in"
-          gh release view "$RELEASE_TAG" --json body --jq '.body // ""' > "${{ runner.temp }}/release-notes.txt" || true
+          gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json body --jq '.body // ""' > "${{ runner.temp }}/release-notes.txt" || true
 
       - name: Set up JDK 17 (keytool & jarsigner)
         uses: actions/setup-java@v4
@@ -114,7 +133,7 @@ jobs:
       - name: Decode F-Droid repository signing keystore
         shell: bash
         env:
-          CHANNEL: ${{ inputs.channel }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
           FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
           FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
           FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
@@ -144,7 +163,7 @@ jobs:
       - name: Update & sign F-Droid repository index
         shell: bash
         env:
-          CHANNEL: ${{ inputs.channel }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
           APK_FILENAME: ${{ inputs.apk_filename }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_URL: ${{ inputs.release_url }}
@@ -153,18 +172,23 @@ jobs:
           VERSION_NAME: ${{ inputs.version_name }}
           FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
           FDROID_KEY_PASSWORD: ${{ secrets.FDROID_KEY_PASSWORD }}
-          FDROID_KEY_ALIAS: ${{ inputs.channel == 'release' && secrets.FDROID_RELEASE_KEY_ALIAS || secrets.FDROID_DEBUG_KEY_ALIAS }}
+          FDROID_KEY_ALIAS: ${{ (inputs.channel || 'release') == 'release' && secrets.FDROID_RELEASE_KEY_ALIAS || secrets.FDROID_DEBUG_KEY_ALIAS }}
         run: |
           set -euo pipefail
+          apk_name="${APK_FILENAME:-hordeslop-studio-${RELEASE_TAG}.apk}"
+          rel_url="$RELEASE_URL"
+          if [ -z "$rel_url" ] && [ -n "$RELEASE_TAG" ]; then
+            rel_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+          fi
           python3 repo-source/scripts/publish_fdroid_repo.py \
             --pages-dir repo-pages \
             --source-dir repo-source \
             --work-dir "${{ runner.temp }}/fdroid-work" \
             --channel "$CHANNEL" \
-            --apk-path "${{ runner.temp }}/apk-in/${APK_FILENAME}" \
+            --apk-path "${{ runner.temp }}/apk-in/${apk_name}" \
             --keystore-path "${{ runner.temp }}/fdroid.keystore" \
             --release-tag "$RELEASE_TAG" \
-            --release-url "$RELEASE_URL" \
+            --release-url "$rel_url" \
             --codename "$CODENAME" \
             --version-code "$VERSION_CODE" \
             --version-name "$VERSION_NAME" \
@@ -183,7 +207,7 @@ jobs:
       - name: Commit and push F-Droid update to github_pages
         shell: bash
         env:
-          CHANNEL: ${{ inputs.channel }}
+          CHANNEL: ${{ inputs.channel || 'release' }}
         run: |
           set -euo pipefail
           if [ "$CHANNEL" = "release" ]; then
