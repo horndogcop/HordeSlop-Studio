@@ -12,12 +12,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -199,9 +197,7 @@ class ModelStyleBrowserUiTest {
         composeTestRule.onNodeWithTag("model_info_close_button").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("model_picker_grid_1col")
-            .performScrollToNode(hasTestTag("model_name_button_${wrappingModel.name}"))
-        composeTestRule.onNodeWithTag("model_name_button_${wrappingModel.name}").performClick()
+        composeTestRule.onNodeWithTag("model_name_button_${wrappingModel.name}").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("model_info_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("model_info_homepage_row").assertDoesNotExist()
