@@ -134,7 +134,7 @@ class ModelStyleBrowserUiTest {
         )
 
         // Worker metadata and Use / Filter gallery actions exist and meet >=48dp touch target
-        composeTestRule.onNodeWithTag("model_worker_badge_Short").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_worker_badge_Short", useUnmergedTree = true).assertIsDisplayed()
         val useBounds = composeTestRule.onNodeWithTag("model_use_button_Short").fetchSemanticsNode().boundsInRoot
         val filterBounds = composeTestRule.onNodeWithTag("model_filter_gallery_button_Short").fetchSemanticsNode().boundsInRoot
         assertTrue("Expected Use button >= 48, was ${useBounds.height}", useBounds.height >= 48f)
@@ -436,7 +436,7 @@ class ModelStyleBrowserUiTest {
         // All card content stays strictly bounded inside the Large card (including empty-preview placeholder)
         assertTrue(nameBounds.top >= cardBounds.top - 1f && useBounds.bottom <= cardBounds.bottom + 1f)
         assertTrue(filterBounds.right <= cardBounds.right + 1f)
-        composeTestRule.onNodeWithTag("model_worker_badge_${wrappingModel.name}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_worker_badge_${wrappingModel.name}", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
